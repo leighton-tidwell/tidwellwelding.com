@@ -79,7 +79,7 @@ A document over 4 MiB (`MAX_ORIGINAL_BYTES`) is refused in steps 1 and 4. That i
 most `cleanOriginal` gives, and leaves room for the signature pages in a copy that can
 be at most 15 MiB.
 
-A refusal says what the person can do. When a text other than the typed name doesn't
+Most refusals say what the person can do. When a text other than the typed name doesn't
 fit the page, it names that text and says to tell the office. That is also what
 somebody gets whose account has a name over 100 characters or an email over 200, from
 before those limits. Every error that isn't one of our own sentences becomes
@@ -105,11 +105,10 @@ row within a day of storing the file: until then the file looks abandoned.
 Each signature is meant to get one PDF: the document exactly as it was, with the
 signature pages after it. Signing is off, so there is none yet.
 
-`papers.sign` calls `signing.recordSignature`, which saves the signature. In the same
-mutation `queueCopy`
-(`convex/signedCopies.ts`) adds a `signCopyJobs` row and plans the first try, so
-either all of it is saved or nothing. A signature that was already there gets no
-second job. The record itself never changes.
+`papers.sign` calls `signing.recordSignature`, which saves the signature. In the
+same mutation `queueCopy` (`convex/signedCopies.ts`) adds a `signCopyJobs` row and
+plans the first try, so either all of it is saved or nothing. A signature that was
+already there gets no second job. The record itself never changes.
 
 One try:
 

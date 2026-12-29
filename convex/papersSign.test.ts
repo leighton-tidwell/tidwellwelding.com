@@ -1,10 +1,15 @@
-import type { FunctionArgs } from "convex/server";
+import {
+  type FunctionArgs,
+  getFunctionName,
+  type WithoutSystemFields,
+} from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
+import { prepareSignature } from "./lib/signing";
 import { sign } from "./papers";
 import schema from "./schema";
 import { argsOf, person, setup } from "./testing.setup";
@@ -52,7 +57,10 @@ const STATEMENT = "I received the example.";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
 const OFF = "Signing here is off. Ask the office for paper.";
-const CANT_SIGN_HERE = "This document can't be signed here.";
+const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
+const OTHER_WORK_TYPE =
+  "This document isn't meant for your work type. HR or the owner can close this task.";
+const PASSWORD_AGAIN = "Give your password again.";
 const TOO_BIG = "This document is too big to sign here. Tell the office.";
 const TOO_MANY =
   "You have tried to sign too many times. Try again in 15 minutes.";
@@ -152,6 +160,24 @@ async function start(content: BlobPart = "A made-up paper. é") {
     vi.setSystemTime(Date.now() + 1000);
     expect(await confirm(from, of)).toEqual({ ok: true });
   };
+  /** Gives the person a second document to sign, with the same file. */
+  const another = () =>
+    t.run(async (ctx) => {
+      const copy = async <N extends TableNames>(
+        name: N,
+        id: Id<N>,
+        change: object,
+      ) => {
+        const { _id, _creationTime, ...row } = (await ctx.db.get(id)) ?? {};
+        const copied = { ...row, ...change } as WithoutSystemFields<Doc<N>>;
+        return await ctx.db.insert(name, copied);
+      };
+      const taskId = await copy("onboardingTasks", rows.taskId, {});
+      const newId = await copy("onboardingVersions", versionId, { taskId });
+      await copy("signVersions", rows.signVersion, { versionId: newId });
+      const change = { taskId, versionId: newId };
+      return await copy("onboardingAssignments", assignmentId, change);
+    });
   const signIn = async () => {
     const again = await t.mutation(api.auth.login, {
       ...{ email: "employee@example.com", password: PASSWORD },
@@ -172,7 +198,7 @@ async function start(content: BlobPart = "A made-up paper. é") {
   await ready();
   return {
     ...{ t, userId, token, other, sha256, browser, ...rows },
-    ...{ confirm, ready, signIn, set, saved },
+    ...{ confirm, ready, another, signIn, set, saved, bytes: blob.size },
     sign: (change: Partial<Sent> = {}) =>
       t.action(api.papers.sign, { ...browser, ...change }),
     records: () => t.run((ctx) => ctx.db.query("signRecords").collect()),
@@ -197,16 +223,19 @@ function reading(before: () => Promise<unknown> = async () => {}) {
     });
 }
 
-/** Signs, and does something after each of its mutations. */
+/** Signs, and does something after each of its mutations. Gives their names to
+ * `calls`, also of one that is refused. */
 async function signAfter(
   s: Started,
   then: (answer: object) => Promise<unknown>,
+  calls: string[] = [],
 ) {
   const { _handler } = sign as unknown as {
     _handler: (ctx: ActionCtx, args: Sent) => Promise<unknown>;
   };
   return await s.t.action(async (ctx) => {
     const runMutation = async (...call: [never, never]) => {
+      calls.push(getFunctionName(call[0]));
       const answer: object = await ctx.runMutation(...call);
       await then(answer);
       return answer;
@@ -265,6 +294,28 @@ test("two at the same time make one signature", async () => {
   const first = await s.sign();
   expect(second).toEqual([first]);
   expect(await s.records()).toHaveLength(1);
+  // One job for the lasting copy too, and one planned try.
+  const copies = await s.t.run((ctx) => ctx.db.query("signCopyJobs").collect());
+  expect(copies).toHaveLength(1);
+  expect((await s.saved()).jobs).toHaveLength(1);
+});
+
+test("after the session has expired, a signature gives no time either", async () => {
+  const s = await start();
+  await s.sign();
+  vi.setSystemTime(START + 13 * 60 * MINUTE);
+  await refused(s, "Not signed in.");
+});
+
+test("a name of 100 characters and an email of 200 can sign", async () => {
+  const s = await start();
+  const name = "a".repeat(100);
+  const email = `${"b".repeat(188)}@example.com`;
+  await s.set(s.userId, { name, email });
+  await s.sign({ typedName: name });
+  expect(await s.records()).toMatchObject([
+    { typedName: name, accountName: name, accountEmail: email },
+  ]);
 });
 
 test("the wording comes only from `checkedWording`, without arguments", async () => {
@@ -328,6 +379,25 @@ test("somebody else's task, signed or not, sounds like one that isn't there", as
   }
 });
 
+test("an ID that is too long is refused before it is looked up", async () => {
+  const s = await start();
+  await s.t.run(async (ctx) => {
+    const looked: string[] = [];
+    const normalizeId: typeof ctx.db.normalizeId = (table, id) => {
+      looked.push(id);
+      return ctx.db.normalizeId(table, id);
+    };
+    const db = { ...ctx.db, normalizeId };
+    for (const length of [64, 65, 1000]) {
+      const asked = { ...s.browser, assignmentId: "x".repeat(length) };
+      await expect(prepareSignature({ db }, asked)).rejects.toMatchObject({
+        data: NOT_OPEN,
+      });
+    }
+    expect(looked).toEqual(["x".repeat(64)]);
+  });
+});
+
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   ["signing off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   [
@@ -337,12 +407,12 @@ test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   ],
   [
     "another work type",
-    "This document isn't meant for your work type. HR or the owner can close this task.",
+    OTHER_WORK_TYPE,
     (s) => s.set(s.taskId, { audience: "contractor" }),
   ],
   [
     "another file than the one shown",
-    "That isn't the document you have to sign.",
+    "That isn't the document you have to sign. Open it again.",
     () => {},
     { shownSha256: "b".repeat(64) },
   ],
@@ -365,8 +435,18 @@ test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
     },
   ],
   [
+    "a consent version that was saved with other wording",
+    "This can't be signed here, because the consent wording isn't the one saved for its version. Nothing was signed. Tell the office.",
+    (s) =>
+      s.t.run((ctx) =>
+        ctx.db.insert("signConsents", {
+          ...{ version: "v1", wording: "OTHER", sha256: "c".repeat(64) },
+        }),
+      ),
+  ],
+  [
     "a password given too long ago",
-    "Give your password again.",
+    PASSWORD_AGAIN,
     () => vi.setSystemTime(Date.now() + 11 * MINUTE),
   ],
   ["a file over 4 MiB", TOO_BIG, (s) => s.changeFile({ bytes: FOUR_MIB + 1 })],
@@ -439,7 +519,7 @@ test("a wrong password sounds different from one given too long ago", async () =
   vi.setSystemTime(Date.now() + 11 * MINUTE);
   const answer = await s.confirm(s.token, s.assignmentId, "not-this-one");
   expect(answer).toEqual({ ok: false, error: "That password is incorrect." });
-  await refused(s, "Give your password again.");
+  await refused(s, PASSWORD_AGAIN);
 });
 
 test("a name that is far too long is never normalized", async () => {
@@ -458,11 +538,13 @@ test("a name that is far too long is never normalized", async () => {
   expect(normalized()).toContain("Wanda Example");
 });
 
-test("20 tries in 15 minutes for each person, in all sessions together", async () => {
+test("20 tries in 15 minutes for each person, in all sessions and papers together", async () => {
   const s = await start();
   const second = await s.signIn();
   await s.ready(second);
   await s.ready(s.other.token, s.theirs);
+  const paper = { token: await s.signIn(), assignmentId: await s.another() };
+  await s.ready(paper.token, paper.assignmentId);
   const bad = { typedName: "Wanda 😀" };
   for (let i = 0; i < 10; i++) {
     await refused(s, UNPRINTABLE, bad);
@@ -473,15 +555,18 @@ test("20 tries in 15 minutes for each person, in all sessions together", async (
     await refused(s, TOO_MANY, { token });
     await refused(s, TOO_MANY, { ...bad, token });
   }
+  await refused(s, TOO_MANY, paper);
   expect(read).not.toHaveBeenCalled();
   // Nobody else's tries, and none of the tries to open or give the password.
   await s.sign({ token: s.other.token, assignmentId: s.theirs });
   vi.setSystemTime(START + 14 * MINUTE);
   await s.ready();
+  await s.ready(paper.token, paper.assignmentId);
   await refused(s, TOO_MANY);
   // Past the end, with room for the clock of the test backend.
   vi.setSystemTime(START + 15 * MINUTE + 30_000);
   await s.sign();
+  await s.sign(paper);
 });
 
 test("the 20th try can sign", async () => {
@@ -522,11 +607,59 @@ test("refused when the stored file is gone just before it is read", async () => 
 
 test.each<[string, string, (s: Started) => unknown]>([
   [
-    "work type changed",
-    "This document isn't meant for your work type. HR or the owner can close this task.",
+    "other text of the same size",
+    CHANGED,
+    async (s) => {
+      const key = await s.t.run((ctx) =>
+        ctx.storage.store(new Blob(["x".repeat(s.bytes)])),
+      );
+      await s.changeFile({ key });
+    },
+  ],
+  [
+    "a title that can't be printed",
+    doesNotFit("Document"),
+    (s) => s.set(s.versionId, { title: "Paper 😀" }),
+  ],
+])("%s: refused without calling the mutation that saves", async (...row) => {
+  const [, sentence, change] = row;
+  const s = await start();
+  const calls: string[] = [];
+  await change(s);
+  await expect(signAfter(s, async () => {}, calls)).rejects.toMatchObject({
+    data: sentence,
+  });
+  expect(calls).toEqual(["papers:prepare"]);
+});
+
+test.each<
+  [string, string, (s: Started) => unknown, ((s: Started) => unknown)?]
+>([
+  [
+    "document meant for another work type",
+    OTHER_WORK_TYPE,
     async (s) => {
       await s.set(s.taskId, { audience: "contractor" });
     },
+  ],
+  [
+    "person's work type changed",
+    OTHER_WORK_TYPE,
+    (s) => s.set(s.userId, { workType: "contractor" }),
+    (s) => s.set(s.taskId, { audience: "employee" }),
+  ],
+  [
+    "11 minutes gone by",
+    PASSWORD_AGAIN,
+    () => vi.setSystemTime(Date.now() + 11 * MINUTE),
+  ],
+  [
+    "paper opened again",
+    PASSWORD_AGAIN,
+    ({ t, token, assignmentId, sha256, bytes }) =>
+      t.mutation(internal.papers.release, {
+        ...{ token, assignmentId, sha256, bytes },
+      }),
   ],
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
   ["signing turned off", OFF, (s) => s.set(s.settings, { signingOn: false })],
@@ -549,8 +682,9 @@ test.each<[string, string, (s: Started) => unknown]>([
   ],
 ])(
   "%s while the file is read: nothing is saved",
-  async (_, sentence, change) => {
+  async (_, sentence, change, before = () => {}) => {
     const s = await start();
+    await before(s);
     const after: unknown[] = [];
     const read = reading(async () => {
       await change(s);
@@ -568,6 +702,17 @@ test("an error at the last step leaves nothing, and its own text stays here", as
   await refused(s, UNKNOWN);
   fake.noAuditLine = false;
   await s.sign();
+});
+
+test("when the lasting copy can't be planned, there is no signature", async () => {
+  const s = await start();
+  const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(() => {
+    throw new Error("Not planned");
+  });
+  await refused(s, UNKNOWN);
+  timer.mockRestore();
+  await s.sign();
+  expect(await s.records()).toHaveLength(1);
 });
 
 test("an error after the signature was saved doesn't say that nothing was signed", async () => {
