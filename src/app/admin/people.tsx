@@ -19,6 +19,7 @@ import {
   PERMISSION_LABELS,
   type Permission,
   ROLE_LABELS,
+  ROLES,
   type Role,
 } from "../../../convex/lib/permissions";
 import DateField, { useDateGate } from "./date-field";
@@ -736,7 +737,12 @@ function PersonDetail({
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
-  const roles = assignableRoles(actor);
+  // The role they have is listed even when this viewer can't assign it: a
+  // select without it would show another one as theirs.
+  const assignable = assignableRoles(actor);
+  const roles = ROLES.filter(
+    (r) => assignable.includes(r) || r === person.role,
+  );
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canRename = can("users.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;

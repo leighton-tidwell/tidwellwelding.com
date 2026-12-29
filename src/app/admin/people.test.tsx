@@ -13,7 +13,7 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { Role } from "../../../convex/lib/permissions";
+import { ROLE_PERMISSIONS, type Role } from "../../../convex/lib/permissions";
 import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
@@ -79,13 +79,7 @@ const account = {
 const ME = {
   id: "me",
   role: "owner",
-  permissions: [
-    "overrides.manage",
-    "roles.assign",
-    "time.edit.all",
-    "users.invite",
-    "users.manage",
-  ],
+  permissions: ROLE_PERMISSIONS.owner,
 } as unknown as Me;
 
 beforeEach(() => {
@@ -170,8 +164,7 @@ test("the owner is not offered tax forms as something to grant", async () => {
     { ...account, id: "pat", email: "pat@example.com", role: "hr" },
     { ...account, id: "new", email: "new@example.com", role: null },
   ];
-  const me = { ...ME, permissions: [...ME.permissions, "taxforms.read"] } as Me;
-  render(<People token="t" me={me} />);
+  render(<People token="t" me={ME} />);
   for (const email of [/pat@example.com/, /new@example.com/]) {
     await user.click(screen.getByRole("link", { name: email }));
     const offered = () =>
@@ -208,6 +201,26 @@ test("stepping through the roles changes nothing until the button is pressed", a
     },
   ]);
   expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
+});
+
+test("a role the viewer can't assign is still shown as the one they have", async () => {
+  // Denied a permission that HR and the viewer's own role hold.
+  const permissions = ME.permissions.filter((p) => p !== "wages.read");
+  const { user, change } = await openEli({ role: "hr" }, { permissions });
+  const role = screen.getByLabelText("Role");
+  const offered = () =>
+    within(role)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+  expect(role).toHaveValue("hr");
+  expect(offered()).toEqual(["No role", "Employee", "Manager", "HR"]);
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  expect(role).toHaveAccessibleDescription("Pick a different role first.");
+  expect(h.sent).toEqual([]);
+
+  change({ role: "manager" });
+  expect(role).toHaveValue("manager");
+  expect(offered()).toEqual(["No role", "Employee", "Manager"]);
 });
 
 test("an invite with nothing filled in says what each box needs and is not sent", async () => {
@@ -394,11 +407,7 @@ test("two people with the same name can be told apart as supervisors", async () 
     { ...twin, id: "jo2", email: "jo2@example.com" },
   ];
   const user = userEvent.setup();
-  const me = {
-    ...ME,
-    permissions: [...ME.permissions, "supervision.manage"],
-  } as Me;
-  render(<People token="t" me={me} />);
+  render(<People token="t" me={ME} />);
   await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
   const offered = within(
     screen.getAllByLabelText(/^Supervisor/).at(-1) as HTMLElement,
@@ -614,9 +623,10 @@ const PAYROLL = [false, true];
 const NEITHER = [false, false];
 const openInvite = (role: Role) => {
   const user = userEvent.setup();
+  const me = { ...ME, role, permissions: ROLE_PERMISSIONS[role] } as Me;
   render(
     <>
-      <People token="t" me={{ ...ME, role } as Me} />
+      <People token="t" me={me} />
       <Questions />
     </>,
   );
