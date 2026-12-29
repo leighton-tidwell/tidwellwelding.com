@@ -42,11 +42,33 @@ export function roleOf(user: Doc<"adminUsers">): Role | null {
 export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
   userId === process.env.ADMIN_OWNER_ID;
 
+/** Whether this is the second account that may run signing (`mayRunSigning`):
+ * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. An id
+ * that is in both settings is the owner account's, never a second one. */
+const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+  user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
+  !isAdminOwnerId(user._id) &&
+  roleOf(user) === "developer";
+
+/** Whether People has to leave this account's role, status and permissions as
+ * they are: nobody can change its role, deactivate it or save a deny for it. */
+export const isKeptAccount = (user: Doc<"adminUsers">): boolean =>
+  isAdminOwnerId(user._id) || isSigningDeveloper(user);
+
 /** Rows written before status existed carry none; their password says which. */
 export function statusOf(
   user: Doc<"adminUsers">,
 ): "invited" | "active" | "deactivated" {
   return user.status ?? (user.passwordSetAt ? "active" : "invited");
+}
+
+/** Whether this account may run signing. Two at most may: the owner account in
+ * `ADMIN_OWNER_ID` and the developer account in `ADMIN_SIGNING_DEVELOPER_ID`,
+ * each only while it is active and has that role. No permission decides it. */
+export function mayRunSigning(user: Doc<"adminUsers">): boolean {
+  if (statusOf(user) !== "active") return false;
+  const isOwner = roleOf(user) === "owner" && isAdminOwnerId(user._id);
+  return isOwner || isSigningDeveloper(user);
 }
 
 export async function permissionsFor(

@@ -1,9 +1,11 @@
 import type { ConvexError } from "convex/values";
-import { expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Doc } from "../_generated/dataModel";
 import { person, setup } from "../testing.setup";
-import { requireAccessEvenLocked } from "./access";
-import { NO_ROLE_MESSAGE } from "./permissions";
+import { mayRunSigning, requireAccessEvenLocked } from "./access";
+import { NO_ROLE_MESSAGE, ROLES, type Role } from "./permissions";
+
+afterEach(() => vi.unstubAllEnvs());
 
 test("the gate for a locked person still asks for a session and the permission", async () => {
   const t = setup();
@@ -54,6 +56,77 @@ test("the gate for a locked person still asks for a session and the permission",
     }
   });
   expect(await enter()).toBe("Not signed in.");
+});
+
+describe("who may run signing", () => {
+  /** Two active owners and two active developers. The settings name the first
+   * of each. */
+  async function staff() {
+    const t = setup();
+    const add = (email: string, role: Role) =>
+      t.run(async (ctx) => {
+        const fields = { email, role, status: "active" as const, createdAt: 1 };
+        const id = await ctx.db.insert("adminUsers", fields);
+        return (await ctx.db.get(id)) as Doc<"adminUsers">;
+      });
+    const owner = await add("owner@example.com", "owner");
+    const otherOwner = await add("other-owner@example.com", "owner");
+    const developer = await add("developer@example.com", "developer");
+    const otherDeveloper = await add("other-dev@example.com", "developer");
+    vi.stubEnv("ADMIN_OWNER_ID", owner._id);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer._id);
+    const all = [owner, otherOwner, developer, otherDeveloper];
+    return { owner, otherOwner, developer, otherDeveloper, all };
+  }
+
+  test("only the two accounts in the settings", async () => {
+    const { owner, developer, all } = await staff();
+    expect(all.filter(mayRunSigning)).toEqual([owner, developer]);
+  });
+
+  test.each<[string, (id: string) => string | undefined]>([
+    ["missing", () => undefined],
+    ["empty", () => ""],
+    ["an id no account has", () => "unknown"],
+    ["its id with a space after it", (id) => `${id} `],
+  ])("a setting that is %s adds nobody", async (_, value) => {
+    const { owner, developer, all } = await staff();
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", value(developer._id));
+    expect(all.filter(mayRunSigning)).toEqual([owner]);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer._id);
+    vi.stubEnv("ADMIN_OWNER_ID", value(owner._id));
+    expect(all.filter(mayRunSigning)).toEqual([developer]);
+  });
+
+  test("each only with its own role", async () => {
+    const { owner, developer } = await staff();
+    const mayAs = (user: Doc<"adminUsers">) =>
+      [...ROLES, undefined].filter((role) => mayRunSigning({ ...user, role }));
+    expect(mayAs(owner)).toEqual(["owner"]);
+    expect(mayAs(developer)).toEqual(["developer"]);
+  });
+
+  test("each only while it is active", async () => {
+    const { owner, developer } = await staff();
+    for (const user of [owner, developer]) {
+      expect(mayRunSigning({ ...user, status: "deactivated" })).toBe(false);
+      expect(mayRunSigning({ ...user, status: "invited" })).toBe(false);
+      // Rows from before there was a status: a password makes them active.
+      const old = { ...user, status: undefined };
+      expect(mayRunSigning(old)).toBe(false);
+      expect(mayRunSigning({ ...old, passwordSetAt: 1 })).toBe(true);
+    }
+  });
+
+  test("one id in both settings is no second account", async () => {
+    const { owner, developer, all } = await staff();
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", owner._id);
+    expect(all.filter(mayRunSigning)).toEqual([owner]);
+    expect(mayRunSigning({ ...owner, role: "developer" })).toBe(false);
+    vi.stubEnv("ADMIN_OWNER_ID", developer._id);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer._id);
+    expect(all.filter(mayRunSigning)).toEqual([]);
+  });
 });
 
 /** The backend's own code, by file. The file's own name says whether it is a

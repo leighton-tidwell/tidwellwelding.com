@@ -2029,6 +2029,83 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
     await t.action(api.people.sendLink, { token, userId });
     expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  describe("and the second account, in ADMIN_SIGNING_DEVELOPER_ID", () => {
+    /** The setting names `second`, a developer. */
+    async function withSecond() {
+      const those = await staff();
+      const second = await person(those.t, "developer", "second@example.com");
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", second.id);
+      return { ...those, second };
+    }
+
+    test("another developer can't change its role, deactivate it or deny it anything", async () => {
+      const { t, developer, second } = await withSecond();
+      const { token } = developer;
+      const all = async () => {
+        for (const role of ROLES) {
+          await refusedWith(t, () => setRole(t, token, second.id, role), ROLE);
+        }
+        await refusedWith(t, () => deactivate(t, token, second.id), ACTIVE);
+        for (const permission of PERMISSIONS) {
+          await refusedWith(
+            t,
+            () => deny(t, token, second.id, permission),
+            permission === "taxforms.read"
+              ? "You do not have “See tax forms” yourself, so you cannot deny it."
+              : DENY,
+          );
+        }
+      };
+      await all();
+      await t.run((ctx) => ctx.db.patch(second.id, { status: "deactivated" }));
+      await all();
+    });
+
+    test.each<[string, (id: string, other: string) => string | undefined]>([
+      ["missing", () => undefined],
+      ["empty", () => ""],
+      ["its id with a space after it", (id) => `${id} `],
+      ["another account's id", (_, other) => other],
+    ])("it can be changed while the setting is %s", async (_, value) => {
+      const { t, other, developer, second } = await withSecond();
+      const { token } = developer;
+      await refusedWith(t, () => setRole(t, token, second.id), ROLE);
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", value(second.id, other.id));
+      await takesAllAway(t, token, second.id);
+    });
+
+    test.each([...ROLES, undefined].filter((role) => role !== "developer"))(
+      "an id of an account with the role %s keeps nothing as it is",
+      async (role) => {
+        const { t, developer } = await withSecond();
+        const { id } = await person(t, "employee");
+        await t.run((ctx) => ctx.db.patch(id, { role }));
+        vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", id);
+        await takesAllAway(t, developer.token, id);
+      },
+    );
+
+    test("the owner account stays as it is with its id in both settings", async () => {
+      const { t, owner, developer } = await withSecond();
+      const { token } = developer;
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", owner.id);
+      await refusedWith(t, () => setRole(t, token, owner.id), ROLE);
+      await refusedWith(t, () => deactivate(t, token, owner.id), ACTIVE);
+      await refusedWith(t, () => deny(t, token, owner.id), DENY);
+    });
+
+    test("a deny from before the setting still counts", async () => {
+      const { t, developer, second } = await withSecond();
+      const invoices = () =>
+        t.query(api.invoices.list, { token: second.token });
+      expect(await invoices()).toEqual([]);
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", undefined);
+      await deny(t, developer.token, second.id);
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", second.id);
+      await expect(invoices()).rejects.toThrow("You do not have access");
+    });
+  });
 });
 
 describe("supervisors and team scope", () => {
