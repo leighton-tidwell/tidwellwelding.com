@@ -37,7 +37,7 @@ const CATALOG_LEFT_OUT = keys(
 );
 const LINK_KEPT = keys("Rect QuadPoints Contents");
 const LINK_LEFT_OUT = keys(
-  "Type Subtype A Dest P StructParent M NM Border BS C H F",
+  "Type Subtype A Dest P StructParent M NM Border BS C H F DA AP",
 );
 const LEFT_OUT_EVERYWHERE = keys("PieceInfo AF Metadata");
 /** The lists in resources. In the first kind, each part is a dictionary. */
@@ -247,6 +247,7 @@ class Copy {
     const marks = whole(this.pdf.resolve(link.get("/F")) ?? "0");
     must((marks & 34) === 0); // 2 and 32: it isn't on the screen.
     const kept = pick(link, LINK_KEPT, LINK_LEFT_OUT);
+    if (link.has("/AP")) this.drawsNothing(link.get("/AP"));
     // It names two corners that face each other, in any order.
     const [x = "", y = "", x2 = "", y2 = ""] = this.numberList(
       link.get("/Rect"),
@@ -271,6 +272,18 @@ class Copy {
     ];
   }
 
+  /** Some programs give each link a drawing with nothing in it. */
+  private drawsNothing(look: Value | undefined) {
+    const { pdf } = this;
+    const form = pdf.resolve(
+      pick(dictOf(pdf.resolve(look)), ["/N"], []).get("/N"),
+    );
+    must(form instanceof Stream && form.dict.get("/Subtype") === "/Form");
+    const box = this.numberList(form.dict.get("/BBox"), 4);
+    must(box.every((side) => Number(side) === 0));
+    spelled(pdf.unpack(form), /^q\s+Q\s*$/);
+  }
+
   /** The parts of a link, four corners each, as far as they are in its box. */
   private corners(value: Value | undefined, box: string[]): string[] {
     const list = this.pdf.resolve(value);
@@ -289,18 +302,26 @@ class Copy {
 
   /** Where a link goes: a page of this file, or an address. */
   private target(link: Dict): string {
-    const { pdf, pages } = this;
-    let to = link.get("/Dest");
-    if (link.has("/A")) {
-      const action = dictOf(pdf.resolve(link.get("/A")));
-      must(!to && pick(action, keys("S D URI"), ["/Type"]).size === 2);
-      if (action.get("/S") === "/URI") {
-        const address = spelled(pdf.resolve(action.get("/URI")), ADDRESS);
-        return ` /A <</S /URI /URI ${this.text(address)}>>`;
-      }
-      must(action.get("/S") === "/GoTo");
-      to = action.get("/D");
+    const { pdf } = this;
+    const dest = link.get("/Dest");
+    if (!link.has("/A")) return this.place(dest);
+    const action = dictOf(pdf.resolve(link.get("/A")));
+    must(pick(action, keys("S D URI"), ["/Type"]).size === 2);
+    if (action.get("/S") === "/URI") {
+      must(!dest);
+      const address = spelled(pdf.resolve(action.get("/URI")), ADDRESS);
+      return ` /A <</S /URI /URI ${this.text(address)}>>`;
     }
+    must(action.get("/S") === "/GoTo");
+    const place = this.place(action.get("/D"));
+    must(!dest || this.place(dest) === place); // It may say it twice.
+    return place;
+  }
+
+  /** The page that a link goes to, and what is shown of it. */
+  private place(named: Value | undefined): string {
+    const { pdf, pages } = this;
+    let to = named;
     if (typeof to === "string" && to.startsWith("/")) to = this.dests.get(to);
     to = pdf.resolve(to);
     if (to instanceof Map) to = pdf.resolve(to.get("/D"));
