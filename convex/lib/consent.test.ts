@@ -87,6 +87,10 @@ describe("refuseDraft", () => {
     // Nor can another file reach it without its name, through the whole module.
     const path = /\/consent(\.js|\.ts)?["'`]/g;
     expect(naming(path)).toEqual([
+      // The deploy check, the local test wording and their test.
+      "../../scripts/check-consent-wording.mjs",
+      "../../scripts/consent-wording.test.ts",
+      "../../scripts/test-wording.mjs",
       "../_generated/api.d.ts",
       "../papersSign.test.ts",
       "../signing.ts",
