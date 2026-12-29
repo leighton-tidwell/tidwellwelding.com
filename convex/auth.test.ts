@@ -106,6 +106,24 @@ async function expectThrows(p: Promise<unknown>, snippet: string) {
   expect(text).toContain(snippet);
 }
 
+describe("createAdminUser lengths", () => {
+  test("a name may have 100 characters and an email 200; one more writes nothing", async () => {
+    const t = setup();
+    const email = (length: number) => `@example.com`.padStart(length, "a");
+    const create = (args: { email: string; name?: string }) =>
+      t.mutation(internal.auth.createAdminUser, args);
+    await expectThrows(create({ email: email(201) }), "under 201 characters");
+    await expectThrows(
+      create({ email: EMAIL, name: "n".repeat(101) }),
+      "under 101 characters",
+    );
+    const users = () => t.run((ctx) => ctx.db.query("adminUsers").collect());
+    expect(await users()).toEqual([]);
+    await create({ email: email(200), name: "n".repeat(100) });
+    expect(await users()).toHaveLength(1);
+  });
+});
+
 describe("createAdminUser", () => {
   test("creates the account with no password material at all", async () => {
     const t = setup();
@@ -155,7 +173,7 @@ describe("no public registration path exists", () => {
     }
   });
 
-  test("the only public auth endpoints are the four the UI needs", async () => {
+  test("the only public auth endpoints are the five the UI needs", async () => {
     const mod = (await import("./auth")) as unknown as Record<
       string,
       { isPublic?: boolean } | undefined
@@ -170,6 +188,7 @@ describe("no public registration path exists", () => {
       "checkSetupToken",
       "login",
       "logout",
+      "requestSignInLink",
       "setPassword",
     ]);
   });

@@ -302,6 +302,20 @@ export default defineSchema({
     .index("by_tokenHash", ["tokenHash"])
     .index("by_user", ["userId"]),
 
+  // Sign-in links sent by email (auth:requestSignInLink). A row starts as a
+  // place held for one email. Only the hash of the link's code is stored, so
+  // reading the table does not yield a usable link.
+  signInLinks: defineTable({
+    userId: v.id("adminUsers"),
+    /** Missing until the email is about to be sent, and after a refused one. */
+    tokenHash: v.optional(v.string()),
+    expiresAt: v.number(),
+    /** No other sign-in link is emailed to this account before then. */
+    nextEmailAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"]),
+
   // How-to videos, PDFs and links for the crew. Deleted for good, not archived.
   resources: defineTable({
     kind: v.union(v.literal("video"), v.literal("pdf"), v.literal("link")),
