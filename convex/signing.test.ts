@@ -5,12 +5,16 @@ import type { MutationCtx } from "./_generated/server";
 import { recheckPassword, sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
-import { person, setup, type T } from "./testing.setup";
+import * as signing from "./signing";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./lib/access", async (original) => ({
   ...(await original<typeof import("./lib/access")>()),
   requireSession: async () => {
+    throw new Error("Locked.");
+  },
+  requireAccess: async () => {
     throw new Error("Locked.");
   },
 }));
@@ -731,13 +735,55 @@ test("the consent wording takes nothing but the session", async () => {
   }
 });
 
+test("saving a signature isn't public, takes no consent ID, mark, time or older record, and gives back three fields", () => {
+  const found = Object.entries(signing).map(([name, fn]) => [
+    name,
+    "isPublic" in fn ? "public" : "isInternal" in fn && "internal",
+  ]);
+  expect(Object.fromEntries(found)).toEqual({
+    confirmPassword: "public",
+    currentConsent: "public",
+    recordSignature: "internal",
+  });
+  const fn = signing.recordSignature as unknown as {
+    exportArgs: () => string;
+    exportReturns: () => string;
+  };
+  const fields = (json: string) => Object.keys(JSON.parse(json).value).sort();
+  expect(fields(fn.exportReturns())).toEqual([
+    "created",
+    "recordId",
+    "signedAt",
+  ]);
+  expect(fields(argsOf(fn))).toEqual([
+    "act",
+    "assignmentId",
+    "consentSha256",
+    "consentVersion",
+    "shownSha256",
+    "statementSha256",
+    "storedSha256",
+    "textsSha256",
+    "token",
+    "typedName",
+  ]);
+});
+
 test("no code changes or removes a check", () => {
   const sources = import.meta.glob<string>(
-    ["./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!./**/*.test.{ts,tsx}"],
-    { query: "?raw", import: "default", eager: true },
+    "./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    {
+      query: "?raw",
+      import: "default",
+      eager: true,
+      exhaustive: true,
+    } as { query: "?raw"; import: "default"; eager: true },
   );
-  const naming = Object.keys(sources).filter((file) =>
-    sources[file]?.includes("signChecks"),
+  // The file's own name says whether it is a test, not its folder's.
+  const naming = Object.keys(sources).filter(
+    (file) =>
+      !/\.test\.tsx?$/.test(file) && sources[file]?.includes("signChecks"),
   );
   // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
   // signatures.

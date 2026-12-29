@@ -233,7 +233,14 @@ describe("where the scripts run", () => {
     expect(at).toBeGreaterThan(install);
     // The step has no condition, env or shell of its own.
     expect(steps[at]).not.toMatch(/^ {8}(if|env|continue-on-error|shell):/m);
-    expect(steps.slice(0, at + 1).join()).not.toMatch(
+    // One earlier step gets the keys: it only looks whether they are there.
+    const before = steps.slice(0, at + 1);
+    const looks = before.filter((s) =>
+      s.startsWith("name: Check the live keys are set\n"),
+    );
+    expect(looks).toHaveLength(1);
+    expect(looks.join()).not.toMatch(/\b(npx|pnpm|node|curl)\b/);
+    expect(before.filter((s) => !looks.includes(s)).join()).not.toMatch(
       /secrets\.|convex (deploy|run)|wrangler/,
     );
     const later = steps.slice(at + 1).join();
@@ -249,24 +256,13 @@ describe("where the scripts run", () => {
     );
   });
 
-  test("the preview puts the test wording in after the tests, before its deploy", () => {
-    const text = workflow("pr-preview");
-    const order = [
-      "run: make test\n",
-      "node scripts/test-wording.mjs --keep\n",
-      "npx convex deploy",
-    ].map((part) => text.indexOf(part));
-    expect(order).not.toContain(-1);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-  });
-
-  test("only the preview and the local stack put the test wording in", () => {
+  test("only the local stack puts the test wording in", () => {
     const using = [
       ...readdirSync(".github/workflows").map((f) => `.github/workflows/${f}`),
       "Makefile",
       "package.json",
     ].filter((name) => readFileSync(name, "utf8").includes("test-wording"));
-    expect(using).toEqual([".github/workflows/pr-preview.yml", "Makefile"]);
+    expect(using).toEqual(["Makefile"]);
     const pushes = readFileSync("Makefile", "utf8")
       .replaceAll("\\\n", "")
       .split("\n")

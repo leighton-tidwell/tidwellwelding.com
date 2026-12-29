@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Puts a made-up consent wording, with a mark that makes it count as checked,
-// into convex/lib/consent.ts of this checkout. Only for previews and the local
-// stack: never commit the result.
+// into convex/lib/consent.ts of this checkout. For the local stack, and for
+// previews, which are paused: never commit the result.
 //
 //   node scripts/test-wording.mjs <command...>  only while the command runs
 //   node scripts/test-wording.mjs --keep        for a checkout that is thrown away

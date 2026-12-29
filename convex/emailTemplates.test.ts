@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   buildCustomerEmail,
   buildOwnerEmail,
+  buildSignInLinkEmail,
   esc,
   formatPhone,
   headerSafe,
@@ -413,5 +414,16 @@ describe("competitor quote upload", () => {
     expect(html).not.toContain("Competitor quote");
     expect(html).not.toContain("files.test/bid");
     expect(text).not.toContain("bid.pdf");
+  });
+});
+
+describe("sign-in link email", () => {
+  test("has the whole link in both versions, and a name can't add markup", () => {
+    const link = `https://shop.example/admin#link=${"ab".repeat(32)}`;
+    const { html, text } = buildSignInLinkEmail({ name: "<b>Ana</b>", link });
+    expect(html).toContain(`href="${link}"`);
+    expect(html).toContain("Hi &lt;b&gt;Ana&lt;/b&gt;,");
+    expect(html).not.toContain("<b>Ana");
+    expect(text).toContain(`\n${link}\n`);
   });
 });

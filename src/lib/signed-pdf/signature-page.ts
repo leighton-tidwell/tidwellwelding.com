@@ -3,12 +3,12 @@ import {
   decodeFromBase64,
   degrees,
   PageSizes,
-  type PDFDocument,
+  PDFDocument,
   type PDFFont,
   rgb,
 } from "pdf-lib";
-import { SHOP_TIME_ZONE } from "../../../convex/lib/timesheet";
 import { NOTO_SANS_BASE64 } from "./noto-sans";
+import { FIELDS, TEXT_MAX } from "./page-texts";
 
 /** One labelled fact. Labels are ours, so an error may repeat them. */
 export type SignatureLine = { label: string; text: string };
@@ -36,6 +36,9 @@ let letters: Set<number> | undefined;
 const compose = (text: string) =>
   text.replaceAll("\r\n", "\n").normalize("NFC");
 
+export type NotPrintable =
+  "too long" | "has a character that can't be printed" | "empty";
+
 /**
  * Why a signature page can't print this text, or undefined when it can. The
  * answer never holds the text. Ask before a signature is saved: one that can't
@@ -43,7 +46,7 @@ const compose = (text: string) =>
  * a field that has one line refuses both itself, and every field sets its own
  * limit on its length first.
  */
-export function whyNotPrintable(text: string): string | undefined {
+export function whyNotPrintable(text: string): NotPrintable | undefined {
   if (!letters) {
     letters = new Set(
       fontkit.create(decodeFromBase64(NOTO_SANS_BASE64)).characterSet,
@@ -51,7 +54,7 @@ export function whyNotPrintable(text: string): string | undefined {
     letters.delete(0xffff); // Ends the font's own list. It isn't a letter.
     letters.add(0x0a); // A line break.
   }
-  if (text.length > 100_000) return "too long";
+  if (text.length > TEXT_MAX) return "too long";
   // No letter has four accents.
   if (/\p{M}{4}/u.test(text)) return "has a character that can't be printed";
   const composed = compose(text);
@@ -61,28 +64,6 @@ export function whyNotPrintable(text: string): string | undefined {
       return "has a character that can't be printed";
     }
   }
-}
-
-function clock(at: Date, timeZone: string): string {
-  // By parts: the text Intl puts between them has changed between versions.
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    dateStyle: "long",
-    timeStyle: "long",
-  }).formatToParts(at);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value;
-  return `${part("month")} ${part("day")}, ${part("year")}, ${part("hour")}:${part("minute")}:${part("second")} ${part("dayPeriod")} ${part("timeZoneName")}`;
-}
-
-/** An instant in milliseconds, in UTC and in shop time, one under the other. */
-export function timeLine(label: string, ms: number): SignatureLine {
-  const at = new Date(ms);
-  if (Number.isNaN(at.getTime())) {
-    throw new SignedPdfError(`${label}: not a valid time`);
-  }
-  const central = clock(at, SHOP_TIME_ZONE);
-  return { label, text: `${clock(at, "UTC")}\n${central} (Central)` };
 }
 
 /** Every character ends up on exactly one line, spaces included. */
@@ -110,17 +91,13 @@ function wrap(text: string, font: PDFFont, width: number, size = SIZE) {
   });
 }
 
-/**
- * Add signature pages with these lines to the end of `pdf`, each page with the
- * record's ID in small type. They hold nothing else, and nothing else about the
- * document changes: leaving out the fingerprint is leaving out its line.
- */
-export async function addSignaturePages(
+/** Where every line goes, page by page. Draws nothing: only the font goes in. */
+async function layOut(
   pdf: PDFDocument,
   recordId: string,
   lines: SignatureLine[],
-): Promise<void> {
-  const id = { label: "Record ID", text: recordId };
+) {
+  const id = { label: FIELDS.recordId.label, text: recordId };
   for (const { label, text } of [id, ...lines]) {
     if (whyNotPrintable(label)) {
       throw new SignedPdfError("A label can't be printed");
@@ -131,10 +108,10 @@ export async function addSignaturePages(
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(NOTO_SANS_BASE64, { subset: true });
 
-  const idText = `Record ID: ${compose(recordId)}`;
+  const idText = `${id.label}: ${compose(recordId)}`;
   const idLines = wrap(idText, font, PAGE_WIDTH - 2 * MARGIN, ID_SIZE);
   // It is on every page, so it has to leave room for the lines.
-  if (idLines.length > 10) throw new SignedPdfError("Record ID: too long");
+  if (idLines.length > 10) throw new SignedPdfError(`${id.label}: too long`);
   const firstLineY = TITLE_Y - 20 - idLines.length * ID_LEADING;
 
   const pages: { label?: string; text?: string; y: number }[][] = [[]];
@@ -161,6 +138,29 @@ export async function addSignaturePages(
     }
     y -= ROW_GAP;
   }
+  return { font, idLines, pages };
+}
+
+/** How many pages `addSignaturePages` adds for the same lines. */
+export async function countSignaturePages(
+  recordId: string,
+  lines: SignatureLine[],
+): Promise<number> {
+  const { pages } = await layOut(await PDFDocument.create(), recordId, lines);
+  return pages.length;
+}
+
+/**
+ * Add signature pages with these lines to the end of `pdf`, each page with the
+ * record's ID in small type. They hold nothing else, and nothing else about the
+ * document changes: leaving out the fingerprint is leaving out its line.
+ */
+export async function addSignaturePages(
+  pdf: PDFDocument,
+  recordId: string,
+  lines: SignatureLine[],
+): Promise<void> {
+  const { font, idLines, pages } = await layOut(pdf, recordId, lines);
 
   const color = rgb(0.35, 0.35, 0.35);
   for (const [i, rows] of pages.entries()) {
