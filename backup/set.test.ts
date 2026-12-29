@@ -12,7 +12,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import {
+  generateHybridIdentity,
+  generateX25519Identity,
+  identityToRecipient,
+} from "age-encryption";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { readExport, sha256 } from "./contents.mts";
 import {
@@ -35,7 +39,7 @@ let key: string;
 
 beforeEach(async () => {
   dir = realpathSync(mkdtempSync(path.join(tmpdir(), "backup-test-")));
-  secret = await generateX25519Identity();
+  secret = await generateHybridIdentity();
   key = await identityToRecipient(secret);
 });
 
@@ -130,7 +134,7 @@ test("a whole set that somebody put in its place has another SHA-256", async () 
 
 test("a set doesn't open with another key, or with the list of another set", async () => {
   const set = await readSet((await make()).folder);
-  await expect(openSet(set, await generateX25519Identity())).rejects.toThrow(
+  await expect(openSet(set, await generateHybridIdentity())).rejects.toThrow(
     "doesn't open this set",
   );
   const later = await readSet((await make(new Date(NOW.getTime() + 1))).folder);
@@ -173,9 +177,18 @@ test("a typed secret key may have spaces and small letters, but no mistake", asy
   }
 });
 
+test("a key of the older type is refused, the secret and the saved half", async () => {
+  const older = await generateX25519Identity();
+  const olderKey = await identityToRecipient(older);
+  await expect(readSecret(older.toLowerCase())).rejects.toThrow("older type");
+  await expect(lock(zip, olderKey)).rejects.toThrow("older type");
+  await saveKey(dir, olderKey);
+  await expect(savedKey(dir)).rejects.toThrow("older type");
+});
+
 test("only the secret half of the same key passes the proof", async () => {
   await prove(key, secret);
-  await expect(prove(key, await generateX25519Identity())).rejects.toThrow(
+  await expect(prove(key, await generateHybridIdentity())).rejects.toThrow(
     "FAILED",
   );
 });
@@ -184,13 +197,16 @@ test("a saved key is never replaced, and damage isn't taken for no key", async (
   expect(await savedKey(dir)).toBeUndefined();
   await saveKey(dir, key);
   expect(await savedKey(dir)).toBe(key);
-  const other = await identityToRecipient(await generateX25519Identity());
+  const other = await identityToRecipient(await generateHybridIdentity());
   await expect(saveKey(dir, other)).rejects.toThrow("wasn't saved");
   expect(await savedKey(dir)).toBe(key);
   expect(fingerprint(key)).toMatch(/^([0-9a-f]{4} ){3}[0-9a-f]{4}$/);
   expect(fingerprint(key)).not.toBe(fingerprint(other));
   const file = path.join(dir, ".tsws-backup", "key.json");
-  for (const text of ["{", "{}", JSON.stringify({ key: secret })]) {
+  const last = key.endsWith("q") ? "p" : "q";
+  const wrong = [secret, key.slice(0, -1) + last, key.slice(0, -1)];
+  const keys = wrong.map((bad) => JSON.stringify({ key: bad }));
+  for (const text of ["{", "{}", ...keys]) {
     writeFileSync(file, text);
     await expect(savedKey(dir)).rejects.toThrow("damaged");
   }

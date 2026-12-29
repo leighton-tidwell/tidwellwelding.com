@@ -1,6 +1,8 @@
 /**
  * The key pair of the backups. The public half only locks, and is saved on the
  * computer that makes them. The secret half opens, and exists only on paper.
+ * Both are of age's post-quantum type. The library takes older types too, so
+ * the checks here are what refuses them.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -8,12 +10,23 @@ import { Decrypter, Encrypter, identityToRecipient } from "age-encryption";
 import { sha256 } from "./contents.mts";
 import { attempt, Stop } from "./stop.mts";
 
-export const SECRET_LENGTH = 74;
+export const SECRET_LENGTH = 77;
 
-export async function lock(file: Uint8Array, key: string): Promise<Buffer> {
+/** Refuses a key of another type, or with a character wrong or missing. */
+function lockWith(key: string): Encrypter {
+  if (/^age1(?!pq1)/.test(key)) {
+    throw new Stop(
+      2,
+      "The saved key is of an older type, which isn't used here. Move key.json away and run new-key.",
+    );
+  }
   const encrypter = new Encrypter();
   encrypter.addRecipient(key);
-  return Buffer.from(await encrypter.encrypt(file));
+  return encrypter;
+}
+
+export async function lock(file: Uint8Array, key: string): Promise<Buffer> {
+  return Buffer.from(await lockWith(key).encrypt(file));
 }
 
 export async function unlock(
@@ -30,9 +43,19 @@ export function fingerprint(key: string): string {
   return (sha256(Buffer.from(key)).slice(0, 16).match(/.{4}/g) ?? []).join(" ");
 }
 
+/** Whether this starts as a secret key of the older type, in either case. */
+export const isOlderSecret = (typed: string) =>
+  /^AGE-SECRET-KEY-1/i.test(typed);
+
 /** The secret as typed from paper, in any groups and either case. */
 export async function readSecret(typed: string): Promise<string> {
   const secret = typed.replace(/\s/g, "").toUpperCase();
+  if (isOlderSecret(secret)) {
+    throw new Stop(
+      1,
+      "That key is of an older type, which isn't used here. The right one starts with AGE-SECRET-KEY-PQ-1.",
+    );
+  }
   return attempt(
     1,
     "That isn't a whole secret key. Compare it with the paper, character by character.",
@@ -78,7 +101,8 @@ export async function savedKey(home: string): Promise<string | undefined> {
   if (text === undefined) return undefined;
   return attempt(2, "The saved key is damaged.", () => {
     const { key } = JSON.parse(text);
-    if (!/^age1[a-z0-9]{58}$/.test(key)) throw new Error("not a key");
-    return key as string;
+    if (typeof key !== "string") throw new Error("not a key");
+    lockWith(key);
+    return key;
   });
 }
