@@ -28,7 +28,7 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
-`requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`) use one too. No call reaches them yet.
+`signing.recordSignature` uses one too, through `requireReadyToSign` and `saveSignature` (`convex/lib/signing.ts`). It is internal, and nothing calls it yet.
 
 A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
 

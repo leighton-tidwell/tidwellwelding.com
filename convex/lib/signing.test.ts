@@ -120,9 +120,14 @@ describe("signingIsOn", () => {
   });
 });
 
-/** Every file that could be backend code, but no tests. */
+/** Every file that could be backend code or the site's, but no tests. */
 const sources = import.meta.glob<string>(
-  ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../**/*.test.{ts,tsx}"],
+  [
+    "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+    "../../src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+    "!../**/*.test.{ts,tsx}",
+    "!../../src/**/*.test.{ts,tsx}",
+  ],
   { query: "?raw", import: "default", eager: true },
 );
 const filesNaming = (word: string) =>
@@ -214,22 +219,60 @@ describe("signRecords and signCorrections", () => {
   // way in. An ID of a signature comes from one of these tables, the field that
   // points at one, or `saveSignature`. Only signing.ts may name any of them, and
   // "no backend code writes the switch" holds that it only adds. Whatever calls
-  // saveSignature has to be added here, and must not change a row either.
+  // saveSignature has to be added here, and must not change a row either: that
+  // convex/signing.ts doesn't is held by "no code changes or removes a check" in
+  // its own test.
   test("no code can get a row's ID to change or remove it", () => {
     const allowed = ["../schema.ts", "./signing.ts"];
-    for (const name of ["signRecords", "signCorrections", "oldRecordId"]) {
+    for (const name of ["signCorrections", "oldRecordId"]) {
       expect(filesNaming(name), name).toEqual(allowed);
     }
-    // schema.ts only says who adds the rows.
-    expect(filesNaming("saveSignature")).toEqual(allowed);
+    // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
+    const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
+    for (const name of ["signRecords", "saveSignature", "releaseId"]) {
+      expect(filesNaming(name), name).toEqual(withCaller);
+    }
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+
+    // The fields that hold the ID of a row that may only be added. The files
+    // that name them, or their table, are the ones above.
+    const fields = Object.entries(schema.tables).flatMap(
+      ([table, { validator }]) =>
+        [...JSON.stringify(validator).matchAll(/"tableName":"(sign\w+)"/g)].map(
+          ([, to]) => `${table} to ${to}`,
+        ),
+    );
+    expect(fields.sort()).toEqual([
+      "signChecks to signOpens",
+      "signCorrections to signRecords",
+      "signRecords to signRecords",
+    ]);
+
+    // A loop over every table would name none of them.
+    const path = /\/schema(\.js|\.ts)?["'`]/;
+    const importing = Object.keys(sources).filter((file) =>
+      path.test(sources[file] ?? ""),
+    );
+    expect(importing.sort()).toEqual([
+      "../_generated/dataModel.d.ts",
+      "../testing.setup.ts",
+    ]);
   });
 
-  // Until there is a public function for it.
-  test("no Convex function can sign", () => {
+  test("only one internal function can sign, and nothing calls it", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
-    expect(filesNaming("saveSignature(")).toEqual(["./signing.ts"]);
+    const saving = ["../signing.ts", "./signing.ts"];
+    expect(filesNaming("saveSignature(")).toEqual(saving);
+    expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
+    // The first caller changes this test. It must not go live before the same
+    // mutation also adds the job that makes the lasting copy.
+    // ./signing.ts only says so in a comment.
+    expect(filesNaming("recordSignature")).toEqual(saving);
+    expect(sources["./signing.ts"]?.match(/\brecordSignature\b/g)).toHaveLength(
+      1,
+    );
+    expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
   });
 
   test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
@@ -243,6 +286,7 @@ describe("signRecords and signCorrections", () => {
       "consentWording",
       "earlierName",
       "earlierPasswordOnRecord",
+      "layoutVersion",
       "linkSent",
       "nameChanged",
       "nameDiffers",
@@ -425,11 +469,15 @@ describe("saveConsent", () => {
     expect(await rows(t)).toEqual([]);
   });
 
-  test("no code changes or removes a saved wording, and nothing saves one yet", () => {
+  test("no code changes or removes a saved wording, and only a signature saves one", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
     expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
+    expect(sources["./signing.ts"]?.match(/saveConsent\(/g)).toHaveLength(2);
+    // The only way to its row's ID. "no code can get a row's ID to change or
+    // remove it" holds that no other row has one.
+    expect(filesNaming("currentConsentId")).toEqual(["./signing.ts"]);
   });
 });
 
