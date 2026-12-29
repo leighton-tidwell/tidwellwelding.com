@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
+import * as signedCopies from "../signedCopies";
+import * as signedCopyPdf from "../signedCopyPdf";
 import { person, setup } from "../testing.setup";
 import * as signing from "./signing";
 import * as signSwitches from "./signSwitches";
@@ -142,19 +144,18 @@ const sources = Object.fromEntries(
 /** The code that can run in the backend: its own, and src/lib, which it imports.
  * Without comments, which may use any word. A text that holds a comment's first
  * characters, such as "image/*", starts none. */
+const withoutComments = (text: string) =>
+  text.replace(
+    /("(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g,
+    (_, string = "") => string,
+  );
 const backend = Object.fromEntries(
   Object.entries(sources)
     .filter(
       ([file]) =>
         !/^\.\.\/(\.\.\/src\/(?!lib\/)|_generated\/)|\.setup\.ts$/.test(file),
     )
-    .map(([file, text]) => [
-      file,
-      text.replace(
-        /("(?:\\.|[^"\\\n])*")|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g,
-        (_, string = "") => string,
-      ),
-    ]),
+    .map(([file, text]) => [file, withoutComments(text)]),
 );
 const backendWith = (form: RegExp) =>
   Object.keys(backend)
@@ -164,6 +165,24 @@ const filesNaming = (word: string) =>
   Object.keys(sources)
     .filter((file) => sources[file]?.includes(word))
     .sort();
+/** What these files import from outside them: a package by its name, a file by
+ * its path, and "?" for an import that doesn't say which. */
+function importedBy(files: Record<string, string>): string[] {
+  const at = (path: string, from = "file:///convex/lib/") =>
+    new URL(path, from).href;
+  const own = Object.keys(files).map((file) => at(file));
+  const read = new Set([...own, ...own.map((at) => at.replace(/\.\w+$/, ""))]);
+  const form =
+    /(?<![.\w$])(?:from\s*|(?:import|require)\s*\(?\s*)(["'`])(.*?)\1|\bimport\s*\(|\brequire\b(?!\s+\w)/g;
+  const found = Object.entries(files).flatMap(([file, text]) =>
+    [...text.matchAll(form)].map(([, , to = "?"]) =>
+      to.startsWith(".") ? at(to, at(file)) : to,
+    ),
+  );
+  return [...new Set(found.filter((to) => !read.has(to)))]
+    .map((to) => to.replace("file:///", ""))
+    .sort();
+}
 
 test("growOnly.ts names tables, and does nothing with them", () => {
   const list = /^export const GROW_ONLY = \[(\s*"\w+",)+\s*\] as const;$/;
@@ -173,6 +192,68 @@ test("growOnly.ts names tables, and does nothing with them", () => {
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
+    // The tests here search all the backend's code: what it imports is in
+    // `backend` too, but for the packages and the generated files listed here.
+    expect(importedBy(backend)).toEqual([
+      "@ai-sdk/anthropic",
+      "@convex-dev/agent/convex.config.js",
+      "@convex-dev/rate-limiter",
+      "@convex-dev/rate-limiter/convex.config.js",
+      "@convex-dev/resend",
+      "@convex-dev/resend/convex.config.js",
+      "@pdf-lib/fontkit",
+      "@react-pdf/renderer",
+      "ai",
+      "convex-helpers/validators",
+      "convex/_generated/api",
+      "convex/_generated/dataModel",
+      "convex/_generated/server",
+      "convex/server",
+      "convex/values",
+      "node:zlib",
+      "pdf-lib",
+      "react",
+      "resend",
+      "zod",
+    ]);
+    // Of src/lib, convex/ itself imports these.
+    const inConvex = Object.fromEntries(
+      Object.entries(backend).filter(([file]) => !file.includes("/src/")),
+    );
+    const ofSite = importedBy(inConvex).filter((to) => to.startsWith("src/"));
+    expect(ofSite).toEqual([
+      "src/lib/business",
+      "src/lib/signed-pdf/check-page-texts",
+      "src/lib/signed-pdf/finish-signed-pdf",
+      "src/lib/signed-pdf/page-texts",
+    ]);
+    for (const [code, outside] of [
+      ['export { x } from "../../scripts/x"', "scripts/x"],
+      ['import { x } from "../../src/x"', "src/x"],
+      ['import "./x.setup"', "convex/lib/x.setup"],
+      ['import { x } from "./x.test"', "convex/lib/x.test"],
+      ['import { x } from "../_generated/x"', "convex/_generated/x"],
+      ['await import("../../tax/x")', "tax/x"],
+      ['const x = require("../../tax/x")', "tax/x"],
+      ['import { x } from "@/x"', "@/x"],
+      ["await import(x)", "?"],
+    ] as const) {
+      const files = { "./a.ts": `import "../b"; ${code}`, "../b.tsx": "" };
+      expect(importedBy(files), code).toEqual([outside]);
+    }
+    // A search finds a name only as it is written, so no letter, digit or "_"
+    // is written as its number.
+    const numbered = /\\(u00|u\{0*|x)(3\d|[46][1-9a-f]|[57][\da]|5f)/i;
+    for (const form of ["\\u0053ign", "sign\\x53", "sign\\u{53}ettings"]) {
+      expect(form).toMatch(numbered);
+    }
+    const all = Object.keys(sources);
+    expect(all.filter((file) => numbered.test(sources[file] ?? ""))).toEqual(
+      [],
+    );
+    const texts = "a(`image/*`); b(`*/`); // c";
+    expect(withoutComments(texts)).toBe("a(`image/*`); b(`*/`); ");
+
     const allowed = ["../schema.ts", "./signSwitches.ts"];
     expect(filesNaming("signSettings")).toEqual(allowed);
     // A replace with a pattern is one on text.
@@ -216,6 +297,14 @@ describe("nothing can turn signing on", () => {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }
+    // The job for the lasting copy has functions, and all of them are internal.
+    const job = Object.entries({ ...signedCopies, ...signedCopyPdf });
+    const having = (property: string) =>
+      job.filter(([, made]) => property in Object(made)).map(([name]) => name);
+    expect(having("isPublic")).toEqual([]);
+    expect(having("isInternal").sort()).toEqual([
+      ...["keep", "load", "make", "note", "start", "sweep"],
+    ]);
   });
 });
 
@@ -237,6 +326,8 @@ describe("signVersions and signOpens", () => {
     expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
       '.insert("signOpens", {',
     ]);
+    // Nor does other code name the module, so none calls its two steps.
+    expect(backendWith(/\bpapers\b/)).toEqual(["../papers.ts"]);
   });
 
   test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
@@ -370,12 +461,20 @@ describe("signVersions and signOpens", () => {
       /\b(TableNames|GenericId|TableNamesInDataModel|keyof\s+DataModel)\b|\bas\s+(any|never|Id)\b|\bany\b(?=\s*[>[\]{,;)=|])/;
     // It hands a document to react-pdf.
     expect(backendWith(general)).toEqual(["../pdfLayout.tsx"]);
-    // Bytes for the browser's crypto, and a customer just read by its own ID.
+    // Bytes for Web Crypto, and a customer just read by its own ID.
     expect(backendWith(/\bas\s+unknown\b/)).toEqual(["../auth.ts"]);
     expect(backendWith(/\bas\s+Doc\b/)).toEqual(["./customers.ts"]);
     // An estimate, and what a row in the audit log was before and after.
     const anything = ["../estimate.ts", "../quotes.ts", "../schema.ts"];
     expect(backendWith(/\bv\s*\.\s*any\b/)).toEqual(anything);
+    // What it gives can pass for any type. An estimate's schema checks it.
+    const parsing = /\bJSON\b(?!\s*\.\s*stringify\b)/;
+    expect(backendWith(parsing)).toEqual(["../estimate.ts"]);
+    // These are comments, so looked for in the whole text.
+    const unchecked = Object.keys(backend).filter((file) =>
+      /@ts-(ignore|expect-error|nocheck)/.test(sources[file] ?? ""),
+    );
+    expect(unchecked).toEqual([]);
     for (const file of ["../signedCopies.ts", "../signedCopyPdf.ts"]) {
       expect(backend[file], file).not.toMatch(/\b(api|anyApi)\b(?!")/);
     }

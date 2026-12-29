@@ -37,8 +37,8 @@ const loaders = import.meta.glob<Record<string, unknown>>(
   // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
   { eager: false, exhaustive: true } as { eager: false },
 );
-/** Without the files whose own name has a second dot, such as this test: those
- * are never loaded. A dot in a folder's name doesn't count. */
+/** Without the `.ts` files whose own name has a second dot, such as this test:
+ * those are never loaded. A dot in a folder's name doesn't count. */
 const modules: Modules = Object.fromEntries(
   await Promise.all(
     Object.entries(loaders)
