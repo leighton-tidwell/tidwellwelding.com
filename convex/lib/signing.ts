@@ -17,7 +17,7 @@ import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
-import { requireSessionEvenLocked } from "./access";
+import { requireAccess, requireSessionEvenLocked } from "./access";
 import { checkedWording } from "./consent";
 import {
   documentFits,
@@ -28,6 +28,7 @@ import {
   workTypeOf,
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
+import { OTHERS_COPIES } from "./permissions";
 import { LONGEST_ID } from "./server";
 import { signingIsOn } from "./signSwitches";
 
@@ -581,6 +582,40 @@ async function ownRecord(
       q.eq("userId", userId).eq("assignmentId", assignmentId),
     )
     .unique();
+}
+
+/**
+ * The signature behind the copy the caller asks for: their own, or anybody's with
+ * the permission `OTHERS_COPIES`. Only for a task to sign, never a tax form. It
+ * doesn't matter whether signing is on, or what became of the task or the document
+ * since. Everything else gets one answer, so it never says whether somebody signed.
+ */
+export async function requireSignedCopy(
+  ctx: Ctx,
+  token: string,
+  asked: string,
+): Promise<{ actorId: Id<"adminUsers">; record: Doc<"signRecords"> }> {
+  const { user, permissions } = await requireSessionEvenLocked(ctx, token);
+  const everybodys = permissions.has(OTHERS_COPIES);
+  // Too long to be an ID, so it isn't looked up.
+  const assignmentId =
+    asked.length > LONGEST_ID
+      ? null
+      : ctx.db.normalizeId("onboardingAssignments", asked);
+  // Another spelling finds the row too.
+  const assignment =
+    assignmentId === asked ? await ctx.db.get(assignmentId) : null;
+  const own = assignment?.userId === user._id;
+  // A locked person gets only their own.
+  if (!own && everybodys) await requireAccess(ctx, token, OTHERS_COPIES);
+  const record =
+    assignment?.kind === "sign" && (own || everybodys)
+      ? await ownRecord(ctx, assignment.userId, assignment._id)
+      : null;
+  if (!record) {
+    throw new ConvexError("There is no signed copy for you to open.");
+  }
+  return { actorId: user._id, record };
 }
 
 /** What a signature will hold, and the page's texts made from it. The one place

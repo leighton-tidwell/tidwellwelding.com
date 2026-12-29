@@ -13,6 +13,7 @@ import {
   type TaskKind,
 } from "./onboarding";
 import { NO_ROLE_MESSAGE } from "./permissions";
+import { BUILT_IN_DEFAULTS } from "./proposalTerms";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -511,15 +512,23 @@ describe("people and settings from before onboarding", () => {
   test("a settings row with no lock in it is still read", async () => {
     const t = setup();
     const owner = await person(t, "owner");
-    await t.run((ctx) =>
-      ctx.db.insert("shopSettings", {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("shopSettings", {
         key: LABOR_RATE_KEY,
         numberValue: 123,
         updatedAt: VERSION_MADE,
-      }),
+      });
+      // Nothing writes this row any more, but one may still be stored.
+      await ctx.db.insert("shopSettings", {
+        key: "onboardingDay",
+        onboardingDay: "2027-03-10",
+        updatedAt: VERSION_MADE,
+      });
+    });
+    const { token } = owner;
+    expect(await t.query(api.settings.getLaborRateAdmin, { token })).toBe(123);
+    expect(await t.query(api.settings.getProposalDefaults, { token })).toEqual(
+      BUILT_IN_DEFAULTS,
     );
-    expect(
-      await t.query(api.settings.getLaborRateAdmin, { token: owner.token }),
-    ).toBe(123);
   });
 });
