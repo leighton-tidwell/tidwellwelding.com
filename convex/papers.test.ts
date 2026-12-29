@@ -19,11 +19,11 @@ const START = Date.UTC(2027, 2, 15, 16);
 const TEXT = "A made-up paper. é";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
-const CANT_SIGN = "This document can't be signed here.";
+const CANT_SIGN = "This document can't be signed here. Tell the office.";
 const TOO_MANY =
   "You have opened documents too many times. Try again in 15 minutes.";
 const TOO_MANY_TODAY =
-  "You have opened documents too many times. Try again in 24 hours.";
+  "You have opened documents too many times. Try again later.";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -393,8 +393,8 @@ test("an open that one limit refuses uses up nothing of the other", async () => 
   await times(75, TOO_MANY);
   for (const [at, count] of [
     [20, 30],
-    [40, 30],
-    [60, 10],
+    [40, 10],
+    [60, 30],
   ] as const) {
     vi.setSystemTime(START + at * MINUTE);
     await times(count);
@@ -414,7 +414,7 @@ const sources = import.meta.glob<string>(
   { query: "?raw", import: "default", eager: true },
 );
 
-test("only the quote form's files get a link, and only `open` is public", async () => {
+test("only the quote form's files get a link, and only `open` and `sign` are public", async () => {
   const linking = Object.keys(sources).filter((file) =>
     /getUrl/.test(sources[file] ?? ""),
   );
@@ -424,17 +424,21 @@ test("only the quote form's files get a link, and only `open` is public", async 
   expect(papers).not.toMatch(/console|storage\[/);
   const made = await import("./papers");
   const open = Object.entries(made).filter(([, fn]) => "isPublic" in fn);
-  expect(open.map(([name]) => name)).toEqual(["open"]);
+  expect(open.map(([name]) => name)).toEqual(["open", "sign"]);
 });
 
-test("only papers.ts calls the two steps of `open`, and it only adds a row", () => {
+test("only papers.ts calls the steps of `open` and `sign`, and it only adds a row", () => {
   const calling = Object.keys(sources).filter((file) =>
-    /\bpapers\b\W+(find|release)\b|\binternal\b\W+papers\b/.test(
+    /\bpapers\b\W+(find|release|prepare)\b|\binternal\b\W+papers\b/.test(
       sources[file] ?? "",
     ),
   );
   expect(calling).toEqual(["./papers.ts"]);
   const papers = sources["./papers.ts"] ?? "";
+  // Under another name, the search above would miss a step.
+  for (const step of ["find", "release", "prepare"]) {
+    expect(papers).toContain(`internal.papers.${step}`);
+  }
   const rest = papers.replace('ctx.db.insert("signOpens", ', "");
   expect(rest).not.toMatch(/\b(insert|patch|replace|delete)\b/);
   // The test backend knows no second spelling of a file's ID, so only this

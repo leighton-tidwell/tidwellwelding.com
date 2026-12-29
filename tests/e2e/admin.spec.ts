@@ -23,6 +23,7 @@ import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
 import { expectNoFocusZoom } from "./field-sizes";
+import { openSetPassword, setPasswordHtml } from "./set-password";
 
 type Credentials = {
   email: string;
@@ -92,7 +93,7 @@ async function addStaff(
   const userId = convexRun("auth:createAdminUser", { email, role, name });
   const token = convexRun("auth:issueSetupToken", { userId });
   const setup = await context.newPage();
-  await setup.goto(`/admin/set-password?token=${token}`);
+  await openSetPassword(setup, token);
   await setup.getByLabel("New password").fill(password);
   await setup.getByLabel("Confirm password").fill(password);
   await setup.getByRole("button", { name: "Save password" }).click();
@@ -307,15 +308,11 @@ test.describe("the set-password link burns after one use", () => {
 
     // The server response itself must already say the link is spent. If the
     // check only ran in the browser the form would paint first and flash.
-    const html = await (
-      await request.get(`/admin/set-password?token=${usedSetupToken}`)
-    ).text();
+    const html = await setPasswordHtml(request, usedSetupToken);
     expect(html).toMatch(/used up/i);
     expect(html).not.toMatch(/New password/i);
 
-    await page.goto(`/admin/set-password?token=${usedSetupToken}`, {
-      timeout: 60_000,
-    });
+    await openSetPassword(page, usedSetupToken, { timeout: 60_000 });
     await expect(page.getByRole("heading", { name: /used up/i })).toBeVisible();
     await expect(page.getByLabel("New password")).toHaveCount(0);
   });
@@ -355,9 +352,7 @@ test.describe("the set-password link burns after one use", () => {
     // A real, unredeemed token: the page validates server-side now, so an
     // invented one renders the spent screen instead of the form.
     const { liveSetupToken } = credentials();
-    await page.goto(`/admin/set-password?token=${liveSetupToken}`, {
-      timeout: 60_000,
-    });
+    await openSetPassword(page, liveSetupToken, { timeout: 60_000 });
     await page.getByLabel("New password").fill("a-long-enough-password");
     await page.getByLabel("Confirm password").fill("a-different-password-x");
     await page.getByRole("button", { name: "Save password" }).click();
@@ -1605,6 +1600,53 @@ test.describe("jobs", () => {
     await expect(due).toHaveAttribute("aria-invalid", "true");
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+
+  test("a required task opens from the list, and Back returns to it", async ({
+    page,
+  }) => {
+    // Nobody here has a task, so one is put in the server's answer.
+    const task = {
+      assignmentId: "made-up",
+      kind: "video",
+      title: "How do I clock in and out?",
+      state: "open",
+      givenAt: Date.UTC(2026, 11, 1),
+      closedAt: null,
+      closedBy: null,
+      misfit: null,
+      seconds: 97,
+      secondsLeft: null,
+      askedAgain: null,
+      sent: [],
+    };
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
+        const tasks = `$1[${JSON.stringify(task)}]`;
+        socket.send(String(message).replace(mine, tasks));
+      });
+    });
+    await signIn(page);
+    await page.goto(`${ADMIN_URL}?screen=tasks`);
+    const heading = page.locator("h1.admin-title");
+    const start = page.getByRole("link", {
+      name: `Start video: ${task.title}`,
+    });
+
+    // Anywhere on the card, not only on the button.
+    await page.getByText("Video, 2 minutes").click({ force: true });
+    await expect(heading).toHaveText(task.title);
+    await expect(page).toHaveURL(/\?screen=task&id=made-up$/);
+    await page.goBack();
+    await expect(heading).toHaveText("Your required tasks");
+
+    await start.press("Enter");
+    await expect(heading).toHaveText(task.title);
+    await expect(heading).toBeFocused();
+    await page.getByRole("link", { name: "Your required tasks" }).click();
+    await expect(heading).toHaveText("Your required tasks");
+    await expect(start).toBeVisible();
   });
 
   test("a new proposal starts with the shop's terms, and prints its own copy", async ({

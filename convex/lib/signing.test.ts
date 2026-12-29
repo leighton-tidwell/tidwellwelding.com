@@ -194,6 +194,8 @@ describe("nothing can turn signing on", () => {
     expect(Object.keys(signing).sort()).toEqual([
       "FILE_CHANGED",
       "passwordCheckedAt",
+      "prepareSignature",
+      "requireOnPages",
       "requireOpened",
       "requirePaper",
       "requireReadyToSign",
@@ -477,16 +479,32 @@ describe("signRecords and signCorrections", () => {
     ]);
   });
 
-  test("only one internal function can sign, and nothing calls it", () => {
+  test("only one internal function can sign, and only papers.ts calls it", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
     const saving = ["../signing.ts", "./signing.ts"];
     expect(filesNaming("saveSignature(")).toEqual(saving);
     expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
-    // The first caller changes this test. ./signing.ts only says so in a comment.
-    expect(filesNaming("recordSignature")).toEqual(saving);
-    expect(sources["./signing.ts"]?.match(/\brecordSignature\b/g)).toHaveLength(
-      1,
+    const papers = sources["../papers.ts"];
+    expect(filesNaming("recordSignature")).toEqual([
+      "../papers.ts",
+      "../signing.ts",
+    ]);
+    expect(papers).toContain("internal.signing.recordSignature,");
+    const calls = backend["../papers.ts"]?.match(/recordSignature/g);
+    expect(calls).toHaveLength(1);
+    // The checks before it, and the texts, are the ones it uses itself.
+    for (const name of ["prepareSignature", "requireOnPages"]) {
+      expect(filesNaming(name), name).toEqual(["../papers.ts", "./signing.ts"]);
+    }
+    for (const name of ["requireAll", "forRecord", "ownRecord"]) {
+      const calls = new RegExp(`await ${name}\\(`, "g");
+      expect(sources["./signing.ts"]?.match(calls), name).toHaveLength(2);
+    }
+    // The test backend knows no second spelling of an ID, so only this holds
+    // that another one is refused.
+    expect(sources["./signing.ts"]).toContain(
+      "if (!assignmentId || assignmentId !== asked.assignmentId) {",
     );
     expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
     // Only the ID in its answer.
@@ -672,7 +690,7 @@ describe("saveConsent", () => {
     // Caught inside, so that anything it wrote before would be kept.
     await t.run(async (ctx) => {
       await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
-        "Consent version test-1 already has other wording",
+        "the consent wording isn't the one saved for its version",
       );
     });
     expect(await rows(t)).toEqual([first]);

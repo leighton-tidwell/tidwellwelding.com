@@ -165,11 +165,11 @@ export default defineSchema({
     refreshRequestedAt: v.optional(v.number()),
   }).index("by_createdAt", ["createdAt"]),
 
-  // Operator-editable shop settings, one row for each key. Lives in the
-  // database, never in code, so the admin console can edit it without a
-  // deploy. The labor rate is confidential: only settings.shop or
-  // financials.write can query it. The server also reads it to price a quote
-  // made from a request, and for the AI estimate.
+  // Shop settings, one row for each key. They live in the database, never in
+  // code, so the admin console can edit them without a deploy. `onboardingDay`
+  // is the exception: a job writes it. The labor rate is confidential: only
+  // settings.shop or financials.write can query it. The server also reads it to
+  // price a quote made from a request, and for the AI estimate.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),
@@ -180,6 +180,9 @@ export default defineSchema({
     /** Whether open onboarding tasks will lock the console. No row, or anything
      * but true, means off. Nothing reads or sets it yet. */
     onboardingLock: v.optional(v.boolean()),
+    /** Which day it is in Texas, as "YYYY-MM-DD" (convex/onboardingDay.ts).
+     * Nothing reads it yet. */
+    onboardingDay: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
