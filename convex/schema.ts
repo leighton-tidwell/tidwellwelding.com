@@ -347,7 +347,8 @@ export default defineSchema({
   // --- Required onboarding -------------------------------------------------
   // Two screens use these: a person's own list, and Tasks and documents. Tasks
   // and versions are made in lib/onboardingCatalog.ts: saving a video in
-  // Resources makes them, and no public function makes one for a document yet.
+  // Resources makes them, `resourceTasks.makeMissing` does for videos from before
+  // that, and no public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted, except in `fileReadTickets`. A database can still hold rows of
