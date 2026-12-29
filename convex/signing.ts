@@ -71,8 +71,8 @@ export const currentConsent = query({
 /**
  * Saves one signature and finishes its task, or gives back the caller's own
  * earlier record of it. `saveSignature` checks everything again here, whatever was
- * checked before the call, and works out the consent wording and the page's texts
- * from our own rows.
+ * checked before the call, takes the consent wording from lib/consent.ts, and works
+ * out the page's texts from our own rows and the typed name.
  *
  * Nothing calls it yet. The action that will has to keep the count of tries, read
  * the stored file and check the page's texts first. The job that makes the lasting

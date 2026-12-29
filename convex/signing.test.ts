@@ -771,11 +771,19 @@ test("saving a signature isn't public, takes no consent ID, mark, time or older 
 
 test("no code changes or removes a check", () => {
   const sources = import.meta.glob<string>(
-    ["./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!./**/*.test.{ts,tsx}"],
-    { query: "?raw", import: "default", eager: true },
+    "./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    {
+      query: "?raw",
+      import: "default",
+      eager: true,
+      exhaustive: true,
+    } as { query: "?raw"; import: "default"; eager: true },
   );
-  const naming = Object.keys(sources).filter((file) =>
-    sources[file]?.includes("signChecks"),
+  // The file's own name says whether it is a test, not its folder's.
+  const naming = Object.keys(sources).filter(
+    (file) =>
+      !/\.test\.tsx?$/.test(file) && sources[file]?.includes("signChecks"),
   );
   // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
   // signatures.

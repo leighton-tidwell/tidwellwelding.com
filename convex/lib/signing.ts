@@ -472,13 +472,13 @@ async function requireOnPages(texts: PageTexts): Promise<void> {
   if (problem.field === "typedName") {
     throw new ConvexError(
       problem.why === "not one line"
-        ? "Type your name with only one space between its parts."
+        ? "Type your name instead of pasting it, with one ordinary space between its parts and none before or after."
         : "The name has a character that can't be printed. Type it without that, or ask the office for paper.",
     );
   }
   const { label } = FIELDS[problem.field];
   throw new ConvexError(
-    `This can't be signed here, because a text can't be printed: "${label}". Nothing was signed. Tell the office.`,
+    `This can't be signed here, because a text doesn't fit the signature page: "${label}". Nothing was signed. Tell the office.`,
   );
 }
 

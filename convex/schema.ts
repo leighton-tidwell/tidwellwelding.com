@@ -580,7 +580,7 @@ export default defineSchema({
     versionId: v.id("onboardingVersions"),
     /** When they signed, server time. */
     signedAt: v.number(),
-    /** Which fields a row has. Goes up when they change. */
+    /** Which fields a row has. Goes up when they change, once there are rows. */
     schemaVersion: v.literal(1),
     /** Of the signature page these texts were checked for
      * (src/lib/signed-pdf/page-texts.ts). Always there on a new row. */
