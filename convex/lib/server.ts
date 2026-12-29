@@ -8,6 +8,7 @@ import {
 import { validate } from "convex-helpers/validators";
 import type { DataModel } from "../_generated/dataModel";
 import * as server from "../_generated/server";
+import { GROW_ONLY } from "./growOnly";
 
 export type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 
@@ -15,11 +16,20 @@ export type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 export const ARGS_REFUSED =
   "That request isn't one we understand. Reload the page and try again.";
 
+/** What code gets that tries to change or remove a row that has to stay. */
+export const GROWS_ONLY = "Rows in this table are only ever added";
+
 /** Where a function made here keeps the arguments it declares. Convex itself
  * is told of none, so `exportArgs()` only says "any". */
 export const declaredArgs = Symbol.for("declaredArgs");
 
-type Ctx = { db?: GenericDatabaseReader<DataModel> };
+type Write = (...given: unknown[]) => Promise<unknown>;
+type Writer = { [name in "patch" | "replace" | "delete"]?: Write } & {
+  table?: (name: string) => Writer;
+};
+type Reader = GenericDatabaseReader<DataModel>;
+/** A query's database has none of the writer's. */
+type Ctx = { db?: Reader & Writer };
 type Definition = {
   args?: PropertyValidators | GenericValidator;
   handler: (ctx: Ctx, args: unknown) => unknown;
@@ -69,6 +79,35 @@ function fits(args: GenericValidator, given: unknown[], { db }: Ctx): boolean {
   }
 }
 
+/** Makes the writer refuse to change or remove a row of a table that only
+ * grows. Every text it is given counts, a table's name and an ID alike, so it
+ * doesn't matter in which of Convex's forms it is called. */
+function onlyAdds<W extends Writer>(writer: W, db: Reader): W {
+  const refused = (given: unknown) =>
+    typeof given === "string" &&
+    GROW_ONLY.some((table) => given === table || db.normalizeId(table, given));
+  for (const name of ["patch", "replace", "delete"] as const) {
+    const write = writer[name]?.bind(writer);
+    if (!write) continue;
+    writer[name] = async (...given) => {
+      if (given.some(refused)) throw new Error(GROWS_ONLY);
+      return await write(...given);
+    };
+  }
+  return writer;
+}
+
+/** What the handler gets: the same, but its database only adds to the tables
+ * in ./growOnly.ts. */
+function guarded({ db, ...ctx }: Ctx): Ctx {
+  if (!db) return ctx;
+  const writer = onlyAdds({ ...db }, db);
+  // Convex's types don't have `db.table(name)` yet, but it is there.
+  const { table } = db;
+  if (table) writer.table = (name) => onlyAdds(table(name), db);
+  return { ...ctx, db: writer };
+}
+
 /** The same builder, with one strict check of the arguments in front. */
 function checked<Builder>(build: Builder): Builder {
   const register = build as (definition: Definition) => object;
@@ -78,7 +117,7 @@ function checked<Builder>(build: Builder): Builder {
     // It takes all that was sent: a request can hold more than one argument.
     const check = (ctx: Ctx, ...given: unknown[]) => {
       if (!fits(args, given, ctx)) throw new ConvexError(ARGS_REFUSED);
-      return handler(ctx, given[0]);
+      return handler(guarded(ctx), given[0]);
     };
     return Object.assign(register({ ...rest, handler: check }), {
       [declaredArgs]: args,

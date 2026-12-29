@@ -19,6 +19,27 @@ The Next app only needs `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_TURNSTILE_SITE
 A production export holds customer details and password hashes. Keep it out of
 GitHub, PR evidence and chat.
 
+## Tables that only grow
+
+Rows in the tables that `convex/lib/growOnly.ts` names are added and read, never
+changed or removed. A function made with `convex/lib/server.ts` gets a `ctx.db`
+that throws on `patch`, `replace` or `delete` of such a row, and so does every
+helper it hands its `ctx` to.
+
+To add a table, put its name in `growOnly.ts` and in the list written out in
+`growOnly.test.ts`. A table with a field that is filled in later, or whose old
+rows are cleaned up, doesn't belong there.
+
+The rule doesn't cover:
+
+- The files on the list in `convex/functions.test.ts`, which still make their
+  functions with Convex's own builders. `convex/timeClock.ts` is one, and it
+  writes `timeEdits`, `timesheetApprovals` and `payRates`. A test counts every
+  place in those files, and in the code they call, that changes or removes a
+  row, and names its table.
+- The Convex dashboard, and imports or commands run with a deploy key.
+- A stored file that a row points to. Only the row stays.
+
 ## Failed quote attempts
 
 A submission that `quotes.submitQuote` rejects (verification, a cap, the rate

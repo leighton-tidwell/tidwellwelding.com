@@ -787,7 +787,12 @@ test("no code changes or removes a check", () => {
   );
   // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
   // signatures.
-  const allowed = ["./lib/signing.ts", "./schema.ts", "./signing.ts"];
-  expect(naming.sort()).toEqual(allowed);
+  expect(naming.sort()).toEqual([
+    // Only a list of names, which lib/signing.test.ts holds too.
+    "./lib/growOnly.ts",
+    "./lib/signing.ts",
+    "./schema.ts",
+    "./signing.ts",
+  ]);
   expect(sources["./signing.ts"]).not.toMatch(/\b(patch|replace|delete)\b/);
 });

@@ -165,6 +165,11 @@ const filesNaming = (word: string) =>
     .filter((file) => sources[file]?.includes(word))
     .sort();
 
+test("growOnly.ts names tables, and does nothing with them", () => {
+  const list = /^export const GROW_ONLY = \[(\s*"\w+",)+\s*\] as const;$/;
+  expect(backend["./growOnly.ts"]?.trim()).toMatch(list);
+});
+
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
@@ -218,11 +223,12 @@ describe("signVersions and signOpens", () => {
   test("only `open` in papers.ts adds an opening, and nothing else writes them", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
-    const allowed = ["../schema.ts", "./signing.ts"];
+    const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
     // signedCopies.ts reads one. What it writes is held below.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "./growOnly.ts",
       "./signing.ts",
     ]);
     const opening = ["../papers.ts", ...allowed];
@@ -239,6 +245,7 @@ describe("signVersions and signOpens", () => {
       "../schema.ts",
       "../signedCopies.ts",
       "../uploads.ts",
+      "./growOnly.ts",
     ]);
     const [, keep] =
       sources["../signedCopies.ts"]?.split("const keep = ") ?? [];
@@ -423,9 +430,9 @@ describe("signRecords and signCorrections", () => {
   // its own test.
   test("no code can get a row's ID to change or remove it", () => {
     const allowed = ["../schema.ts", "./signing.ts"];
-    for (const name of ["signCorrections", "oldRecordId"]) {
-      expect(filesNaming(name), name).toEqual(allowed);
-    }
+    expect(filesNaming("oldRecordId")).toEqual(allowed);
+    const withList = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
+    expect(filesNaming("signCorrections")).toEqual(withList);
     // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
     const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
     for (const name of ["saveSignature", "releaseId"]) {
@@ -435,6 +442,7 @@ describe("signRecords and signCorrections", () => {
       "../schema.ts",
       "../signedCopies.ts",
       "../signing.ts",
+      "./growOnly.ts",
       "./signing.ts",
     ]);
     expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
@@ -688,7 +696,7 @@ describe("saveConsent", () => {
 
   test("no code changes or removes a saved wording, and only a signature saves one", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
-    const allowed = ["../schema.ts", "./signing.ts"];
+    const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
     expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
     expect(sources["./signing.ts"]?.match(/saveConsent\(/g)).toHaveLength(2);
