@@ -6,7 +6,9 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -143,6 +145,16 @@ describe("the test wording", () => {
     expect(committed).not.toMatch(/TEST WORDING|_SET_ASIDE/);
   });
 
+  test("the file isn't written again when nothing changes", () => {
+    // `convex dev` would push again on every write.
+    expect(put("--keep").status).toBe(0);
+    // The time too: Linux can give a rewritten file the same inode again.
+    utimesSync(file, 0, 0);
+    const { ino } = statSync(file);
+    expect(put("--keep").status).toBe(0);
+    expect(statSync(file)).toMatchObject({ ino, mtimeMs: 0 });
+  });
+
   test.each([
     ["no wording where it should be", "const CURRENT: Text", "const NOW: Text"],
     ["no mark where it should be", "const CHECKED: Mark", "const DONE: Mark"],
@@ -269,7 +281,9 @@ describe("where the scripts run", () => {
       .filter((line) => /convex (deploy|dev)\b/.test(line));
     expect(pushes).toHaveLength(2);
     for (const line of pushes) {
-      expect(line).toContain("exec node scripts/test-wording.mjs ");
+      expect(line).toContain(
+        "exec env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= node scripts/test-wording.mjs ",
+      );
     }
   });
 });

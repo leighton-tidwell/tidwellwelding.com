@@ -367,21 +367,43 @@ describe("this folder's own local setup", () => {
   });
 
   // `set -m` gives `dev` a process group of its own for its `kill 0`.
-  test.each([
-    ["up", "convex env"],
-    ["dev", "next dev"],
-  ])("make %s runs everything without a deploy key", (target, last) => {
-    const pnpm =
-      '#!/bin/sh\necho "$2 $3 [$CONVEX_DEPLOY_KEY$CONVEX_DEPLOYMENT_TOKEN]" >> "$FAKE/calls"\n';
-    writeFileSync(path.join(tmp, "bin/pnpm"), pnpm);
-    const { calls } = shell(
-      {},
-      `set -m; export CONVEX_DEPLOY_KEY=made-up CONVEX_DEPLOYMENT_TOKEN=made-up
-       make ${target} SLOT=95 & wait`,
-    );
-    expect(calls).toContain("convex deploy []");
-    expect(calls).toContain(`${last} []`);
-    expect(calls.join()).not.toContain("made-up");
+  const DEPLOY = "convex deploy";
+  const ENV = "convex env";
+  describe.each([
+    ["up", [DEPLOY, ENV, ENV]],
+    ["dev", [DEPLOY, ENV, ENV, "convex dev", "next dev"]],
+    ["seed", ["seed"]],
+    ["e2e", [DEPLOY, ENV, ENV, "playwright test"]],
+  ])("make %s runs every command without a deploy key", (target, commands) => {
+    const KEYS = "CONVEX_DEPLOY_KEY=made-up CONVEX_DEPLOYMENT_TOKEN=made-up";
+    test.each([
+      ["from the shell", `export ${KEYS}; make ${target}`],
+      ["typed after make", `make ${target} ${KEYS}`],
+    ])("%s", (_, line) => {
+      const key = "[$CONVEX_DEPLOY_KEY$CONVEX_DEPLOYMENT_TOKEN]";
+      writeFileSync(
+        path.join(tmp, "bin/pnpm"),
+        // Once `next dev` ends, `dev` stops `convex dev`: let that write first.
+        `#!/bin/bash
+         for ((i = 0; i < 200; i++)); do
+           [ "$2" != next ] || grep -q "convex dev" "$FAKE/calls" && break
+           sleep 0.1
+         done
+         echo "$2 $3 ${key}" >> "$FAKE/calls"`,
+      );
+      writeFileSync(
+        path.join(repo, "local/seed.mjs"),
+        `import { execSync } from "node:child_process";
+         execSync('echo "seed ${key}" >> "$FAKE/calls"');`,
+      );
+      const { calls } = shell(
+        { containers: [mine()] },
+        `set -m; ${line} SLOT=95 & wait`,
+      );
+      const ran = calls.filter((call) => !call.startsWith("compose "));
+      // `dev` starts its last two side by side.
+      expect(ran.sort()).toEqual(commands.map((c) => `${c} []`).sort());
+    });
   });
 
   test("nothing is pushed when another setup holds the port", () => {
