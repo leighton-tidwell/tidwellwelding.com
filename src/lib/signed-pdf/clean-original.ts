@@ -350,7 +350,7 @@ class Copy {
       this.pdf.unpack(value);
     }
     const kept = new Map(dict).set("/Length", String(data.length));
-    return `${this.text(kept)}\nstream\n${data}\nendstream`;
+    return `${this.text(kept, "", true)}\nstream\n${data}\nendstream`;
   }
 
   /** A value in the way that the list of kinds spells it. */
@@ -447,7 +447,7 @@ class Copy {
     }
   }
 
-  private text(value: Value, role: Role = ""): string {
+  private text(value: Value, role: Role = "", isStream = false): string {
     this.size += typeof value === "string" ? value.length : 1;
     must(this.size <= MAX_BYTES); // One value can stand in many places.
     if (role) must(value instanceof Map || value instanceof Ref);
@@ -463,6 +463,7 @@ class Copy {
       spelled(predictor, /^([12]|1[0-5])$/);
       if (!role) {
         const describe = (key: string) => this.described(value.get(key));
+        must(isStream || value.get("/Subtype") !== "/Image");
         must(isDrawnOneWay([...value.keys()], describe));
         this.together(value);
       }

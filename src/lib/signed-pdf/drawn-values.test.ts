@@ -40,7 +40,7 @@ const KINDS: [string, string, string][] = [
     "() | 1 | [ ] | [ () ] | dict",
   ],
   [
-    "Decode Domain Encode Bounds Range C0 C1 BC Background Widths",
+    "Decode Domain Encode Bounds Range C0 C1 BC Background Widths Matte",
     "[ 0 1.5 ] | [ ]",
     "0 | [ () ] | [ 0 /X ] | [ [ 0 ] ]",
   ],
@@ -112,6 +112,7 @@ const KINDS: [string, string, string][] = [
 // What says the kind, then everything that has to be there with it.
 const NEEDED: [string, string, string][] = [
   ["/Subtype", "/Image", "/Width 1 | /Height 1"],
+  ["/Subtype", "/Type0", "/Encoding /Sample | /DescendantFonts [ dict ]"],
   [
     "/Subtype",
     "/Type3",
@@ -120,7 +121,7 @@ const NEEDED: [string, string, string][] = [
   [
     "/PatternType",
     "1",
-    "/PaintType 1 | /TilingType 1 | /BBox [ 0 0 1 1 ] | /XStep 1 | /YStep 1",
+    "/PaintType 1 | /TilingType 1 | /BBox [ 0 0 1 1 ] | /XStep 1 | /YStep 1 | /Resources dict",
   ],
   ["/PatternType", "2", `/Shading ${SHADE}`],
   ["/ShadingType", "1", `/ColorSpace /DeviceRGB | /Function ${TINT}`],
