@@ -120,30 +120,58 @@ jobs:
             exit 1
           fi
 
-      # Pushes backend functions to the production Convex deployment (chosen by
-      # CONVEX_DEPLOY_KEY — note there is no --preview-name here), then runs the
-      # Worker build with that deployment's URL exported as
-      # NEXT_PUBLIC_CONVEX_URL. The guard runs first, inside the same --cmd, so
-      # it sees exactly the env the build will inline.
+      # Runs the Worker build with the production Convex deployment's URL
+      # exported as NEXT_PUBLIC_CONVEX_URL, then pushes the backend functions to
+      # that deployment (chosen by CONVEX_DEPLOY_KEY — note there is no
+      # --preview-name here). The guard runs first, inside the same --cmd, so
+      # it sees exactly the env the build will inline. The guard and the build
+      # write to a file of their own, which is printed afterwards. For Convex
+      # itself this step prints fixed text only.
       - name: Convex production deploy + build
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: |
+          build_log="$RUNNER_TEMP/site-build.log"
+          build_done="$RUNNER_TEMP/site-build.done"
+          code=0
           npx convex deploy \
-            --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' \
-            --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL
+            --cmd "{ node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build; } >'$build_log' 2>&1 && touch '$build_done'" \
+            --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL >/dev/null 2>&1 || code=$?
+          if [ -f "$build_log" ]; then
+            cat "$build_log"
+            echo # so that the line below starts on a line of its own
+          fi
+          if [ "$code" -eq 0 ]; then
+            echo "The site is built and Convex has the new functions."
+          elif [ -f "$build_log" ] && [ ! -f "$build_done" ]; then
+            echo "::error::The site build did not finish, so nothing was pushed to Convex. See 'When a deploy stops' in docs/admin-rbac-jobs.md."
+            exit 1
+          else
+            echo "::error::The Convex deploy failed. See 'When a deploy stops' in docs/admin-rbac-jobs.md."
+            exit 1
+          fi
 
       # Access is deny by default, so an admin account with no role is locked out.
       # The accounts that predate roles carry none; this gives the business's own
       # address owner and ADMIN_DEVELOPER_EMAIL (a Convex env var) developer. It
       # runs straight after the push above and before the new Worker goes live,
       # so the new console never sees a role-less owner. It never changes a role
-      # that is set, so it is a no-op on every later deploy, and it prints counts
-      # only, never addresses.
+      # that is set, so it is a no-op on every later deploy. This step prints its
+      # four counts, or fixed text.
       - name: Assign roles to accounts that have none
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
-        run: npx convex run people:assignMissingRoles
+        run: |
+          if ! counts=$(npx convex run people:assignMissingRoles 2>/dev/null); then
+            echo "::error::The roles step failed. See 'When a deploy stops' in docs/admin-rbac-jobs.md."
+            exit 1
+          fi
+          counts=${counts//[[:space:]]/}
+          if [[ "$counts" =~ ^\{\"developer\":[0-9]+,\"leftWithoutRole\":[0-9]+,\"owner\":[0-9]+,\"statusFilled\":[0-9]+\}$ ]]; then
+            echo "$counts"
+          else
+            echo "The roles step is done. Its answer was not the four counts, so it is not shown."
+          fi
 
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.
