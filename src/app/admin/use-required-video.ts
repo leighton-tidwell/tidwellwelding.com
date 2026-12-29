@@ -32,6 +32,8 @@ const CHECKING_MS = 2_000;
 const NOT_OPEN = "That task is not open for you.";
 /** The rules go on this far before the furthest point too. */
 export const LEAD_MS = 250;
+/** A move of the page lands no further off than this. */
+const LANDS_OFF_MS = 250;
 
 const MEDIA_EVENTS =
   "abort canplay canplaythrough durationchange emptied ended error loadeddata loadedmetadata loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate volumechange waiting".split(
@@ -81,6 +83,9 @@ type Shown = typeof NOTHING;
 const isFree = (phase: Shown["phase"]) =>
   phase === "finished" || phase === "closed";
 
+const lengthOf = (played: (readonly [number, number])[]) =>
+  played.reduce((sum, [from, to]) => sum + to - from, 0);
+
 /** The page is going, and its open connection goes with it, together with what
  * is on the way. The browser still finishes this request after the page. */
 const sendWhileLeaving = ({ url }: ConvexReactClient, report: Report) =>
@@ -128,6 +133,10 @@ function drive(
   let nextMs: number | null = null;
   /** Runs from when the last move ended. */
   let resting: ReturnType<typeof setTimeout> | undefined;
+  /** The last place the page itself moved it to, in the file it has now. */
+  let ownMs: number | null = null;
+  /** A look that isn't given to the rules yet. */
+  let reading: ReturnType<typeof setTimeout> | undefined;
   let soon: ReturnType<typeof setTimeout> | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
@@ -152,18 +161,29 @@ function drive(
     if (!video.paused && nextMs === null && atEnd()) video.pause();
   }
 
+  /** Nothing while no file is loaded. */
+  const played = () =>
+    Array.from(
+      { length: video.readyState ? video.played.length : 0 },
+      (_, i) =>
+        [video.played.start(i) * 1000, video.played.end(i) * 1000] as const,
+    );
+
+  /** Whether it is where the page last moved it to. */
+  const isOwnPlace = () =>
+    ownMs !== null &&
+    Math.abs(video.currentTime * 1000 - ownMs) <= LANDS_OFF_MS;
+
   /** The place first: what is played can only be ahead of it then. */
   function look() {
     const atMs = video.currentTime * 1000;
     return {
       atMs,
-      played: Array.from(
-        { length: video.played.length },
-        (_, i) =>
-          [video.played.start(i) * 1000, video.played.end(i) * 1000] as const,
-      ),
+      played: played(),
       paused: video.paused,
       seeking: video.seeking,
+      strayed: video.seeking && !isOwnPlace(),
+      pending: nextMs !== null || !video.readyState,
       ended: video.ended || isEnd(atMs),
       rate: video.playbackRate,
     };
@@ -205,17 +225,38 @@ function drive(
   }
   const show = () => tell(current());
 
-  function send(event: Event) {
+  function send(event: Event, now = performance.now()) {
     if (signal.aborted) return;
     if (state) {
-      const next = step(state, event, performance.now());
+      const next = step(state, event, now);
       state = next.state;
       for (const command of next.commands) carryOut(command);
       const { phase, play } = state;
       if (phase === "elsewhere" || phase === "lost") stopped = phase;
       else if (play !== null) stopped = null;
+      if (state.playOn) video.play().catch(() => {});
     }
     show();
+  }
+
+  /** Looks now, and gives it to the rules after the events that already wait.
+   * Something newer takes its place. */
+  function count(type: "video" | "tick") {
+    drop();
+    const now = performance.now();
+    const seen = look();
+    const loaded = video.readyState > 0;
+    reading = setTimeout(() => {
+      reading = undefined;
+      if (loaded && !video.readyState) return;
+      if (lengthOf(played()) < lengthOf(seen.played) - 1) return;
+      send({ type, ...seen }, now);
+      stopAtEnd();
+    });
+  }
+  function drop() {
+    clearTimeout(reading);
+    reading = undefined;
   }
 
   /** The video moves once per step. A move that comes before the last one ended,
@@ -232,6 +273,11 @@ function drive(
     }
     // Without a file it only remembers the place.
     if (video.readyState > 0) movedAt = performance.now();
+    place(toMs);
+  }
+  function place(toMs: number) {
+    drop();
+    ownMs = toMs;
     video.currentTime = toMs / 1000;
   }
   /** Before the look of a tick or after an event, and not on "seeked": that one
@@ -292,12 +338,11 @@ function drive(
 
   const tick = () => {
     goOn();
-    send({ type: "tick", ...look() });
-    stopAtEnd();
+    count("tick");
   };
 
   function hide() {
-    send({ type: "video", ...look() });
+    drop();
     send({ type: "hidden" });
     // The rules leave a finished one alone.
     video.pause();
@@ -309,9 +354,8 @@ function drive(
     // Before the rules look.
     if (tooEarly()) video.pause();
     if (unseen) hide();
-    else send({ type: "video", ...look() });
+    else count("video");
     unseen = false;
-    stopAtEnd();
   }
 
   const watch = convex.watchQuery(api.onboardingVideos.get, task);
@@ -331,6 +375,18 @@ function drive(
     else show();
   }
 
+  /** Other controls than the page's were used, such as the phone's own. */
+  function outside(moved: boolean) {
+    drop();
+    // The page's next move waits for this one too.
+    if (moved) {
+      clearTimeout(resting);
+      resting = undefined;
+      movedAt = performance.now();
+    }
+    send({ type: "outside" });
+  }
+
   function onMedia({ type }: { type: string }) {
     if (type === "loadedmetadata") {
       broken = false;
@@ -343,7 +399,12 @@ function drive(
       video.pause();
     }
     // A file that loads again begins at its own place.
-    if (type === "emptied") forgetMoves();
+    if (type === "emptied") {
+      forgetMoves();
+      ownMs = null;
+    }
+    if (type === "ratechange") outside(false);
+    if (type === "seeking" && !isOwnPlace()) outside(true);
     // Nobody sees it, so it must not start here and end what plays in another
     // tab. At once: a hidden page can wait long for its timers.
     if (away && !video.paused) {
@@ -424,7 +485,7 @@ function drive(
         // of a file that is too short says nothing.
         if (measured && !isFree(phase) && !short) return;
         forgetMoves();
-        video.currentTime = 0;
+        place(0);
       }
       video.play().catch(() => {});
     },
