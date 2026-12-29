@@ -1561,6 +1561,88 @@ describe("the watched line and going back", () => {
     expect(points()).toEqual([]);
   });
 
+  describe("the points before Start", () => {
+    const POINTS = [
+      "Pause or go back any time.",
+      "You can't jump ahead the first time.",
+      "If you leave, your place is kept.",
+    ];
+    /** The ones that can be seen. */
+    const points = () =>
+      screen.queryAllByRole("listitem").map((point) => point.textContent);
+    /** They still take their room, so nothing moves. */
+    const expectRoom = () =>
+      expect(document.querySelectorAll(".ob-player__points li")).toHaveLength(
+        POINTS.length,
+      );
+
+    test("stay without a message", async () => {
+      await openPage();
+      expect(note()).toBeEmptyDOMElement();
+      expect(points()).toEqual(POINTS);
+    });
+
+    test('make room for "Trying again…" until the file has come', async () => {
+      player.reachable = false;
+      await openPage();
+      expect(points()).toEqual(POINTS);
+      let answered = () => {};
+      renew.mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            answered = () => done(true);
+          }),
+      );
+      player.reachable = true;
+      press("Try again");
+      // At first for the press, and then for as long as it loads.
+      for (const ms of [100, 2000]) {
+        await wait(ms);
+        expect(note()).toHaveTextContent("Trying again…");
+        expect(points()).toEqual([]);
+        expectRoom();
+      }
+      answered();
+      await wait(300);
+      expect(note()).toBeEmptyDOMElement();
+      expect(points()).toEqual(POINTS);
+    });
+
+    test('make room for "This video ends too early."', async () => {
+      server.taskOf(FIRST).furthestMs = LENGTH_MS - 1100;
+      player.endMs = LENGTH_MS - 1500;
+      await openPage();
+      expect(note()).toHaveTextContent("This video ends too early.");
+      expect(points()).toEqual([]);
+      expectRoom();
+    });
+
+    test("make room for the message about jumping ahead, until it goes", async () => {
+      await openPage();
+      fireEvent.click(line());
+      expect(note()).toHaveTextContent(YET);
+      expect(points()).toEqual([]);
+      expectRoom();
+      await wait(10_000);
+      expect(note()).toBeEmptyDOMElement();
+      expect(points()).toEqual(POINTS);
+    });
+
+    test("stay when the file fails just after a jump ahead", async () => {
+      await openPage();
+      fireEvent.click(line());
+      expect(points()).toEqual([]);
+      player.reachable = false;
+      act(() => loadFile(theVideo()));
+      await wait(200);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This video didn't load.",
+      );
+      expect(note()).toBeEmptyDOMElement();
+      expect(points()).toEqual(POINTS);
+    });
+  });
+
   test("a press ahead on the line says why not, and the video plays on where it was", async () => {
     await playAndLook(6000);
     expect(note()).toBeEmptyDOMElement();

@@ -105,6 +105,12 @@ function Player(props: Props) {
     canWatch && (shown.renewing || (shown.renewed && !settled));
   /** Nobody can press Play then: the server still has to answer. */
   const ending = phase === "ending" && !shown.short;
+  /** A message shows under the video. Before Start, it takes the points' place. */
+  const says =
+    trying ||
+    loadsAgain ||
+    over ||
+    (!broken && (ending || shown.stopped || shown.short || blocked));
   const showsLeft =
     shown.measured &&
     !toStart &&
@@ -354,11 +360,11 @@ function Player(props: Props) {
               <Blocked />
             </div>
             <div role="status">
-              {trying || loadsAgain ? (
+              {!says ? null : trying || loadsAgain ? (
                 <Note icon="clock" title="Trying again…" />
               ) : over ? (
                 <Over done={done} refusal={shown.refusal} />
-              ) : broken ? null : ending ? (
+              ) : ending ? (
                 <Ending {...shown} />
               ) : shown.stopped ? (
                 <div ref={keepFocus}>
@@ -369,13 +375,13 @@ function Player(props: Props) {
                   <p>It can't be marked done yet. Need help? Ask the office.</p>
                 </Note>
               ) : (
-                blocked && <Blocked />
+                <Blocked />
               )}
             </div>
           </div>
           {toStart && (
             <>
-              <Points hidden={blocked} />
+              <Points hidden={!!says} />
               <Button
                 block
                 harmless
