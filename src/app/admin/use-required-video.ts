@@ -205,9 +205,8 @@ function drive(
       short:
         measured &&
         fileMs() > 0 &&
-        // "ending" is the last second. The server still finishes one that is no
-        // more than a tenth too short.
-        lengthMs - fileMs() > (phase === "ending" ? lengthMs / 10 : 1) &&
+        // The server still finishes one that is no shorter than this.
+        lengthMs - fileMs() > Math.min(1000, lengthMs / 10) &&
         isEnd(state?.atMs ?? 0),
       atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
@@ -364,7 +363,7 @@ function drive(
   /** The connection or the server may only have failed for a moment, and the
    * access can have run out. "Try again" settles both. After that, the error
    * still doesn't tell a lost connection from a file that is wrong, so this
-   * asks for one byte of it. */
+   * asks for one byte of it. A fault of the server can be over in a moment. */
   async function findWhy() {
     const { error, src } = video;
     broken = retried ? "unsure" : "load";
@@ -377,7 +376,7 @@ function drive(
     answer?.body?.cancel().catch(() => {});
     // It has loaded by now, or failed again.
     if (signal.aborted || video.error !== error) return;
-    broken = answer ? "file" : "load";
+    broken = answer && answer.status < 500 ? "file" : "load";
     show();
   }
 

@@ -809,11 +809,28 @@ describe("at the end", () => {
     player.endMs = LENGTH_MS - 500;
     await openPage();
     expect(atMs()).toBe(player.endMs);
+    // The server still finishes it.
+    expect(said()).toBeEmptyDOMElement();
     press("Start video");
     await wait(1000);
     expect(theVideo().paused).toBe(false);
     await wait(LENGTH_MS);
     expect(said()).toHaveTextContent("Done.");
+  });
+
+  test("a file that is too short to finish says so before Start and at its end", async () => {
+    server.taskOf(FIRST).furthestMs = LENGTH_MS - 1100;
+    player.endMs = LENGTH_MS - 1500;
+    await openPage();
+    expect(said()).toHaveTextContent("This video ends too early.");
+    press("Start video");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(said()).toBeEmptyDOMElement();
+    await wait(LENGTH_MS);
+    expect(atMs()).toBe(player.endMs);
+    expect(said()).toHaveTextContent("This video ends too early.");
+    expect(server.taskOf(FIRST).open).toBe(true);
   });
 
   test("Start plays when the length comes later and is before the kept place", async () => {
@@ -3249,8 +3266,10 @@ describe("why a file didn't load", () => {
 
   test.each([
     ["not found", 404, FILE],
+    ["the whole file", 200, FILE],
     ["a good answer", 206, FILE],
-    ["a fault of the server", 500, FILE],
+    ["a fault of the server", 500, LOAD],
+    ["a server that is too busy", 503, LOAD],
     ["no answer", null, LOAD],
   ])(
     "%s: looks why only after Try again got new access",
@@ -3292,7 +3311,7 @@ describe("why a file didn't load", () => {
       // Only what failed is loaded again.
       expect(count("load")).toBe(what === "file" ? 1 : 0);
       expect(screen.queryByRole("alert")).toBeNull();
-      await failFile(500);
+      await failFile(404);
       expect(count("ask")).toBe(0);
       expect(screen.getByRole("alert")).toHaveTextContent(LOAD);
       press("Try again");
@@ -3300,6 +3319,20 @@ describe("why a file didn't load", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(FILE);
     },
   );
+
+  test("after a short fault of the server Try again is there, and the video plays", async () => {
+    await failWith(500);
+    press("Try again");
+    await wait(1000);
+    expect(count("ask")).toBe(1);
+    player.reachable = true;
+    press("Try again");
+    await wait(1000);
+    expect(screen.queryByRole("alert")).toBeNull();
+    press("Start video");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+  });
 
   test("a file that never comes: says so after 10 seconds, and Try again asks for it anew", async () => {
     Object.assign(player, { loadMs: 1e9, putsOff: true });
