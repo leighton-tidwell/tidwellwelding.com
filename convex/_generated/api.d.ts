@@ -73,7 +73,6 @@ import type * as lib_videoLength from "../lib/videoLength.js";
 import type * as market from "../market.js";
 import type * as noteLines from "../noteLines.js";
 import type * as onboarding from "../onboarding.js";
-import type * as onboardingDay from "../onboardingDay.js";
 import type * as onboardingMessages from "../onboardingMessages.js";
 import type * as onboardingVideos from "../onboardingVideos.js";
 import type * as overview from "../overview.js";
@@ -175,7 +174,6 @@ declare const fullApi: ApiFromModules<{
   market: typeof market;
   noteLines: typeof noteLines;
   onboarding: typeof onboarding;
-  onboardingDay: typeof onboardingDay;
   onboardingMessages: typeof onboardingMessages;
   onboardingVideos: typeof onboardingVideos;
   overview: typeof overview;
