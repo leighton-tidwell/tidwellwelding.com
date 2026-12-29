@@ -40,7 +40,10 @@ const KINDS: Record<string, string> = {
   BitsPerFlag: "[248]",
   "Rows Colors EarlyChange ColorTransform SMaskInData Order": "\\d+",
   "ColorSpace CS Alternate": either(NAME, "\\[ /.*\\]"),
-  "Decode Domain Encode Bounds Range C0 C1 BC Background Widths": list(N, "*"),
+  "Decode Domain Encode Bounds Range C0 C1 BC Background Widths Matte": list(
+    N,
+    "*",
+  ),
   Coords: either(list(N, "{4}"), list(N, "{6}")),
   "BBox FontBBox": list(N, "{4}"),
   Matrix: either(list(N, "{6}"), list(N, "{9}")),
@@ -89,8 +92,9 @@ const MESH = "ColorSpace BitsPerCoordinate BitsPerComponent Decode";
 /** What has to be there with each kind. */
 const NEEDED: Record<string, string> = {
   "/Subtype /Image": "Width Height",
+  "/Subtype /Type0": "Encoding DescendantFonts",
   "/Subtype /Type3": "FontMatrix CharProcs Encoding FirstChar LastChar Widths",
-  "/PatternType 1": "PaintType TilingType BBox XStep YStep",
+  "/PatternType 1": "PaintType TilingType BBox XStep YStep Resources",
   "/PatternType 2": "Shading",
   "/ShadingType 1": "ColorSpace Function",
   "/ShadingType 2": "ColorSpace Coords Function",

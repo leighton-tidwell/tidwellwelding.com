@@ -981,7 +981,17 @@ describe("cleanOriginal", () => {
   const GRAY = "/BitsPerComponent 8 /ColorSpace /DeviceGray";
   const RGB = "/BitsPerComponent 8 /ColorSpace /DeviceRGB";
   const TINTED = `<<${TINT}>>`;
-  const TWO = `/BitsPerComponent 8 /ColorSpace [/DeviceN [/Sample /Other] /DeviceGray ${TINTED}]`;
+  const TINTED_RGB = `<<${TINT} /C0 [0 0 0] /C1 [1 1 1]>>`;
+  /** One number made from two others. */
+  const PAIR = stream(
+    "{pop}",
+    "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
+  );
+  const two = (keys: string) =>
+    pictured(
+      `/BitsPerComponent 8 /ColorSpace [/DeviceN [/Sample /Other] /DeviceGray 9 0 R] ${keys}`,
+      PAIR,
+    );
   const light = (color: string, group = "/S /Transparency /CS /DeviceGray") =>
     draws(
       MASK.replace("/G 8", `${color} /G 8`),
@@ -1074,8 +1084,8 @@ describe("cleanOriginal", () => {
     ],
     [
       "a picture in two named colors",
-      pictured(`${TWO} /Decode [0 1 0 1]`),
-      pictured(`${TWO} /Decode [0 1]`),
+      two("/Decode [0 1 0 1]"),
+      two("/Decode [0 1]"),
     ],
     [
       "a picture behind another picture",
@@ -1099,8 +1109,8 @@ describe("cleanOriginal", () => {
     ],
     [
       "a picture of 70 million dots",
-      kept("1", `/Subtype /Image /Width 10000 /Height 7000 ${GRAY}`),
-      kept("1", `/Subtype /Image /Width 10000 /Height 7001 ${GRAY}`),
+      kept("1", `/Subtype /Image /Width 70000000 /Height 1 ${GRAY}`),
+      kept("1", `/Subtype /Image /Width 70000001 /Height 1 ${GRAY}`),
     ],
     [
       "a picture with colors",
@@ -1114,8 +1124,8 @@ describe("cleanOriginal", () => {
     ],
     [
       "a list of 256 colors",
-      colored("[/Indexed /DeviceRGB 255 (Sample)]"),
-      colored("[/Indexed /DeviceRGB 256 (Sample)]"),
+      colored(`[/Indexed /DeviceRGB 255 <${"00".repeat(768)}>]`),
+      colored(`[/Indexed /DeviceRGB 256 <${"00".repeat(771)}>]`),
     ],
     [
       "a list of gray colors",
@@ -1134,8 +1144,8 @@ describe("cleanOriginal", () => {
     ],
     [
       "a named color with its function",
-      colored(`[/DeviceN [/Sample /Other] /DeviceGray ${TINTED}]`),
-      colored("[/DeviceN [/Sample /Other] /DeviceGray]"),
+      colored(`[/DeviceN [/Sample] /DeviceGray ${TINTED}]`),
+      colored("[/DeviceN [/Sample] /DeviceGray]"),
     ],
     [
       "colors of a known kind",
@@ -1183,10 +1193,366 @@ describe("cleanOriginal", () => {
     await expect(clean(refused)).rejects.toThrow(SignedPdfError);
   });
 
+  /** A shading with these parts, on the second page. */
+  const shaded = (keys: string, data?: string) =>
+    draws(
+      "<</Shading <</F 8 0 R>>>>",
+      data === undefined ? `<<${keys}>>` : stream(data, keys),
+    );
+  const across = (how: string, more = "/ColorSpace /DeviceGray") =>
+    shaded(`/ShadingType 2 /Coords [0 0 9 9] /Function ${how} ${more}`);
+  const mesh = (decode: string, more = "") =>
+    shaded(
+      `/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [${decode}] ${more}`,
+      "1",
+    );
+  /** A color made by this function, which is an object of its own. */
+  const made = (how: string, names = "/Sample", more = "") =>
+    draws(
+      `<</ColorSpace <</S [/DeviceN [${names}] /DeviceGray 8 0 R]>> ${more}>>`,
+      how,
+    );
+  const joinedBy = (parts: string, bounds: string, encode: string) =>
+    made(
+      `<</FunctionType 3 /Domain [0 1] /Functions [${parts}] /Bounds [${bounds}] /Encode [${encode}]>>`,
+    );
+  const sampled = (keys: string, names?: string) =>
+    made(stream("1111", `/FunctionType 0 /BitsPerSample 8 ${keys}`), names);
+  const typed = (domain: string, range: string, names?: string) =>
+    made(
+      stream("{}", `/FunctionType 4 /Domain [${domain}] /Range [${range}]`),
+      names,
+    );
+  const softened = (keys: string, own = RGB) =>
+    pictured(`${own} /SMask 9 0 R`, stream("1", `${PICTURE} ${GRAY} ${keys}`));
+  const table = (eighth: string, last = 1) =>
+    draws(
+      `<</ColorSpace <</S [/Indexed /DeviceGray ${last} 8 0 R]>>>>`,
+      eighth,
+    );
+  const listed = (text: string, last: number, from = "/DeviceGray") =>
+    colored(`[/Indexed ${from} ${last} ${text}]`);
+  const lab = "[/Lab <</WhitePoint [0.9 1 1]>>]";
+  const eight = "/BitsPerComponent 8";
+  const letters = "/FirstChar 32 /LastChar 33 /Widths [278 278]";
+  it.each([
+    // Colors.
+    [
+      "gray with a white above 0",
+      colored("[/CalGray <</WhitePoint [0.9 1 1]>>]"),
+      colored("[/CalGray <</WhitePoint [0 1 1]>>]"),
+    ],
+    [
+      "a white that is 1 in the middle",
+      colored("[/CalRGB <</WhitePoint [0.9 1.0 1]>>]"),
+      colored("[/CalRGB <</WhitePoint [0.9 0.9 1]>>]"),
+    ],
+    [
+      "a white above 0 at its end",
+      colored("[/CalRGB <</WhitePoint [0.9 1 0.1]>>]"),
+      colored("[/CalRGB <</WhitePoint [0.9 1 0]>>]"),
+    ],
+    [
+      "a pattern in one color",
+      colored("[/Pattern /DeviceGray]"),
+      colored("[/Pattern /Pattern]"),
+    ],
+    ["a table as a text", listed("(12)", 1), listed("(1)", 1)],
+    [
+      "a table as a text with signs",
+      listed("(\\061\\\\\\)1)", 3),
+      listed("(\\061\\\\\\)1)", 4),
+    ],
+    [
+      "a table as a text on two lines",
+      listed("(1\\\r\n1\r\n1)", 3),
+      listed("(1\\\r\n1\r\n1)", 4),
+    ],
+    ["a table in digits", listed("<00 F>", 1), listed("<00 >", 1)],
+    [
+      "a table in an object of its own",
+      table(stream("11")),
+      table(stream("1")),
+    ],
+    [
+      "a packed table",
+      table(packed("1".repeat(200)), 199),
+      table(packed("1".repeat(200)), 200),
+    ],
+    [
+      "a table for three colors",
+      listed("(111111)", 1, "/DeviceRGB"),
+      listed("(11111)", 1, "/DeviceRGB"),
+    ],
+    [
+      "a table with a whole number of colors",
+      listed("(11)", 1),
+      listed("(11)", 0.5),
+    ],
+    [
+      "a table of measured colors",
+      listed("(111)", 0, lab),
+      listed("(111)", 0, "[/Indexed /DeviceGray 0 (1)]"),
+    ],
+    [
+      "a named color made from gray",
+      colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
+      colored(`[/Separation /Sample [/Indexed /DeviceGray 0 (1)] ${TINTED}]`),
+    ],
+    [
+      "a named color made from three",
+      colored(`[/Separation /Sample /DeviceRGB ${TINTED_RGB}]`),
+      colored(`[/Separation /Sample /DeviceRGB ${TINTED}]`),
+    ],
+    [
+      "a color for all inks",
+      colored(`[/Separation /All /DeviceGray ${TINTED}]`),
+      colored(`[/Separation /None /DeviceGray ${TINTED}]`),
+    ],
+    [
+      "a color with a name",
+      colored(`[/Separation /Sample /DeviceGray ${TINTED}]`),
+      colored(`[/Separation (Sample) /DeviceGray ${TINTED}]`),
+    ],
+    [
+      "two inks, one without a color",
+      made(PAIR, "/None /Sample"),
+      made(PAIR, "/None /None"),
+    ],
+    ["two inks from two numbers", made(PAIR, "/A /B"), made(PAIR, "/A")],
+    [
+      "inks in a list",
+      colored(`[/DeviceN [/Sample] /DeviceGray ${TINTED}]`),
+      colored(`[/DeviceN /Sample /DeviceGray ${TINTED}]`),
+    ],
+    // Functions.
+    [
+      "a function from one color to another",
+      made(`<<${TINT} /C0 [0] /C1 [1]>>`),
+      made(`<<${TINT} /C0 [0] /C1 [1 1]>>`),
+    ],
+    [
+      "a function that starts at one number",
+      made(`<<${TINT} /C0 [0]>>`),
+      made(`<<${TINT} /C0 [0 0 0]>>`),
+    ],
+    [
+      "a function with a range",
+      made(`<<${TINT} /Range [0 1]>>`),
+      made(`<<${TINT} /Range [0 1 0 1]>>`),
+    ],
+    [
+      "a function of two parts",
+      joinedBy(`${TINTED} ${TINTED}`, "0.5", "0 1 0 1"),
+      joinedBy(`${TINTED} ${TINTED}`, "0.5 0.7", "0 1 0 1"),
+    ],
+    [
+      "a function of one part",
+      joinedBy(TINTED, "", "0 1"),
+      joinedBy(TINTED, "", "0 1 0 1"),
+    ],
+    [
+      "a function of the same parts",
+      joinedBy(`${TINTED} ${TINTED}`, "0.5", "1 0 0 1"),
+      joinedBy(`${TINTED} ${TINTED_RGB}`, "0.5", "1 0 0 1"),
+    ],
+    [
+      "a function of other functions",
+      joinedBy(TINTED, "", "1 0"),
+      joinedBy("8 0 R", "", "1 0"),
+    ],
+    [
+      "a function with a step for each number",
+      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2 2]", "/A /B"),
+      sampled("/Domain [0 1 0 1] /Range [0 1] /Size [2]", "/A /B"),
+    ],
+    [
+      "a function that turns its steps around",
+      sampled("/Domain [0 1] /Range [0 1] /Size [2] /Encode [1 0]"),
+      sampled("/Domain [0 1] /Range [0 1] /Size [2] /Encode [1 0 1 0]"),
+    ],
+    [
+      "a function that turns its colors around",
+      sampled("/Domain [0 1] /Range [0 1] /Size [2] /Decode [1 0]"),
+      sampled("/Domain [0 1] /Range [0 1] /Size [2] /Decode [1 0 1 0]"),
+    ],
+    [
+      "a function with its own steps",
+      typed("0 1", "0 1"),
+      made("<</FunctionType 4 /Domain [0 1] /Range [0 1]>>"),
+    ],
+    [
+      "a function that gives one number",
+      typed("0 1", "0 1"),
+      typed("0 1", "0 1 0 1"),
+    ],
+    ...["TR", "TR2", "BG", "BG2", "UCR", "UCR2"].map(
+      (key): [string, string, string] => [
+        `a state with its own ${key}`,
+        state(`/${key} ${TINTED}`),
+        state(`/${key} ${TINTED_RGB}`),
+      ],
+    ),
+    [
+      "a state with a curve for each color",
+      state(`/BG2 [${TINTED} /Identity ${TINTED}]`),
+      state(`/BG2 [${TINTED} /Identity ${TINTED_RGB}]`),
+    ],
+    // Colors that run into each other.
+    ["one function for gray", across(TINTED), across(TINTED_RGB)],
+    [
+      "a function for each color",
+      across(`[${TINTED} ${TINTED} ${TINTED}]`, "/ColorSpace /DeviceRGB"),
+      across(`[${TINTED} ${TINTED}]`, "/ColorSpace /DeviceRGB"),
+    ],
+    [
+      "a list of one function",
+      across(`[${TINTED}]`),
+      across(`[${TINTED_RGB}]`),
+    ],
+    [
+      "a color behind it",
+      across(TINTED, "/ColorSpace /DeviceGray /Background [1]"),
+      across(TINTED, "/ColorSpace /DeviceGray /Background [1 1 1]"),
+    ],
+    [
+      "gray that runs",
+      across(TINTED),
+      across(TINTED, "/ColorSpace [/Indexed /DeviceGray 0 (1)]"),
+    ],
+    [
+      "colors on a surface",
+      draws(
+        `<</Shading <</F <</ShadingType 1 /ColorSpace /DeviceGray /Function 8 0 R>>>>>>`,
+        PAIR,
+      ),
+      draws(
+        `<</Shading <</F <</ShadingType 1 /ColorSpace /DeviceGray /Function 8 0 R>>>>>>`,
+        TINTED,
+      ),
+    ],
+    [
+      "corners with three colors",
+      mesh("0 9 0 9 0 1 0 1 0 1"),
+      mesh("0 9 0 9 0 1"),
+    ],
+    [
+      "corners with one number",
+      mesh("0 9 0 9 0 1", `/Function ${TINTED_RGB}`),
+      mesh("0 9 0 9 0 1 0 1 0 1", `/Function ${TINTED_RGB}`),
+    ],
+    // Pictures.
+    [
+      "a picture with settings for one color",
+      pictured(`${GRAY} /DecodeParms <</Colors 1>>`),
+      pictured(`${GRAY} /DecodeParms <</Colors 0>>`),
+    ],
+    [
+      "a picture with a range inside its own",
+      pictured(`${GRAY} /Decode [0.2 0.8]`),
+      pictured(`${GRAY} /Decode [0 1.5]`),
+    ],
+    [
+      "a picture with a range from 0",
+      pictured(`${GRAY} /Decode [0 1]`),
+      pictured(`${GRAY} /Decode [-1 1]`),
+    ],
+    [
+      "a picture with a list of colors",
+      pictured(
+        `${eight} /ColorSpace [/Indexed /DeviceGray 1 (11)] /Decode [0 255]`,
+      ),
+      pictured(
+        `${eight} /ColorSpace [/Indexed /DeviceGray 1 (11)] /Decode [0 256]`,
+      ),
+    ],
+    [
+      "a picture in measured colors",
+      pictured(`${eight} /ColorSpace ${lab} /Decode [0 100 -100 100 -100 100]`),
+      pictured(`${RGB} /Decode [0 100 -100 100 -100 100]`),
+    ],
+    [
+      "a picture of one color on its own",
+      pictured("/ImageMask true", stream("1", `${PICTURE} /ImageMask true`)),
+      pictured(
+        "/ImageMask true /Mask 9 0 R",
+        stream("1", `${PICTURE} /ImageMask true`),
+      ),
+    ],
+    [
+      "a picture of one color that is not soft",
+      pictured("/ImageMask true", stream("1", `${PICTURE} ${GRAY}`)),
+      pictured(
+        "/ImageMask true /SMask 9 0 R",
+        stream("1", `${PICTURE} ${GRAY}`),
+      ),
+    ],
+    ["a soft picture", softened(""), softened("/Mask [0 1]")],
+    ["a soft picture on its own", softened(""), softened("/SMask /None")],
+    [
+      "a soft picture over three colors",
+      softened("/Matte [0 0 0]"),
+      softened("/Matte [0]"),
+    ],
+    [
+      "a soft picture over the colors it names",
+      softened("/Matte [0 0 0]"),
+      softened("/Matte [0]", "/Filter /JPXDecode"),
+    ],
+    [
+      "a picture that is one",
+      state("/Type /ExtGState"),
+      state(`${PICTURE} ${GRAY}`),
+    ],
+    // Fonts.
+    [
+      "a font that names its first letter",
+      font(letters),
+      font(letters.replace("/FirstChar 32", "")),
+    ],
+    [
+      "a font that names its last letter",
+      font(letters),
+      font(letters.replace("/LastChar 33", "")),
+    ],
+  ])(
+    "takes %s, and refuses parts that don't fit",
+    async (_, taken, refused) => {
+      expect((await clean(taken)).pages).toBe(2);
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    },
+  );
+
   it("takes a pattern in a list of named colors with a profile", async () => {
-    const named = `[/Separation /Sample [/ICCBased 8 0 R] ${TINTED}]`;
+    const named = `[/Separation /Sample [/ICCBased 8 0 R] ${TINTED_RGB}]`;
     const original = colored(`[/Pattern [/Indexed ${named} 1 <00FF>]]`);
     expect((await clean(original)).pages).toBe(2);
+    // How many numbers each kind of color has.
+    const ranged = (space: string, count: number) =>
+      pictured(
+        `${eight} /ColorSpace ${space} /Decode [${"0 1 ".repeat(count)}]`,
+      );
+    for (const [space, count] of [
+      ["[/CalGray <</WhitePoint [1 1 1]>>]", 1],
+      ["[/CalRGB <</WhitePoint [1 1 1]>>]", 3],
+      ["/DeviceCMYK", 4],
+    ] as const) {
+      expect((await clean(ranged(space, count))).pages, space).toBe(2);
+      await expect(clean(ranged(space, 2)), space).rejects.toThrow(
+        SignedPdfError,
+      );
+    }
+    expect((await clean(colored("[/ICCBased 8 0 R]", "1"))).pages).toBe(2);
+    const own = (most: number) =>
+      pictured(`/Filter /JPXDecode /Mask [0 ${most}]`);
+    expect((await clean(own(65535))).pages).toBe(2);
+    for (const refused of [
+      colored("[/ICCBased 8 0 R]", "5"),
+      draws("<</ColorSpace <</S [/ICCBased 8 0 R]>>>>", "<</N 3>>"),
+      own(65536),
+    ]) {
+      await expect(clean(refused)).rejects.toThrow(SignedPdfError);
+    }
   });
 
   it("takes the strength of each ink", async () => {
@@ -1370,29 +1736,29 @@ describe("cleanOriginal", () => {
     expect((await sharing(100)).pages).toBe(150);
     await expect(sharing(250)).rejects.toThrow(SignedPdfError);
     await expect(sharing(1000)).rejects.toThrow(SignedPdfError);
-    const list = (part: string) => `[${`${part} `.repeat(300)}]`;
-    const colors = page(5).replace("/Font <</F 7", "/ColorSpace <</F 8");
-    const shared = write({
-      objects: {
-        3: colors,
-        8: `[/Pattern ${"9 0 R ".repeat(300)}]`,
-        9: list("10 0 R"),
-        10: list("1"),
-      },
-    });
-    await expect(clean(shared)).rejects.toThrow(SignedPdfError);
-    const font = "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths";
-    const fonts = Array.from(
-      { length: 1500 },
-      (_, i) => `/F${i} ${font} 8 0 R>>`,
-    );
-    const widths = write({
-      objects: {
-        3: page(5).replace("/F 7 0 R", fonts.join(" ")),
-        8: `[${"1 ".repeat(20_000)}]`,
-      },
-    });
-    await expect(clean(widths)).rejects.toThrow(SignedPdfError);
+    // So many color spaces that share one long table, and fonts that share one
+    // long list of widths.
+    const listed = (key: string, count: number, part: string, eighth: string) =>
+      write({
+        objects: {
+          3: page(5).replace(
+            "/Font <</F 7 0 R>>",
+            `/${key} <<${Array.from({ length: count }, (_, i) => `/F${i} ${part}`).join(" ")}>>`,
+          ),
+          8: eighth,
+        },
+      });
+    const colors = "[/Indexed /DeviceGray 255 8 0 R]";
+    const font =
+      "<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 0 /LastChar 19999 /Widths 8 0 R>>";
+    for (const [key, part, eighth] of [
+      ["ColorSpace", colors, `(${"1".repeat(60_000)})`],
+      ["Font", font, `[${"1 ".repeat(20_000)}]`],
+    ] as const) {
+      expect((await clean(listed(key, 2, part, eighth))).pages).toBe(2);
+      const many = listed(key, 1500, part, eighth);
+      await expect(clean(many)).rejects.toThrow(SignedPdfError);
+    }
   });
 
   it("takes 150 pages that share a long list of fonts", async () => {
@@ -1406,7 +1772,7 @@ describe("cleanOriginal", () => {
   it("takes 150 pages that each name the same long font", async () => {
     const widths = "500 ".repeat(90_000);
     const original = many(150, "", {
-      7: `<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths [${widths}]>>`,
+      7: `<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 0 /LastChar 89999 /Widths [${widths}]>>`,
     });
     expect((await clean(original)).pages).toBe(150);
   });
