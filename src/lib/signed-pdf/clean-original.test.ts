@@ -886,8 +886,11 @@ describe("cleanOriginal", () => {
     const others = "FFilter FDecodeParms Ref CS D W H BPC I";
     for (const refused of [
       page("n", "/DecodeParms [1]"),
-      page("n", "").replace("[/FlateDecode]", "[/FlateDecode /FlateDecode]"),
-      page("n", "").replace("/FlateDecode", "/LZWDecode"),
+      ...["/FlateDecode /FlateDecode", "/LZWDecode"].map((filter) =>
+        objects({
+          6: stream(deflateSync("n").toString("latin1"), `/Filter [${filter}]`),
+        }),
+      ),
       rows("/Colors 1"),
       rows("/BitsPerComponent 8"),
       rows("", 1),
@@ -898,6 +901,20 @@ describe("cleanOriginal", () => {
     }
   });
 
+  /** Texts in pairs of digits: 512 KB together with a last one of 4. */
+  const digits = (last: number) => {
+    const lengths = [...Array<number>(7).fill(64 * 1024), 64 * 1024 - 4, last];
+    const texts = lengths.map((length) => `<${"4".repeat(length - 2)}>`);
+    return font(`/Sample [${texts.join(" ")}]`);
+  };
+  /** Colors of two inks, with how each of them mixes. */
+  const mixed = (inks: string) => {
+    const hints = `/Solidities <</A 1 /I .5 /Default 1>> /PrintingOrder [/A /I] /DotGain <<${inks}>>`;
+    const space = `[/DeviceN [/A /I] /DeviceGray 8 0 R <</Subtype /NChannel /MixingHints <<${hints}>>>>]`;
+    const made = "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]";
+    return draws(`<</ColorSpace <</S ${space}>>>>`, stream("{pop}", made));
+  };
+  const noted = (keys: string) => draws(`<</Properties <</M <<${keys}>>>>>>`);
   const names = (state: string) =>
     draws(
       `<</Font <</LW 7 0 R /Resources 7 0 R>> /ColorSpace <</SMask /DeviceGray>> /Properties <</Width <<>>>> /ExtGState <</LW <<${state}>>>>>>`,
@@ -962,6 +979,41 @@ describe("cleanOriginal", () => {
       font("/CharProcs <</N 8 0 R>>", "<<>>"),
     ],
     ["names that mean something else elsewhere", names(""), names("/LW ()")],
+    ["512 KB of texts in pairs of digits", digits(4), digits(5)],
+    [
+      "notes about a piece of a page",
+      noted("/O /Layout /Width (5in) /Matrix (a) /Sample <</LW 1>>"),
+      noted("/O /Layout /Width (5in) /Matrix (a) /Sample <</LW (1)>>"),
+    ],
+    [
+      "notes with a type of their own",
+      noted("/Width (5in) /Type /Sample"),
+      noted("/Width (5in) /Type /OCG"),
+    ],
+    ["notes with a list", noted("/Width [5]"), noted("/Width [5] /OCGs []")],
+    [
+      "notes with a text",
+      noted("/Width (5in)"),
+      noted("/Width (5in) /VE (5in)"),
+    ],
+    [
+      "notes with resources of their own",
+      noted("/Width (5in) /Resources <</Font <</LW 7 0 R>>>>"),
+      noted("/Width (5in) /Resources <</Font <</LW (1)>>>>"),
+    ],
+    [
+      "notes in an object of their own",
+      draws("<</Properties <</M 8 0 R /N 8 0 R>>>>", "<</Width (5in)>>"),
+      draws(
+        "<</Properties <</M 8 0 R>> /ExtGState <</G 8 0 R>>>>",
+        "<</Width (5in)>>",
+      ),
+    ],
+    [
+      "how inks mix",
+      mixed(`/A <<${TINT}>> /I <<${TINT}>>`),
+      mixed(`/A <<${TINT}>> /I <<${TINT.replace("2", "9")}>>`),
+    ],
   ])("takes %s, but not nearly that", async (_, taken, refused) => {
     expect((await clean(taken)).pages).toBe(2);
     await expect(clean(refused)).rejects.toThrow(SignedPdfError);
@@ -1499,6 +1551,7 @@ describe("cleanOriginal", () => {
       softened("/Matte [0 0 0]"),
       softened("/Matte [0]", "/Filter /JPXDecode"),
     ],
+    // Taken: a state with no picture in it. Refused: one that is a picture.
     [
       "a picture that is one",
       state("/Type /ExtGState"),
@@ -1527,7 +1580,7 @@ describe("cleanOriginal", () => {
     const named = `[/Separation /Sample [/ICCBased 8 0 R] ${TINTED_RGB}]`;
     const original = colored(`[/Pattern [/Indexed ${named} 1 <00FF>]]`);
     expect((await clean(original)).pages).toBe(2);
-    // How many numbers each kind of color has.
+    // Also here: how many numbers each kind of color has, and those of a mask.
     const ranged = (space: string, count: number) =>
       pictured(
         `${eight} /ColorSpace ${space} /Decode [${"0 1 ".repeat(count)}]`,
@@ -1564,6 +1617,9 @@ describe("cleanOriginal", () => {
     const number = (count: number) => font(`/Sample 0.${"1".repeat(count)}`);
     expect(await cleanText(number(40))).toContain(`0.${"1".repeat(40)}`);
     await expect(clean(number(41))).rejects.toThrow(SignedPdfError);
+    const bare = (count: number) => font(`/Sample .${"1".repeat(count)}`);
+    expect(await cleanText(bare(40))).toContain(`.${"1".repeat(40)}`);
+    await expect(clean(bare(41))).rejects.toThrow(SignedPdfError);
   });
 
   it("takes 150 pages that share a long profile", async () => {
@@ -1696,6 +1752,14 @@ describe("cleanOriginal", () => {
     await expect(clean(font("/Sample 8 0 R", "7 0 R"))).rejects.toThrow(
       SignedPdfError,
     );
+    // A list that is fine by itself, but not this far inside others.
+    const flat = "/CS [/Sample 8 0 R]";
+    const deep = "/ColorSpace [/Sample [[[8 0 R]]]]";
+    const within = (keys: string) => font(`/Sample <<${keys}>>`, "[1]");
+    expect((await clean(within(flat))).pages).toBe(2);
+    await expect(clean(within(`${flat} ${deep}`))).rejects.toThrow(
+      SignedPdfError,
+    );
   });
 
   /** Cleans a paper as if its finished file had these pages. */
@@ -1736,8 +1800,8 @@ describe("cleanOriginal", () => {
     expect((await sharing(100)).pages).toBe(150);
     await expect(sharing(250)).rejects.toThrow(SignedPdfError);
     await expect(sharing(1000)).rejects.toThrow(SignedPdfError);
-    // So many color spaces that share one long table, and fonts that share one
-    // long list of widths.
+    // The same for one page: many color spaces that share one long table, and
+    // many fonts that share one long list of widths.
     const listed = (key: string, count: number, part: string, eighth: string) =>
       write({
         objects: {
@@ -1862,7 +1926,63 @@ describe("cleanOriginal", () => {
     const whole = await parts("");
     expect(whole).toContain("/Rect [10 10 50 50]");
     expect(whole).not.toContain("/QuadPoints");
+    // One number can be written in two ways.
+    expect(await parts("0 20 60 20.0 0.0 12.0 60.0 12")).toContain(
+      "/QuadPoints [10 20 50 20.0 10 12.0 50 12]",
+    );
+    expect(await parts("10.0 20 40 30 15 12 45 14")).toMatch(
+      /\/QuadPoints \[10(\.0)? 20 40 30 15 12 45 14\]/,
+    );
+    // A part without a height, also when its corners are apart.
+    expect(await parts("20 20 30 20 40 20 45 20")).not.toContain("/Annots");
+    // A part with its corners on two lines that isn't a box stays as it is.
+    expect(await parts("20 40 30 40 30 20 30 20")).toContain(
+      "/QuadPoints [20 40 30 40 30 20 30 20]",
+    );
   });
+
+  it.each([
+    ["turned", "30 20 60 30 25 30 55 40"],
+    ["leaning to one side", "30 40 60 40 20 20 50 20"],
+    ["with three corners", "20 20 60 20 20 40 20 40"],
+    ["with a corner twice", "20 20 60 20 20 40 60 20.0"],
+    ["with one low corner", "20 40 60 40 20 20 60 19"],
+  ])(
+    "keeps the whole box of a link with a part %s that ends outside",
+    async (_, part) => {
+      const parts = (list: string) =>
+        cleanText(linked(`${LINK} /QuadPoints [${list}]`));
+      const straight = "11 20 40 20 11 12 40 12";
+      for (const list of [part, `${straight} ${part}`, `${part} ${straight}`]) {
+        const text = await parts(list);
+        expect(text).toContain("/Rect [10 10 50 50]>>");
+        expect(text).not.toContain("/QuadPoints");
+      }
+      // In the box it stays as it is, and beside the box it's left out.
+      const moved = (by: number) =>
+        part
+          .split(" ")
+          .map((side, i) => (i % 2 ? side : `${Number(side) + by}`))
+          .join(" ");
+      expect(await parts(moved(-10))).toContain(`/QuadPoints [${moved(-10)}]`);
+      expect(await parts(`${moved(50)} ${straight}`)).toContain(
+        `/QuadPoints [${straight}]`,
+      );
+    },
+  );
+
+  it.each([
+    "5 40 45 42 20 20 40 20",
+    "20 40 45 40 20 20 45 5",
+    "5 40 60 40 0 20 70 20",
+  ])(
+    "keeps the whole box of a link with a part of another shape: %s",
+    async (part) => {
+      const text = await cleanText(linked(`${LINK} /QuadPoints [${part}]`));
+      expect(text).toContain("/Rect [10 10 50 50]>>");
+      expect(text).not.toContain("/QuadPoints");
+    },
+  );
 
   it("looks at a large picture that 150 pages each list", async () => {
     const own = page(5).replace(
