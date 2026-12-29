@@ -6,6 +6,7 @@ import {
   sha256Hex,
 } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
+import { FIRST_TIME } from "./page-texts";
 import {
   type Dict,
   dictOf,
@@ -92,9 +93,10 @@ const TRIAL: SignatureFacts = {
   typedName: "Trial",
   accountName: "Trial",
   account: "Trial",
-  releasedAt: 0,
-  passwordCheckedAt: 0,
-  signedAt: 0,
+  // The earliest time a signature page takes.
+  releasedAt: FIRST_TIME,
+  passwordCheckedAt: FIRST_TIME,
+  signedAt: FIRST_TIME,
   recordId: "trial",
 };
 
