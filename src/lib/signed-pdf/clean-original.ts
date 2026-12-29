@@ -1,12 +1,8 @@
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { isDrawnOneWay } from "./drawn-values";
-import {
-  finishSignedPdf,
-  type SignatureFacts,
-  sha256Hex,
-} from "./finish-signed-pdf";
+import { finishSignedPdf, sha256Hex } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
-import { FIRST_TIME } from "./page-texts";
+import { FIRST_TIME, LAYOUT_VERSION, type SignatureFacts } from "./page-texts";
 import {
   type Dict,
   dictOf,
@@ -82,17 +78,17 @@ const FILTERS = keys(
   "FlateDecode LZWDecode ASCII85Decode ASCIIHexDecode RunLengthDecode DCTDecode CCITTFaxDecode JBIG2Decode JPXDecode",
 );
 
-const TRIAL: SignatureFacts = {
-  document: "Trial",
-  revision: "1",
+const TRIAL: Omit<SignatureFacts, "sha256"> = {
+  title: "Trial",
+  editionLabel: "1",
+  editionDate: FIRST_TIME,
   act: "received",
   statement: "Trial",
-  blanks: [],
-  consent: "Trial",
+  consentWording: "Trial",
   consentVersion: "1",
   typedName: "Trial",
   accountName: "Trial",
-  account: "Trial",
+  accountEmail: "Trial",
   // The earliest time a signature page takes.
   releasedAt: FIRST_TIME,
   passwordCheckedAt: FIRST_TIME,
@@ -544,7 +540,10 @@ class Copy {
 /** Finishes the new file on trial: every page is still there, in order, with the
  * same contents. */
 async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
-  const finished = await finishSignedPdf(bytes, sha256, TRIAL);
+  const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, {
+    ...TRIAL,
+    sha256,
+  });
   const pages = (await PDFDocument.load(finished)).getPages();
   must(pages.length > contents.length);
   contents.forEach((content, i) => {

@@ -4,6 +4,7 @@ import { requireSessionEvenLocked } from "./lib/access";
 import { currentWording } from "./lib/consent";
 import { internalMutation, mutation, query } from "./lib/server";
 import { requireOpened, saveSignature } from "./lib/signing";
+import { queueCopy } from "./signedCopies";
 
 /**
  * The caller gives their own password again, which signing will ask for. With an
@@ -75,8 +76,8 @@ export const currentConsent = query({
  * out the page's texts from our own rows and the typed name.
  *
  * Nothing calls it yet. The action that will has to keep the count of tries, read
- * the stored file and check the page's texts first. The job that makes the lasting
- * copy then has to be added in this same mutation, when `created` is true.
+ * the stored file and check the page's texts first. A new signature gets the job
+ * that makes its lasting copy (convex/signedCopies.ts) in this same mutation.
  */
 export const recordSignature = internalMutation({
   args: {
@@ -97,6 +98,10 @@ export const recordSignature = internalMutation({
     signedAt: v.number(),
     created: v.boolean(),
   }),
-  handler: async (ctx, { storedSha256, textsSha256, ...browser }) =>
-    await saveSignature(ctx, browser, { storedSha256, textsSha256 }),
+  handler: async (ctx, { storedSha256, textsSha256, ...browser }) => {
+    const server = { storedSha256, textsSha256 };
+    const saved = await saveSignature(ctx, browser, server);
+    if (saved.created) await queueCopy(ctx, saved.recordId, saved.signedAt);
+    return saved;
+  },
 });

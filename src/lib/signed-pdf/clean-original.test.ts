@@ -3,8 +3,10 @@ import { deflateSync } from "node:zlib";
 import { PDFArray, PDFName, PDFRawStream } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { cleanOriginal } from "./clean-original";
-import { finishSignedPdf, type SignatureFacts } from "./finish-signed-pdf";
+import { finishSignedPdf } from "./finish-signed-pdf";
+import { LAYOUT_VERSION } from "./page-texts";
 import { readPdf, readRows } from "./read-back";
+import { facts } from "./sample-facts";
 import { SignedPdfError } from "./signature-page";
 
 // As it is, but a test can change what comes back.
@@ -138,23 +140,6 @@ async function words(bytes: Uint8Array) {
   });
 }
 
-const FACTS: SignatureFacts = {
-  document: "Sample Safety and Health Program",
-  revision: "Edition 1, January 2026",
-  act: "received",
-  statement: "I received this program.",
-  blanks: [],
-  consent: "I agree to sign this electronically.",
-  consentVersion: "sample-v1",
-  typedName: "Robin Sample",
-  accountName: "Robin B. Sample",
-  account: "robin@example.com",
-  releasedAt: Date.UTC(2026, 0, 5, 18, 0, 1),
-  passwordCheckedAt: Date.UTC(2026, 0, 5, 18, 3, 2),
-  signedAt: Date.UTC(2026, 0, 5, 18, 4, 3),
-  recordId: "record-2",
-};
-
 /** Two saves; the second has one page only. */
 const EDITED = write({}, { objects: { 2: pages("4 0 R", 1) } });
 const starts = (text: string) =>
@@ -217,12 +202,15 @@ describe("cleanOriginal", () => {
 
   it("gives a file that can be finished", async () => {
     const { bytes, sha256 } = await clean(write({ index: "packed" }));
-    const finished = await finishSignedPdf(bytes, sha256, FACTS);
+    const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, {
+      ...facts,
+      sha256,
+    });
     expect(latin1(finished).startsWith(latin1(bytes))).toBe(true);
     expect((await readPdf(finished)).getPageCount()).toBe(3);
     const rows = await readRows(finished, 2);
-    expect(rows[0]).toEqual(["Document", FACTS.document]);
-    expect(rows).toContainEqual(["SHA-256 of the approved file", sha256]);
+    expect(rows[0]).toEqual(["Document", facts.title]);
+    expect(rows).toContainEqual(["SHA-256 of the document's file", sha256]);
   });
 
   it("keeps how a page is cropped and turned, also when its list says so", async () => {
@@ -314,7 +302,7 @@ describe("cleanOriginal", () => {
       expect(count).toBe(want.length);
       expect(await words(bytes)).toEqual(want);
       const finished = await readPdf(
-        await finishSignedPdf(bytes, sha256, FACTS),
+        await finishSignedPdf(bytes, LAYOUT_VERSION, { ...facts, sha256 }),
       );
       expect(finished.getPageCount()).toBe(want.length + 1);
     },

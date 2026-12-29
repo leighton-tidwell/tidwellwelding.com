@@ -314,7 +314,9 @@ test("only the quote form's files get a link, and only `open` is public", async 
 
 test("only papers.ts calls the two steps of `open`, and it only adds a row", () => {
   const calling = Object.keys(sources).filter((file) =>
-    /\binternal\b\W+papers\b/.test(sources[file] ?? ""),
+    /\bpapers\b\W+(find|release)\b|\binternal\b\W+papers\b/.test(
+      sources[file] ?? "",
+    ),
   );
   expect(calling).toEqual(["./papers.ts"]);
   const papers = sources["./papers.ts"] ?? "";
