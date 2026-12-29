@@ -50,6 +50,13 @@ export default defineConfig({
           include: ["tax/**/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "backup",
+          environment: "node",
+          include: ["backup/**/*.test.ts"],
+        },
+      },
     ],
   },
 });
