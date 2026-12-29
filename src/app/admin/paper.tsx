@@ -7,6 +7,8 @@ import { api } from "../../../convex/_generated/api";
 import { useAsking, useKept } from "./ask-again";
 import { formatDay, formatEditionDay } from "./figures";
 import { Note } from "./note";
+import { PaperDraft } from "./paper-draft";
+import { PaperFiles, useLook } from "./paper-files";
 import { WhoHasIt } from "./paper-holder";
 import {
   type Back,
@@ -21,16 +23,20 @@ export type Paper = NonNullable<
   FunctionReturnType<typeof api.paperState.document>
 >;
 
-/** One published document to sign: where it stands and who has it. */
-export function PaperPage({
-  token,
-  id,
-  back,
-}: {
-  token: string;
-  id: string;
-  back: Back;
-}) {
+type PageProps = { token: string; id: string; back: Back };
+
+/** One document to sign. Before it is published it has no task, so its address holds
+ * the SHA-256 of its file. */
+export function PaperPage(props: PageProps) {
+  return /^[0-9a-f]{64}$/.test(props.id) ? (
+    <PaperDraft key={props.id} {...props} />
+  ) : (
+    <PublishedPaper {...props} />
+  );
+}
+
+/** Where a published one stands and who has it. */
+function PublishedPaper({ token, id, back }: PageProps) {
   // Whether a copy has stopped depends on the time.
   const asking = useAsking();
   const paper = useKept(
@@ -39,6 +45,7 @@ export function PaperPage({
   if (paper === undefined) return <LoadingState rows={5} />;
   if (paper === null) return <RecordGone noun="document" back={back} />;
   const { title, editionLabel, editionDate, published } = paper;
+  const { holder, active, withdrawnAt } = paper;
   return (
     <>
       <PageHeader
@@ -57,10 +64,23 @@ export function PaperPage({
       <div className="adm-paper adm-stack">
         <Notices paper={paper} />
         <WhoHasIt token={token} paper={paper} />
+        {paper.sha256 && !holder && active && !withdrawnAt ? (
+          <PublishedFiles token={token} sha256={paper.sha256} title={title} />
+        ) : null}
         <About paper={paper} />
       </div>
     </>
   );
+}
+
+/** Gets the files at the first press: every time they are given counts as a look. */
+function PublishedFiles(props: {
+  token: string;
+  sha256: string;
+  title: string;
+}) {
+  const look = useLook(props.token, props.sha256, false);
+  return <PaperFiles title={props.title} look={look} published />;
 }
 
 /** What holds for the document as a whole, over everything else. */
@@ -139,7 +159,16 @@ export const nameIn = ({ by }: { by: string | null }): string =>
 export const canSign = ({ holder, signingOn, withdrawnAt }: Paper): boolean =>
   holder?.state === "toDo" && !holder.problem && signingOn && !withdrawnAt;
 
-function About({ paper }: { paper: Paper }) {
+export function About({
+  paper,
+  children,
+}: {
+  paper: Pick<
+    Paper,
+    "editionLabel" | "editionDate" | "pages" | "audience" | "act" | "statement"
+  >;
+  children?: ReactNode;
+}) {
   const { editionLabel, editionDate, pages, audience, act, statement } = paper;
   return (
     <section className="admin-card">
@@ -160,6 +189,7 @@ function About({ paper }: { paper: Paper }) {
           <span className="admin-quote-desc">{statement}</span>
         </Field>
       </div>
+      {children}
     </section>
   );
 }

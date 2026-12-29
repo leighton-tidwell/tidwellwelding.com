@@ -15,7 +15,7 @@ import type { Permission } from "./lib/permissions";
 import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { NO_PAPER, WRONG_FILE } from "./lib/paperAnswers";
 import { person, setup, type T } from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
 

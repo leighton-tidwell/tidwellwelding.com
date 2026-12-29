@@ -3,6 +3,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
+import { NO_PAPER, WRONG_FILE } from "./lib/paperAnswers";
 import { type ReadyDraft, readyDraft, readyDrafts } from "./lib/paperDrafts";
 import { isPublished } from "./lib/paperJobs";
 import {
@@ -30,10 +31,6 @@ const limiter = new RateLimiter(components.rateLimiter, {
   lookAtPaper: LOOKS,
   lookAtPaperDaily: DAILY_LOOKS,
 });
-
-export const NO_PAPER = "This document can't be shown.";
-export const WRONG_FILE =
-  "This isn't the file that was loaded. Tell whoever looks after the site.";
 
 const about = v.object({
   /** Of the document's file. */

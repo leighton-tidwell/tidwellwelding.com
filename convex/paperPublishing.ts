@@ -5,12 +5,12 @@ import { recheckPassword, sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
 import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
+import { NO_PAPER, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
 import { signingIsOn } from "./lib/signSwitches";
 import { storedState } from "./lib/storedFile";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
 import { takeTurnNow } from "./paperTurn";
 
 /** How old a look may be when the paper is published. */
