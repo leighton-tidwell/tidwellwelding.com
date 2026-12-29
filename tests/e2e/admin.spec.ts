@@ -14,7 +14,8 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
@@ -22,6 +23,7 @@ import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
 import { convexRun } from "./convex-run";
 import { expectNoFocusZoom } from "./field-sizes";
+import { openSetPassword, setPasswordHtml } from "./set-password";
 
 type Credentials = {
   email: string;
@@ -91,7 +93,7 @@ async function addStaff(
   const userId = convexRun("auth:createAdminUser", { email, role, name });
   const token = convexRun("auth:issueSetupToken", { userId });
   const setup = await context.newPage();
-  await setup.goto(`/admin/set-password?token=${token}`);
+  await openSetPassword(setup, token);
   await setup.getByLabel("New password").fill(password);
   await setup.getByLabel("Confirm password").fill(password);
   await setup.getByRole("button", { name: "Save password" }).click();
@@ -238,6 +240,27 @@ test.describe("access control", () => {
     await expect(accountButton(page)).toHaveCount(0);
   });
 
+  test("admin pages send one opener policy, public pages none", async ({
+    request,
+  }) => {
+    for (const [address, sent] of [
+      [ADMIN_URL, ["same-origin"]],
+      ["/admin/set-password", ["same-origin"]],
+      ["/admin/w9", ["same-origin"]],
+      ["/contact", []],
+    ] as const) {
+      const response = await request.get(address, { timeout: 60_000 });
+      expect(response.status(), address).toBe(200);
+      const policies = response
+        .headersArray()
+        .filter(
+          ({ name }) => name.toLowerCase() === "cross-origin-opener-policy",
+        )
+        .map(({ value }) => value);
+      expect(policies, address).toEqual(sent);
+    }
+  });
+
   test("a wrong password is rejected and does not sign anyone in", async ({
     page,
   }) => {
@@ -285,15 +308,11 @@ test.describe("the set-password link burns after one use", () => {
 
     // The server response itself must already say the link is spent. If the
     // check only ran in the browser the form would paint first and flash.
-    const html = await (
-      await request.get(`/admin/set-password?token=${usedSetupToken}`)
-    ).text();
+    const html = await setPasswordHtml(request, usedSetupToken);
     expect(html).toMatch(/used up/i);
     expect(html).not.toMatch(/New password/i);
 
-    await page.goto(`/admin/set-password?token=${usedSetupToken}`, {
-      timeout: 60_000,
-    });
+    await openSetPassword(page, usedSetupToken, { timeout: 60_000 });
     await expect(page.getByRole("heading", { name: /used up/i })).toBeVisible();
     await expect(page.getByLabel("New password")).toHaveCount(0);
   });
@@ -333,9 +352,7 @@ test.describe("the set-password link burns after one use", () => {
     // A real, unredeemed token: the page validates server-side now, so an
     // invented one renders the spent screen instead of the form.
     const { liveSetupToken } = credentials();
-    await page.goto(`/admin/set-password?token=${liveSetupToken}`, {
-      timeout: 60_000,
-    });
+    await openSetPassword(page, liveSetupToken, { timeout: 60_000 });
     await page.getByLabel("New password").fill("a-long-enough-password");
     await page.getByLabel("Confirm password").fill("a-different-password-x");
     await page.getByRole("button", { name: "Save password" }).click();
@@ -1486,6 +1503,41 @@ test.describe("jobs", () => {
     }
   });
 
+  test("scrolling the page shows the invite's Work type, then its button", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    const form = page.getByRole("form", { name: "Invite someone" });
+    await expect(form.getByRole("group", { name: "Work type" })).toBeVisible();
+    for (const height of [900, 720]) {
+      await page.setViewportSize({ width: 1280, height });
+      // What comes fully into sight, uncovered, when only the page scrolls.
+      const seen = await form.evaluate((form) => {
+        const parts = new Map([
+          ["Work type", form.querySelector("fieldset")!],
+          ["Send invite", form.querySelector("[type=submit]")!],
+        ]);
+        const inSight = (part: Element) => {
+          const { x, width, top, bottom } = part.getBoundingClientRect();
+          return [top + 1, (top + bottom) / 2, bottom - 1].every((y) =>
+            part.contains(document.elementFromPoint(x + width / 2, y)),
+          );
+        };
+        const seen: string[] = [];
+        const end = document.documentElement.scrollHeight;
+        for (let top = 0; top <= end; top += 10) {
+          window.scrollTo({ top, behavior: "instant" });
+          for (const [name, part] of parts) {
+            if (!seen.includes(name) && inSight(part)) seen.push(name);
+          }
+        }
+        return seen;
+      });
+      expect.soft(seen, `1280x${height}`).toEqual(["Work type", "Send invite"]);
+    }
+  });
+
   test("a new person's boxes are evenly spaced in the form to start a job", async ({
     page,
   }) => {
@@ -1548,6 +1600,53 @@ test.describe("jobs", () => {
     await expect(due).toHaveAttribute("aria-invalid", "true");
     await expect(due).toBeFocused();
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
+  });
+
+  test("a required task opens from the list, and Back returns to it", async ({
+    page,
+  }) => {
+    // Nobody here has a task, so one is put in the server's answer.
+    const task = {
+      assignmentId: "made-up",
+      kind: "video",
+      title: "How do I clock in and out?",
+      state: "open",
+      givenAt: Date.UTC(2026, 11, 1),
+      closedAt: null,
+      closedBy: null,
+      misfit: null,
+      seconds: 97,
+      secondsLeft: null,
+      askedAgain: null,
+      sent: [],
+    };
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
+        const tasks = `$1[${JSON.stringify(task)}]`;
+        socket.send(String(message).replace(mine, tasks));
+      });
+    });
+    await signIn(page);
+    await page.goto(`${ADMIN_URL}?screen=tasks`);
+    const heading = page.locator("h1.admin-title");
+    const start = page.getByRole("link", {
+      name: `Start video: ${task.title}`,
+    });
+
+    // Anywhere on the card, not only on the button.
+    await page.getByText("Video, 2 minutes").click({ force: true });
+    await expect(heading).toHaveText(task.title);
+    await expect(page).toHaveURL(/\?screen=task&id=made-up$/);
+    await page.goBack();
+    await expect(heading).toHaveText("Your required tasks");
+
+    await start.press("Enter");
+    await expect(heading).toHaveText(task.title);
+    await expect(heading).toBeFocused();
+    await page.getByRole("link", { name: "Your required tasks" }).click();
+    await expect(heading).toHaveText("Your required tasks");
+    await expect(start).toBeVisible();
   });
 
   test("a new proposal starts with the shop's terms, and prints its own copy", async ({
@@ -1951,7 +2050,7 @@ test.describe("a person's required tasks", () => {
       role: "employee",
       name,
     });
-    // No screen makes tasks yet, so two are put in the server's own answer.
+    // No screen gives tasks yet, so two are put in the server's own answer.
     const open = {
       assignmentId: "open",
       taskId: "open",
@@ -3017,6 +3116,11 @@ test.describe("signing out", () => {
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
+    // The tab lets go before the server does, and a reload cuts off a call that
+    // is still on its way. So wait until the server itself has ended it.
+    await expect
+      .poll(() => convexRun("people:me", { token: cachedSessionToken }))
+      .toBeNull();
 
     await page.reload();
     await expect(
@@ -3036,11 +3140,11 @@ test.describe("signing out", () => {
     await page.reload();
     await expect
       .poll(() =>
-        page.evaluate(() =>
-          window.sessionStorage.getItem("tsws_admin_session"),
+        page.evaluate(
+          () => window.sessionStorage.getItem("tsws_admin_session") !== null,
         ),
       )
-      .toBeNull();
+      .toBe(false);
     await expect(
       page.getByRole("heading", { name: "Shop admin" }),
     ).toBeVisible();
@@ -3070,4 +3174,48 @@ test.describe("signing out", () => {
     await expect(accountButton(page)).toBeVisible();
     await expect(heading).toHaveText("Jobs");
   });
+});
+
+// @live: imports its task to skip a video upload; only the local stack allows it.
+test("a video is stopped and brought back", { tag: "@live" }, async ({
+  page,
+}) => {
+  const title = uniqueName("Ladder safety");
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
+  });
+  const file = test.info().outputPath("task.jsonl");
+  const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
+  writeFileSync(file, JSON.stringify(task));
+  execFileSync(
+    "npx",
+    ["convex", "import", "--table", "onboardingTasks", "--append", file],
+    { cwd: path.join(__dirname, "..", "..") },
+  );
+
+  await signIn(page);
+  await page.getByRole("link", { name: "People", exact: true }).click();
+  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  const heading = page.locator("h1.admin-title");
+  await expect(heading).toHaveText("Tasks and documents");
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  const summary = row.locator("summary");
+  const question = page.getByRole("alertdialog");
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+
+  await summary.click();
+  await row.getByRole("button", { name: "Stop using it" }).click();
+  await expect(question).toContainText(`Stop using "${title}"?`);
+  await question.getByRole("button", { name: "Stop using it" }).click();
+  await expect(unused).toBeFocused();
+  await expect(row).toBeHidden();
+
+  await unused.press("Enter");
+  await row.getByRole("button", { name: "Bring it back" }).click();
+  await expect(question).toContainText(`Use "${title}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
+  await page.reload();
+  await expect(summary).toBeVisible();
 });

@@ -26,6 +26,8 @@ const REPORT_EVERY_MS = 10_000;
 const END_REPORT_EVERY_MS = 1_000;
 /** How far past its limit the server still takes a place, as the limit. */
 const AHEAD_ALLOWANCE_MS = 5_000;
+/** For the last report a little less, for the time that reports take. */
+const LAST_AHEAD_MS = AHEAD_ALLOWANCE_MS - 1_000;
 /** The end of a file is not exactly the measured one. */
 const NEAR_END_MS = 1_000;
 /** Closer than this past the furthest point goes back without a word. */
@@ -37,7 +39,8 @@ const ROUND_MS = 1;
 const SPARE_MS = 1_000;
 const CLOCK_RATE = 1.05;
 /** These rules send the video this far before the furthest point. So what it
- * plays next joins what it played before, also when it lands a little off. */
+ * plays next joins what it played before, also when it lands a little off. At
+ * the very start there is nothing before it. */
 const LEAD_MS = 250;
 /** So many ticks in a row can wait for an event of the video. */
 const MOST_SKIPPED = 3;
@@ -46,6 +49,8 @@ const LONGEST_WAIT_MS = 5_000;
 const NO_ANSWER_MS = 30_000;
 /** Ticks further apart than this mean the page was asleep. */
 const ASLEEP_MS = 2_000;
+/** While playing, a place that was seen longer ago than this is an old one. */
+const OLD_PLACE_MS = 500;
 const REPLAY_AFTER_MS = 10_000;
 const BLOCKED_FOR_MS = 5_000;
 
@@ -211,7 +216,11 @@ export function step(
     // After a look that was left out, the place it has now may be an old one.
     // On leaving that is better than nothing: no event may come any more.
     const last = event.type === "hidden" && s.reachedMs > sentMs + ROUND_MS;
-    if (s.skipped === 0 || last) report(s, now, commands);
+    // Nor does an old place go out while it plays: the next look is close.
+    const left = (s.leaveMs ?? 0) > s.savedMs;
+    const old = !s.paused && !left && now - s.readAt > OLD_PLACE_MS;
+    const wait = event.type !== "hidden" && old;
+    if ((s.skipped === 0 && !wait) || last) report(s, now, commands);
   }
   s.endSince = s.phase === "on" && atEnd(s) ? (s.endSince ?? now) : null;
   return { state: s, commands };
@@ -231,12 +240,23 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
       out.push({ do: "pause" });
       // The server had less time than it needed. By now it may take the rest.
       const behind = !s.call && s.reachedMs > s.savedMs + ROUND_MS;
-      if (behind && placeOf(s) < s.reachedMs) leaving(s, s.reachedMs);
+      if (behind && placeOf(s) < s.reachedMs) {
+        // It may play on from an earlier place: no further than the server takes.
+        const most = s.paused ? Infinity : placeOf(s) + LAST_AHEAD_MS;
+        leaving(s, Math.min(s.reachedMs, most));
+      }
       // Not `paused` yet: the pause itself still tells how far it got.
       if (behind || !s.paused) s.due = true;
       // There may be no time for the answer that is on its way.
       if (s.call?.placeMs != null && s.due) {
-        if (s.call.leave) leaving(s, s.call.placeMs);
+        const { leave, placeMs } = s.call;
+        const most = Math.max(AHEAD_ALLOWANCE_MS, now - s.reportedAt);
+        if (leave && placeOf(s) < placeMs) leaving(s, placeMs);
+        // Once it is past every place it left, where it is now says more. Also
+        // no further than the server takes.
+        else if (leave && (s.leaveMs ?? 0) <= placeOf(s)) {
+          s.leaveMs = Math.min(placeOf(s), placeMs + most);
+        }
         s.call = null;
       }
       return;
@@ -302,7 +322,9 @@ function tooEarly(s: WatchState, video: Extract<Event, Video>, now: number) {
   const same = video.atMs === s.atMs;
   const most = same ? MOST_SKIPPED - 1 : MOST_SKIPPED;
   const long = same && now - s.readAt >= LONGEST_WAIT_MS;
-  const canWait = video.type === "tick" && s.skipped < most && !long;
+  // Time that goes by would hide that a record is wrong.
+  const wrong = spareWith(s, video, now) < 0;
+  const canWait = video.type === "tick" && s.skipped < most && !long && !wrong;
   const early = canWait && eventToCome(s, video);
   s.skipped = early ? s.skipped + 1 : 0;
   return early;
@@ -330,7 +352,8 @@ function see(s: WatchState, video: Video, now: number, out: Command[]) {
     // From an earlier place: the server first gets how far it was before.
     const behind = s.reachedMs > s.savedMs + ROUND_MS;
     const told = (s.call?.placeMs ?? 0) >= s.reachedMs;
-    const back = placeOf(s) < s.reachedMs;
+    // These rules send it to just before the furthest point: that is not back.
+    const back = placeOf(s) < s.reachedMs - LEAD_MS;
     if (s.paused && behind && back && !told) leaving(s, s.reachedMs);
   }
   // It played and paused again between two looks.
@@ -341,6 +364,14 @@ function see(s: WatchState, video: Video, now: number, out: Command[]) {
   out.push({ do: "pause" });
 }
 
+/** How much the browser has as played in all. */
+const lengthOf = ({ played }: Video) =>
+  played.reduce((sum, [from, to]) => sum + to - from, 0);
+
+/** How much more its record may still have. Below 0 it is wrong. */
+const spareWith = (s: WatchState, video: Video, now: number) =>
+  s.spareMs + (now - s.readAt) * CLOCK_RATE - lengthOf(video) + s.recordMs;
+
 /** Where the video is now. Only what the browser itself has as played makes the
  * furthest point move, and only without a gap, so nothing else can be reported
  * as watched. Safari's record can be wrong after quick seeks: one with more than
@@ -348,21 +379,21 @@ function see(s: WatchState, video: Video, now: number, out: Command[]) {
 function move(s: WatchState, video: Video, now: number, out: Command[]) {
   const at = video.atMs;
   const before = s.reachedMs;
-  const recordMs = video.played.reduce((sum, [from, to]) => sum + to - from, 0);
-  const paidMs = (now - s.readAt) * CLOCK_RATE;
-  s.spareMs = Math.min(SPARE_MS, s.spareMs + paidMs - recordMs + s.recordMs);
+  s.spareMs = Math.min(SPARE_MS, spareWith(s, video, now));
   s.readAt = now;
-  s.recordMs = recordMs;
+  s.recordMs = lengthOf(video);
   const wrong = s.spareMs < 0;
   for (const [from, to] of wrong ? [] : video.played) {
-    if (from <= s.reachedMs + ROUND_MS) s.reachedMs = Math.max(s.reachedMs, to);
+    if (from <= s.reachedMs) s.reachedMs = Math.max(s.reachedMs, to);
   }
   // It may have played on before it jumped.
   const { fromMs, fromAt } = s;
   const farMs = s.reachedMs > before ? s.reachedMs : s.farMs;
   s.ended = video.ended;
   if (at > s.reachedMs + ROUND_MS) {
-    if (at > s.reachedMs + QUIET_MS) s.blockedAt = now;
+    // It played on from just past the furthest point: nobody jumped.
+    const jumped = wrong || !playedOn(video, s.reachedMs);
+    if (jumped && at > s.reachedMs + QUIET_MS) s.blockedAt = now;
     seek(s, now, out);
   } else {
     s.atMs = at;
@@ -392,6 +423,13 @@ function leaving(s: WatchState, placeMs: number) {
   s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
+/** Whether the place a jump left can stay out: the server has it, and sending
+ * it would mostly just take one more trip. Places go out in whole ms. When the
+ * video is before it now, it goes out all the same. */
+function needless(s: WatchState, leaveMs: number) {
+  return leaveMs <= placeOf(s) && leaveMs <= s.savedMs + ROUND_MS;
+}
+
 /** Sends the next report, if there is one to send. One at a time: a new place
  * only goes once the place it left is saved. */
 function report(s: WatchState, now: number, out: Command[]) {
@@ -399,6 +437,7 @@ function report(s: WatchState, now: number, out: Command[]) {
   const every = atEnd(s) ? END_REPORT_EVERY_MS : REPORT_EVERY_MS;
   const inTime = (atEnd(s) || !s.paused) && now - s.reportedAt >= every;
   if (!s.due && s.capMs === null && !inTime) return;
+  if (s.leaveMs !== null && needless(s, s.leaveMs)) s.leaveMs = null;
   const placeMs = s.leaveMs ?? placeOf(s);
   const call = calling(s, placeMs);
   mark(s, now);
@@ -460,6 +499,7 @@ function start(s: WatchState, out: Command[]) {
   s.phase = "on";
   s.play = null;
   s.leaveMs = null;
+  s.capMs = null;
   s.due = false;
   out.push({ do: "start", call: calling(s, null) });
 }

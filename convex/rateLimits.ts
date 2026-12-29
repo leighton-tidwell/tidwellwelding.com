@@ -2,6 +2,7 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError } from "convex/values";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { MessageKind } from "./lib/onboarding";
 
 export const rateLimiter = new RateLimiter(components.rateLimiter, {
   quoteSubmitPerSession: { kind: "fixed window", rate: 5, period: HOUR },
@@ -16,6 +17,7 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   uploadUrlPerSession: { kind: "fixed window", rate: 30, period: HOUR },
   uploadUrlGlobal: { kind: "fixed window", rate: 300, period: HOUR },
   profileSavePerPerson: { kind: "fixed window", rate: 20, period: HOUR },
+  onboardingMessagePerKind: { kind: "fixed window", rate: 10, period: HOUR },
 });
 
 type LimiterCtx = Parameters<typeof rateLimiter.limit>[0];
@@ -85,6 +87,22 @@ export async function limitProfileSave(
   if (!perPerson.ok) {
     throw new ConvexError(
       "You've changed your profile many times. Try again in an hour.",
+    );
+  }
+}
+
+/** For each person and kind of message, in all their sessions together. */
+export async function limitOnboardingMessage(
+  ctx: LimiterCtx,
+  userId: Id<"adminUsers">,
+  kind: MessageKind,
+) {
+  const { ok } = await rateLimiter.limit(ctx, "onboardingMessagePerKind", {
+    key: `${userId}:${kind}`,
+  });
+  if (!ok) {
+    throw new ConvexError(
+      "You've sent this kind of message 10 times in the last hour. Wait a while, then try again. The other kinds still work.",
     );
   }
 }

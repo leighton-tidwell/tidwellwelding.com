@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { headers } from "next/headers";
 
-// Version previews are served from *.workers.dev and are byte-identical copies
+// Preview Workers are served from *.workers.dev and are near-identical copies
 // of the live site. Indexing them would split ranking signal across duplicate
 // hosts, so preview hosts get a blanket disallow. Matching on the preview host
 // (rather than allow-listing the canonical one) keeps localhost and CI honest.

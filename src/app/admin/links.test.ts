@@ -32,6 +32,7 @@ describe("a link to a screen", () => {
     },
     { name: "settings" },
     { name: "profile" },
+    { name: "task", id: "a1" as Id<"onboardingAssignments"> },
     {
       name: "resources",
       q: "clock in & out",
