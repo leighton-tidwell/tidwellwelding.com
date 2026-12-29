@@ -5,6 +5,7 @@ import {
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "./lib/server";
 
 const MINUTE = 60 * 1000;
@@ -50,6 +51,17 @@ export async function queueCopy(
     jobId,
     tries: 0,
   });
+}
+
+/** The title of the document a signature is of, for a list by the ID of its record. */
+export async function signedTitle(
+  ctx: QueryCtx,
+  recordId: string,
+): Promise<string | null> {
+  const id = ctx.db.normalizeId("signRecords", recordId);
+  const record = id ? await ctx.db.get(id) : null;
+  const version = record ? await ctx.db.get(record.versionId) : null;
+  return version?.title ?? null;
 }
 
 /** The row that names a signature's finished file. */

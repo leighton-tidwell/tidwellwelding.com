@@ -216,3 +216,36 @@ Wrong files come first, then late copies, each with the longest first. It gives 
 100 (`LIST_ROWS`) and says in `more` whether there are others. A file that went wrong is
 only on the list once somebody tried to open it. A late copy needs no button: the job
 goes on trying by itself.
+
+## Who opened a copy
+
+No screen shows this yet. `signedCopyOpens.openings` is an internal query to run by hand.
+It takes nothing and changes nothing. On the local stack, with the stack's own URL and
+admin key as in the Makefile:
+
+```sh
+npx convex run signedCopyOpens:openings
+```
+
+It gives the `onboarding.signedCopyOpened` lines of the audit log, newest first, at most
+100, and says in `more` whether there are others:
+
+```json
+{
+  "rows": [
+    {
+      "by": "Example Office",
+      "whose": "Example Welder",
+      "paper": "Example paper",
+      "at": "2027-03-15 04:35"
+    }
+  ],
+  "more": false
+}
+```
+
+`at` is in the shop's time zone. Signers who opened their own copy aren't in it, and those
+lines aren't read, so they can't push another one off. The names and the title are
+today's, and there is no email, file name or ID. Somebody whose account has no name is
+"Unnamed" with their role, and a document that is gone is "Unknown document".
+`copyOpenings` reads the rows, for a screen too.

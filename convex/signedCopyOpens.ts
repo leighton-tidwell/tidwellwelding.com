@@ -1,14 +1,26 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { dayOf } from "./lib/dates";
 import { shownName, unnamed } from "./lib/names";
-import { internalMutation, query } from "./lib/server";
+import {
+  internalMutation,
+  internalQuery,
+  type QueryCtx,
+  query,
+} from "./lib/server";
 import { requireSignedCopy } from "./lib/signing";
 import { storedState } from "./lib/storedFile";
-import { finishedFile, isCopyLate, saveFileFound } from "./signedCopies";
+import { shopWallTime } from "./lib/timesheet";
+import {
+  finishedFile,
+  isCopyLate,
+  saveFileFound,
+  signedTitle,
+} from "./signedCopies";
 
 /** How often one person can ask for a signed copy, whichever one and in whichever
  * session. */
@@ -27,7 +39,7 @@ const limiter = new RateLimiter(components.rateLimiter, {
   openSignedCopy: COPY_OPENS,
   openSignedCopyDaily: DAILY_COPY_OPENS,
 });
-/** The most rows the list has. */
+/** The most rows each of the two lists here has. */
 export const LIST_ROWS = 100;
 /** Two names, so that a list can read only the openings by somebody else. */
 const OPENED = "onboarding.signedCopyOpened";
@@ -188,5 +200,61 @@ export const list = query({
       }
     }
     return { rows: rows.slice(0, LIST_ROWS), more: rows.length > LIST_ROWS };
+  },
+});
+
+/** Who opened somebody else's signed copy, newest first, at most `limit`, and
+ * whether there are more. */
+export async function copyOpenings(ctx: QueryCtx, limit: number) {
+  const lines = await ctx.db
+    .query("auditLog")
+    .withIndex("by_action", (q) => q.eq("action", OPENED))
+    .order("desc")
+    .take(limit + 1);
+  const nameOf = async (id: Id<"adminUsers"> | undefined) => {
+    const user = id ? await ctx.db.get(id) : null;
+    return user ? shownName(user) : unnamed(null);
+  };
+  const rows: { by: string; whose: string; paper: string; at: number }[] = [];
+  for (const { actorId, targetId, after, at } of lines.slice(0, limit)) {
+    const title = await signedTitle(ctx, after?.recordId ?? "");
+    rows.push({
+      by: await nameOf(actorId),
+      whose: await nameOf(targetId),
+      paper: title ?? "Unknown document",
+      at,
+    });
+  }
+  return { rows, more: lines.length > limit };
+}
+
+const openingRows = v.object({
+  rows: v.array(
+    v.object({
+      by: v.string(),
+      whose: v.string(),
+      paper: v.string(),
+      /** "YYYY-MM-DD HH:MM" in Granbury. */
+      at: v.string(),
+    }),
+  ),
+  more: v.boolean(),
+});
+
+/** The newest of those openings, to run by hand. No screen has it, and it writes
+ * nothing. */
+export const openings = internalQuery({
+  args: {},
+  returns: openingRows,
+  handler: async (ctx): Promise<Infer<typeof openingRows>> => {
+    const { rows, more } = await copyOpenings(ctx, LIST_ROWS);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return {
+      rows: rows.map(({ at, ...row }) => {
+        const { hour, minute } = shopWallTime(at);
+        return { ...row, at: `${dayOf(at)} ${two(hour)}:${two(minute)}` };
+      }),
+      more,
+    };
   },
 });

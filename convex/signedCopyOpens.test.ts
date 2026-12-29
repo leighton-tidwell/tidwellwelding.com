@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { PERMISSIONS, type Permission } from "./lib/permissions";
@@ -31,7 +31,7 @@ vi.mock("./lib/audit", async (original) => {
   return { ...real, writeAudit };
 });
 
-const { copyName, LIST_ROWS } = made;
+const { copyName, copyOpenings, LIST_ROWS } = made;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 // 23:30 on March 14 in Granbury, already March 15 in UTC.
@@ -383,11 +383,13 @@ describe("openSigned", () => {
     await s.pointTo(short);
     await ask(s.open(token));
     await ask(s.t.query(api.signedCopyOpens.list, { token }));
+    await ask(s.t.query(internal.signedCopyOpens.openings, {}));
     for (let i = 0; i < 30; i++) await ask(s.open(token, making.assignmentId));
     const all = said.join("\n");
     // Each kind of answer is really there.
     for (const part of [
-      ...['"ready"', '"making"', NO_COPY, WRONG, TOO_MANY, '"wrong file"'],
+      ...['"ready"', '"making"', NO_COPY, WRONG, TOO_MANY],
+      ...['"wrong file"', '"whose"'],
     ]) {
       expect(all).toContain(part);
     }
@@ -680,6 +682,95 @@ describe("the list of copies that need a look", () => {
     expect(full.rows[0]?.problem).toBe("wrong file");
     await s.sign(s.userId, SIGNED + LIST_ROWS);
     expect(await list()).toEqual({ rows: full.rows, more: true });
+  });
+});
+
+describe("the openings, run by hand", () => {
+  const ask = ({ t }: { t: ReturnType<typeof setup> }) =>
+    t.query(internal.signedCopyOpens.openings, {});
+
+  test("has who opened whose copy of what and when, newest first, without the signers' own", async () => {
+    const s = await start();
+    expect(await ask(s)).toEqual({ rows: [], more: false });
+    const hr = await person(s.t, "hr");
+    const owner = await person(s.t, "owner");
+    await s.open(hr.token);
+    const theirs = await s.sign(owner.id);
+    await s.finish(theirs);
+    vi.setSystemTime(START + 5 * HOUR);
+    await s.open(owner.token, theirs.assignmentId);
+    await s.open(hr.token, theirs.assignmentId);
+    await s.open();
+    const before = await s.t.run((ctx) => ctx.db.query("auditLog").collect());
+    const paper = "Example paper";
+    expect(await ask(s)).toEqual({
+      rows: [
+        { by: "hr", whose: "owner", paper, at: "2027-03-15 04:35" },
+        { by: "hr", whose: "employee", paper, at: "2027-03-14 23:35" },
+      ],
+      more: false,
+    });
+    expect(await s.t.run((ctx) => ctx.db.query("auditLog").collect())).toEqual(
+      before,
+    );
+  });
+
+  test("keeps the row of somebody without a name and of what is gone, and never says an email", async () => {
+    const s = await start();
+    const hr = await person(s.t, "hr");
+    const gone = await person(s.t, "manager");
+    await s.setPermission(gone.id, "signedpapers.read", "grant");
+    await s.open(hr.token);
+    await s.open(gone.token);
+    await s.setUser(hr.id, { name: undefined });
+    await s.t.run(async (ctx) => {
+      await ctx.db.delete(gone.id);
+      await ctx.db.delete(s.userId);
+      await ctx.db.delete(s.versionId);
+    });
+    const { rows } = await ask(s);
+    const row = { whose: "Unnamed person", paper: "Unknown document" };
+    expect(rows).toEqual([
+      { ...row, by: "Unnamed person", at: "2027-03-14 23:35" },
+      { ...row, by: "Unnamed HR", at: "2027-03-14 23:35" },
+    ]);
+    await s.t.run((ctx) => ctx.db.delete(s.recordId));
+    expect((await ask(s)).rows).toEqual(rows);
+  });
+
+  test("has at most 100 and says when there are more, and doesn't read what signers opened themselves", async () => {
+    const s = await start();
+    const { id: hr } = await person(s.t, "hr");
+    const add = (at: number, actorId = hr, action = OPENED) =>
+      s.t.run((ctx) =>
+        ctx.db.insert("auditLog", {
+          ...{ actorId, action, targetId: s.userId, at },
+          after: { recordId: s.recordId, sha256: s.sha256 },
+        }),
+      );
+    const reads = () =>
+      s.t.run(async (ctx) => {
+        await copyOpenings(ctx, LIST_ROWS);
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      });
+    // Newest first, so that the order isn't the one they were added in.
+    for (let i = LIST_ROWS; i > 0; i--) await add(START + i * MINUTE);
+    const full = await ask(s);
+    expect(full.more).toBe(false);
+    expect(full.rows).toHaveLength(LIST_ROWS);
+    expect(full.rows[0]?.at).toBe("2027-03-15 01:15");
+    expect(full.rows.at(-1)?.at).toBe("2027-03-14 23:36");
+    const before = await reads();
+    for (let i = 0; i < 2 * LIST_ROWS; i++) {
+      await add(START + 200 * MINUTE + i, s.userId, OWN_OPENED);
+    }
+    expect(await ask(s)).toEqual(full);
+    expect(await reads()).toBe(before);
+    await add(START);
+    expect(await ask(s)).toEqual({ rows: full.rows, more: true });
+    // One line more, however many there are.
+    for (let i = 1; i < 5; i++) await add(START - i);
+    expect(await reads()).toBe(before + 1);
   });
 });
 
