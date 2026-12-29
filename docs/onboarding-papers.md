@@ -49,10 +49,25 @@ added, at most one for each signature, and only the job below adds them.
 `signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
 SHA-256, the size, the pages, the designated owner and when. `signLoads` is for each
 try at loading one: when, the name typed at the command line, the SHA-256, accepted
-or refused, and one fixed reason. Nothing adds a row to either yet, and no function
-gives a draft or its storage ID to a browser. Which papers may be loaded is in
-`convex/lib/signPapers.ts`, by SHA-256: one list for the live site, empty so far, and
-one of test papers for a local backend.
+or refused, and one fixed reason. No function gives a draft or its storage ID to a
+browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by SHA-256: one
+list for the live site, empty so far, and one of test papers for a local backend.
+
+`paperLoading.loadPaper` is the only code that adds to these two tables. It is an
+internal mutation: the command line can run it, a browser can't, and nothing in the
+code calls it. It takes the cleaned file, its SHA-256, the name of who is at the
+command line and, for a lost file only, `storeLostFileAgain`.
+
+- It compares the site, the name, the owner account in `ADMIN_OWNER_ID`, both lists,
+  and the file's size and SHA-256. After storing the file it reads it back, compares
+  it again and counts the pages. If that fails, it deletes the file it just stored.
+- A paper that is already there is accepted without storing it twice, if its draft
+  and its file are still right.
+- If storage no longer has a draft's file, the try is refused. With
+  `storeLostFileAgain: true` the file is stored again and the draft gets the new
+  storage ID.
+- It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
+  ends with an error saves nothing.
 
 `filesInUse` (`convex/uploads.ts`) looks a file up in `onboardingVersions`,
 `signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote

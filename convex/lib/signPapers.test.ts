@@ -141,9 +141,12 @@ const filesNaming = (word: string) =>
     .filter((file) => sources[file]?.includes(word))
     .sort();
 
-describe("nothing loads a paper or gives one out", () => {
-  test("only the cleanup looks at drafts, and only whether there is one", () => {
+describe("only the job in paperLoading.ts loads a paper, and nothing gives one out", () => {
+  const job = sources["../paperLoading.ts"] ?? "";
+
+  test("only the job writes drafts, and the cleanup only sees whether there is one", () => {
     expect(filesNaming("signDrafts")).toEqual([
+      "../paperLoading.ts",
       "../schema.ts",
       "../uploads.ts",
     ]);
@@ -155,10 +158,46 @@ describe("nothing loads a paper or gives one out", () => {
     expect(uploads).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
-  test("nothing adds a record of a try or reads the lists", () => {
-    expect(filesNaming("signLoads")).toEqual(["../schema.ts"]);
-    const lists = ["./signPapers.ts"];
+  test("only the job adds a record of a try and reads the lists", () => {
+    expect(filesNaming("signLoads")).toEqual([
+      "../paperLoading.ts",
+      "../schema.ts",
+    ]);
+    const lists = ["../paperLoading.ts", "./signPapers.ts"];
     expect(filesNaming("REAL_PAPERS")).toEqual(lists);
     expect(filesNaming("TEST_PAPERS")).toEqual(lists);
+  });
+
+  test("no other backend code names the job", () => {
+    expect(filesNaming("loadPaper")).toEqual(["../paperLoading.ts"]);
+    expect(filesNaming("paperLoading")).toEqual([
+      "../_generated/api.d.ts",
+      "../schema.ts",
+    ]);
+  });
+
+  test("the job adds one draft and one record, moves a draft to a new file, removes only the file it just stored, and does nothing else", () => {
+    let rest = job;
+    for (const form of [
+      'ctx.db.insert("signDrafts", ',
+      'ctx.db.insert("signLoads", ',
+      "ctx.db.patch(draft._id, { storageId })",
+      "ctx.storage.store(",
+      "ctx.storage.delete(storageId)",
+    ]) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(2);
+      rest = parts.join("");
+    }
+    expect(rest).not.toMatch(
+      /\b(insert|patch|replace|delete|store|getUrl|generateUploadUrl)\b|db\[|storage\[/,
+    );
+    expect(rest).not.toMatch(
+      /\b(console|scheduler|fetch|run(Query|Mutation|Action))\b/,
+    );
+    // `storageId` is an argument of `problemWith`, and the file just stored.
+    expect(job.match(/\b(const|let|var) storageId\b.*/g)).toEqual([
+      "const storageId = await ctx.storage.store(",
+    ]);
   });
 });

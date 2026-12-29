@@ -673,8 +673,9 @@ export default defineSchema({
   }).index("by_done_started", ["doneAt", "startedAt"]),
 
   // A paper that was loaded and isn't published, at most one row for each
-  // SHA-256. Its bytes, size, pages and owner never change. Nothing adds one
-  // yet. The cleanup in convex/uploads.ts keeps every file named here.
+  // SHA-256. Its bytes, size, pages and owner never change. Only
+  // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
+  // every file named here.
   signDrafts: defineTable({
     storageId: v.id("_storage"),
     sha256: v.string(),
@@ -688,7 +689,7 @@ export default defineSchema({
     .index("by_sha256", ["sha256"]),
 
   // Each try at loading a paper that got an answer. Rows are only ever added,
-  // and nothing adds one yet. Never a title, wording or storage ID.
+  // by convex/paperLoading.ts. Never a title, wording or storage ID.
   signLoads: defineTable({
     at: v.number(),
     by: v.literal("command line"),

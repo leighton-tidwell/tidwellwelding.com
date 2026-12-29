@@ -15,6 +15,9 @@ export type SignPaper = {
   pages: number;
 };
 
+/** The live site's backend, the same as in `.env.production`. */
+export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
+
 /** 4 MiB. */
 export const MAX_PAPER_BYTES = 4 * 1024 * 1024;
 export const MAX_PAPER_PAGES = 150;
