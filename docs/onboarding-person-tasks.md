@@ -1,14 +1,15 @@
 # Required tasks on a person's page
 
-A person's page in People starts with a card, Required tasks
-(`src/app/admin/person-tasks.tsx`). It shows which tasks they still have to do
-and which have ended. It is for reading only: nothing on it gives or closes a
-task.
+The first card on a person's page in People, under their account details, is
+Required tasks (`src/app/admin/person-tasks.tsx`). It shows which tasks they
+still have to do and which have ended. It is for reading only: nothing on it
+gives or closes a task.
 
 - **Who sees it.** Somebody with `onboarding.manage`, for people below them and
-  for themselves. A developer sees it for everyone. For anybody else the page
-  has no card and asks for nothing. The server checks the same again
-  (`onboarding.forPerson`, in `docs/admin-rbac-jobs.md`).
+  for themselves. The page itself needs `users.read`. A developer sees the card
+  for everyone. For anybody else the page has no card and asks for nothing. The
+  server checks the same again (`onboarding.forPerson`, in
+  `docs/admin-rbac-jobs.md`).
 - **When it can't be read.** Only the card says so, in the same words for every
   cause, a refusal too. The rest of the page stays.
 - **Order.** Open tasks first, in the order they were given. Then the ended
