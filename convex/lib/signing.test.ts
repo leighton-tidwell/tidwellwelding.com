@@ -86,6 +86,8 @@ async function start(inviteAgain = false) {
     ...invite,
   });
   const again = { token: owner.token, userId: id };
+  // The next link to her may only go out after a while.
+  if (inviteAgain) vi.setSystemTime(Date.now() + 15 * MINUTE);
   const used = inviteAgain
     ? await t.mutation(internal.people.prepareLink, again)
     : { link };
@@ -925,6 +927,7 @@ describe("signerEvidence: the password and its link", () => {
   test("a reset someone sent, and not a link from after it", async () => {
     const { t, id, join, evidence } = await start();
     const hr = await person(t, "hr");
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
     const at = later();
     const args = { token: hr.token, userId: id };
     const { link } = await t.mutation(internal.people.prepareLink, args);
@@ -984,25 +987,46 @@ describe("signerEvidence: the password and its link", () => {
     { first: "left a row", forget: false },
     { first: "left no row", forget: true },
   ])(
-    "a reset, off and on, then an invite: the first password $first",
+    "a reset, off and on, then another reset: the first password $first",
     async ({ forget }) => {
       const { t, id, join, forgetFirstPassword, evidence } = await start();
       if (forget) await forgetFirstPassword();
       const hr = await person(t, "hr");
       const args = { token: hr.token, userId: id };
+      vi.setSystemTime(Date.now() + 15 * MINUTE);
       await t.mutation(internal.people.prepareLink, args);
       await t.mutation(api.people.setActive, { ...args, active: false });
       await t.mutation(api.people.setActive, { ...args, active: true });
+      vi.setSystemTime(Date.now() + 15 * MINUTE);
       const at = later();
       const { link } = await t.mutation(internal.people.prepareLink, args);
       await join(tokenIn(link));
       expect(await evidence()).toMatchObject({
-        passwordSetFrom: "invite",
+        passwordSetFrom: "reset",
         earlierPasswordOnRecord: true,
         linkSent: { by: hr.id, at },
       });
     },
   );
+
+  test("the link that was used, also when a newer one was sent", async () => {
+    const { t, id, join, evidence } = await start();
+    const args = { token: (await person(t, "hr")).token, userId: id };
+    const developer = await person(t, "developer");
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
+    const at = later();
+    const first = await t.mutation(internal.people.prepareLink, {
+      ...args,
+      token: developer.token,
+    });
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
+    await t.mutation(internal.people.prepareLink, args);
+    await join(tokenIn(first.link));
+    expect(await evidence()).toMatchObject({
+      passwordSetFrom: "reset",
+      linkSent: { by: developer.id, at },
+    });
+  });
 
   test("not known when only an older password left a row", async () => {
     const { t, id, passwordSetAt, evidence } = await start();
@@ -1140,6 +1164,23 @@ describe("signerEvidence: only the audit rows it needs", () => {
       }
     },
   );
+
+  test("a link that doesn't say who sent it: the row of when it was sent, not a newer one", async () => {
+    const { by, found, read } = await withRows((actorId) => [
+      { action: "user.reset.send", at: T - 30 },
+      { action: "user.reset.send", actorId, at: T - 20 },
+      { action: "user.reset.send", at: T - 10 },
+      {
+        action: "user.password.set",
+        after: { purpose: "reset", link: { id: "old", sentAt: T - 20 } },
+        at: T,
+      },
+    ]);
+    expect(found.linkSent).toEqual({ by, at: T - 20 });
+    // The password's row, the two resets that say there was an earlier one, and
+    // the reset that was used.
+    expect(read).toBe(4);
+  });
 
   test("rows of one kind at the same moment: the first, and of links the last", async () => {
     const { by, found, read } = await withRows((actorId) => [

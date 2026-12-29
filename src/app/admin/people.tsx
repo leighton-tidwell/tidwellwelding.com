@@ -8,6 +8,7 @@ import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { isEmail } from "../../../convex/emailTemplates";
+import { LINK_HOURS } from "../../../convex/lib/accountLinks";
 import { dayOf, dayProblem, dayTimeToInstant } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
 import type { WorkType } from "../../../convex/lib/onboarding";
@@ -119,8 +120,14 @@ function useRun() {
   };
 }
 
-const emailed = (r: { emailed: boolean }, what: string) =>
-  r.emailed ? `${what} emailed.` : `${what} created, but email is not set up.`;
+/** What became of an email with a link. */
+const EMAIL_SAID = {
+  sent: (what: string) => `${what} emailed.`,
+  unsure: () =>
+    "We can't tell if the email went out. Ask them to check for it before you send another.",
+  refused: (what: string) =>
+    `${what} not sent: the email didn't go out. You can send it again.`,
+};
 
 /** Their name, or their role until one is added. The email always stands beside
  * or under it, so two unnamed people can be told apart. */
@@ -388,7 +395,10 @@ function InviteCard({
               ...(workType ? { workType: workType as WorkType } : {}),
             }),
           ),
-        (r) => emailed(r, "Invite"),
+        ({ email }) =>
+          email === "refused"
+            ? "Account added, but the email didn't go out. Open their page to send the invite again."
+            : EMAIL_SAID[email]("Invite"),
         "Sending…",
       ),
     );
@@ -409,7 +419,8 @@ function InviteCard({
         Invite someone
       </h2>
       <p className="admin-note admin-card__lede">
-        They get an email with a link to set their password. It lasts 72 hours.
+        They get an email with a link to set their password. It lasts{" "}
+        {LINK_HOURS.invite} hours.
       </p>
       <div className="admin-grid-2">
         <Input
@@ -762,9 +773,11 @@ function PersonDetail({
   const linkNote =
     person.status === "invited"
       ? person.linkExpiresAt
-        ? `Invite link live until ${formatMoment(person.linkExpiresAt)}.`
+        ? `The invite link works until ${formatMoment(person.linkExpiresAt)}.`
         : "Invite link expired or used. Send a new one."
-      : `Account ${person.status}.`;
+      : person.linkExpiresAt
+        ? `Account ${person.status}. The reset link works until ${formatMoment(person.linkExpiresAt)}.`
+        : `Account ${person.status}.`;
 
   return (
     <>
@@ -923,6 +936,13 @@ function PersonDetail({
         >
           <h2 className="admin-card__title">Account</h2>
           <p className="admin-note admin-card__lede">{linkNote}</p>
+          {canSendLink && person.status === "active" && person.hasPassword ? (
+            <p className="admin-note admin-card__lede">
+              A reset doesn't sign anybody out. Their old password keeps working
+              until they use the link. To shut somebody out right away,
+              deactivate the account.
+            </p>
+          ) : null}
           {canSendLink || canDeactivate ? (
             <div className="admin-actions admin-actions--stack">
               {canSendLink ? (
@@ -936,9 +956,8 @@ function PersonDetail({
                         trackAction(() =>
                           sendLink({ token, userId: person.id }),
                         ),
-                      (r) =>
-                        emailed(
-                          r,
+                      ({ email }) =>
+                        EMAIL_SAID[email](
                           person.status === "invited"
                             ? "New invite"
                             : "Reset link",

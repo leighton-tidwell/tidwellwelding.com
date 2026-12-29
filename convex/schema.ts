@@ -228,9 +228,8 @@ export default defineSchema({
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
-    // When the current password was chosen. While it is set, the public
-    // set-password route refuses, even if a token were somehow replayed. A
-    // reset clears it.
+    // When the current password was chosen. A set-password link works only while
+    // this is what it was when the link was made (setupTokens.passwordSetAt).
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
   })
@@ -238,8 +237,8 @@ export default defineSchema({
     .index("by_supervisor", ["supervisorId"]),
 
   // One-time set-password links. Only the hash is stored, so reading the table
-  // does not yield a usable link. Burned by stamping usedAt; issuing a new one
-  // burns every older one for the same user.
+  // does not yield a usable link. Burned by stamping usedAt: using one burns
+  // every link of that person, and a new invite burns the older ones.
   setupTokens: defineTable({
     tokenHash: v.string(),
     userId: v.id("adminUsers"),
@@ -248,9 +247,17 @@ export default defineSchema({
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
     createdAt: v.number(),
+    // The account's passwordSetAt when a reset was made. Missing when it had no
+    // password then, on invites, and on links from before this was kept.
+    passwordSetAt: v.optional(v.number()),
+    // Missing on links from before this was kept.
+    sentBy: v.optional(v.union(v.id("adminUsers"), v.literal("command line"))),
+    // Its email surely never went out, so it counts toward no limit.
+    notSent: v.optional(v.boolean()),
   })
     .index("by_tokenHash", ["tokenHash"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_sender", ["sentBy", "createdAt"]),
 
   // Per-user exceptions on top of a role: one grant or deny of one permission.
   // Deny wins. Rules are in convex/lib/permissions.ts.

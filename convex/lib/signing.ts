@@ -497,18 +497,27 @@ export async function signerEvidence(
     (await anyoneSent(
       changes("user.reset.send", (q) => q.lt("at", passwordSetAt)),
     ));
-  // A new link stops the older ones working, so the newest is the one used. Of
-  // two in the same millisecond, it is the one added last.
+  // The link that was used may not say who sent it, or, for an older password,
+  // not be written down. Then the newest row up to when it was sent says it: back
+  // then a new link stopped the older ones working. Of two rows in the same
+  // millisecond, it is the one added last.
+  const used = set?.after?.link;
+  const sentBefore = used?.sentAt ?? passwordSetAt;
   const links = await Promise.all(
     LINK_SENT.map((action) =>
-      changes(action, (q) => q.lte("at", passwordSetAt))
+      changes(action, (q) => q.lte("at", sentBefore))
         .order("desc")
         .first(),
     ),
   );
-  const [link] = links
+  const [newest] = links
     .filter((sent) => sent !== null)
     .sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
+  const linkSent = used?.sentBy
+    ? { by: used.sentBy, at: used.sentAt }
+    : newest
+      ? { by: newest.actorId ?? ("command line" as const), at: newest.at }
+      : null;
   const rename = await changes("user.name", (q) =>
     q.gte("at", assignment.assignedAt),
   ).first();
@@ -518,7 +527,7 @@ export async function signerEvidence(
     passwordSetAt,
     passwordSetFrom: set?.after?.purpose ?? null,
     earlierPasswordOnRecord,
-    linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
+    linkSent,
     nameDiffers: !plain(name) || plain(typedName) !== plain(name),
     nameChanged: rename !== null,
     ...(rename && {

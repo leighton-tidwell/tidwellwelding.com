@@ -1,4 +1,6 @@
+import { PHONE_DISPLAY } from "../src/lib/business";
 import type { Estimate } from "./estimate";
+import { LINK_HOURS, type LinkPurpose } from "./lib/accountLinks";
 
 /** HTML-escape user-supplied text before it goes into an email body. */
 export function esc(input: string): string {
@@ -377,6 +379,16 @@ export function buildCustomerEmail(input: QuotePayload): {
   return { subject, html, text };
 }
 
+const p = (inner: string) =>
+  `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 14px; color: #000000;">${inner}</p>`;
+const small = (inner: string) =>
+  `<p style="font-size: 13px; line-height: 1.5; margin: 0 0 8px; color: #555555;">${inner}</p>`;
+/** `link` and `label` are already escaped, here and in address. */
+const button = (link: string, label: string) =>
+  `<p style="margin: 20px 0;"><a href="${link}" style="display: inline-block; padding: 14px 22px; background: #c90314; color: #ffffff; font-size: 16px; line-height: 1.2; font-weight: bold; text-decoration: none; border-radius: 6px;">${label}</a></p>`;
+const address = (link: string) =>
+  `If the button doesn’t work, copy this address into your browser:<br><a href="${link}" style="color: #c90314; word-break: break-all;">${link}</a>`;
+
 export const SIGN_IN_LINK_SUBJECT = "Your TSWS admin sign-in link";
 
 export function buildSignInLinkEmail(to: { name: string; link: string }): {
@@ -385,10 +397,6 @@ export function buildSignInLinkEmail(to: { name: string; link: string }): {
 } {
   const name = esc(to.name);
   const link = esc(to.link);
-  const p = (inner: string) =>
-    `<p style="font-size: 14px; line-height: 1.5; margin: 0 0 14px; color: #000000;">${inner}</p>`;
-  const small = (inner: string) =>
-    `<p style="font-size: 13px; line-height: 1.5; margin: 0 0 8px; color: #555555;">${inner}</p>`;
   const html = wrap(
     `<div style="display: none; max-height: 0; overflow: hidden;">Keep this email. The link works for 12 hours, and you still need your password.</div>` +
       `<h2 style="font-size: 20px; margin: 0 0 14px; color: #000000;">Your sign-in link</h2>` +
@@ -396,7 +404,7 @@ export function buildSignInLinkEmail(to: { name: string; link: string }): {
       p(
         "This link opens the TSWS admin sign-in form with a few more tries. It doesn’t sign you in: you still need your password.",
       ) +
-      `<p style="margin: 20px 0;"><a href="${link}" style="display: inline-block; padding: 14px 22px; background: #c90314; color: #ffffff; font-size: 16px; line-height: 1.2; font-weight: bold; text-decoration: none; border-radius: 6px;">Open the sign-in form</a></p>` +
+      button(link, "Open the sign-in form") +
       p(
         "<strong>Keep this email, even if you didn’t ask for it.</strong> If the sign-in form says there were too many attempts, open this link and sign in there. It works for 12 hours after we sent it, as often as you need.",
       ) +
@@ -407,9 +415,7 @@ export function buildSignInLinkEmail(to: { name: string; link: string }): {
       small(
         "The link is only for you, so please don’t forward this email. It stops working if your password is reset or your role changes.",
       ) +
-      small(
-        `If the button doesn’t work, copy this address into your browser:<br><a href="${link}" style="color: #c90314; word-break: break-all;">${link}</a>`,
-      ) +
+      small(address(link)) +
       `</div>`,
   );
   const text = `Hi ${to.name},
@@ -425,4 +431,63 @@ Didn't ask for it? Nothing about your account has changed. Please don't mark thi
 
 The link is only for you, so please don't forward this email. It stops working if your password is reset or your role changes.`;
   return { html, text };
+}
+
+/** The email with a link that sets a password. */
+export function buildSetPasswordEmail(to: {
+  name: string;
+  link: string;
+  purpose: LinkPurpose;
+  /** Whether the account has a password that still works. */
+  hasPassword: boolean;
+  /** Who sent it. */
+  askedBy: string;
+}): { subject: string; html: string; text: string } {
+  const invite = to.purpose === "invite";
+  const title = invite ? "Set up your account" : "Choose a new password";
+  const lead = invite
+    ? `${to.askedBy} gave you an account on the TSWS admin console. Choose a password to start using it.`
+    : `${to.askedBy} sent you a link to choose a new password for the TSWS admin console.`;
+  const now = to.hasPassword
+    ? "Until you use the link, nothing changes. When you choose a new password, it replaces your old one and signs you out on every device."
+    : invite
+      ? ""
+      : "Your old password no longer works. You can sign in again once you have chosen a new one.";
+  const ends = `The link works once, for ${LINK_HOURS[to.purpose]} hours after we sent it.`;
+  const unexpected = `If you didn’t expect this, don’t use the link and tell the office: ${PHONE_DISPLAY}.`;
+  const forward =
+    "The link is only for you, so please don’t forward this email.";
+
+  const link = esc(to.link);
+  const html = wrap(
+    `<h2 style="font-size: 20px; margin: 0 0 14px; color: #000000;">${title}</h2>` +
+      p(`Hi ${esc(to.name)},`) +
+      p(esc(lead)) +
+      (now && p(now)) +
+      button(link, "Choose a password") +
+      p(ends) +
+      p(`<strong>${unexpected}</strong>`) +
+      `<div style="border-top: 1px solid #dddddd; margin-top: 20px; padding-top: 14px;">` +
+      small(forward) +
+      small(address(link)) +
+      `</div>`,
+  );
+  const text = [
+    `Hi ${to.name},`,
+    lead,
+    ...(now ? [now] : []),
+    `Choose a password:\n${to.link}`,
+    ends,
+    unexpected,
+    forward,
+  ]
+    .join("\n\n")
+    .replaceAll("’", "'");
+  return {
+    subject: invite
+      ? "Set up your TSWS admin account"
+      : "Reset your TSWS admin password",
+    html,
+    text,
+  };
 }

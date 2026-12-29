@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as accountEmails from "../accountEmails.js";
 import type * as adminQuotes from "../adminQuotes.js";
 import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
@@ -29,6 +30,7 @@ import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as jobs from "../jobs.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_accountLinks from "../lib/accountLinks.js";
 import type * as lib_archive from "../lib/archive.js";
 import type * as lib_archiveAll from "../lib/archiveAll.js";
 import type * as lib_audit from "../lib/audit.js";
@@ -109,6 +111,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accountEmails: typeof accountEmails;
   adminQuotes: typeof adminQuotes;
   archive: typeof archive;
   auth: typeof auth;
@@ -130,6 +133,7 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   jobs: typeof jobs;
   "lib/access": typeof lib_access;
+  "lib/accountLinks": typeof lib_accountLinks;
   "lib/archive": typeof lib_archive;
   "lib/archiveAll": typeof lib_archiveAll;
   "lib/audit": typeof lib_audit;

@@ -309,11 +309,13 @@ test.describe("the set-password link burns after one use", () => {
     // The server response itself must already say the link is spent. If the
     // check only ran in the browser the form would paint first and flash.
     const html = await setPasswordHtml(request, usedSetupToken);
-    expect(html).toMatch(/used up/i);
+    expect(html).toMatch(/can.t be used anymore/i);
     expect(html).not.toMatch(/New password/i);
 
     await openSetPassword(page, usedSetupToken, { timeout: 60_000 });
-    await expect(page.getByRole("heading", { name: /used up/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /can.t be used anymore/i }),
+    ).toBeVisible();
     await expect(page.getByLabel("New password")).toHaveCount(0);
   });
 
@@ -322,7 +324,7 @@ test.describe("the set-password link burns after one use", () => {
     request,
   }) => {
     // A token that never existed gets its own screen: telling someone their
-    // link is "used up" when it was only mistyped sends them hunting for the
+    // link is "used" when it was only mistyped sends them hunting for the
     // wrong problem.
     const html = await (
       await request.get("/admin/set-password?token=deadbeefdeadbeefdeadbeef")

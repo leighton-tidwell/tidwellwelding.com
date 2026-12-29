@@ -27,6 +27,8 @@ import {
 const h = vi.hoisted(() => ({
   people: [] as object[],
   sent: [] as { name: string; args: unknown }[],
+  /** What the server says became of an email. */
+  email: "sent" as "sent" | "unsure" | "refused",
   /** How long the server takes over a change. */
   answer: async (): Promise<void> => {},
 }));
@@ -62,7 +64,7 @@ vi.mock("convex/react", () => {
   const send = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
     h.sent.push({ name: getFunctionName(fn), args });
     await h.answer();
-    return { emailed: true };
+    return { emailed: h.email === "sent", email: h.email };
   };
   return { useQuery: () => h.people, useMutation: send, useAction: send };
 });
@@ -90,6 +92,7 @@ const ME = {
 
 beforeEach(() => {
   h.sent = [];
+  h.email = "sent";
   h.answer = async () => {};
   h.people = [
     { ...account, id: "me", email: "me@example.com", role: "owner" },
@@ -682,4 +685,34 @@ test("the work type in an invite follows the role", async () => {
   expect(radios()).toEqual(PAYROLL);
   await as("hr");
   expect(radios()).toEqual(CONTRACTOR);
+});
+
+test.each([
+  [
+    "unsure",
+    /^We can't tell if the email went out\. Ask them to check for it before you send another\.$/,
+  ],
+  ["refused", /^Reset link not sent: the email didn't go out/],
+] as const)("a reset whose email is %s says so", async (email, says) => {
+  h.email = email;
+  const { user } = await openEli({ linkExpiresAt: null });
+  await user.click(screen.getByRole("button", { name: "Send reset" }));
+  expect(await screen.findByText(says)).toBeInTheDocument();
+});
+
+test("an open reset shows, and what works until it is used", async () => {
+  const linkExpiresAt = Date.UTC(2026, 11, 30, 17);
+  const keepsWorking =
+    /^A reset doesn't sign anybody out\. Their old password keeps working until they use the link\./;
+  await openEli({ linkExpiresAt, hasPassword: true });
+  expect(
+    screen.getByText(
+      /^Account active\. The reset link works until Dec 30, 2026/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText(keepsWorking)).toBeInTheDocument();
+  cleanup();
+  // Without a password there is nothing that keeps working.
+  await openEli({ linkExpiresAt, hasPassword: false });
+  expect(screen.queryByText(keepsWorking)).toBeNull();
 });

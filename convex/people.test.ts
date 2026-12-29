@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "test-key-not-real");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -461,6 +462,7 @@ describe("invites", () => {
     const hire = (await t.query(api.people.list, { token: hr.token })).find(
       (p) => p.email === "slow@example.com",
     )!;
+    vi.useFakeTimers({ now: Date.now() + 15 * 60_000, toFake: ["Date"] });
     await t.action(api.people.sendLink, { token: hr.token, userId: hire.id });
     const second = lastLinkToken();
     expect(second).not.toBe(first);
@@ -473,35 +475,6 @@ describe("invites", () => {
       password: PASSWORD,
     });
     await login(t, "slow@example.com");
-  });
-
-  test("a reset for an active account wipes the password and signs them out", async () => {
-    const t = setup();
-    const hr = await person(t, "hr");
-    const employee = await person(t, "employee");
-    await t.action(api.people.sendLink, {
-      token: hr.token,
-      userId: employee.id,
-    });
-    await refused(
-      t.query(api.people.me, { token: employee.token }).then((me) => {
-        if (me === null) throw new ConvexError("signed out, no access");
-      }),
-    );
-    const res = await t.mutation(api.auth.login, {
-      email: "employee@example.com",
-      password: PASSWORD,
-    });
-    expect(res.ok).toBe(false);
-    const tokens = await t.run(async (ctx) =>
-      ctx.db.query("setupTokens").collect(),
-    );
-    expect(tokens.at(-1)?.purpose).toBe("reset");
-    await t.mutation(api.auth.setPassword, {
-      token: lastLinkToken(),
-      password: PASSWORD,
-    });
-    await login(t, "employee@example.com");
   });
 });
 

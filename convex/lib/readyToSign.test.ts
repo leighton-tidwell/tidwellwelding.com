@@ -1097,6 +1097,21 @@ describe("saveSignature", () => {
     expect(theirs).toBe(invented);
   });
 
+  test("a reset sent in the middle stops nothing until its link is used", async () => {
+    const s = await start();
+    const { link } = await s.t.mutation(internal.people.prepareLink, {
+      token: s.hrToken,
+      userId: s.userId,
+    });
+    expect(await s.ready()).toBeTruthy();
+    await s.t.mutation(api.auth.setPassword, {
+      token: new URL(link).searchParams.get("token") ?? "",
+      password: "another-made-up-password",
+    });
+    expect(await thrown(s.sign())).toContain("Not signed in.");
+    expect(await s.records()).toEqual([]);
+  });
+
   test("renamed, signed, then renamed back: the record keeps both names", async () => {
     const s = await start();
     const rename = (name: string) =>

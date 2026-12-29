@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../../convex/_generated/api";
+import { LINK_HOURS } from "../../../../convex/lib/accountLinks";
 import { monogram } from "../monogram";
 import SetPasswordForm from "./set-password-form";
 import "../tokens.css";
@@ -19,9 +20,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * Landing page for the one-time invite or reset link. The token in the URL is
- * single-use: setPassword burns it, and a user who already has a password is
- * refused even with a pristine token. A replacement link is sent from the
- * People screen, or minted from the Convex CLI (auth:issuePasswordReset).
+ * single-use, and works only for the password the account had when it was made.
+ * A replacement link is sent from the People screen, or minted from the Convex
+ * CLI (auth:issuePasswordReset).
  *
  * The token is checked here, on the server, so a spent link renders as spent in
  * the first HTML the browser receives. Checking it in the client meant the form
@@ -127,11 +128,15 @@ export default async function SetPasswordPage({
     return <SetPasswordForm token={token} />;
   }
 
-  if (result.state === "spent") {
+  // A whole link that is unknown may be for an account that is off, so it gets
+  // the same answer as a used one. A cut-off link gets its own.
+  const whole = /^[0-9a-f]{64}$/.test(token);
+  if (result.state === "spent" || (result.state === "unknown" && whole)) {
     return (
-      <Gate title="This link is used up" action={SIGN_IN}>
-        A setup link works exactly once, and this one has already been used. If
-        that was you, sign in below — otherwise ask for a fresh link.
+      <Gate title="This link can't be used anymore" action={SIGN_IN}>
+        Each link works only once, and a newer link can replace an older one. If
+        you already chose a password, sign in below. Otherwise ask for a new
+        link.
       </Gate>
     );
   }
@@ -139,17 +144,9 @@ export default async function SetPasswordPage({
   if (result.state === "expired") {
     return (
       <Gate title="This link has expired" action={SIGN_IN}>
-        Setup links are good for 72 hours. This one timed out before it was
-        used, so it needs replacing — ask for a fresh link.
-      </Gate>
-    );
-  }
-
-  if (result.state === "already_set") {
-    return (
-      <Gate title="Your password is already set" action={SIGN_IN}>
-        This account has a password, so a setup link cannot change it. Sign in
-        below, or ask for a reset if you no longer know it.
+        A link to reset a password works for {LINK_HOURS.reset} hours, and one
+        to set up an account for {LINK_HOURS.invite} hours. This one has run
+        out. Ask for a new link.
       </Gate>
     );
   }
