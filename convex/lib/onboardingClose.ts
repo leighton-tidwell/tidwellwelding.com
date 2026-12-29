@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, roleOf } from "./access";
+import { type Access, isAdminOwnerId, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { endAssignment } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
@@ -39,7 +39,7 @@ export const mayDecideRefusal = ({
   user,
   role,
 }: Pick<Access, "user" | "role">): boolean =>
-  role === "owner" && user._id === process.env.ADMIN_OWNER_ID;
+  role === "owner" && isAdminOwnerId(user._id);
 
 /** When they last said about this assignment that they don't want to sign,
  * handled or not. */

@@ -36,6 +36,12 @@ export function roleOf(user: Doc<"adminUsers">): Role | null {
   return user.role ?? null;
 }
 
+/** Whether this is the account whose id is in `ADMIN_OWNER_ID`, an env var on
+ * the Convex deployment. Only the id counts, not the role or status the account
+ * has now. Without the setting it is no account. */
+export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
+  userId === process.env.ADMIN_OWNER_ID;
+
 /** Rows written before status existed carry none; their password says which. */
 export function statusOf(
   user: Doc<"adminUsers">,
