@@ -572,8 +572,7 @@ export default defineSchema({
 
   // One signature, with copies of what it was made under, so that it says the
   // same whatever happens to those rows. At most one for each assignment. Rows
-  // are only ever added, by `saveSignature` (convex/lib/signing.ts), and nothing
-  // calls that yet.
+  // are only ever added, by `saveSignature` (convex/lib/signing.ts).
   signRecords: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
@@ -582,6 +581,9 @@ export default defineSchema({
     signedAt: v.number(),
     /** Which fields a row has. Goes up when they change. */
     schemaVersion: v.literal(1),
+    /** Of the signature page these texts were checked for
+     * (src/lib/signed-pdf/page-texts.ts). Always there on a new row. */
+    layoutVersion: v.optional(v.number()),
     /** The account's as it was then. No name: it had none. */
     accountEmail: v.string(),
     accountName: v.optional(v.string()),
