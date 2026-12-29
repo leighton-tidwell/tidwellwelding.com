@@ -1,5 +1,5 @@
 import type { FunctionArgs } from "convex/server";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -33,6 +33,7 @@ beforeEach(async () => {
   developer = await person(t, "developer");
   worker = await person(t, "employee");
 });
+afterEach(() => vi.unstubAllEnvs());
 
 const account = (fields: Partial<Doc<"adminUsers">>) =>
   t.run((ctx) =>
@@ -495,7 +496,7 @@ describe("the list", () => {
   test("newer and older messages the caller may not see don't push out one they may", async () => {
     const other = await account({ role: "hr" });
     const [theirs, mine] = [await give("sign", other), await give()];
-    for (let at = 0; at < 200; at++) await put(theirs, at, { userId: other });
+    for (let at = -1; at < 200; at++) await put(theirs, at, { userId: other });
     const one = await put(mine, 200);
     for (let at = 201; at < 401; at++) await put(theirs, at, { userId: other });
     const shown = await list(hr.token);
@@ -579,6 +580,7 @@ describe("marking one handled", () => {
   });
 
   test("the sender can say it again, and still only the owner closes the task", async () => {
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
     const id = await give();
     await send(id, "wontSign");
     const [first] = await listed(hr.token);
