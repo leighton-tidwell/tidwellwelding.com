@@ -4,9 +4,11 @@
   "main": ".open-next/worker.js",
   // SEO P0-1: no indexable duplicate hosts — the only public host is the apex custom domain.
   "workers_dev": false,
-  // Version preview URLs. Online PR previews are paused (docs/previews.md).
-  // robots.ts blanket-disallows *.workers.dev so they never get indexed.
-  "preview_urls": true,
+  // No separate addresses for uploaded versions. PR previews don't use them: each
+  // is its own Worker (scripts/preview-config.mjs), and online previews are paused
+  // (docs/previews.md). Keep the line: without it, a deploy leaves the setting as
+  // it was.
+  "preview_urls": false,
   // Mirrors the dashboard's Observability settings so deploys stay consistent.
   "observability": {
     // A search in the admin's address can be a customer's name or phone.
