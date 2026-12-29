@@ -672,7 +672,14 @@ export default defineSchema({
     /** The newest answer since the last try began, also from an older try. */
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
-  }).index("by_done_started", ["doneAt", "startedAt"]),
+    /** When an opening first found the finished file gone or another one. Taken
+     * off again once an opening finds the right one. */
+    wrongFileAt: v.optional(v.number()),
+  })
+    .index("by_done_started", ["doneAt", "startedAt"])
+    .index("by_done_queued", ["doneAt", "queuedAt"])
+    .index("by_record", ["recordId"])
+    .index("by_wrong_file", ["wrongFileAt"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.
