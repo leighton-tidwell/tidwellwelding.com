@@ -145,17 +145,20 @@ test("a finished task without a time never shows the day it was given", () => {
   expect(rows()).toEqual(["Shop tour Done, watched here"]);
 });
 
-test("an open document that doesn't fit says what to do", () => {
-  open("eli", [
-    task("Papers", { kind: "sign", misfit: "wrongWorkType" }),
-    task("Terms", { kind: "sign", misfit: "workTypeNotSet" }),
-    task("Rules", { kind: "acknowledge", misfit: "notMarked" }),
+test.each`
+  misfit              | id       | row
+  ${"wrongWorkType"}  | ${"eli"} | ${"Given Dec 1, 2026 by Hana Example Doesn't fit their work type"}
+  ${"wrongWorkType"}  | ${"hr"}  | ${"Given Dec 1, 2026 Not meant for your work type"}
+  ${"workTypeNotSet"} | ${"eli"} | ${"Set a work type first. Doesn't fit their work type"}
+  ${"workTypeNotSet"} | ${"hr"}  | ${"Given Dec 1, 2026 Your work type isn't set yet"}
+  ${"notMarked"}      | ${"eli"} | ${"This document can't be opened yet. To do"}
+  ${"notMarked"}      | ${"hr"}  | ${"This document can't be opened yet. To do"}
+`("an open document with $misfit, on the page of $id", (given) => {
+  const givenBy = given.id === "hr" ? null : "Hana Example";
+  open(given.id, [
+    task("Papers", { kind: "sign", misfit: given.misfit, givenBy }),
   ]);
-  expect(rows()).toEqual([
-    "Papers For contractors only. Close this task. Doesn't fit their work type",
-    "Terms Set a work type first. Doesn't fit their work type",
-    "Rules This document can't be opened yet. Close this task. To do",
-  ]);
+  expect(rows()).toEqual([`Papers ${given.row}`]);
 });
 
 test("it asks only with the permission, and never for somebody above them", () => {
@@ -193,7 +196,7 @@ test("while it loads, the card says so and not that there are no tasks", () => {
 test("no tasks, and an account that is off", () => {
   open("eli", []);
   expect(card()).toHaveTextContent(
-    "No onboarding setThey have no required tasks. Add some if they need any.",
+    /No onboarding setThey have no required tasks\.$/,
   );
   cleanup();
 
@@ -202,7 +205,6 @@ test("no tasks, and an account that is off", () => {
   expect(card()).toHaveTextContent(
     "This account is off. Tasks can't be added or signed.",
   );
-  expect(card()).not.toHaveTextContent("Add some");
   cleanup();
 
   open("eli", [task("Still here")]);
@@ -212,7 +214,6 @@ test("no tasks, and an account that is off", () => {
 
 test("their own page uses the words of their own list", () => {
   open("hr", [
-    task("Papers", { kind: "sign", misfit: "wrongWorkType", givenBy: null }),
     task("Video", { givenBy: null }),
     task("Read", {
       kind: "acknowledge",
@@ -222,7 +223,6 @@ test("their own page uses the words of their own list", () => {
     }),
   ]);
   expect(rows()).toEqual([
-    "Papers For contractors only. Not meant for your work type",
     "Video Given Dec 1, 2026 To do",
     "Read Finished Dec 3, 2026, 8:10 AM Received",
   ]);

@@ -16,10 +16,12 @@ task.
 - **The count.** "3 of 5 closed." counts every task that has ended, whether the
   person finished it or somebody closed it.
 - **The line under a title.** An open task says when it was given and by whom,
-  if that is known. One that doesn't fit the person says why instead. A finished
-  one says when, in Central time. One that somebody closed has no such line: its
-  state says who closed it and when, and never the reason.
+  if that is known. A document that can't be opened yet says that instead, and
+  one that needs a work type says to set it first. A finished task says when, in
+  Central time. One that somebody closed has no such line: its state says who
+  closed it and when, and never the reason.
 - **An account that is off.** The card says that tasks can't be added or signed.
   The list stays.
 - **Your own page.** States are worded as on Your required tasks, except that a
-  started video reads To do. It doesn't say who gave a task, or to close one.
+  started video reads To do. It doesn't say who gave a task, or to set a work
+  type.

@@ -22,20 +22,11 @@ const isOpen = (task: Task) => task.state === "open";
 /** For the order only. The type allows no time; the server always gives one. */
 const endOf = (task: Task) => task.closedAt ?? task.givenAt;
 
-const MISFIT_LINE: Record<NonNullable<Task["misfit"]>, string> = {
-  wrongWorkType: "For contractors only.",
-  workTypeNotSet: "Set a work type first.",
-  notMarked: "This document can't be opened yet.",
-};
-
 /** Null for one that somebody closed (its state says by whom and when), and
  * for a finished one without a time. */
 function lineOf(task: Task, own: boolean): string | null {
-  if (task.misfit) {
-    // Nobody closes their own task here, and a work type can still be set.
-    const closable = !own && task.misfit !== "workTypeNotSet";
-    return MISFIT_LINE[task.misfit] + (closable ? " Close this task." : "");
-  }
+  if (task.misfit === "notMarked") return "This document can't be opened yet.";
+  if (task.misfit === "workTypeNotSet" && !own) return "Set a work type first.";
   if (isOpen(task)) {
     const by = task.givenBy === null ? "" : ` by ${task.givenBy}`;
     return `Given ${formatDay(task.givenAt)}${by}`;
@@ -86,9 +77,7 @@ function Tasks({ token, person, me }: Props) {
             own ? "You have no required tasks right now." : "No onboarding set"
           }
         >
-          {own
-            ? null
-            : `They have no required tasks.${canGive ? " Add some if they need any." : ""}`}
+          {own ? null : "They have no required tasks."}
         </EmptyState>
       ) : (
         <>
