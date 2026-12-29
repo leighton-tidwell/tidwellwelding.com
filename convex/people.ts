@@ -499,7 +499,7 @@ function setupLink(secret: string): string {
   return `${base}/admin/set-password?token=${secret}`;
 }
 
-/** Email the link. Returns false when email is not configured, so the caller
+/** Email the link. Returns false when `emailSdk` gives no client, so the caller
  * can say so instead of claiming it went out. */
 async function sendLinkEmail(
   ctx: Parameters<typeof resend.sendEmailManually>[0],

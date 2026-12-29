@@ -37,6 +37,7 @@
   },
   "overrides": [
     {
+      // The one place that makes the email client, so it has to import Resend.
       "includes": ["convex/lib/email.ts"],
       "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
     },
