@@ -597,7 +597,11 @@ export async function requireSignedCopy(
 ): Promise<{ actorId: Id<"adminUsers">; record: Doc<"signRecords"> }> {
   const { user, permissions } = await requireSessionEvenLocked(ctx, token);
   const everybodys = permissions.has(OTHERS_COPIES);
-  const assignmentId = ctx.db.normalizeId("onboardingAssignments", asked);
+  // Too long to be an ID, so it isn't looked up.
+  const assignmentId =
+    asked.length > LONGEST_ID
+      ? null
+      : ctx.db.normalizeId("onboardingAssignments", asked);
   // Another spelling finds the row too.
   const assignment =
     assignmentId === asked ? await ctx.db.get(assignmentId) : null;

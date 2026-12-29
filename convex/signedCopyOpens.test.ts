@@ -3,6 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { PERMISSIONS, type Permission } from "./lib/permissions";
+import { requireSignedCopy } from "./lib/signing";
 import { LATE_AFTER } from "./signedCopies";
 import * as made from "./signedCopyOpens";
 import { person, setup } from "./testing.setup";
@@ -436,6 +437,26 @@ describe("openSigned", () => {
     for (const token of [s.token, owner.token]) {
       await expect(s.open(token)).rejects.toMatchObject({ data: NO_COPY });
     }
+  });
+
+  test("an ID that is too long gets that answer too, and isn't looked up", async () => {
+    const s = await start();
+    const owner = await person(s.t, "owner");
+    await s.t.run(async (ctx) => {
+      const looked: string[] = [];
+      const normalizeId: typeof ctx.db.normalizeId = (table, id) => {
+        looked.push(id);
+        return ctx.db.normalizeId(table, id);
+      };
+      const db = { ...ctx.db, normalizeId };
+      for (const length of [64, 65, 1000]) {
+        const asked = "x".repeat(length);
+        await expect(
+          requireSignedCopy({ db }, owner.token, asked),
+        ).rejects.toMatchObject({ data: NO_COPY });
+      }
+      expect(looked).toEqual(["x".repeat(64)]);
+    });
   });
 
   test("gives a deactivated person nothing, signer or owner", async () => {
