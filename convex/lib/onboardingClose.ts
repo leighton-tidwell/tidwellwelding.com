@@ -16,32 +16,50 @@ import { refusePrivateNumbers } from "./privateNumbers";
 type Ctx = Pick<QueryCtx, "db">;
 type Assignment = Doc<"onboardingAssignments">;
 
-/** `at` is when the refusal was recorded. `refusedEarlier`: on another time
- * this person had the same task. */
+/** `at` is when the refusal was recorded, or their message "I don't want to
+ * sign" was sent (`wontSign`). "Earlier": about another time this person had the
+ * same task. */
 export type MayClose =
   | { may: true }
   | { may: false; cause: "own" | "rank" }
   | {
       may: false;
       cause: "ownerDecides";
-      why: "refused" | "refusedEarlier";
+      why: "refused" | "refusedEarlier" | "wontSign" | "wontSignEarlier";
       at: number;
     };
 
 const NO_ACCESS = "You do not have access to that.";
 
-/** Who decides about a task after the person refused it: only the account whose
- * id is in `ADMIN_OWNER_ID`, an env var on the Convex deployment, and only while
- * it is an owner. Another owner doesn't, and without the setting nobody does. */
+/** Who decides about a task after the person refused it, or said they don't want
+ * to sign it: only the account whose id is in `ADMIN_OWNER_ID`, an env var on
+ * the Convex deployment, and only while it is an owner. Another owner doesn't,
+ * and without the setting nobody does. */
 export const mayDecideRefusal = ({
   user,
   role,
 }: Pick<Access, "user" | "role">): boolean =>
   role === "owner" && user._id === process.env.ADMIN_OWNER_ID;
 
+/** When they last said about this assignment that they don't want to sign,
+ * handled or not. */
+async function wontSignAt(
+  ctx: Ctx,
+  assignmentId: Id<"onboardingAssignments">,
+): Promise<number[]> {
+  const message = await ctx.db
+    .query("onboardingMessages")
+    .withIndex("by_assignment", (q) =>
+      q.eq("assignmentId", assignmentId).eq("kind", "wontSign"),
+    )
+    .order("desc")
+    .first();
+  return message ? [message.at] : [];
+}
+
 /** The refusal on this assignment, or else the newest one this person ever gave
  * for the same task: in any version, however it ended, and also when they
- * signed it in between. */
+ * signed it in between. Without one, "I don't want to sign" by the same rule. */
 async function refusalOf(ctx: Ctx, assignment: Assignment) {
   if (assignment.refusal) {
     return { why: "refused", at: assignment.refusal.at } as const;
@@ -53,8 +71,16 @@ async function refusalOf(ctx: Ctx, assignment: Assignment) {
     )
     .collect();
   const times = rows.flatMap(({ refusal }) => (refusal ? [refusal.at] : []));
-  if (times.length === 0) return null;
-  return { why: "refusedEarlier", at: Math.max(...times) } as const;
+  if (times.length > 0) {
+    return { why: "refusedEarlier", at: Math.max(...times) } as const;
+  }
+  const [said] = await wontSignAt(ctx, assignment._id);
+  if (said !== undefined) return { why: "wontSign", at: said } as const;
+  const earlier = (
+    await Promise.all(rows.map((row) => wontSignAt(ctx, row._id)))
+  ).flat();
+  if (earlier.length === 0) return null;
+  return { why: "wontSignEarlier", at: Math.max(...earlier) } as const;
 }
 
 /**
@@ -92,11 +118,15 @@ export async function requireMayEndFor(
   const answer = await mayClose(ctx, access, assignment);
   if (answer.may) return;
   if (answer.cause === "rank") throw new ConvexError(NO_ACCESS);
-  throw new ConvexError(
-    answer.cause === "own"
-      ? "You can't close your own task."
-      : "Only the owner can close this one, because it was refused before.",
-  );
+  if (answer.cause === "ownerDecides") {
+    const refused = answer.why === "refused" || answer.why === "refusedEarlier";
+    throw new ConvexError(
+      refused
+        ? "Only the owner can close this one, because it was refused before."
+        : "Only the owner can close this one, because they said they don't want to sign it.",
+    );
+  }
+  throw new ConvexError("You can't close your own task.");
 }
 
 /** Closes one task and writes the audit row. One that isn't there gets the same
