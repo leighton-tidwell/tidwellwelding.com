@@ -59,7 +59,7 @@ const CHANGED = "The document's file has changed. Tell the office.";
 const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 const OTHER_WORK_TYPE =
-  "This document isn't meant for your work type. HR or the owner can close this task.";
+  "This document isn't meant for your work type. The owner can close this task.";
 const PASSWORD_AGAIN = "Give your password again.";
 const TOO_BIG = "This document is too big to sign here. Tell the office.";
 const TOO_MANY =
@@ -70,7 +70,7 @@ const SPACES =
 const UNPRINTABLE =
   "The name has a character that can't be printed. Type it without that, or ask the office for paper.";
 const UNKNOWN =
-  "Something went wrong. Open this paper again to see whether it was signed.";
+  "Something went wrong. Open this document again to see whether it was signed.";
 const doesNotFit = (label: string) =>
   `This can't be signed here, because a text doesn't fit the signature page: "${label}". Nothing was signed. Tell the office.`;
 
@@ -724,6 +724,27 @@ test("an error after the signature was saved doesn't say that nothing was signed
   ).rejects.toMatchObject({ data: UNKNOWN });
   expect(await s.records()).toHaveLength(1);
 });
+
+test.each([
+  ["prepare", "storageId"],
+  ["save", "recordId"],
+])(
+  "an unknown error at %s: the log gets its kind and the step, nothing else, and nothing of our own refusals",
+  async (step, field) => {
+    const s = await start();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(s.sign({ typedName: "" })).rejects.toThrow();
+    expect(log).not.toHaveBeenCalled();
+    const failed = signAfter(s, async (answer) => {
+      if (field in answer)
+        throw new TypeError(`Lost for ${s.browser.typedName}`);
+    });
+    await expect(failed).rejects.toMatchObject({ data: UNKNOWN });
+    expect(log.mock.calls).toEqual([
+      ["[papers.sign] failed at:", step, "TypeError"],
+    ]);
+  },
+);
 
 test("the browser sends only these, and gets only the time", async () => {
   const fn = sign as unknown as {

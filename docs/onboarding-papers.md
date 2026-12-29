@@ -18,8 +18,9 @@ signing is off; signing doesn't.
 ## Opening: what it takes and gives
 
 It takes the session token and the assignment's ID. It gives the title, received
-or agreed, the statement, the edition's label, how many pages, the file's SHA-256,
-and `file`: the PDF itself, as bytes. It never gives a link or says where the file
+or agreed, the statement, the edition's label and date, how many pages, the file's
+SHA-256, when the server released it (`releasedAt`, the same time as in the `signOpens`
+row), and `file`: the PDF itself, as bytes. It never gives a link or says where the file
 is stored, so a screen has to show the bytes it gets.
 
 ## Opening: what it checks
@@ -83,8 +84,13 @@ Most refusals say what the person can do. When a text other than the typed name 
 fit the page, it names that text and says to tell the office. That is also what
 somebody gets whose account has a name over 100 characters or an email over 200, from
 before those limits. Every error that isn't one of our own sentences becomes
-"Something went wrong. Open this paper again to see whether it was signed.", because
-it can come after the signature was saved.
+"Something went wrong. Open this document again to see whether it was signed.",
+because it can come after the signature was saved. The log then gets the step and the
+kind of error, never the error's own words.
+
+`signing.isOn` says whether signing is on, for the caller's own open task of the kind
+`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
+switch itself.
 
 ## Where the files are
 

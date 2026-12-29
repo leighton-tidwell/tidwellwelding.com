@@ -37,9 +37,10 @@ export { signingIsOn };
 /**
  * Signing a document: the switch, the password check, saving the consent wording,
  * what must be true before a signature, the evidence of who signed, and saving it
- * all. Three public functions use this: `open` (convex/papers.ts) gives somebody
- * their document, `confirmPassword` (convex/signing.ts) saves the password check
- * that `passwordCheckedAt` reads, and `sign` (convex/papers.ts) signs it.
+ * all. Four public functions use this: `isOn` (convex/signing.ts) tells the signer
+ * whether signing is on, `open` (convex/papers.ts) gives somebody their document,
+ * `confirmPassword` (convex/signing.ts) saves the password check that
+ * `passwordCheckedAt` reads, and `sign` (convex/papers.ts) signs it.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -99,7 +100,7 @@ async function requireFits(
   throw new ConvexError(
     fit.cause === "workTypeNotSet"
       ? "Your work type isn't set yet. A developer can set it."
-      : "This document isn't meant for your work type. HR or the owner can close this task.",
+      : "This document isn't meant for your work type. The owner can close this task.",
   );
 }
 

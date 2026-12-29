@@ -211,7 +211,7 @@ test("an assignment ID that isn't one is refused, and nothing is saved", async (
 type Change = (s: Start, db: MutationCtx["db"]) => Promise<unknown>;
 const notOpen = "That task is not open for you.";
 const notMeant =
-  "This document isn't meant for your work type. HR or the owner can close this task.";
+  "This document isn't meant for your work type. The owner can close this task.";
 const notOpened = "Open the document first.";
 
 /** The document is refused with the right and a wrong password: nothing
@@ -735,6 +735,52 @@ test("the consent wording takes nothing but the session", async () => {
   }
 });
 
+// Locked, as above.
+test("whether signing is on: yes or no and nothing else, also while locked", async () => {
+  const { t, id, token, assignmentId } = await start();
+  const asked = () => t.query(api.signing.isOn, { token, assignmentId });
+  expect(await asked()).toBe(false);
+  const settings = { signingOn: true, updatedBy: id, updatedAt: START };
+  const row = await t.run((ctx) => ctx.db.insert("signSettings", settings));
+  expect(await asked()).toBe(true);
+  await t.run((ctx) => ctx.db.patch(row, { signingOn: false }));
+  expect(await asked()).toBe(false);
+});
+
+test.each(notSignedIn)("%s: no answer about the switch", async (_, before) => {
+  const s = await start();
+  await before(s);
+  const { t, token, assignmentId } = s;
+  const asked = t.query(api.signing.isOn, { token, assignmentId });
+  await expect(asked).rejects.toThrow("Not signed in.");
+});
+
+test.each<[string, (s: Start) => Promise<unknown>]>([
+  [
+    "somebody else's task",
+    async ({ t, assignmentId }) => {
+      const { id: userId } = await person(t, "owner");
+      await t.run((ctx) => ctx.db.patch(assignmentId, { userId }));
+    },
+  ],
+  [
+    "a finished task",
+    ({ t, assignmentId }) =>
+      t.run((ctx) => ctx.db.patch(assignmentId, { state: "done" })),
+  ],
+  [
+    "a task to read",
+    ({ t, assignmentId }) =>
+      t.run((ctx) => ctx.db.patch(assignmentId, { kind: "acknowledge" })),
+  ],
+])("%s: no answer about the switch either", async (_, change) => {
+  const s = await start();
+  await change(s);
+  const { t, token, assignmentId } = s;
+  const asked = t.query(api.signing.isOn, { token, assignmentId });
+  await expect(asked).rejects.toThrow(notOpen);
+});
+
 test("saving a signature isn't public, takes no consent ID, mark, time or older record, and gives back three fields", () => {
   const found = Object.entries(signing).map(([name, fn]) => [
     name,
@@ -743,6 +789,7 @@ test("saving a signature isn't public, takes no consent ID, mark, time or older 
   expect(Object.fromEntries(found)).toEqual({
     confirmPassword: "public",
     currentConsent: "public",
+    isOn: "public",
     recordSignature: "internal",
   });
   const fn = signing.recordSignature as unknown as {
