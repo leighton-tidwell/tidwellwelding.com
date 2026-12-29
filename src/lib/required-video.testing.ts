@@ -38,6 +38,8 @@ export function fakePage(
   /** Like `video.played`: the parts it played since the file loaded. */
   let parts: [number, number][] = [];
   let loading = false;
+  /** On its way to where the rules sent it. */
+  let landing = false;
   /** What really played, also before the file loaded again. */
   let seen: [number, number][] = [[0, got.furthestMs]];
   /** Every start and report, in the order they were sent. */
@@ -47,14 +49,19 @@ export function fakePage(
     const next = step(state, event, now);
     state = next.state;
     for (const command of next.commands) {
-      if (command.do === "seek") moveTo(command.toMs + landsOffMs);
+      if (command.do === "seek") land(command.toMs);
       else if (command.do === "load") load();
       else if (command.do === "pause") pause();
       else if (command.do === "normalSpeed") speed(1);
       else calls.push(command);
     }
+    if (next.state.playOn) play();
   }
-  const tell = (seeking = false, type: "video" | "tick" = "video") =>
+  const tell = (
+    seeking = false,
+    type: "video" | "tick" = "video",
+    strayed = false,
+  ) =>
     emit({
       type,
       ...video,
@@ -63,6 +70,8 @@ export function fakePage(
         i === parts.length - 1 ? to - behindMs : to,
       ]),
       seeking,
+      strayed,
+      pending: loading,
       ended: video.atMs >= fileMs,
     });
   /** The file starts to load, and is ready at the next tick. */
@@ -72,10 +81,24 @@ export function fakePage(
     loading = true;
     tell();
   }
-  /** From any source: a button, a key or the phone's own controls. */
+  /** With the page's own buttons, slider or keys. */
   function moveTo(toMs: number) {
     video.atMs = Math.min(Math.max(toMs, 0), fileMs);
     tell(true);
+    tell();
+  }
+  /** Where the rules send it, unless it is there. One such move at a time. */
+  function land(toMs: number) {
+    if (landing || Math.abs(video.atMs - toMs) < 1) return;
+    landing = true;
+    moveTo(toMs + landsOffMs);
+    landing = false;
+  }
+  /** With other controls, such as the phone's own. */
+  function movedTo(toMs: number) {
+    video.atMs = Math.min(Math.max(toMs, 0), fileMs);
+    emit({ type: "outside" });
+    tell(true, "video", true);
     tell();
   }
   function pause() {
@@ -85,6 +108,7 @@ export function fakePage(
   }
   function speed(rate: number) {
     video.rate = rate;
+    emit({ type: "outside" });
     tell();
   }
   function play() {
@@ -128,6 +152,7 @@ export function fakePage(
     pause,
     speed,
     moveTo,
+    movedTo,
     tick,
     /** A tick that comes before the events of the video. */
     early: (seeking = false) => tell(seeking, "tick"),
@@ -141,8 +166,11 @@ export function fakePage(
     stall(on: boolean) {
       stalled = on;
     },
-    /** How far it really played without a gap. */
-    played: () => seen[0]?.[1] ?? 0,
+    /** How far it really played without a gap. It may begin this late. */
+    played: (lateMs = 0) =>
+      seen.reduce((end, [from, to]) => {
+        return from <= Math.max(end, lateMs) ? Math.max(end, to) : end;
+      }, 0),
     shown: () => view(state, now),
     reports: () => calls.filter((call) => call.do === "report"),
   };

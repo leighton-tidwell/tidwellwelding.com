@@ -5,7 +5,7 @@
  * The page keeps the state, calls `step` with everything that happens and
  * carries out the commands that come back, at once and in order. `view` is what
  * to show. All places are milliseconds. `now` is a clock that never goes back,
- * such as `performance.now()`.
+ * such as `performance.now()`. For a look it is when the page looked.
  *
  * The page seeks at most once in a task, so never on both `input` and `change`
  * of a slider: Safari joins the two places in `played`. And it sends a tick
@@ -42,6 +42,10 @@ const CLOCK_RATE = 1.05;
  * plays next joins what it played before, also when it lands a little off. At
  * the very start there is nothing before it. */
 const LEAD_MS = 250;
+/** The video has settled once nothing more came for this long. Then it goes on
+ * from this far before the furthest point. */
+const SETTLED_MS = 250;
+const STEP_BACK_MS = 500;
 /** So many ticks in a row can wait for an event of the video. */
 const MOST_SKIPPED = 3;
 /** After this long, a tick at the same place no longer waits. */
@@ -63,6 +67,10 @@ type Video = {
   seeking: boolean;
   ended: boolean;
   rate: number;
+  /** It is on its way with other controls, such as the phone's own. */
+  strayed?: boolean;
+  /** The file still has to load, or a move the page asked for has to begin. */
+  pending?: boolean;
 };
 
 export type Event =
@@ -75,6 +83,9 @@ export type Event =
   | ({ type: "video" } & Video)
   /** About four times a second, also while paused. */
   | ({ type: "tick" } & Video)
+  /** Other controls than the page's were used, such as the phone's own. During
+   * the event itself, so before the next look. */
+  | { type: "outside" }
   /** The page is being left, hidden or locked, or the video starts to play while
    * it is. */
   | { type: "hidden" }
@@ -110,6 +121,17 @@ type Call = {
   waitedMs: number;
 };
 
+/** The video is settling, and then goes on. */
+type Held = {
+  /** When other controls were last used. */
+  sinceMs: number;
+  /** When the page stepped back since. */
+  steppedMs: number | null;
+  /** Whether it played, and whether it ended by itself since. */
+  playing: boolean;
+  ended: boolean;
+};
+
 type Stop = "elsewhere" | "lost" | "closed";
 
 /** Begins with the first answer of `get`. */
@@ -139,6 +161,9 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   skipped: 0,
   endSince: null as number | null,
   blockedAt: null as number | null,
+  held: null as Held | null,
+  /** Only right after a step: the page plays the video on now. */
+  playOn: false,
   /** The one call whose answer counts. */
   call: null as Call | null,
   calls: 0,
@@ -196,7 +221,7 @@ export function step(
   event: Event,
   now: number,
 ): { state: WatchState; commands: Command[] } {
-  const s = { ...before };
+  const s = { ...before, playOn: false };
   const commands: Command[] = [];
   // Whatever happened since: only this says finished.
   if (
@@ -210,7 +235,9 @@ export function step(
   }
   if (s.phase !== "finished" && s.phase !== "closed") {
     const sentMs = Math.max(s.savedMs, s.call?.placeMs ?? 0);
-    const early = "played" in event && tooEarly(s, event, now);
+    const looked = "played" in event;
+    if (looked && (event.strayed || event.rate !== 1)) hold(s, now);
+    const early = looked && !s.held && tooEarly(s, event, now);
     if (!early) handle(s, event, now, commands);
     if (event.type === "tick") waited(s, now, commands);
     // After a look that was left out, the place it has now may be an old one.
@@ -235,7 +262,11 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
     case "video":
     case "tick":
       return see(s, event, now, out);
+    case "outside":
+      return hold(s, now);
     case "hidden": {
+      // The person plays it on when they are back.
+      if (s.held) s.held = { ...s.held, playing: false, ended: false };
       // Also when it is paused here: it may play, and nobody heard yet.
       out.push({ do: "pause" });
       // The server had less time than it needed. By now it may take the rest.
@@ -374,17 +405,23 @@ const spareWith = (s: WatchState, video: Video, now: number) =>
 
 /** Where the video is now. Only what the browser itself has as played makes the
  * furthest point move, and only without a gap, so nothing else can be reported
- * as watched. Safari's record can be wrong after quick seeks: one with more than
- * there was time for counts for nothing, and the file loads again. */
+ * as watched. It follows the place the video is at. Safari's record can be
+ * wrong after quick seeks: one with more than there was time for counts for
+ * nothing, and the file loads again. */
 function move(s: WatchState, video: Video, now: number, out: Command[]) {
-  const at = video.atMs;
+  const { held } = s;
+  // While it settles, the place stays. `settle` goes on from there.
+  const at = held ? Math.min(video.atMs, s.reachedMs) : video.atMs;
   const before = s.reachedMs;
   s.spareMs = Math.min(SPARE_MS, spareWith(s, video, now));
   s.readAt = now;
   s.recordMs = lengthOf(video);
   const wrong = s.spareMs < 0;
-  for (const [from, to] of wrong ? [] : video.played) {
-    if (from <= s.reachedMs) s.reachedMs = Math.max(s.reachedMs, to);
+  for (const [from, to] of wrong || held ? [] : video.played) {
+    // Its first moment may begin a little late, as a landing does.
+    if (from <= Math.max(s.reachedMs, LEAD_MS)) {
+      s.reachedMs = Math.max(s.reachedMs, Math.min(to, at));
+    }
   }
   // It may have played on before it jumped.
   const { fromMs, fromAt } = s;
@@ -409,6 +446,46 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
     s.farMs = Math.max(farMs, s.atMs);
   }
   if (wrong) load(s, now, out);
+  else if (held) settle(s, held, video, now, out);
+}
+
+/** The video settles from here on, and `settle` ends that. */
+function hold(s: WatchState, now: number) {
+  const { playing, ended } = s.held ?? { playing: !s.paused, ended: false };
+  s.held = { sinceMs: now, steppedMs: null, playing, ended };
+  s.skipped = 0;
+}
+
+/** Goes on once the video has settled. The last bit before the furthest point
+ * plays once more, so that it joins. */
+function settle(
+  s: WatchState,
+  held: Held,
+  video: Video,
+  now: number,
+  out: Command[],
+) {
+  const { sinceMs, steppedMs } = held;
+  const playing = video.ended ? held.playing : !video.paused;
+  const ended = video.ended
+    ? held.ended || playing
+    : held.ended && video.paused;
+  s.held = { ...held, playing, ended };
+  const onItsWay = video.seeking || video.pending;
+  if (now - sinceMs < SETTLED_MS || video.rate !== 1 || onItsWay) return;
+  // Once it was sent back, it may have played on from there, also on a page that
+  // was busy. Asking for less would send it back again and again.
+  const backMs = s.reachedMs - STEP_BACK_MS;
+  const mostMs =
+    steppedMs === null
+      ? backMs
+      : Math.max(0, backMs) + LEAD_MS + now - steppedMs;
+  if (video.atMs > mostMs) {
+    if (video.atMs > s.reachedMs + QUIET_MS) s.blockedAt = now;
+    return seek(s, now, out);
+  }
+  s.held = null;
+  s.playOn = ended && video.paused && s.phase === "on";
 }
 
 /** From here on, a jump is measured from this place. */
@@ -483,7 +560,8 @@ function adopt(s: WatchState, to: Pick<Got, "furthestMs" | "lengthMs">) {
 
 /** To the furthest point. */
 function seek(s: WatchState, now: number, out: Command[]) {
-  s.atMs = Math.max(0, s.reachedMs - LEAD_MS);
+  if (s.held) s.held = { ...s.held, steppedMs: now };
+  s.atMs = Math.max(0, s.reachedMs - (s.held ? STEP_BACK_MS : LEAD_MS));
   mark(s, now);
   out.push({ do: "seek", toMs: s.atMs });
 }
