@@ -72,11 +72,11 @@ A permission says _what kind_ of thing you can touch; scope says _which rows_. C
 
 For its Convex commands, `deploy-production.yml` prints fixed lines and the four role counts, not what Convex printed. In each case below the new Worker is not live. Running it again helps only for the newest commit on `main`; a run for an older commit stops at the newest-commit check.
 
-- **"The site build did not finish, so nothing was pushed to Convex."** The guard's and the build's own output is above the line: fix what it names and merge the fix.
+- **"The site build did not finish, so nothing was pushed to Convex."** The guard's and the build's own output is above the line. If it names an error in the code, merge a fix. If the guard says that the build would use the wrong Convex deployment, check that `PROD_CONVEX_DEPLOY_KEY` is the production deployment's key, then run it again. If the network failed or no cause is shown, run it again once.
 - **"The Convex deploy failed."** Convex could not be reached, did not accept the key, or did not accept the push. The live functions are normally unchanged, but a connection lost at the very end can leave the new ones live. Run it again once. If it stops again, compare `convex/schema.ts`, and the files it imports, with the last commit whose deploy was green. Don't run `convex deploy` by hand.
   - **The schema changed:** Convex accepts a push only if the rows already stored match the schema. Merge a fix that accepts them, for example by making a new field optional, or take the schema change back together with the code that needs it. Changing stored rows is a separate, later step.
   - **It didn't change:** check the deploy key, the network and [Convex's status](https://status.convex.dev).
-- **"The roles step failed."** The new functions are live, the new Worker is not. If `people:assignMissingRoles` itself failed, the production deployment's [Logs page](https://docs.convex.dev/dashboard/deployments/logs) in the Convex dashboard shows the reason; it keeps only a short history, so look soon. If there is no failed run of it there, the key or the network failed: run the deploy again.
+- **"The roles step failed."** The new functions are live, the new Worker is not. If `people:assignMissingRoles` itself failed, the production deployment's [Logs page](https://docs.convex.dev/dashboard/deployments/logs) in the Convex dashboard shows the reason; it keeps only a short history, so look soon. Fix that first: a fix in the code starts a new deploy when it is merged; after any other fix, run the deploy again. If there is no failed run of it there, the key or the network failed: run the deploy again.
 
 ## Customers and contacts
 
