@@ -187,6 +187,16 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
     ({ t, taskId }) =>
       t.run((ctx) => ctx.db.patch(taskId, { kind: "acknowledge" })),
   ],
+  [
+    // Its file is gone too, which a refusal after looking for it would say.
+    "a version whose file has a key alone",
+    CANT_SIGN,
+    ({ t, versionId, storageId }) =>
+      t.run(async (ctx) => {
+        await ctx.db.patch(versionId, { file: { key: storageId } });
+        await ctx.storage.delete(storageId);
+      }),
+  ],
   ["another SHA-256", CHANGED, (s) => s.changeFile({ sha256: "a".repeat(64) })],
   ["another size", CHANGED, (s) => s.changeFile({ bytes: 1 })],
   // At 15 MiB it gets as far as the size check, a byte more doesn't.
@@ -266,6 +276,13 @@ test("30 opens in 15 minutes for each person, and a refused task uses none", asy
   });
   for (let i = 0; i < 30; i++) await open();
   await expect(open()).rejects.toMatchObject({ data: TOO_MANY });
+  // Signing in again gives no new tries.
+  const again = await t.mutation(api.auth.login, {
+    email: "employee@example.com",
+    password: "a-long-enough-password",
+  });
+  if (!again.ok || !again.token) throw new Error("not signed in");
+  await expect(open(again.token)).rejects.toMatchObject({ data: TOO_MANY });
   expect(await opens()).toHaveLength(30);
   await open(other.token, theirs);
   vi.setSystemTime(START + 14 * MINUTE);

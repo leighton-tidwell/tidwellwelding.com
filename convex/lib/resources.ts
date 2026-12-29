@@ -75,6 +75,9 @@ export type ResourceFile = keyof typeof RESOURCE_FILES;
  * parts. The bucket takes none smaller than 5 MiB but the last. */
 export const PART_BYTES = 8 * 1024 * 1024;
 
+/** The most of a file that one read ticket is good for. */
+export const READ_BYTES = 8 * 1024 * 1024;
+
 /** Why a file can't be used, or null. */
 export function fileRefusal(
   what: ResourceFile,

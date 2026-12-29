@@ -28,6 +28,7 @@ type State<Reason> =
   /** A recorded refusal stays in view, whatever happened after it. */
   | ({ kind: "received"; refusedOn?: string } & NoReason)
   | ({ kind: "agreed-after-refusal"; refusedOn: string } & NoReason)
+  | ({ kind: "w9-signed"; on: string } & NoReason)
   /** The same document, before. Stands beside the task's own state. */
   | ({ kind: "refused-earlier" | "said-no-earlier"; on: string } & NoReason)
   | ({ kind: "closed-own"; on: string; refusedOn?: string } & Reason)
@@ -63,6 +64,8 @@ function row(state: HrState): Row {
       return ["circle-check", "Received", "Received here", GREEN];
     case "agreed":
       return ["pencil", "Agreed and signed", "Agreed and signed here", GREEN];
+    case "w9-signed":
+      return ["pencil", "Signed", `W-9 signed on ${state.on}`, GREEN];
     case "said-no":
       return [
         "pen-off",

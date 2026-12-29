@@ -44,7 +44,18 @@ describe("next.config security headers", () => {
     expect(last?.source).toBe("/admin/:path*");
     expect(last?.headers).toEqual([
       { key: "Referrer-Policy", value: "strict-origin" },
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
     ]);
+  });
+
+  it("sends the opener policy on admin pages only", async () => {
+    const rules = await nextConfig.headers?.();
+    const withPolicy = rules?.filter((rule) =>
+      rule.headers.some(
+        (header) => header.key === "Cross-Origin-Opener-Policy",
+      ),
+    );
+    expect(withPolicy?.map((rule) => rule.source)).toEqual(["/admin/:path*"]);
   });
 });
 

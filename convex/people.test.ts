@@ -6,7 +6,14 @@ import { EMAIL } from "../src/lib/business";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
-import { type Permission, ROLES, type Role } from "./lib/permissions";
+import {
+  NO_ROLE_MESSAGE,
+  PERMISSIONS,
+  type Permission,
+  ROLES,
+  type Role,
+} from "./lib/permissions";
+import { rateLimiter } from "./rateLimits";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -541,6 +548,47 @@ describe("a grant saved before the rules forbade it", () => {
   });
 });
 
+describe("tax forms", () => {
+  test("only the owner's account has the permission, and no one can be given it", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    const holds = async ({ token }: { token: string }) =>
+      (await t.query(api.people.me, { token }))?.permissions.includes(
+        "taxforms.read",
+      );
+    expect(await holds(owner)).toBe(true);
+    expect(await holds(developer)).toBe(false);
+    expect(await holds(hr)).toBe(false);
+
+    for (const { token } of [owner, developer]) {
+      await refused(
+        t.mutation(api.people.setOverride, {
+          token,
+          userId: hr.id,
+          permission: "taxforms.read",
+          effect: "grant",
+          reason: "Asked for it",
+        }),
+        "never granted",
+      );
+    }
+    // Nor does a grant that is there anyway do anything.
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "taxforms.read",
+        effect: "grant",
+        reason: "Put there directly",
+        grantedBy: owner.id,
+        createdAt: Date.now(),
+      }),
+    );
+    expect(await holds(hr)).toBe(false);
+  });
+});
+
 describe("names", () => {
   test("the owner names their own account and people below them, and the audit log keeps it", async () => {
     const t = setup();
@@ -971,6 +1019,70 @@ describe("work type", () => {
   });
 });
 
+describe("whether the console is locked", () => {
+  test("nobody is locked, and without a session that counts there is no answer", async () => {
+    const t = setup();
+    const me = (token: string) => t.query(api.people.me, { token });
+    for (const role of ROLES) {
+      const { id, token } = await person(t, role);
+      expect(await me(token)).toMatchObject({ id, role, locked: false });
+    }
+    expect(await me("0".repeat(64))).toBeNull();
+
+    const token = await login(t, "employee@example.com");
+    const set = (fields: Partial<Doc<"adminUsers">>) =>
+      t.run(async (ctx) => {
+        const user = await ctx.db
+          .query("adminUsers")
+          .withIndex("by_email", (q) => q.eq("email", "employee@example.com"))
+          .unique();
+        if (user) await ctx.db.patch(user._id, fields);
+      });
+    await set({ status: "deactivated" });
+    expect(await me(token)).toBeNull();
+    await set({ status: "active", role: undefined });
+    expect(await me(token)).toBeNull();
+    await set({ role: "employee" });
+    expect((await me(token))?.locked).toBe(false);
+  });
+});
+
+test("asking whether a session counts gives nothing and changes nothing", async () => {
+  const t = setup();
+  const { id, token } = await person(t, "employee");
+  const everything = () =>
+    t.run(async (ctx) => {
+      const names = Object.keys(schema.tables) as TableNames[];
+      const rows = names.map((name) => ctx.db.query(name).collect());
+      return (await Promise.all(rows)).flat();
+    });
+  const signedIn = async (session = token) => {
+    const before = await everything();
+    const answer = await t
+      .query(api.people.signedIn, { token: session })
+      .catch((error: ConvexError<string>) => error.data);
+    expect(await everything()).toEqual(before);
+    return answer;
+  };
+  const set = (fields: Partial<Doc<"adminUsers">>) =>
+    t.run((ctx) => ctx.db.patch(id, fields));
+
+  expect(await signedIn()).toBeNull();
+  expect(await signedIn("0".repeat(64))).toBe("Not signed in.");
+  await set({ status: "deactivated" });
+  expect(await signedIn()).toBe("Not signed in.");
+  await set({ status: "active", role: undefined });
+  expect(await signedIn()).toBe(NO_ROLE_MESSAGE);
+  await set({ role: "employee" });
+  expect(await signedIn()).toBeNull();
+  await t.run(async (ctx) => {
+    for (const session of await ctx.db.query("adminSessions").collect()) {
+      await ctx.db.patch(session._id, { expiresAt: Date.now() });
+    }
+  });
+  expect(await signedIn()).toBe("Not signed in.");
+});
+
 describe("your own profile", () => {
   const PHONE = "817-555-0142";
   const row = (t: T, id: Id<"adminUsers">) => t.run((ctx) => ctx.db.get(id));
@@ -1178,6 +1290,10 @@ describe("your own profile", () => {
       // Also with each accent typed as a mark of its own.
       for (const typed of [name, name.normalize("NFD")]) {
         await store(t, id, { name: "Sam Doe" });
+        // More saves than an hour allows, so each starts at none.
+        await t.run((ctx) =>
+          rateLimiter.reset(ctx, "profileSavePerPerson", { key: id }),
+        );
         await save(typed);
         expect((await row(t, id))?.name).toBe(name);
       }
@@ -1423,6 +1539,86 @@ describe("your own profile", () => {
     expect([await row(t, id), await audits(t, id)]).toStrictEqual(filled);
   });
 
+  describe("at most 20 changes an hour", () => {
+    // The clock stands still, so a slow run can't reach the next hour.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    type Fields = { name?: string; phone?: string };
+    const save = (t: T, token: string, fields: Fields) =>
+      t.mutation(api.people.updateMyProfile, { token, ...fields });
+    const phoneNo = (i: number) => `817-555-01${String(i).padStart(2, "0")}`;
+    /** Makes `count` saves that each change something. */
+    const change = async (t: T, token: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        await save(t, token, { phone: phoneNo(i) });
+      }
+    };
+    /** The refusal is plain text, so the page can't tie it to a box. */
+    const refusedForNow = async (t: T, token: string, fields: Fields) => {
+      const err = await save(t, token, fields).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConvexError);
+      expect((err as ConvexError<string>).data).toBe(
+        "You've changed your profile many times. Try again in an hour.",
+      );
+    };
+
+    test("the 20th is saved; the 21st saves and records nothing, until an hour later", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      await change(t, token, 19);
+      // Changing both at once is one save.
+      await save(t, token, { name: "Sam Doe", phone: PHONE });
+      expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
+
+      const full = [await row(t, id), await audits(t, id)];
+      const name = "Sam Roe";
+      const phone = "817-555-0199";
+      // A new sign-in is still the same person.
+      for (const used of [token, await login(t, "employee@example.com")]) {
+        await refusedForNow(t, used, { name });
+        await refusedForNow(t, used, { phone });
+        await refusedForNow(t, used, { name, phone });
+      }
+      expect([await row(t, id), await audits(t, id)]).toStrictEqual(full);
+
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      await save(t, token, { name, phone });
+      expect(await row(t, id)).toMatchObject({ name, phone });
+      await change(t, token, 19);
+      await refusedForNow(t, token, { name: "Sam Doe" });
+    });
+
+    test("one person at the limit doesn't stop another", async () => {
+      const t = setup();
+      const busy = await person(t, "manager");
+      const { id, token } = await person(t, "employee");
+      await change(t, busy.token, 20);
+      await refusedForNow(t, busy.token, { phone: PHONE });
+      await change(t, token, 20);
+      expect((await row(t, id))?.phone).toBe(phoneNo(19));
+    });
+
+    test("saves that change nothing, or are refused for a box, don't count", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      const same = { name: "Sam Doe", phone: PHONE };
+      await store(t, id, same);
+      for (let i = 0; i < 21; i++) {
+        await save(t, token, same);
+        await refusedBox(save(t, token, { name: "123" }), "name", "letters");
+      }
+      await change(t, token, 20);
+      await refusedForNow(t, token, same);
+      // At the limit, a save that changes nothing still goes through.
+      await save(t, token, { phone: phoneNo(19) });
+    });
+  });
+
   test("any field but the name and phone is refused", async () => {
     const t = setup();
     const other = await person(t, "owner");
@@ -1565,6 +1761,273 @@ describe("deactivate and role changes", () => {
       }),
       "your own",
     );
+  });
+});
+
+describe("the account whose id is in ADMIN_OWNER_ID", () => {
+  const ROLE = "This account's role can't be changed here.";
+  const ACTIVE = "This account can't be deactivated here.";
+  const DENY = "This account's permissions can't be taken away here.";
+
+  const deny = (
+    t: T,
+    token: string,
+    userId: Id<"adminUsers">,
+    permission: Permission = "financials.read",
+    expiresAt?: number,
+  ) =>
+    t.mutation(api.people.setOverride, {
+      token,
+      userId,
+      permission,
+      effect: "deny",
+      reason: "Example",
+      expiresAt,
+    });
+  const deactivate = (t: T, token: string, userId: Id<"adminUsers">) =>
+    t.mutation(api.people.setActive, { token, userId, active: false });
+  const setRole = (
+    t: T,
+    token: string,
+    userId: Id<"adminUsers">,
+    role: Role = "employee",
+  ) => t.mutation(api.people.setRole, { token, userId, role });
+
+  /** Two owners, a developer and HR, all signed in. The setting names `owner`. */
+  async function staff() {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const other = await person(t, "owner", "other-owner@example.com");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    return { t, owner, other, developer, hr };
+  }
+
+  const everything = (t: T) =>
+    t.run(async (ctx) => {
+      const names = Object.keys(schema.tables) as TableNames[];
+      const rows = names.map((name) => ctx.db.query(name).collect());
+      return (await Promise.all(rows)).flat();
+    });
+  /** Refused with exactly these words, and nothing in the database changed. */
+  const refusedWith = async (
+    t: T,
+    call: () => Promise<unknown>,
+    message: string,
+  ) => {
+    const before = await everything(t);
+    const err = await call().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConvexError);
+    expect((err as ConvexError<string>).data).toBe(message);
+    expect(await everything(t)).toEqual(before);
+  };
+
+  /** The three calls on an account they do work on, as a developer. */
+  const takesAllAway = async (t: T, token: string, id: Id<"adminUsers">) => {
+    await deny(t, token, id);
+    expect(
+      await t.run((ctx) => ctx.db.query("permissionOverrides").collect()),
+    ).toMatchObject([{ userId: id, effect: "deny" }]);
+    await setRole(t, token, id);
+    await deactivate(t, token, id);
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      role: "employee",
+      status: "deactivated",
+    });
+  };
+
+  test("a developer can't change its role, deactivate it or deny it anything, and nothing is written", async () => {
+    const { t, owner, developer } = await staff();
+    // An open link and an override, so there is something to lose.
+    await t.run((ctx) =>
+      ctx.db.insert("setupTokens", {
+        userId: owner.id,
+        tokenHash: "0".repeat(64),
+        expiresAt: Date.now() + 60 * 60 * 1000,
+        purpose: "reset",
+        createdAt: Date.now(),
+      }),
+    );
+    await t.mutation(api.people.setOverride, {
+      token: developer.token,
+      userId: owner.id,
+      permission: "financials.read",
+      effect: "grant",
+      reason: "Example",
+    });
+
+    for (const role of ROLES) {
+      await refusedWith(
+        t,
+        () => setRole(t, developer.token, owner.id, role),
+        ROLE,
+      );
+    }
+    await refusedWith(
+      t,
+      () => deactivate(t, developer.token, owner.id),
+      ACTIVE,
+    );
+    for (const permission of PERMISSIONS) {
+      await refusedWith(
+        t,
+        () => deny(t, developer.token, owner.id, permission),
+        // Nobody can deny what they don't hold, whoever it is about.
+        permission === "taxforms.read"
+          ? "You do not have “See tax forms” yourself, so you cannot deny it."
+          : DENY,
+      );
+    }
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, owner.id, "financials.read", tomorrow),
+      DENY,
+    );
+    expect(await t.query(api.invoices.list, { token: owner.token })).toEqual(
+      [],
+    );
+  });
+
+  test("another owner's account can still be changed", async () => {
+    const { t, owner, other, developer } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    await takesAllAway(t, developer.token, other.id);
+  });
+
+  test.each<[string, (id: string, other: string) => string | undefined]>([
+    ["missing", () => undefined],
+    ["empty", () => ""],
+    ["its id with a space after it", (id) => `${id} `],
+    ["its id with a space before it", (id) => ` ${id}`],
+    ["another account's id", (_, other) => other],
+  ])("it can be changed while the setting is %s", async (_, value) => {
+    const { t, owner, other, developer } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    vi.stubEnv("ADMIN_OWNER_ID", value(owner.id, other.id));
+    await takesAllAway(t, developer.token, owner.id);
+  });
+
+  test("only the id counts, not the role or status it has now", async () => {
+    const { t, developer, hr } = await staff();
+    const worker = await person(t, "employee");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    const all = async (token: string) => {
+      await refusedWith(t, () => setRole(t, token, worker.id, "manager"), ROLE);
+      await refusedWith(t, () => deactivate(t, token, worker.id), ACTIVE);
+      await refusedWith(t, () => deny(t, token, worker.id, "time.own"), DENY);
+    };
+    await all(developer.token);
+    await all(hr.token);
+    await t.run((ctx) => ctx.db.patch(worker.id, { status: "deactivated" }));
+    await all(developer.token);
+  });
+
+  test("whoever was refused before still reads the same words", async () => {
+    const { t, owner, other, developer, hr } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    for (const { token } of [hr, other]) {
+      const words = async (
+        call: (id: Id<"adminUsers">) => Promise<unknown>,
+      ) => {
+        vi.stubEnv("ADMIN_OWNER_ID", undefined);
+        const before = await call(owner.id).catch((e: unknown) => e);
+        expect(before).toBeInstanceOf(ConvexError);
+        const { data } = before as ConvexError<string>;
+        expect([ROLE, ACTIVE, DENY]).not.toContain(data);
+        vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+        await refusedWith(t, () => call(owner.id), data);
+      };
+      await words((id) => setRole(t, token, id));
+      await words((id) => deactivate(t, token, id));
+      await words((id) => deny(t, token, id));
+    }
+    // A deny a developer couldn't have saved is refused for that first.
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, owner.id, "financials.read", 1),
+      "The expiry date needs a year from 2000 to 2100.",
+    );
+    // Also a role the caller may not give, to an account below them.
+    const worker = await person(t, "employee");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    await refusedWith(
+      t,
+      () => setRole(t, hr.token, worker.id, "owner"),
+      "You cannot assign the Owner role.",
+    );
+  });
+
+  test("HR still can't replace an override set by someone above them", async () => {
+    const { t, developer, hr } = await staff();
+    const worker = await person(t, "employee");
+    await deny(t, developer.token, worker.id, "time.own");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, worker.id, "time.own"),
+      DENY,
+    );
+    await refusedWith(
+      t,
+      () => deny(t, hr.token, worker.id, "time.own"),
+      "Someone above you set that override, so only they can change it.",
+    );
+  });
+
+  test("everything else about it still works", async () => {
+    const { t, owner, other, developer } = await staff();
+    const { token } = developer;
+    const userId = owner.id;
+    // Saved before the setting was: a deny, and the account switched off.
+    vi.stubEnv("ADMIN_OWNER_ID", undefined);
+    await deny(t, token, userId, "financials.read");
+    await deny(t, token, userId, "quotes.inbox");
+    await deactivate(t, token, userId);
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    await refusedWith(t, () => deactivate(t, token, userId), ACTIVE);
+
+    await t.mutation(api.people.setActive, { token, userId, active: true });
+    await t.mutation(api.people.setName, { token, userId, name: "Sam Doe" });
+    await t.mutation(api.people.setWorkType, {
+      token,
+      userId,
+      workType: "employee",
+    });
+    await t.mutation(api.people.setSupervisor, {
+      token,
+      userId,
+      supervisorId: other.id,
+    });
+    expect(await t.run((ctx) => ctx.db.get(userId))).toMatchObject({
+      role: "owner",
+      status: "active",
+      name: "Sam Doe",
+      workType: "employee",
+      supervisorId: other.id,
+    });
+
+    const overrides = () =>
+      t.run((ctx) => ctx.db.query("permissionOverrides").collect());
+    await t.mutation(api.people.setOverride, {
+      token,
+      userId,
+      permission: "financials.read",
+      effect: "grant",
+      reason: "Example",
+    });
+    expect((await overrides()).map((o) => [o.permission, o.effect])).toEqual([
+      ["quotes.inbox", "deny"],
+      ["financials.read", "grant"],
+    ]);
+    for (const { _id } of await overrides()) {
+      await t.mutation(api.people.removeOverride, { token, overrideId: _id });
+    }
+    expect(await overrides()).toEqual([]);
+
+    await t.action(api.people.sendLink, { token, userId });
+    expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

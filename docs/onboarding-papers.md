@@ -15,9 +15,9 @@ is stored, so a screen has to show the bytes it gets.
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
-   `signVersions` row (`requirePaper` in `convex/lib/signing.ts`). It then counts
-   the opening, and refuses a file over 15 MiB (`MAX_BYTES`), because Convex can't
-   answer with more than 16.
+   `signVersions` row and its file's size and SHA-256 (`requirePaper` in
+   `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
+   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16.
 2. `open` reads the file from storage and works out its size and SHA-256.
 3. `release` checks all of step 1 again, except the count and the 15 MiB limit. If
    the size and SHA-256 are the ones saved for the version, it adds a `signOpens`
