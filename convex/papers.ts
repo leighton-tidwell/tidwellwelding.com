@@ -1,4 +1,4 @@
-import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -9,10 +9,19 @@ import { FILE_CHANGED, requirePaper } from "./lib/signing";
 /** How often one person can open a document, whichever one and in whichever
  * session. */
 const OPENS = { kind: "fixed window", rate: 30, period: 15 * MINUTE } as const;
+/** The same, over a whole day. */
+const DAILY_OPENS = {
+  kind: "fixed window",
+  rate: 100,
+  period: 24 * HOUR,
+} as const;
 /** The biggest file `open` gives. Convex refuses an answer over 16 MiB, and by
  * then the row would be there for a file nobody can get. */
 const MAX_BYTES = 15 * 1024 * 1024;
-const limiter = new RateLimiter(components.rateLimiter, { openPaper: OPENS });
+const limiter = new RateLimiter(components.rateLimiter, {
+  openPaper: OPENS,
+  openPaperDaily: DAILY_OPENS,
+});
 
 const paper = v.object({
   title: v.string(),
@@ -55,20 +64,25 @@ export const open = action({
   },
 });
 
-/** Checks that the caller may open it, counts it, and says where the file is.
- * Only for `open`. A refusal isn't counted: throwing undoes it. */
+/** Checks that the caller may open it, counts it, and says where the file is,
+ * once its size in storage is the one saved for this version. Only for `open`.
+ * A refusal counts for neither limit: throwing undoes both. */
 export const find = internalMutation({
   args,
   returns: v.id("_storage"),
   handler: async (ctx, { token, assignmentId }): Promise<Id<"_storage">> => {
     const { version, session } = await requirePaper(ctx, token, assignmentId);
-    const { ok } = await limiter.limit(ctx, "openPaper", {
-      key: session.userId,
-    });
-    if (!ok) {
-      throw new ConvexError(
-        "You have opened documents too many times. Try again in 15 minutes.",
-      );
+    // The day first: with both used up, 15 minutes would be too short a wait.
+    for (const [limit, wait] of [
+      ["openPaperDaily", "24 hours"],
+      ["openPaper", "15 minutes"],
+    ] as const) {
+      const { ok } = await limiter.limit(ctx, limit, { key: session.userId });
+      if (!ok) {
+        throw new ConvexError(
+          `You have opened documents too many times. Try again in ${wait}.`,
+        );
+      }
     }
     const { key, bytes } = version.file;
     if (bytes > MAX_BYTES) {
@@ -80,6 +94,8 @@ export const find = internalMutation({
     // Another spelling of the ID finds the file too, but the cleanup in
     // uploads.ts wouldn't know that it is in use.
     if (storageId !== key) throw new ConvexError(FILE_CHANGED);
+    const stored = await ctx.db.system.get("_storage", storageId);
+    if (stored?.size !== bytes) throw new ConvexError(FILE_CHANGED);
     return storageId;
   },
 });
