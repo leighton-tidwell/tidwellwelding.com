@@ -21,7 +21,7 @@ type Person = Doc<"adminUsers">;
 
 /** Whether this account may have a document to sign: active, with a role below
  * owner, saved as a contractor, and neither of the two that run signing. */
-const canHavePaper = (person: Person): boolean => {
+export const canHavePaper = (person: Person): boolean => {
   const role = roleOf(person);
   return (
     statusOf(person) === "active" &&
@@ -79,38 +79,48 @@ export async function hasCurrentConsent({
   return consentVersion === version && consentSha256 === sha256;
 }
 
-/** Refuses unless signing is on, this is the one document that can be given, it was
- * approved with the current consent wording, and
- * nobody else was ever given one. It is given again only after it was closed,
- * and only by the owner account once this person refused it or said they don't
- * want to sign. Returns this person's row, or null the first time. */
-export async function requireTrial(
+type TrialPaper = {
+  task: Doc<"onboardingTasks">;
+  versionId: Id<"onboardingVersions">;
+};
+
+const cantBeGiven = ({ title }: Doc<"onboardingTasks">) =>
+  new ConvexError(`${title} can't be given right now.`);
+
+/** Refuses unless signing is on, this is the one document that can be given, and
+ * it was approved with the current consent wording. The part of `requireTrial`
+ * that needs no person. */
+export async function requireTrialPaper(
   ctx: Ctx,
-  access: Access,
-  given: {
-    person: Person;
-    task: Doc<"onboardingTasks">;
-    versionId: Id<"onboardingVersions">;
-  },
-): Promise<Doc<"signTrialPeople"> | null> {
-  const { person, task, versionId } = given;
-  const cantBeGiven = () =>
-    new ConvexError(`${task.title} can't be given right now.`);
+  { task, versionId }: TrialPaper,
+): Promise<void> {
   if (!(await signingIsOn(ctx))) {
     throw new ConvexError("Signing is off, so nothing was given.");
   }
   // Two rows would mean that one of the limits didn't hold: nothing is given.
   const papers = await ctx.db.query("signTrialPapers").take(2);
   if (papers.length !== 1 || papers[0]?.taskId !== task._id)
-    throw cantBeGiven();
+    throw cantBeGiven(task);
   const signVersions = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", versionId))
     .take(2);
   const [signVersion] = signVersions;
-  if (!signVersion || signVersions.length !== 1) throw cantBeGiven();
-  if (!(await hasCurrentConsent(signVersion))) throw cantBeGiven();
+  if (!signVersion || signVersions.length !== 1) throw cantBeGiven(task);
+  if (!(await hasCurrentConsent(signVersion))) throw cantBeGiven(task);
+}
 
+/** `requireTrialPaper`, and refuses when anybody else was ever given one. It is
+ * given again only after it was closed, and only by the owner account once this
+ * person refused it or said they don't want to sign. Returns this person's row,
+ * or null the first time. */
+export async function requireTrial(
+  ctx: Ctx,
+  access: Access,
+  given: TrialPaper & { person: Person },
+): Promise<Doc<"signTrialPeople"> | null> {
+  const { person, task } = given;
+  await requireTrialPaper(ctx, given);
   const people = await ctx.db.query("signTrialPeople").take(2);
   // Every document to sign that anybody was ever given, however it ended.
   const before = await ctx.db
@@ -130,7 +140,7 @@ export async function requireTrial(
     !before.some(({ _id }) => _id === known.assignmentId) ||
     before.some(({ taskId }) => taskId !== task._id)
   ) {
-    throw cantBeGiven();
+    throw cantBeGiven(task);
   }
   if (before.some(({ state }) => state !== "waived")) {
     throw new ConvexError(

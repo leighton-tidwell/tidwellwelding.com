@@ -302,6 +302,12 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
       "./paperJobs.ts",
       "./signing.ts",
     ]);
+    // `isWithdrawn` asks this one. paperState.ts shows the day, and stops
+    // offering to bring the document back.
+    expect(filesNaming("withdrawnAt(")).toEqual([
+      "../paperState.ts",
+      "./paperJobs.ts",
+    ]);
   });
 
   test("no other backend code names the job", () => {

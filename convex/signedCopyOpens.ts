@@ -1,7 +1,7 @@
 import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { dayOf } from "./lib/dates";
@@ -203,14 +203,22 @@ export const list = query({
   },
 });
 
-/** Who opened somebody else's signed copy, newest first, at most `limit`, and
- * whether there are more. */
-export async function copyOpenings(ctx: QueryCtx, limit: number) {
-  const lines = await ctx.db
-    .query("auditLog")
-    .withIndex("by_action", (q) => q.eq("action", OPENED))
-    .order("desc")
-    .take(limit + 1);
+/** Who opened somebody else's signed copy, of any signature or only this one,
+ * newest first, at most `limit`, and whether there are more. */
+export async function copyOpenings(
+  ctx: QueryCtx,
+  limit: number,
+  of?: Doc<"signRecords">,
+) {
+  const all = ctx.db.query("auditLog");
+  const opened = of
+    ? all
+        .withIndex("by_target_action", (q) =>
+          q.eq("targetId", of.userId).eq("action", OPENED),
+        )
+        .filter((q) => q.eq(q.field("after.recordId"), of._id))
+    : all.withIndex("by_action", (q) => q.eq("action", OPENED));
+  const lines = await opened.order("desc").take(limit + 1);
   const nameOf = async (id: Id<"adminUsers"> | undefined) => {
     const user = id ? await ctx.db.get(id) : null;
     return user ? shownName(user) : unnamed(null);

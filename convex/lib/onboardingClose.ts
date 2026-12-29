@@ -43,20 +43,37 @@ export const mayDecideRefusal = ({
 }: Pick<Access, "user" | "role">): boolean =>
   role === "owner" && isAdminOwnerId(user._id);
 
-/** When they last said about this assignment that they don't want to sign,
- * handled or not. */
-async function wontSignAt(
-  ctx: Ctx,
-  assignmentId: Id<"onboardingAssignments">,
-): Promise<number[]> {
-  const message = await ctx.db
-    .query("onboardingMessages")
-    .withIndex("by_assignment", (q) =>
-      q.eq("assignmentId", assignmentId).eq("kind", "wontSign"),
+/** Every time this person had the same task, also this one. */
+const sameTask = (ctx: Ctx, { userId, taskId }: Assignment) =>
+  ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_task", (q) =>
+      q.eq("userId", userId).eq("taskId", taskId),
     )
-    .order("desc")
-    .first();
-  return message ? [message.at] : [];
+    .collect();
+
+/** Their last "I don't want to sign" about this assignment, handled or not, or
+ * else the newest one about another time they had the same task. */
+export async function wontSignOf(
+  ctx: Ctx,
+  assignment: Assignment,
+): Promise<Doc<"onboardingMessages"> | null> {
+  const lastAbout = ({ _id }: Assignment) =>
+    ctx.db
+      .query("onboardingMessages")
+      .withIndex("by_assignment", (q) =>
+        q.eq("assignmentId", _id).eq("kind", "wontSign"),
+      )
+      .order("desc")
+      .first();
+  const own = await lastAbout(assignment);
+  if (own) return own;
+  const rows = await sameTask(ctx, assignment);
+  const messages = await Promise.all(rows.map(lastAbout));
+  const [newest] = messages
+    .flatMap((message) => message ?? [])
+    .sort((a, b) => b.at - a.at);
+  return newest ?? null;
 }
 
 /** The refusal on this assignment, or else the newest one this person ever gave
@@ -66,23 +83,16 @@ export async function refusalOf(ctx: Ctx, assignment: Assignment) {
   if (assignment.refusal) {
     return { why: "refused", at: assignment.refusal.at } as const;
   }
-  const rows = await ctx.db
-    .query("onboardingAssignments")
-    .withIndex("by_user_task", (q) =>
-      q.eq("userId", assignment.userId).eq("taskId", assignment.taskId),
-    )
-    .collect();
+  const rows = await sameTask(ctx, assignment);
   const times = rows.flatMap(({ refusal }) => (refusal ? [refusal.at] : []));
   if (times.length > 0) {
     return { why: "refusedEarlier", at: Math.max(...times) } as const;
   }
-  const [said] = await wontSignAt(ctx, assignment._id);
-  if (said !== undefined) return { why: "wontSign", at: said } as const;
-  const earlier = (
-    await Promise.all(rows.map((row) => wontSignAt(ctx, row._id)))
-  ).flat();
-  if (earlier.length === 0) return null;
-  return { why: "wontSignEarlier", at: Math.max(...earlier) } as const;
+  const message = await wontSignOf(ctx, assignment);
+  if (!message) return null;
+  const why =
+    message.assignmentId === assignment._id ? "wontSign" : "wontSignEarlier";
+  return { why, at: message.at } as const;
 }
 
 /**
