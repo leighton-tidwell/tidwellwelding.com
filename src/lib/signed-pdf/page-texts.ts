@@ -11,7 +11,7 @@
  * any text this file writes or changes itself, such as a time or "no name", or
  * how the page is drawn. Keep the code of every layout that saved records have.
  */
-const LAYOUT_VERSION = 1;
+export const LAYOUT_VERSION = 1;
 
 /** Longest texts, in UTF-16 units, as `length` counts them. */
 export const TITLE_MAX = 120;
