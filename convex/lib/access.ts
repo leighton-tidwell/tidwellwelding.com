@@ -45,13 +45,14 @@ export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
 /** Whether this is the second account that may run signing (`mayRunSigning`):
  * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. An id
  * that is in both settings is the owner account's, never a second one. */
-const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+export const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
   user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
   !isAdminOwnerId(user._id) &&
   roleOf(user) === "developer";
 
-/** Whether People has to leave this account's role, status and permissions as
- * they are: nobody can change its role, deactivate it or save a deny for it. */
+/** Whether People has to leave this account's role, status, permissions and
+ * password as they are: nobody can change its role, deactivate it, save a deny
+ * for it or send it a reset. */
 export const isKeptAccount = (user: Doc<"adminUsers">): boolean =>
   isAdminOwnerId(user._id) || isSigningDeveloper(user);
 

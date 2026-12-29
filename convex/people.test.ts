@@ -1768,6 +1768,7 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
   const ROLE = "This account's role can't be changed here.";
   const ACTIVE = "This account can't be deactivated here.";
   const DENY = "This account's permissions can't be taken away here.";
+  const RESET = "This account's password can't be reset here.";
 
   const deny = (
     t: T,
@@ -1786,6 +1787,10 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
     });
   const deactivate = (t: T, token: string, userId: Id<"adminUsers">) =>
     t.mutation(api.people.setActive, { token, userId, active: false });
+  const reactivate = (t: T, token: string, userId: Id<"adminUsers">) =>
+    t.mutation(api.people.setActive, { token, userId, active: true });
+  const sendLink = (t: T, token: string, userId: Id<"adminUsers">) =>
+    t.action(api.people.sendLink, { token, userId });
   const setRole = (
     t: T,
     token: string,
@@ -1823,8 +1828,15 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
     expect(await everything(t)).toEqual(before);
   };
 
-  /** The three calls on an account they do work on, as a developer. */
+  /** The calls on an account they do work on, as a developer. */
   const takesAllAway = async (t: T, token: string, id: Id<"adminUsers">) => {
+    await sendLink(t, token, id);
+    expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.passwordHash).toBe(
+      undefined,
+    );
+    // The reset left it invited; a password makes it active again.
+    await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
     await deny(t, token, id);
     expect(
       await t.run((ctx) => ctx.db.query("permissionOverrides").collect()),
@@ -1837,7 +1849,7 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
     });
   };
 
-  test("a developer can't change its role, deactivate it or deny it anything, and nothing is written", async () => {
+  test("a developer can't change its role, deactivate it, reset it or deny it anything, and nothing is written", async () => {
     const { t, owner, developer } = await staff();
     // An open link and an override, so there is something to lose.
     await t.run((ctx) =>
@@ -1869,6 +1881,7 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
       () => deactivate(t, developer.token, owner.id),
       ACTIVE,
     );
+    await refusedWith(t, () => sendLink(t, developer.token, owner.id), RESET);
     for (const permission of PERMISSIONS) {
       await refusedWith(
         t,
@@ -1935,13 +1948,14 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
         const before = await call(owner.id).catch((e: unknown) => e);
         expect(before).toBeInstanceOf(ConvexError);
         const { data } = before as ConvexError<string>;
-        expect([ROLE, ACTIVE, DENY]).not.toContain(data);
+        expect([ROLE, ACTIVE, DENY, RESET]).not.toContain(data);
         vi.stubEnv("ADMIN_OWNER_ID", owner.id);
         await refusedWith(t, () => call(owner.id), data);
       };
       await words((id) => setRole(t, token, id));
       await words((id) => deactivate(t, token, id));
       await words((id) => deny(t, token, id));
+      await words((id) => sendLink(t, token, id));
     }
     // A deny a developer couldn't have saved is refused for that first.
     await refusedWith(
@@ -2026,11 +2040,16 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
     }
     expect(await overrides()).toEqual([]);
 
-    await t.action(api.people.sendLink, { token, userId });
+    // Nobody has set a password for it yet, so this is a first link.
+    await t.run((ctx) => ctx.db.patch(userId, { status: "invited" }));
+    await sendLink(t, token, userId);
     expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
   });
 
   describe("and the second account, in ADMIN_SIGNING_DEVELOPER_ID", () => {
+    const BACK = "This account can't be reactivated here.";
+    const ABOVE = "You can only change people below you.";
+
     /** The setting names `second`, a developer. */
     async function withSecond() {
       const those = await staff();
@@ -2039,7 +2058,7 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
       return { ...those, second };
     }
 
-    test("another developer can't change its role, deactivate it or deny it anything", async () => {
+    test("another developer can't change its role, deactivate it, reactivate it, reset it or deny it anything", async () => {
       const { t, developer, second } = await withSecond();
       const { token } = developer;
       const all = async () => {
@@ -2058,8 +2077,67 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
         }
       };
       await all();
+      await refusedWith(t, () => sendLink(t, token, second.id), RESET);
       await t.run((ctx) => ctx.db.patch(second.id, { status: "deactivated" }));
       await all();
+      await refusedWith(t, () => reactivate(t, token, second.id), BACK);
+      await refusedWith(
+        t,
+        () => sendLink(t, token, second.id),
+        "Reactivate them before sending a link.",
+      );
+    });
+
+    test("the account in ADMIN_OWNER_ID can't either, nor another owner", async () => {
+      const { t, owner, other, second } = await withSecond();
+      for (const { token } of [owner, other]) {
+        for (const status of ["active", "deactivated"] as const) {
+          await t.run((ctx) => ctx.db.patch(second.id, { status }));
+          for (const call of [
+            () => setRole(t, token, second.id),
+            () => deactivate(t, token, second.id),
+            () => reactivate(t, token, second.id),
+            () => sendLink(t, token, second.id),
+            () => deny(t, token, second.id),
+          ]) {
+            await refusedWith(t, call, ABOVE);
+          }
+        }
+      }
+    });
+
+    test("nor can the account in ADMIN_OWNER_ID with a role that could", async () => {
+      const { t, owner, second } = await withSecond();
+      await t.run((ctx) => ctx.db.patch(owner.id, { role: "developer" }));
+      const { token } = owner;
+      await refusedWith(t, () => setRole(t, token, second.id), ROLE);
+      await refusedWith(t, () => deactivate(t, token, second.id), ACTIVE);
+      await refusedWith(t, () => sendLink(t, token, second.id), RESET);
+      await refusedWith(t, () => deny(t, token, second.id), DENY);
+      await t.run((ctx) => ctx.db.patch(second.id, { status: "deactivated" }));
+      await refusedWith(t, () => reactivate(t, token, second.id), BACK);
+    });
+
+    test("a first invite can be sent to it", async () => {
+      const { t, developer, second } = await withSecond();
+      await t.run((ctx) => ctx.db.patch(second.id, { status: "invited" }));
+      await sendLink(t, developer.token, second.id);
+      expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    test("it can be reactivated once the setting is gone", async () => {
+      const { t, developer, second } = await withSecond();
+      await t.run((ctx) => ctx.db.patch(second.id, { status: "deactivated" }));
+      await refusedWith(
+        t,
+        () => reactivate(t, developer.token, second.id),
+        BACK,
+      );
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", undefined);
+      await reactivate(t, developer.token, second.id);
+      expect(await t.run((ctx) => ctx.db.get(second.id))).toMatchObject({
+        status: "active",
+      });
     });
 
     test.each<[string, (id: string, other: string) => string | undefined]>([
@@ -2093,6 +2171,13 @@ describe("the account whose id is in ADMIN_OWNER_ID", () => {
       await refusedWith(t, () => setRole(t, token, owner.id), ROLE);
       await refusedWith(t, () => deactivate(t, token, owner.id), ACTIVE);
       await refusedWith(t, () => deny(t, token, owner.id), DENY);
+      await refusedWith(t, () => sendLink(t, token, owner.id), RESET);
+      // Reactivating stays possible, as for that account on its own.
+      await t.run((ctx) => ctx.db.patch(owner.id, { status: "deactivated" }));
+      await reactivate(t, token, owner.id);
+      expect(await t.run((ctx) => ctx.db.get(owner.id))).toMatchObject({
+        status: "active",
+      });
     });
 
     test("a deny from before the setting still counts", async () => {
