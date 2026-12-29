@@ -52,6 +52,9 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+/** Opens the signed copy of somebody else. */
+export const OTHERS_COPIES: Permission = "signedpapers.read";
+
 export const roleValidator = v.union(...ROLES.map((r) => v.literal(r)));
 export const permissionValidator = v.union(
   ...PERMISSIONS.map((p) => v.literal(p)),

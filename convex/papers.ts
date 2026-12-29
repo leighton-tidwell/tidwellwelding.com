@@ -68,6 +68,14 @@ const toSign = {
   statementSha256: v.string(),
 };
 const signed = v.object({ signedAt: v.number() });
+const signedCopy = v.union(
+  v.object({
+    state: v.literal("ready"),
+    fileName: v.string(),
+    file: v.bytes(),
+  }),
+  v.object({ state: v.literal("making") }),
+);
 const FIELD_NAMES = Object.keys(FIELDS) as FieldName[];
 const prepared = v.object({
   storageId: v.id("_storage"),
@@ -235,6 +243,41 @@ export const sign = action({
         "Something went wrong. Open this paper again to see whether it was signed.",
       );
     }
+  },
+});
+
+/**
+ * Gives the finished copy of a signed document, as the file itself: to the person
+ * who signed it, and to anybody with `signedpapers.read`. Works while signing is off
+ * and after the document was archived, for a locked person only with their own. There
+ * is never a link to it, and nothing sent back says where it is stored.
+ *
+ * The file is read and compared with what was made each time. Who opened it is
+ * saved before the file leaves the server, so nobody has it without that line.
+ */
+export const openSigned = action({
+  args,
+  returns: signedCopy,
+  handler: async (ctx, asked): Promise<Infer<typeof signedCopy>> => {
+    const found = await ctx.runMutation(internal.signedCopyOpens.locate, asked);
+    if (found.state === "making") return { state: "making" };
+    const { storageId } = found;
+    const stored = storageId && (await ctx.storage.get(storageId));
+    const file = stored && (await stored.arrayBuffer());
+    const read = file && {
+      sha256: await sha256Hex(file),
+      bytes: file.byteLength,
+    };
+    const fileName = await ctx.runMutation(
+      internal.signedCopyOpens.releaseCopy,
+      { ...asked, read },
+    );
+    if (!file || !fileName) {
+      throw new ConvexError(
+        "The signed copy's file is missing or has changed. Tell the office.",
+      );
+    }
+    return { state: "ready", fileName, file };
   },
 });
 

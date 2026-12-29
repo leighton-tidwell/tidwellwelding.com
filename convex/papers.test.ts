@@ -414,7 +414,7 @@ const sources = import.meta.glob<string>(
   { query: "?raw", import: "default", eager: true },
 );
 
-test("only the quote form's files get a link, and only `open` and `sign` are public", async () => {
+test("only the quote form's files get a link, and only `open`, `openSigned` and `sign` are public", async () => {
   const linking = Object.keys(sources).filter((file) =>
     /getUrl/.test(sources[file] ?? ""),
   );
@@ -424,7 +424,7 @@ test("only the quote form's files get a link, and only `open` and `sign` are pub
   expect(papers).not.toMatch(/console|storage\[/);
   const made = await import("./papers");
   const open = Object.entries(made).filter(([, fn]) => "isPublic" in fn);
-  expect(open.map(([name]) => name)).toEqual(["open", "sign"]);
+  expect(open.map(([name]) => name)).toEqual(["open", "sign", "openSigned"]);
 });
 
 test("only papers.ts calls the steps of `open` and `sign`, and it only adds a row", () => {
