@@ -3,12 +3,18 @@ import { SITE_URL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
-import { buildSetPasswordEmail } from "./emailTemplates";
+import {
+  accountEvent,
+  buildAccountNoticeEmail,
+  buildSetPasswordEmail,
+} from "./emailTemplates";
+import { statusOf } from "./lib/access";
 import type { LinkPurpose } from "./lib/accountLinks";
 import { writeAudit } from "./lib/audit";
 import { emailSdk } from "./lib/email";
 import { shownName } from "./lib/names";
-import { internalMutation } from "./lib/server";
+import { roleRank } from "./lib/permissions";
+import { internalAction, internalMutation } from "./lib/server";
 import { FROM, resend } from "./quotes";
 
 /** Sends the emails about an account. */
@@ -132,6 +138,92 @@ export const linkRefused = internalMutation({
       targetId: row.userId,
       after: { link: tokenId },
     });
+    return null;
+  },
+});
+
+/** How long to wait before a notice that didn't go out is tried again. */
+const TRY_AGAIN_MS = [60 * 1000, 10 * 60 * 1000];
+
+/**
+ * Tell people that something happened to an HR, owner or developer account: the
+ * account itself, also when it is off, and every active owner and developer.
+ * The emails go out after the change is saved, so a failed one never holds the
+ * change up.
+ *
+ * Run it with ctx.runMutation, inside the change itself. It is no plain
+ * function, because the schema loads auth.ts: importing this file there would
+ * put the quote and AI code in the schema, and Convex refuses to deploy that.
+ */
+export const sendNotices = internalMutation({
+  args: { userId: v.id("adminUsers"), event: accountEvent },
+  returns: v.null(),
+  handler: async (ctx, { userId, event }) => {
+    const about = await ctx.db.get(userId);
+    if (!about || roleRank(about.role ?? null) < roleRank("hr")) return null;
+    if (!process.env.RESEND_API_KEY) {
+      console.warn("RESEND_API_KEY is unset. Skipping the account notices.");
+      return null;
+    }
+    const users = await ctx.db.query("adminUsers").collect();
+    const others = users.filter(
+      (user) =>
+        user._id !== about._id &&
+        statusOf(user) === "active" &&
+        (user.role === "owner" || user.role === "developer"),
+    );
+    // Written now, so nothing that changes in the meantime takes a reader off.
+    const notices = [about, ...others].map((to) => ({
+      to: to.email,
+      ...buildAccountNoticeEmail({
+        to: to.name ?? to.email,
+        own: to._id === about._id,
+        account: `${shownName(about)} (${about.email})`,
+        event,
+        at: Date.now(),
+      }),
+    }));
+    await ctx.scheduler.runAfter(0, internal.accountEmails.deliverNotices, {
+      notices,
+      tries: 0,
+    });
+    return null;
+  },
+});
+
+/** Sends the notices, and tries the ones that failed again later. One that may
+ * have arrived is sent again too: twice is better than never. */
+export const deliverNotices = internalAction({
+  args: {
+    notices: v.array(
+      v.object({
+        to: v.string(),
+        subject: v.string(),
+        html: v.string(),
+        text: v.string(),
+      }),
+    ),
+    tries: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { notices, tries }) => {
+    const left: typeof notices = [];
+    // One after the other, because Resend refuses too many at once.
+    for (const notice of notices) {
+      const outcome = await sendAccountEmail(ctx, notice);
+      if (outcome !== "sent") left.push(notice);
+    }
+    const wait = TRY_AGAIN_MS[tries];
+    if (left.length > 0 && wait !== undefined) {
+      await ctx.scheduler.runAfter(
+        wait,
+        internal.accountEmails.deliverNotices,
+        {
+          notices: left,
+          tries: tries + 1,
+        },
+      );
+    }
     return null;
   },
 });

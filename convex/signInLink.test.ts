@@ -18,7 +18,13 @@ vi.mock("@convex-dev/resend", () => ({
 }));
 vi.mock("resend", () => ({
   Resend: class {
-    emails = { send: sdkSendMock };
+    emails = {
+      // The notices have their own tests, in accountNotices.test.ts.
+      send: async (email: { subject: string }) =>
+        /turned o|^New password on/.test(email.subject)
+          ? { data: { id: "notice" }, error: null }
+          : sdkSendMock(email),
+    };
   },
 }));
 
@@ -81,8 +87,11 @@ async function useUpEmailTries(t: T) {
 }
 
 const rows = (t: T) => t.run((ctx) => ctx.db.query("signInLinks").collect());
-const jobs = (t: T) =>
-  t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+/** Every job but the account notices, which a new owner's password sends. */
+const jobs = async (t: T) =>
+  (
+    await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())
+  ).filter(({ name }) => !name.endsWith(":deliverNotices"));
 
 /** What Resend answers when it takes no email. */
 const failure = (statusCode: number | null) => ({

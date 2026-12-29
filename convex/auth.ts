@@ -531,6 +531,10 @@ export const setPassword = mutation({
         link: { id: row._id, sentBy: row.sentBy, sentAt: row.createdAt },
       },
     });
+    await ctx.runMutation(internal.accountEmails.sendNotices, {
+      userId: user._id,
+      event: "password",
+    });
     return null;
   },
 });

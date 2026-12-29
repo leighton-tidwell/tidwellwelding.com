@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  buildAccountNoticeEmail,
   buildCustomerEmail,
   buildOwnerEmail,
   buildSignInLinkEmail,
@@ -426,4 +427,18 @@ describe("sign-in link email", () => {
     expect(html).not.toContain("<b>Ana");
     expect(text).toContain(`\n${link}\n`);
   });
+});
+
+test("an account notice shows a name as text, never as markup", () => {
+  const { html, text } = buildAccountNoticeEmail({
+    to: "<b>Reader</b>",
+    own: false,
+    account: "<img src=x>\nCall 555-0100 (a@example.com)",
+    event: "off",
+    at: Date.UTC(2027, 0, 15, 20, 5),
+  });
+  expect(html).not.toContain("<b>");
+  expect(html).not.toContain("<img src=x>");
+  // It can't start a line of its own.
+  expect(text).toContain("Account: <img src=x> Call 555-0100 (a@example.com)");
 });

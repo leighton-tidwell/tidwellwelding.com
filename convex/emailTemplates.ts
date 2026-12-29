@@ -1,6 +1,8 @@
+import { type Infer, v } from "convex/values";
 import { PHONE_DISPLAY } from "../src/lib/business";
 import type { Estimate } from "./estimate";
 import { LINK_HOURS, type LinkPurpose } from "./lib/accountLinks";
+import { SHOP_TIME_ZONE } from "./lib/timesheet";
 
 /** HTML-escape user-supplied text before it goes into an email body. */
 export function esc(input: string): string {
@@ -490,4 +492,60 @@ export function buildSetPasswordEmail(to: {
     html,
     text,
   };
+}
+
+/** "password": somebody used a link to set a new one. */
+export const accountEvent = v.union(
+  v.literal("password"),
+  v.literal("off"),
+  v.literal("on"),
+);
+export type AccountEvent = Infer<typeof accountEvent>;
+
+const WHEN = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHOP_TIME_ZONE,
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/** Says what happened to an account and whom to call. It has no link, so nobody
+ * learns to trust one in an email like this. */
+export function buildAccountNoticeEmail(notice: {
+  /** The reader's name. */
+  to: string;
+  /** Whether it is the reader's own account. */
+  own: boolean;
+  /** The account's name and email. */
+  account: string;
+  event: AccountEvent;
+  at: number;
+}): { subject: string; html: string; text: string } {
+  const whose = notice.own ? "your account" : "this account";
+  const [subject, what] = {
+    password: [
+      "New password on a TSWS admin account",
+      `Somebody used an emailed link to set a new password for ${whose}.`,
+    ],
+    off: [
+      "TSWS admin account turned off",
+      `Somebody turned ${whose} off. Nobody can sign in to it now.`,
+    ],
+    on: ["TSWS admin account turned on", `Somebody turned ${whose} on again.`],
+  }[notice.event] as [string, string];
+  const facts = [
+    `Account: ${headerSafe(notice.account, 320)}`,
+    `When: ${WHEN.format(notice.at)}, Texas time`,
+  ];
+  const call = `If this isn’t right, call the office now: ${PHONE_DISPLAY}.`;
+  const html = wrap(
+    `<h2 style="font-size: 20px; margin: 0 0 14px; color: #000000;">${subject}</h2>` +
+      p(`Hi ${esc(notice.to)},`) +
+      p(what) +
+      p(facts.map(esc).join("<br>")) +
+      p(`<strong>${call}</strong>`),
+  );
+  const text = [`Hi ${notice.to},`, what, facts.join("\n"), call]
+    .join("\n\n")
+    .replaceAll("’", "'");
+  return { subject, html, text };
 }

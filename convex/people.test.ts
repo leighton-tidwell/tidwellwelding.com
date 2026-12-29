@@ -37,7 +37,13 @@ vi.mock("@convex-dev/resend", () => ({
 }));
 vi.mock("resend", () => ({
   Resend: class {
-    emails = { send: sdkSendMock };
+    emails = {
+      // The notices have their own tests, in accountNotices.test.ts.
+      send: async (email: { subject: string }) =>
+        /turned o|^New password on/.test(email.subject)
+          ? { data: { id: "notice" }, error: null }
+          : sdkSendMock(email),
+    };
   },
 }));
 

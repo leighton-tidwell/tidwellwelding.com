@@ -564,6 +564,10 @@ export const setActive = mutation({
       await burnResetsSentBy(ctx, userId);
     }
     await audit(ctx, actor, "user.status", userId, before, after);
+    await ctx.runMutation(internal.accountEmails.sendNotices, {
+      userId,
+      event: active ? "on" : "off",
+    });
   },
 });
 
