@@ -357,7 +357,7 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
   },
-  "This document can't be signed here.": {
+  "This document can't be signed here. Tell the office.": {
     "only another version has its signVersions row": (s) =>
       s.set(s.signVersion, { versionId: s.otherVersion }),
     "the version belongs to another task": (s) =>
@@ -374,7 +374,7 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "other SHA-256 on the version": (s) =>
       s.set(s.versionId, { file: { ...s.file, sha256: OTHER } }),
   },
-  "That isn't the document you have to sign.": {
+  "That isn't the document you have to sign. Open it again.": {
     "other SHA-256 shown": (s) => {
       s.browser.shownSha256 = OTHER;
     },
@@ -511,7 +511,9 @@ test("a version whose file has a key alone: refused, and no signature is saved",
   await expect(s.ready()).resolves.toBeTruthy();
   await s.set(s.versionId, { file: { key: s.file.key } });
   // The whole wording: the next check would refuse it too, in other words.
-  const refusal = { data: "This document can't be signed here." };
+  const refusal = {
+    data: "This document can't be signed here. Tell the office.",
+  };
   await expect(s.ready()).rejects.toMatchObject(refusal);
   await expect(s.sign()).rejects.toMatchObject(refusal);
   expect(await s.records()).toEqual([]);
@@ -822,7 +824,7 @@ describe("saveSignature", () => {
     await s.add("signConsents", saved);
     const before = await s.rows();
     await expect(s.send({ textsSha256 })).rejects.toThrow(
-      "Consent version v1 already has other wording",
+      "the consent wording isn't the one saved for its version",
     );
     expect(await s.rows()).toEqual(before);
   });
@@ -1282,7 +1284,7 @@ describe("saveSignature", () => {
     await s.set(s.oldRecordId, { versionId: s.otherVersion });
     await change(s);
     await expect(s.again()).rejects.toThrow(
-      "This document can't be signed here.",
+      "This document can't be signed here. Tell the office.",
     );
     await expect(s.records()).resolves.toHaveLength(1);
   });
