@@ -18,10 +18,14 @@ on:
 #   verify  a newer push to main cancels an older run's tests;
 #   deploy  never cancelled once it starts, because stopping between the
 #           Convex and Worker steps would leave the backend and the site on
-#           different commits. A deploy that is still waiting is replaced by a
-#           newer one, so pushes deploy in order and the newest one wins.
+#           different commits. A deploy queued behind a running one is
+#           replaced by a newer one.
+# Both run only on main, and deploy goes on only for its newest commit. So when
+# two merges come close together, the older run can end red: the newer one
+# deploys.
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30 # make ci adds the e2e suite and its Docker stack
     concurrency:
@@ -51,14 +55,35 @@ jobs:
 
   deploy:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The live keys are in this environment. docs/previews.md lists every key.
+    environment: production
+    cache-mode: none # installs fresh
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     permissions:
       contents: read
     steps:
+      # First, so a missing key stops the deploy before Convex or the Worker
+      # changes. It prints names only.
+      - name: Check the live keys are set
+        env:
+          PROD_CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
+          PROD_CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          PROD_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PROD_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          MISSING=""
+          for NAME in PROD_CONVEX_DEPLOY_KEY PROD_CLOUDFLARE_API_TOKEN PROD_CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!NAME}" ]; then MISSING="$MISSING $NAME"; fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing from the production environment's secrets:$MISSING"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v6
@@ -66,9 +91,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-          cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # Here and not in verify, because this job can be run again on its own.
+      - name: Stop unless this is the newest commit on main
+        run: |
+          set -euo pipefail
+          newest=$(git ls-remote origin refs/heads/main | awk '$2 == "refs/heads/main" {print $1}')
+          if [ -z "$newest" ] || [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::Not the newest commit on main, or main could not be read."
+            exit 1
+          fi
 
       # Convex refuses a push while a stored row doesn't match the schema, and
       # prints that row. A sign-in from before tokens were stored as a hash holds
@@ -77,7 +111,7 @@ jobs:
       # so it also stops when that code can't answer. It prints fixed text only.
       - name: Check that every stored sign-in is a hash
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: |
           if left=$(npx convex run auth:sessionsWithoutHash 2>/dev/null) && [ "$left" = "0" ]; then
             echo "Every stored sign-in is a hash."
@@ -93,7 +127,7 @@ jobs:
       # it sees exactly the env the build will inline.
       - name: Convex production deploy + build
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: |
           npx convex deploy \
             --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' \
@@ -108,15 +142,15 @@ jobs:
       # only, never addresses.
       - name: Assign roles to accounts that have none
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
         run: npx convex run people:assignMissingRoles
 
       # Deploys the production Worker from the committed root config, which owns
       # the tidwellwelding.com / www routes.
       - name: Deploy production Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PROD_CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler deploy
 
       # Tells Bing and the other IndexNow engines the sitemap pages changed.

@@ -329,8 +329,9 @@ export default defineSchema({
   // Resources makes them, and no public function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
-  // ever deleted. A database can still hold rows of a table that was here,
-  // `onboardingCopies`. Nothing reads them, so don't use that name again.
+  // ever deleted, except in `fileReadTickets`. A database can still hold rows of
+  // a table that was here, `onboardingCopies`. Nothing reads them, so don't use
+  // that name again.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
@@ -375,6 +376,27 @@ export default defineSchema({
     createdBy: v.id("adminUsers"),
     createdAt: v.number(),
   }).index("by_task", ["taskId", "number"]),
+
+  // Lets the site read one piece of a version's file, once
+  // (docs/onboarding-video-files.md). Nothing makes these yet.
+  fileReadTickets: defineTable({
+    /** SHA-256 of the ticket. The ticket itself is never stored. */
+    hash: v.string(),
+    endsAt: v.number(),
+    versionId: v.id("onboardingVersions"),
+    part: v.union(v.literal("file"), v.literal("captions"), v.literal("cover")),
+    /** The first and last byte of the piece. */
+    first: v.number(),
+    last: v.number(),
+    /** What the file's etag has to be, without quotes. None: any will do. */
+    etag: v.optional(v.string()),
+    /** Which run, and which attempt in it, the piece is for. Nothing reads these
+     * yet. */
+    run: v.number(),
+    attempt: v.number(),
+  })
+    .index("by_hash", ["hash"])
+    .index("by_version_part", ["versionId", "part"]),
 
   // What a new person gets, at most one row for each role and work type. No row
   // means nothing.

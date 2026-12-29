@@ -18,6 +18,7 @@ import type * as emailTemplates from "../emailTemplates.js";
 import type * as estimate from "../estimate.js";
 import type * as estimateFallback from "../estimateFallback.js";
 import type * as fieldLimits from "../fieldLimits.js";
+import type * as fileReads from "../fileReads.js";
 import type * as history from "../history.js";
 import type * as ics from "../ics.js";
 import type * as invoiceLogo from "../invoiceLogo.js";
@@ -108,6 +109,7 @@ declare const fullApi: ApiFromModules<{
   estimate: typeof estimate;
   estimateFallback: typeof estimateFallback;
   fieldLimits: typeof fieldLimits;
+  fileReads: typeof fileReads;
   history: typeof history;
   ics: typeof ics;
   invoiceLogo: typeof invoiceLogo;

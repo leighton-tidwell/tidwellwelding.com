@@ -15,6 +15,9 @@ type Props = {
   title: string;
   /** Addresses, each undefined when there is none (yet). */
   files: { video?: string; cover?: string };
+  /** The measured length, only for a task that is finished. For an open one the
+   * page may have a length that nobody measured. */
+  finishedSeconds?: number | null;
   /** Asks again for access to the files. */
   renew: () => Promise<void>;
 };
@@ -38,11 +41,16 @@ export function RequiredVideo(props: Props) {
   return <Player key={props.assignmentId} {...props} />;
 }
 
-function Player({ token, assignmentId, title, files, renew }: Props) {
+function Player(props: Props) {
+  const { token, assignmentId, title, files, renew } = props;
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
-  const { shown, player } = useRequiredVideo(video, { token, assignmentId });
+  const { shown, player } = useRequiredVideo(
+    video,
+    { token, assignmentId },
+    props.finishedSeconds ?? null,
+  );
   /** Seconds, while the slider is held. */
   const [held, setHeld] = useState<number | null>(null);
   /** A finger is on the slider, and may still scroll the page. */
@@ -242,7 +250,7 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
                 type="button"
                 className="ob-player__button"
                 ref={playButton}
-                aria-disabled={unready}
+                aria-disabled={unready || phase === "ending"}
                 onClick={() =>
                   paused ? player.current?.play() : player.current?.pause()
                 }
@@ -278,7 +286,11 @@ function Player({ token, assignmentId, title, files, renew }: Props) {
               <Blocked />
             </div>
             <div role="status">
-              {blocked && <Blocked />}
+              {phase === "ending" ? (
+                <Ending {...shown} />
+              ) : (
+                blocked && <Blocked />
+              )}
               {phase === "finished" && (
                 <Note icon="circle-check" title="Done. This one is finished.">
                   You can watch it again any time.
@@ -333,13 +345,23 @@ const Blocked = () => (
   </Note>
 );
 
-function Note(props: { icon: IconName; title: string; children: string }) {
+/** The server is a little behind the picture. */
+const Ending = ({ almost }: { almost: boolean }) =>
+  almost ? (
+    <Note icon="clock" title="Almost there.">
+      Keep this page open a moment.
+    </Note>
+  ) : (
+    <Note icon="clock" title="Checking…" />
+  );
+
+function Note(props: { icon: IconName; title: string; children?: string }) {
   return (
     <div className="ob-note">
       <Icon name={props.icon} size={20} />
       <div>
         <strong>{props.title}</strong>
-        <p>{props.children}</p>
+        {props.children && <p>{props.children}</p>}
       </div>
     </div>
   );
