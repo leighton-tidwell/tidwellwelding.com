@@ -25,9 +25,11 @@ Money is its own permission (`financials.read` / `financials.write`). Only Owner
 
 ### Permissions
 
-`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `taxforms.read`, `system.developer`.
+`users.read`, `users.invite`, `users.manage`, `roles.assign`, `overrides.manage`, `supervision.manage`, `wages.read`, `wages.write`, `time.own`, `time.read.team`, `time.read.all`, `time.approve.team`, `time.edit.all`, `jobs.read.assigned`, `jobs.read.team`, `jobs.read.all`, `jobs.write`, `jobs.assign`, `businesses.read`, `businesses.write`, `quotes.inbox`, `financials.read`, `financials.write`, `settings.shop`, `resources.manage`, `onboarding.manage`, `signedpapers.read`, `taxforms.read`, `system.developer`.
 
 `onboarding.manage` is held by HR, Owner and Developer. It is for the list of onboarding tasks, for seeing and giving the tasks of people below you (a developer: anyone) and your own, and for closing a task of somebody below you, never your own. The list has a screen, Tasks and documents (docs/onboarding-tasks-and-documents.md). Other people's tasks have none yet. Your own have one, which needs no permission (see Required onboarding).
+
+`signedpapers.read` is held by HR, Owner and Developer too. It is for opening the finished copy of a document somebody else signed, whatever role that person has, and for nothing else. `onboarding.manage` alone opens none, and nobody needs a permission for their own (docs/onboarding-papers.md).
 
 ### Per-user overrides
 

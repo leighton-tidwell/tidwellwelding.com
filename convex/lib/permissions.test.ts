@@ -54,6 +54,23 @@ describe("role map", () => {
     expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
   });
 
+  test("HR, owner and developer open everyone's signed documents; anybody can get that or lose it", () => {
+    const holds = (role: Role) =>
+      ROLE_PERMISSIONS[role].includes("signedpapers.read");
+    expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
+    for (const role of [...ROLES, null]) {
+      for (const effect of ["grant", "deny"] as const) {
+        const refusal = overrideRefusal(
+          actor("developer"),
+          role,
+          "signedpapers.read",
+          effect,
+        );
+        expect(refusal, `${effect} ${role}`).toBeNull();
+      }
+    }
+  });
+
   test("a manager sees their team's time and jobs, no wages or people admin", () => {
     const m = ROLE_PERMISSIONS.manager;
     expect(m).toEqual(
@@ -101,6 +118,7 @@ describe("role map", () => {
       "jobs.read.all",
       "resources.manage",
       "onboarding.manage",
+      "signedpapers.read",
     ];
     const ownerAndDeveloper = [
       ...hr,
