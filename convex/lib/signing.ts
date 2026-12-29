@@ -1,8 +1,10 @@
 import type { IndexRange, IndexRangeBuilder } from "convex/server";
 import { ConvexError } from "convex/values";
 import { whyNotOnPages } from "../../src/lib/signed-pdf/check-page-texts";
+import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
 import {
   FIELDS,
+  type FieldName,
   fingerprint,
   isPageTime,
   isRecordId,
@@ -13,7 +15,7 @@ import {
 } from "../../src/lib/signed-pdf/page-texts";
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { findSession, sha256Hex } from "../auth";
+import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
 import { requireSessionEvenLocked } from "./access";
 import { checkedWording } from "./consent";
@@ -21,10 +23,12 @@ import {
   documentFits,
   finishAssignment,
   HIDDEN,
+  NOT_OPEN,
   ownOpenAssignment,
   workTypeOf,
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
+import { LONGEST_ID } from "./server";
 import { signingIsOn } from "./signSwitches";
 
 export { signingIsOn };
@@ -32,13 +36,13 @@ export { signingIsOn };
 /**
  * Signing a document: the switch, the password check, saving the consent wording,
  * what must be true before a signature, the evidence of who signed, and saving it
- * all. Two public functions use this: `open` (convex/papers.ts) gives somebody
- * their document, and `confirmPassword` (convex/signing.ts) saves the password
- * check that `passwordCheckedAt` reads. Nothing can sign yet: `recordSignature`
- * there is internal, and nothing calls it.
+ * all. Three public functions use this: `open` (convex/papers.ts) gives somebody
+ * their document, `confirmPassword` (convex/signing.ts) saves the password check
+ * that `passwordCheckedAt` reads, and `sign` (convex/papers.ts) signs it.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
+type Wording = Pick<Doc<"signConsents">, "version" | "wording" | "sha256">;
 
 const CHECK_LASTS_MS = 10 * 60 * 1000;
 
@@ -98,7 +102,7 @@ async function requireFits(
   );
 }
 
-const CANT_SIGN_HERE = "This document can't be signed here.";
+const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
@@ -200,6 +204,24 @@ export async function requireOpened(
   return await newestRelease(ctx, session, assignment);
 }
 
+/** The saved row of a consent version, or null if there is none yet. Refused when
+ * that row holds other wording than this one. */
+async function savedConsent(
+  ctx: Ctx,
+  { version, wording }: Pick<Wording, "version" | "wording">,
+): Promise<Doc<"signConsents"> | null> {
+  const saved = await ctx.db
+    .query("signConsents")
+    .withIndex("by_version", (q) => q.eq("version", version))
+    .unique();
+  if (saved && saved.wording !== wording) {
+    throw new ConvexError(
+      "This can't be signed here, because the consent wording isn't the one saved for its version. Nothing was signed. Tell the office.",
+    );
+  }
+  return saved;
+}
+
 /**
  * Saves the consent wording people see, once for each version, and gives the ID
  * of that version's row. A version never gets other wording, not even with one
@@ -214,13 +236,7 @@ export async function saveConsent(
   if (!version.trim() || !wording.trim()) {
     throw new Error("A consent needs its version and its wording");
   }
-  const saved = await ctx.db
-    .query("signConsents")
-    .withIndex("by_version", (q) => q.eq("version", version))
-    .unique();
-  if (saved && saved.wording !== wording) {
-    throw new Error(`Consent version ${version} already has other wording`);
-  }
+  const saved = await savedConsent(ctx, { version, wording });
   if (saved) return saved._id;
   const sha256 = await sha256Hex(wording);
   return await ctx.db.insert("signConsents", { version, wording, sha256 });
@@ -235,8 +251,7 @@ const BLANK = /[\u{1D159}\u{13441}\u{13442}\u{16FE4}\uFFFC]/u;
  * changes nothing in it. */
 export function requireTypedName(typed: string): void {
   const tooLong = `Keep the name to ${MAX_NAME} characters or fewer.`;
-  // Before normalizing, which takes seconds on a very long run of accents. At
-  // most four typed units become one.
+  // Before normalizing: at most four typed units become one.
   if (typed.length > MAX_NAME * 4) throw new ConvexError(tooLong);
   // Without a letter, it could still be all marks or blanks.
   if (!/\p{L}/u.test(typed)) throw new ConvexError("Type your name.");
@@ -293,7 +308,8 @@ export type ReadyToSign = {
  * back the rows it read and saves nothing, so call it in the mutation that saves
  * the signature. Works while locked: signing may be the way out. It doesn't look
  * for an earlier signature, and refuses a finished task. Only `saveSignature`,
- * which looks for one first, calls it.
+ * which looks for one first, calls it. The checks themselves are in `requireAll`,
+ * which `prepareSignature` calls too.
  *
  * The answer holds the hashes of the password and the session's token, so it
  * must never leave the server.
@@ -308,6 +324,20 @@ export async function requireReadyToSign(
     currentConsentId: Id<"signConsents">;
   },
 ): Promise<ReadyToSign> {
+  const consent = await ctx.db.get(server.currentConsentId);
+  if (!consent) throw new Error("The current consent has no row");
+  const ready = await requireAll(ctx, browser, consent, server.storedSha256);
+  return { ...ready, consent };
+}
+
+async function requireAll(
+  ctx: Ctx,
+  browser: FromBrowser,
+  /** The wording that is current now. */
+  consent: Wording,
+  /** Null only for `prepareSignature`, before the file is read. */
+  storedSha256: string | null,
+): Promise<Omit<ReadyToSign, "consent">> {
   const { token, assignmentId, typedName } = browser;
   const { access, assignment, version } = await ownOpenAssignment(
     ctx,
@@ -331,10 +361,18 @@ export async function requireReadyToSign(
   const { file } = version;
   // Only a resource's version has a file without one, and nobody signs a video.
   if (!("sha256" in file)) throw new ConvexError(CANT_SIGN_HERE);
-  const { sha256 } = file;
-  if (server.storedSha256 !== sha256) throw new ConvexError(FILE_CHANGED);
-  if (browser.shownSha256 !== sha256) {
-    throw new ConvexError("That isn't the document you have to sign.");
+  if (file.bytes > MAX_ORIGINAL_BYTES) {
+    throw new ConvexError(
+      "This document is too big to sign here. Tell the office.",
+    );
+  }
+  if (storedSha256 !== null && storedSha256 !== file.sha256) {
+    throw new ConvexError(FILE_CHANGED);
+  }
+  if (browser.shownSha256 !== file.sha256) {
+    throw new ConvexError(
+      "That isn't the document you have to sign. Open it again.",
+    );
   }
   if (
     browser.act !== signVersion.act ||
@@ -345,8 +383,6 @@ export async function requireReadyToSign(
   const release = await newestRelease(ctx, session, assignment);
   const checkedAt = await passwordCheckedAt(ctx, person, release);
   if (checkedAt === null) throw new ConvexError("Give your password again.");
-  const consent = await ctx.db.get(server.currentConsentId);
-  if (!consent) throw new Error("The current consent has no row");
   if (
     browser.consentVersion !== consent.version ||
     browser.consentSha256 !== consent.sha256
@@ -360,7 +396,6 @@ export async function requireReadyToSign(
     assignment,
     version: { ...version, file },
     signVersion,
-    consent,
     passwordCheckedAt: checkedAt,
     release,
     typedName,
@@ -510,7 +545,7 @@ const plain = (name: string) =>
 
 /** Refuses texts that the signature pages can't hold. Names the text, and never
  * repeats it. */
-async function requireOnPages(texts: PageTexts): Promise<void> {
+export async function requireOnPages(texts: PageTexts): Promise<void> {
   const problem = await whyNotOnPages(texts);
   if (!problem) return;
   if (problem.problem === "too many pages") {
@@ -525,48 +560,41 @@ async function requireOnPages(texts: PageTexts): Promise<void> {
         : "The name has a character that can't be printed. Type it without that, or ask the office for paper.",
     );
   }
-  const { label } = FIELDS[problem.field];
-  throw new ConvexError(
-    `This can't be signed here, because a text doesn't fit the signature page: "${label}". Nothing was signed. Tell the office.`,
-  );
+  throw doesNotFit(problem.field);
 }
 
-/**
- * Saves a signature with its evidence, once, finishes the task and writes the
- * audit line, all or nothing. The caller's own record of this assignment, if there
- * is one, comes back as it is with `created` false, also when signing is off by
- * now, and nothing changes. Anybody else's assignment is refused just like one that
- * was never there.
- *
- * The mutation that calls this must let every error through: catching one would
- * keep what was saved before it.
- */
-export async function saveSignature(
-  ctx: MutationCtx,
-  browser: FromBrowser,
-  server: FromServer,
-): Promise<{
-  recordId: Id<"signRecords">;
-  signedAt: number;
-  created: boolean;
-}> {
-  const access = await requireSessionEvenLocked(ctx, browser.token);
-  const saved = await ctx.db
+const doesNotFit = (field: FieldName) =>
+  new ConvexError(
+    `This can't be signed here, because a text doesn't fit the signature page: "${FIELDS[field].label}". Nothing was signed. Tell the office.`,
+  );
+
+/** The signature somebody already gave for this assignment. Never look for one
+ * before the session is checked. */
+async function ownRecord(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+  assignmentId: Id<"onboardingAssignments">,
+): Promise<Doc<"signRecords"> | null> {
+  return await ctx.db
     .query("signRecords")
     .withIndex("by_user_assignment", (q) =>
-      q.eq("userId", access.user._id).eq("assignmentId", browser.assignmentId),
+      q.eq("userId", userId).eq("assignmentId", assignmentId),
     )
     .unique();
-  if (saved) {
-    return { recordId: saved._id, signedAt: saved.signedAt, created: false };
-  }
+}
 
-  const { version: consentVersion, wording } = await checkedWording();
-  const ready = await requireReadyToSign(ctx, browser, {
-    storedSha256: server.storedSha256,
-    currentConsentId: await saveConsent(ctx, consentVersion, wording),
-  });
-  const { person, session, assignment, version, signVersion, consent } = ready;
+/** What a signature will hold, and the page's texts made from it. The one place
+ * that works these out, so what is checked first is what is saved. */
+async function forRecord(
+  ctx: Ctx,
+  ready: Omit<ReadyToSign, "consent">,
+  consent: Wording,
+) {
+  const { person, session, assignment, version, signVersion } = ready;
+  // For an account from before these limits. First, so the evidence never works
+  // with a longer one.
+  if ((person.name ?? "").length > MAX_NAME) throw doesNotFit("accountName");
+  if (person.email.length > MAX_EMAIL) throw doesNotFit("accountEmail");
   const evidence = await signerEvidence(
     ctx,
     person,
@@ -599,6 +627,80 @@ export async function saveSignature(
       signedAt: correction.old.signedAt,
     },
   });
+  return { evidence, correction, copies, texts };
+}
+
+/**
+ * Everything `saveSignature` checks, except the stored file and whether the texts
+ * fit the pages: gives back what those two need. Or the time of the caller's own
+ * earlier signature, if there is one. Saves nothing, and proves nothing about
+ * later: `saveSignature` checks it all again.
+ */
+export async function prepareSignature(
+  ctx: Ctx,
+  asked: Omit<FromBrowser, "assignmentId"> & { assignmentId: string },
+): Promise<
+  | { signedAt: number }
+  | { userId: Id<"adminUsers">; file: PinnedFile; texts: PageTexts }
+> {
+  const access = await requireSessionEvenLocked(ctx, asked.token);
+  // Too long to be an ID, so it isn't looked up.
+  if (asked.assignmentId.length > LONGEST_ID) throw new ConvexError(NOT_OPEN);
+  const assignmentId = ctx.db.normalizeId(
+    "onboardingAssignments",
+    asked.assignmentId,
+  );
+  // Another spelling, or another table's: the same answer as one never there.
+  if (!assignmentId || assignmentId !== asked.assignmentId) {
+    throw new ConvexError(NOT_OPEN);
+  }
+  const saved = await ownRecord(ctx, access.user._id, assignmentId);
+  if (saved) return { signedAt: saved.signedAt };
+
+  const consent = await checkedWording();
+  await savedConsent(ctx, consent);
+  const browser = { ...asked, assignmentId };
+  const ready = await requireAll(ctx, browser, consent, null);
+  const { texts } = await forRecord(ctx, ready, consent);
+  return { userId: ready.person._id, file: ready.version.file, texts };
+}
+
+/**
+ * Saves a signature with its evidence, once, finishes the task and writes the
+ * audit line, all or nothing. The caller's own record of this assignment, if there
+ * is one, comes back as it is with `created` false, also when signing is off by
+ * now, and nothing changes. Anybody else's assignment is refused just like one that
+ * was never there.
+ *
+ * The mutation that calls this must let every error through: catching one would
+ * keep what was saved before it.
+ */
+export async function saveSignature(
+  ctx: MutationCtx,
+  browser: FromBrowser,
+  server: FromServer,
+): Promise<{
+  recordId: Id<"signRecords">;
+  signedAt: number;
+  created: boolean;
+}> {
+  const access = await requireSessionEvenLocked(ctx, browser.token);
+  const saved = await ownRecord(ctx, access.user._id, browser.assignmentId);
+  if (saved) {
+    return { recordId: saved._id, signedAt: saved.signedAt, created: false };
+  }
+
+  const { version: consentVersion, wording } = await checkedWording();
+  const ready = await requireReadyToSign(ctx, browser, {
+    storedSha256: server.storedSha256,
+    currentConsentId: await saveConsent(ctx, consentVersion, wording),
+  });
+  const { person, assignment, version } = ready;
+  const { evidence, correction, copies, texts } = await forRecord(
+    ctx,
+    ready,
+    ready.consent,
+  );
   if ((await fingerprint(texts)) !== server.textsSha256) {
     throw new ConvexError("Something changed just now. Try again.");
   }

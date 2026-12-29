@@ -1,18 +1,47 @@
-import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
+import {
+  FIELDS,
+  type FieldName,
+  fingerprint,
+} from "../src/lib/signed-pdf/page-texts";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
-import { action, internalMutation } from "./lib/server";
-import { FILE_CHANGED, requirePaper } from "./lib/signing";
+import type { PinnedFile } from "./lib/onboardingCatalog";
+import {
+  type ActionCtx,
+  action,
+  internalMutation,
+  type MutationCtx,
+} from "./lib/server";
+import {
+  FILE_CHANGED,
+  prepareSignature,
+  requireOnPages,
+  requirePaper,
+} from "./lib/signing";
 
 /** How often one person can open a document, whichever one and in whichever
  * session. */
 const OPENS = { kind: "fixed window", rate: 30, period: 15 * MINUTE } as const;
+/** The same, over a whole day. */
+const DAILY_OPENS = {
+  kind: "fixed window",
+  rate: 100,
+  period: 24 * HOUR,
+} as const;
+/** How often one person can try to sign, whichever document and in whichever
+ * session. */
+const SIGNS = { kind: "fixed window", rate: 20, period: 15 * MINUTE } as const;
 /** The biggest file `open` gives. Convex refuses an answer over 16 MiB, and by
  * then the row would be there for a file nobody can get. */
 const MAX_BYTES = 15 * 1024 * 1024;
-const limiter = new RateLimiter(components.rateLimiter, { openPaper: OPENS });
+const limiter = new RateLimiter(components.rateLimiter, {
+  openPaper: OPENS,
+  openPaperDaily: DAILY_OPENS,
+  signPaper: SIGNS,
+});
 
 const paper = v.object({
   title: v.string(),
@@ -29,6 +58,59 @@ const args = {
   assignmentId: v.id("onboardingAssignments"),
 };
 
+const toSign = {
+  ...args,
+  typedName: v.string(),
+  shownSha256: v.string(),
+  consentVersion: v.string(),
+  consentSha256: v.string(),
+  act: v.string(),
+  statementSha256: v.string(),
+};
+const signed = v.object({ signedAt: v.number() });
+const FIELD_NAMES = Object.keys(FIELDS) as FieldName[];
+const prepared = v.object({
+  storageId: v.id("_storage"),
+  sha256: v.string(),
+  bytes: v.number(),
+  texts: v.object({
+    layoutVersion: v.number(),
+    fields: v.array(
+      v.object({
+        name: v.union(...FIELD_NAMES.map((name) => v.literal(name))),
+        label: v.string(),
+        text: v.string(),
+      }),
+    ),
+  }),
+});
+
+/** The file as it is in storage now, with its size and SHA-256 worked out here. */
+async function readStored(
+  ctx: Pick<ActionCtx, "storage">,
+  storageId: Id<"_storage">,
+) {
+  const stored = await ctx.storage.get(storageId);
+  if (!stored) throw new ConvexError(FILE_CHANGED);
+  const file = await stored.arrayBuffer();
+  return { file, sha256: await sha256Hex(file), bytes: file.byteLength };
+}
+
+/** Where the file is, once its size in storage is the one saved for the version.
+ * Nothing has read it by then. */
+async function requireStored(
+  ctx: MutationCtx,
+  { key, bytes }: PinnedFile,
+): Promise<Id<"_storage">> {
+  const storageId = ctx.db.system.normalizeId("_storage", key);
+  // Another spelling of the ID finds the file too, but the cleanup in
+  // uploads.ts wouldn't know that it is in use.
+  if (storageId !== key) throw new ConvexError(FILE_CHANGED);
+  const stored = await ctx.db.system.get("_storage", storageId);
+  if (stored?.size !== bytes) throw new ConvexError(FILE_CHANGED);
+  return storageId;
+}
+
 /**
  * Gives the caller the document they have to sign, as the file itself. There is
  * never a link to it, and nothing sent back says where it is stored. It has to
@@ -43,44 +125,41 @@ export const open = action({
   returns: paperWithFile,
   handler: async (ctx, asked): Promise<Infer<typeof paperWithFile>> => {
     const storageId = await ctx.runMutation(internal.papers.find, asked);
-    const stored = await ctx.storage.get(storageId);
-    if (!stored) throw new ConvexError(FILE_CHANGED);
-    const file = await stored.arrayBuffer();
+    const { file, ...found } = await readStored(ctx, storageId);
     const released = await ctx.runMutation(internal.papers.release, {
       ...asked,
-      sha256: await sha256Hex(file),
-      bytes: file.byteLength,
+      ...found,
     });
     return { ...released, file };
   },
 });
 
-/** Checks that the caller may open it, counts it, and says where the file is.
- * Only for `open`. A refusal isn't counted: throwing undoes it. */
+/** Checks that the caller may open it, counts it, and says where the file is,
+ * once its size in storage is the one saved for this version. Only for `open`.
+ * A refusal counts for neither limit: throwing undoes both. */
 export const find = internalMutation({
   args,
   returns: v.id("_storage"),
   handler: async (ctx, { token, assignmentId }): Promise<Id<"_storage">> => {
     const { version, session } = await requirePaper(ctx, token, assignmentId);
-    const { ok } = await limiter.limit(ctx, "openPaper", {
-      key: session.userId,
-    });
-    if (!ok) {
-      throw new ConvexError(
-        "You have opened documents too many times. Try again in 15 minutes.",
-      );
+    // The day first: with both used up, 15 minutes would be too short a wait.
+    for (const [limit, wait] of [
+      ["openPaperDaily", "later"],
+      ["openPaper", "in 15 minutes"],
+    ] as const) {
+      const { ok } = await limiter.limit(ctx, limit, { key: session.userId });
+      if (!ok) {
+        throw new ConvexError(
+          `You have opened documents too many times. Try again ${wait}.`,
+        );
+      }
     }
-    const { key, bytes } = version.file;
-    if (bytes > MAX_BYTES) {
+    if (version.file.bytes > MAX_BYTES) {
       throw new ConvexError(
         "This document is too big to open here. Tell the office.",
       );
     }
-    const storageId = ctx.db.system.normalizeId("_storage", key);
-    // Another spelling of the ID finds the file too, but the cleanup in
-    // uploads.ts wouldn't know that it is in use.
-    if (storageId !== key) throw new ConvexError(FILE_CHANGED);
-    return storageId;
+    return await requireStored(ctx, version.file);
   },
 });
 
@@ -111,5 +190,75 @@ export const release = internalMutation({
     });
     const { act, statement, editionLabel, pages } = signVersion;
     return { title, act, statement, editionLabel, pages, sha256 };
+  },
+});
+
+/**
+ * Signs the caller's own document, once. Signing again gives the time of the first
+ * signature. Works for a locked person, and is refused while signing is off.
+ *
+ * `prepare` checks all it can before the file is read, and counts the try. Then the
+ * stored file and the page's texts are checked here, because only an action can
+ * read a file. `recordSignature` checks everything again and alone decides, so
+ * nothing found here has to stay true.
+ *
+ * Only our own sentences get out. Any other error may come after the signature was
+ * saved, so its sentence never says whether it was.
+ */
+export const sign = action({
+  args: toSign,
+  returns: signed,
+  handler: async (ctx, browser): Promise<Infer<typeof signed>> => {
+    try {
+      const ready = await ctx.runMutation(internal.papers.prepare, browser);
+      if ("signedAt" in ready) return ready;
+      const { storageId, texts } = ready;
+      const { sha256, bytes } = await readStored(ctx, storageId);
+      if (sha256 !== ready.sha256 || bytes !== ready.bytes) {
+        throw new ConvexError(FILE_CHANGED);
+      }
+      await requireOnPages(texts);
+      const { signedAt } = await ctx.runMutation(
+        internal.signing.recordSignature,
+        {
+          ...browser,
+          storedSha256: sha256,
+          textsSha256: await fingerprint(texts),
+        },
+      );
+      return { signedAt };
+    } catch (error) {
+      if (error instanceof ConvexError && typeof error.data === "string") {
+        throw error;
+      }
+      throw new ConvexError(
+        "Something went wrong. Open this paper again to see whether it was signed.",
+      );
+    }
+  },
+});
+
+/** Checks all that needs neither reading the file nor the pages, counts the try, and
+ * gives `sign` what it needs for those two. Or gives the time of the caller's earlier
+ * signature, uncounted. A refusal isn't counted either: throwing undoes it. */
+export const prepare = internalMutation({
+  // Any text, so that every wrong ID gets the same answer.
+  args: { ...toSign, assignmentId: v.string() },
+  returns: v.union(signed, prepared),
+  handler: async (
+    ctx,
+    browser,
+  ): Promise<Infer<typeof signed> | Infer<typeof prepared>> => {
+    const ready = await prepareSignature(ctx, browser);
+    if ("signedAt" in ready) return ready;
+    const { ok } = await limiter.limit(ctx, "signPaper", { key: ready.userId });
+    if (!ok) {
+      throw new ConvexError(
+        "You have tried to sign too many times. Try again in 15 minutes.",
+      );
+    }
+    const { file, texts } = ready;
+    const storageId = await requireStored(ctx, file);
+    return { storageId, sha256: file.sha256, bytes: file.bytes, texts };
   },
 });

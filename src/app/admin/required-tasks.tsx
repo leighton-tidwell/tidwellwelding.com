@@ -16,7 +16,10 @@ import {
   ScreenBoundary,
 } from "./shell";
 
-type Task = FunctionReturnType<typeof api.onboarding.mine>["tasks"][number];
+/** One row of a person's own list. */
+export type Task = FunctionReturnType<
+  typeof api.onboarding.mine
+>["tasks"][number];
 type Misfit = NonNullable<Task["misfit"]>;
 
 const isOpen = (task: Task) => task.state === "open";
@@ -58,7 +61,7 @@ const DONE_STATE: Record<Exclude<Task["kind"], "taxform">, PersonState> = {
 };
 
 /** Always the person's own words here, whatever their role. */
-const State = ({ task }: { task: Task }) => (
+export const State = ({ task }: { task: Task }) => (
   <OnboardingState viewer="person" state={stateOf(task)} />
 );
 
@@ -76,7 +79,7 @@ function videoLine({ seconds, secondsLeft }: Task): string {
 }
 
 /** `closesTasks`: they can close a task themselves, so nobody is named. */
-function lineOf(task: Task, closesTasks: boolean): string {
+export function lineOf(task: Task, closesTasks: boolean): string {
   const ask = closesTasks ? "" : " HR or the owner can close this task.";
   const misfits: Record<Misfit, string> = {
     wrongWorkType: `This document isn't meant for your work type.${ask}`,
@@ -90,6 +93,17 @@ function lineOf(task: Task, closesTasks: boolean): string {
     taxform: "Fill in and sign. About 10 minutes, in one go",
   };
   return task.misfit ? misfits[task.misfit] : lines[task.kind];
+}
+
+/** What the button of the next task says. */
+function startOf(task: Task): string {
+  const starts: Record<Task["kind"], string> = {
+    video: task.secondsLeft === null ? "Start video" : "Carry on",
+    acknowledge: "Open and sign",
+    sign: "Read and sign",
+    taxform: "Start",
+  };
+  return starts[task.kind];
 }
 
 /** The tasks given since the person last had none open, in the order given.
@@ -130,13 +144,62 @@ function useJustClosed(tasks: Task[] | undefined): Task[] {
   return closed;
 }
 
+/** One task, all of it a link. The next one says so on a button. */
+function Row({
+  task,
+  next,
+  closesTasks,
+  onOpen,
+}: {
+  task: Task;
+  next: boolean;
+  closesTasks: boolean;
+  onOpen: () => void;
+}) {
+  const to = { name: "task", id: task.assignmentId } as const;
+  const words = (
+    <>
+      <span className="admin-row__main">
+        <span className="admin-row__title">{task.title}</span>{" "}
+        <span className="admin-row__meta">{lineOf(task, closesTasks)}</span>
+      </span>{" "}
+      <State task={task} />
+    </>
+  );
+  if (!next) {
+    return (
+      <ScreenLink className="admin-row ob-row" to={to} onOpen={onOpen}>
+        {words}
+        <Icon name="chevron-right" className="admin-row__chev" />
+      </ScreenLink>
+    );
+  }
+  return (
+    <div className="admin-row ob-row ob-row--now">
+      {words}
+      <span className="ob-row__start">
+        <ScreenLink
+          className="tsws-btn tsws-btn--primary tsws-btn--md"
+          aria-label={`${startOf(task)}: ${task.title}`}
+          to={to}
+          onOpen={onOpen}
+        >
+          <span className="tsws-btn__label">{startOf(task)}</span>
+        </ScreenLink>
+      </span>
+    </div>
+  );
+}
+
 /** "Your required tasks": the caller's own, for everybody signed in. */
 export function RequiredTasks({
   token,
   closesTasks,
+  onOpen,
 }: {
   token: string;
   closesTasks: boolean;
+  onOpen: (id: Task["assignmentId"]) => void;
 }) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
   const justClosed = useJustClosed(tasks);
@@ -148,6 +211,7 @@ export function RequiredTasks({
   const round = currentRound(tasks ?? []);
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
+  const next = round.find((task) => isOpen(task) && !task.misfit);
 
   return (
     <>
@@ -190,17 +254,17 @@ export function RequiredTasks({
             </div>
             <ol role="list" className="admin-list" aria-label="Required tasks">
               {round.map((task) => (
-                <li key={task.assignmentId} className="admin-row ob-row">
-                  <span className="admin-row__main">
-                    <span className="admin-row__title">{task.title}</span>{" "}
-                    <span className="admin-row__meta">
-                      {lineOf(task, closesTasks)}
-                    </span>
-                  </span>{" "}
-                  <State task={task} />
+                <li key={task.assignmentId}>
+                  <Row
+                    task={task}
+                    next={task === next}
+                    closesTasks={closesTasks}
+                    onOpen={() => onOpen(task.assignmentId)}
+                  />
                 </li>
               ))}
             </ol>
+            <p>Need help? Ask the office.</p>
           </div>
         </div>
       )}

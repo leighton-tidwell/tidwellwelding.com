@@ -23,7 +23,7 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 `cleanOriginal` refuses a file outside its limits with one error, "This PDF can't be used for signing". The limits:
 
-- 4 MB, for the original and for the cleaned file.
+- 4 MiB, for the original and for the cleaned file.
 - 150 pages.
 - No password, no limits on printing or copying, no form fields, comments, scripts, layers or attached files, and pages of a plain size, 1 to 14,400 points (200 inches) a side. Links are the only thing on a page that may react to a click, and only to a page of the paper, a web address, an email address or a phone number. An address or number may have at most 20 blanks before its `https://`, `mailto:` or `tel:` and at most 2,000 characters after it.
 - 64 KB for one text in the file, such as the words that describe a link, and 512 KB for all texts together that are written in pairs of digits, such as `<4A4B>`. The words that a page draws don't count for either.

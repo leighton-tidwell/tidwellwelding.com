@@ -31,11 +31,11 @@ GitHub Actions secrets. GitHub never shows a value again after it's set.
 | `PREVIEW_ADMIN_KEY`          | Repository secret        | Nothing while previews are paused. It is the `?key=` that opens `/admin` on a preview          |
 | `PREVIEW_OWNER_PASSWORD`     | Repository secret        | Nothing while previews are paused. It is the password of the seeded owner on a preview         |
 
-The `deploy` job stops before it changes anything if one of the three `PROD_` keys is missing. It also stops if its commit is no longer the newest one on `main`; the run for the newest commit deploys.
+The `deploy` job stops before it changes anything if one of the three `PROD_` keys is missing. It also stops if its commit is no longer the newest one on `main`; the run for the newest commit deploys. It also stops if the consent wording is not the reviewed one that `scripts/check-consent-wording.mjs` names.
 
 ## What stays in the repo
 
-`scripts/preview-config.mjs` writes the Worker config of a preview, and `make seed-preview` seeds its Convex backend. No workflow runs them now.
+`scripts/preview-config.mjs` writes the Worker config of a preview, `make seed-preview` seeds its Convex backend, and `scripts/test-wording.mjs --keep` puts the made-up consent wording into its checkout. No workflow runs them now.
 
 If `make seed-preview` says that the owner can't sign in, delete that `pr-N` deployment in the Convex dashboard and make a new one.
 
