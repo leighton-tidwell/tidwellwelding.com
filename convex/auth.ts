@@ -76,10 +76,10 @@ function toHex(bytes: Uint8Array): string {
     .join("");
 }
 
-export async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string | ArrayBuffer): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(input),
+    typeof input === "string" ? new TextEncoder().encode(input) : input,
   );
   return toHex(new Uint8Array(digest));
 }

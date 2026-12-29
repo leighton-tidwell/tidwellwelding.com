@@ -378,7 +378,8 @@ export default defineSchema({
     /** 1, 2, 3... */
     number: v.number(),
     title: v.string(),
-    /** Videos are in resources, documents in signing. */
+    /** "resources" for a video, in that R2 bucket. "signing" for a document,
+     * which is in Convex file storage, not in a bucket. */
     bucket: v.union(v.literal("resources"), v.literal("signing")),
     file: versionFile,
     // The rest is for videos only.
@@ -390,7 +391,11 @@ export default defineSchema({
     resourceId: v.optional(v.id("resources")),
     createdBy: v.id("adminUsers"),
     createdAt: v.number(),
-  }).index("by_task", ["taskId", "number"]),
+  })
+    .index("by_task", ["taskId", "number"])
+    // A document's key is its file's storage ID, so that the cleanup in
+    // convex/uploads.ts can find it here and keep the file.
+    .index("by_file", ["file.key"]),
 
   // Lets the site read one piece of a version's file, once
   // (docs/onboarding-video-files.md). Nothing makes these yet.
@@ -569,7 +574,7 @@ export default defineSchema({
   }).index("by_version", ["versionId"]),
 
   // The server released a document's file to one session. Rows are only ever
-  // added, and nothing adds one yet. It doesn't say that anybody read it.
+  // added, by `open` (convex/papers.ts). It doesn't say that anybody read it.
   signOpens: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
@@ -634,6 +639,18 @@ export default defineSchema({
     replaces: v.optional(v.id("signRecords")),
     reason: v.optional(v.string()),
   }).index("by_user_assignment", ["userId", "assignmentId"]),
+
+  // The finished file of a signature. Rows are only ever added, and nothing adds
+  // one yet. The cleanup in convex/uploads.ts keeps every file named here.
+  signFiles: defineTable({
+    recordId: v.id("signRecords"),
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    bytes: v.number(),
+    madeAt: v.number(),
+  })
+    .index("by_record", ["recordId"])
+    .index("by_storage", ["storageId"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.
