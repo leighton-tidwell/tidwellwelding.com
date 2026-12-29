@@ -41,6 +41,7 @@ const task = (id: string, fields: Partial<Task> = {}): Task => ({
   seconds: 97,
   secondsLeft: null,
   askedAgain: null,
+  sent: [],
   ...fields,
 });
 
@@ -66,7 +67,7 @@ const page = () => screen.queryByRole("button", { name: /pressed/ });
 
 beforeEach(() => {
   // Real pages too: a test brings its own.
-  for (const kind of ["video", "sign", "acknowledge"] as const) {
+  for (const kind of ["video", "sign", "acknowledge", "taxform"] as const) {
     delete TASK_PAGES[kind];
   }
   server.me = { id: "me", name: "Pat", role: "employee", permissions: [] };

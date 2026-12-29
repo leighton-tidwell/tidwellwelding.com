@@ -33,25 +33,28 @@ const MISFIT_STATE: Record<Misfit, PersonState> = {
 };
 
 function stateOf(task: Task): PersonState {
+  // An ended task always has its own date.
+  const on = formatDay(task.closedAt ?? task.givenAt);
   switch (task.state) {
     case "open":
       if (task.misfit) return MISFIT_STATE[task.misfit];
       return { kind: task.secondsLeft === null ? "to-do" : "started" };
     case "done":
-      return DONE_STATE[task.kind];
+      return task.kind === "taxform"
+        ? { kind: "w9-signed", on }
+        : DONE_STATE[task.kind];
     case "waived":
     case "paper":
     case "declined":
       return {
         kind: "closed",
         by: task.closedBy || "someone who no longer has an account",
-        // An ended task always has its own date.
-        on: formatDay(task.closedAt ?? task.givenAt),
+        on,
       };
   }
 }
 
-const DONE_STATE: Record<Task["kind"], PersonState> = {
+const DONE_STATE: Record<Exclude<Task["kind"], "taxform">, PersonState> = {
   video: { kind: "watched" },
   acknowledge: { kind: "received" },
   sign: { kind: "agreed" },
@@ -62,7 +65,7 @@ export const State = ({ task }: { task: Task }) => (
   <OnboardingState viewer="person" state={stateOf(task)} />
 );
 
-const lengthOf = (seconds: number) =>
+export const lengthOf = (seconds: number) =>
   seconds < 60
     ? "less than a minute"
     : countOf(Math.ceil(seconds / 60), "minute");
@@ -87,6 +90,7 @@ export function lineOf(task: Task, closesTasks: boolean): string {
     video: videoLine(task),
     acknowledge: "Open it, then sign that you received it",
     sign: "Read and sign",
+    taxform: "Fill in and sign. About 10 minutes, in one go",
   };
   return task.misfit ? misfits[task.misfit] : lines[task.kind];
 }
@@ -97,6 +101,7 @@ function startOf(task: Task): string {
     video: task.secondsLeft === null ? "Start video" : "Carry on",
     acknowledge: "Open and sign",
     sign: "Read and sign",
+    taxform: "Start",
   };
   return starts[task.kind];
 }

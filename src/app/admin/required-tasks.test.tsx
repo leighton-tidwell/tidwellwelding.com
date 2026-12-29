@@ -53,6 +53,7 @@ const task = (fields: Partial<Task> = {}): Task => ({
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
+  sent: [],
   ...fields,
 });
 const closed = (fields: Partial<Task> = {}) =>
@@ -111,6 +112,10 @@ describe("the list", () => {
     ["Video. 1 minute left Started", { seconds: 97, secondsLeft: 60 }],
     ["Video. 2 minutes left Started", { seconds: 300, secondsLeft: 97 }],
     ["Read and sign To do", { kind: "sign" }],
+    [
+      "Fill in and sign. About 10 minutes, in one go To do",
+      { kind: "taxform" },
+    ],
     ["Open it, then sign that you received it To do", { kind: "acknowledge" }],
   ])("an open one reads: %s", (words, fields) => {
     show([task({ title: "It", ...fields })]);
@@ -124,6 +129,10 @@ describe("the list", () => {
       { state: "done", kind: "acknowledge" },
     ],
     ["Read and sign Agreed and signed", { state: "done", kind: "sign" }],
+    [
+      "Fill in and sign. About 10 minutes, in one go Signed",
+      { state: "done", kind: "taxform" },
+    ],
     ...(["waived", "paper", "declined"] as const).map(
       (state): [string, Partial<Task>] => [
         "Read and sign Closed by Hana Example, Dec 3, 2026",
@@ -260,6 +269,7 @@ describe("the list", () => {
     ["Carry on", { seconds: 97, secondsLeft: 60 }],
     ["Read and sign", { kind: "sign" }],
     ["Open and sign", { kind: "acknowledge" }],
+    ["Start", { kind: "taxform" }],
   ])("the next one has the only red button: %s", (words, fields) => {
     const misfit = task({ title: "Misfit", kind: "sign", misfit: "notMarked" });
     const done = task({ title: "Done", state: "done", closedAt: day(2) });

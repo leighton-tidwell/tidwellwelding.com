@@ -43,6 +43,7 @@ export type View =
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
+  | { name: "task-list" }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -75,6 +76,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   slips: "slips",
   slip: "slips",
   people: "people",
+  "task-list": "people",
   time: "time",
   settings: "settings",
   profile: "profile",
