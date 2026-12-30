@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id, TableNames } from "../_generated/dataModel";
 import schema from "../schema";
-import { person, setup, type T } from "../testing.setup";
+import { person, saveDocument, setup, type T } from "../testing.setup";
 import { requireSession } from "./access";
 import type { Audience, WorkType } from "./onboarding";
 import { makeTask, markReplaced } from "./onboardingCatalog";
@@ -21,8 +21,8 @@ beforeEach(async () => {
 
 const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 1000 });
 const document = (title: string, audience: Audience = "both") =>
-  t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, hr.token), {
+  t.run((ctx) =>
+    saveDocument(ctx, hr.id, {
       kind: "sign",
       title,
       audience,
