@@ -1767,6 +1767,7 @@
 }
 
 .admin-actions + .admin-note,
+.adm-account-ask + .admin-note,
 .admin-actions + .admin-live:not(:empty),
 .admin-grid-2 + .admin-note,
 .admin-totals + .admin-note {
@@ -3154,7 +3155,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-tasks div.admin-row:hover {
+  .ob-tasks div.admin-row:hover,
+  li.ob-row:hover {
     background: none;
   }
 }
@@ -3168,6 +3170,10 @@
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
+}
+
+.admin-card > .ob-progress {
+  margin-bottom: var(--adm-space-4);
 }
 
 /* One block for each task. The words over it say the same. */
@@ -3196,6 +3202,12 @@
   row-gap: 2px;
   padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
+}
+
+/* Only to read: no arrow, nothing to press. */
+li.ob-row {
+  padding-right: var(--adm-space-4);
+  cursor: default;
 }
 
 li + li > .ob-row {
@@ -3976,6 +3988,21 @@ html:has(.adm-side) {
 .admin-card__title + .admin-fields,
 .admin-summary > .admin-fields {
   margin-top: 0;
+}
+
+/* A question asked in the Account panel starts here, so its heading stands
+ * nearer to its own text than to what is above it. */
+.admin-fields.adm-account-ask {
+  margin-top: var(--adm-space-5);
+}
+
+.adm-account-ask > .admin-card__title {
+  margin-bottom: 0;
+}
+
+/* A long name or email address breaks instead of widening the page. */
+.adm-account-ask > :is(.admin-card__title, .admin-note) {
+  overflow-wrap: anywhere;
 }
 
 /* A form's boxes carry on into a second block, as far apart as within one. */

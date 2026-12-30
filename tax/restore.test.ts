@@ -104,6 +104,41 @@ test("the right offline key opens the file, and nothing is written", async () =>
   expect(readdirSync(dir).sort()).toEqual(["original", "sealed", "wrapped"]);
 });
 
+test("a form of the fixed sealed size is compared and saved byte for byte", async () => {
+  const sealed = path.join(dir, "sealed");
+  const original = path.join(dir, "original");
+  const target = path.join(dir, "opened");
+  // Ends in zeros, which belong to the form and not to the filling.
+  const form = Buffer.from(`${SECRET}\0\0\0`);
+  const mainKey = await importMainKey(3, hex);
+  const { sealedFile, wrappedKey } = await seal(form, place, mainKey);
+  expect(sealedFile.length).toBe(1_048_604);
+  writeFileSync(sealed, sealedFile);
+  writeFileSync(path.join(dir, "wrapped"), wrappedKey);
+  writeFileSync(original, form);
+  const argv = [...args, "--original", original, "--write", target];
+
+  const opened = await run(argv, `${hex}\n`);
+  expect(opened.shown).toContain("OK: the file opened and is the same");
+  expect(opened.code).toBe(0);
+  expect(readFileSync(target).equals(form)).toBe(true);
+  rmSync(target);
+
+  const damaged = sealedFile.slice();
+  damaged[500_000]! ^= 1;
+  for (const [stored, key] of [
+    [sealedFile, newHex()],
+    [damaged, hex],
+    [sealedFile.slice(0, -1), hex],
+  ] as const) {
+    writeFileSync(sealed, stored);
+    const { code, shown } = await run(argv, `${key}\n`);
+    expect(code).toBe(1);
+    expect(shown).toContain("FAILED: the file did not open.");
+    expect(existsSync(target)).toBe(false);
+  }
+});
+
 test("a key typed in groups with spaces works", async () => {
   const groups = hex.match(/.{4}/g)?.join(" ");
   expect((await run(args, `${groups}\n`)).code).toBe(0);
