@@ -29,11 +29,11 @@ is stored, so a screen has to show the bytes it gets.
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256, and that its file wasn't
    withdrawn (`requirePaper` in `convex/lib/signing.ts`). It also checks that the
-   person may have one: see [Giving, signing and closing a document to
-   sign](onboarding-give-paper.md). It then counts the opening, and refuses a file
-   over 15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
-   compares the size of the file in storage with the one saved for the version.
-   Nothing has read the file by then.
+   person may have one:
+   [Giving, signing and closing a document to sign](onboarding-give-paper.md). It
+   then counts the opening, and refuses a file over 15 MiB (`MAX_BYTES`), because
+   Convex can't answer with more than 16. Last, it compares the size of the file in
+   storage with the one saved for the version. Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
 3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
    out are the ones saved for the version, it adds a `signOpens` row: who, which
@@ -68,8 +68,8 @@ signing is off by now. It doesn't say which of the two it was.
    that needs neither the file nor the pages: the same checks as when it is saved.
    Then it counts the try. Last, it compares the size of the file in storage with
    the one saved for the version. Nothing has read the file by then. Who may have a
-   document to sign is in [Giving, signing and closing a document to
-   sign](onboarding-give-paper.md).
+   document to sign is in
+   [Giving, signing and closing a document to sign](onboarding-give-paper.md).
 2. `sign` reads the file from storage and works out its size and SHA-256. They have
    to be the ones saved for the version.
 3. `sign` checks that every text fits the signature page (`requireOnPages`).
