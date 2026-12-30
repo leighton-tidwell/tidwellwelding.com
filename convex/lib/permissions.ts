@@ -238,7 +238,9 @@ export function effectivePermissions(
 
 export type Actor = { role: Role; permissions: ReadonlySet<Permission> };
 
-/** Developers can act on anyone; everyone else only on people ranked below. */
+/** Developers can act on anyone; everyone else only on people ranked below.
+ * Links to an account and turning it off and on don't use this: see
+ * accountRules.ts. */
 export function outranks(actor: Role, target: Role | null): boolean {
   return actor === "developer" || roleRank(actor) > roleRank(target);
 }

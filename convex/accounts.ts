@@ -105,7 +105,8 @@ const turnOnArgs = {
 
 /** It was on already, so nothing changed and nothing was sent. */
 const alreadyOn = v.object({ on: v.literal("already") });
-/** It is on, but this person or the sender had too many links today. */
+/** It is on, but this person or the sender had too many links today. `retryAt`
+ * is when the same sender can send one. */
 const onWithoutLink = v.object({
   on: v.literal("now"),
   email: v.literal("limited"),
@@ -136,8 +137,13 @@ export const prepareTurnOn = internalMutation({
     if (refused) return refused;
     const { user, purpose } = await reopenAccount(ctx, target, actor);
     // No 15 minutes between links here: the account has just lost any it had.
-    const retryAt = await linkWait(ctx, userId, actor.user._id, { gap: false });
-    if (retryAt !== null) return { on: "now", email: "limited", retryAt };
+    // Sending one later is subject to them, so `retryAt` is too.
+    const sender = actor.user._id;
+    const retryAt = await linkWait(ctx, userId, sender);
+    const full = await linkWait(ctx, userId, sender, { gap: false });
+    if (retryAt !== null && full !== null) {
+      return { on: "now", email: "limited", retryAt };
+    }
     return { link: await makeLink(ctx, actor, user, purpose) };
   },
 });

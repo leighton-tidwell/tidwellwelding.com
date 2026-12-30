@@ -62,8 +62,9 @@ import { hasResources } from "./resources";
 
 /**
  * People: accounts, roles, supervisors and per-user overrides. Every change
- * here writes auditLog. Rules about who may do what are in lib/permissions.ts;
- * this file applies them to rows.
+ * here writes auditLog. Rules about who may do what are in lib/permissions.ts
+ * and, for links and turning accounts off and on, in lib/accountRules.ts; this
+ * file applies them to rows.
  */
 
 export const MAX_NAME = 100;

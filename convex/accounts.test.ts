@@ -613,6 +613,36 @@ describe("turning an account on", () => {
     );
   });
 
+  test("the time it gives is when a reset really goes out, 15 minutes after the last", async () => {
+    const { t, hr, owner, turnOn } = await former();
+    const again = async () => {
+      expect(await turnOn()).toMatchObject({ email: "sent" });
+      await calls.off(t, hr, owner, PASSWORD);
+    };
+    for (let i = 0; i < 4; i++) await again();
+    // The first four stop counting a minute after the next try.
+    later(24 * HOUR - 2 * MINUTE);
+    hr.token = (await signIn(t, hr.email)).token ?? "";
+    await again();
+    const last = Date.now();
+    later();
+    const on = await turnOn();
+    expect(on).toEqual({
+      on: "now",
+      email: "limited",
+      retryAt: about(last + 15 * MINUTE),
+    });
+    const { retryAt } = on as { retryAt: number };
+    vi.setSystemTime(retryAt - MINUTE);
+    await expect(calls.reset(t, hr, owner, PASSWORD)).rejects.toThrow(
+      "Not sent",
+    );
+    vi.setSystemTime(retryAt);
+    expect(await calls.reset(t, hr, owner, PASSWORD)).toMatchObject({
+      email: "sent",
+    });
+  });
+
   test("its link counts for the sender's 20 in a day too", async () => {
     const t = setup();
     const hr = await person(t, "hr");

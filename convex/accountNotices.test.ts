@@ -148,7 +148,10 @@ test.each([
   // The command line prints its link, so the email can't say it was emailed.
   ["password", "Somebody used a link to set a new password for WHOSE."],
   ["off", "Somebody turned WHOSE off. Nobody can sign in to it now."],
-  ["on", "Somebody turned WHOSE on again."],
+  [
+    "on",
+    "Somebody turned WHOSE on again. It needs a new password before anybody can sign in.",
+  ],
 ])(
   "the email about %s greets its reader and says what happened to whose account",
   async (event, says) => {

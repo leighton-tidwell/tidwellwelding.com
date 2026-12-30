@@ -899,6 +899,29 @@ test.each([
 );
 
 test.each([
+  [
+    { on: "now", email: "refused" },
+    "Account reactivated, but they can't sign in yet: the email with the link didn't go out. Somebody who can send password resets can send it again.",
+  ],
+  [
+    { on: "now", email: "limited", retryAt: Date.now() + 5 * 3_600_000 },
+    "Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. Somebody who can send password resets has to send one later.",
+  ],
+])(
+  "turning on with %o tells somebody who can't send resets who can, and no time",
+  async (answer, says) => {
+    h.says["accounts:turnOn"] = answer;
+    const { user } = await openEli(
+      { status: "deactivated" },
+      { permissions: ["users.manage"] },
+    );
+    await press(user, "Reactivate");
+    await press(user, "Reactivate");
+    expect(await screen.findByText(says)).toHaveRole("status");
+  },
+);
+
+test.each([
   ["Send reset", "active", "people:sendLink"],
   ["Deactivate", "active", "people:setActive"],
   ["Reactivate", "deactivated", "accounts:turnOn"],
@@ -923,7 +946,7 @@ test.each([
     h.says[name] = { password: "limited", retryAt: Date.now() + 600_000 };
     await press(user, button);
     expect(ownPassword()).toHaveAccessibleDescription(
-      "Too many wrong passwords. Try again in 10 minutes.",
+      "Too many password checks. Try again in 10 minutes.",
     );
 
     h.says[name] =

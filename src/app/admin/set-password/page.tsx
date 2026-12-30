@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
  * Landing page for the one-time invite or reset link. The token in the URL is
  * single-use, and works only for the password the account had when it was made.
  * A replacement link is sent from the People screen, or minted from the Convex
- * CLI (auth:issuePasswordReset).
+ * CLI (auth:issuePasswordReset, or auth:restoreAccount for an account that is
+ * off).
  *
  * The token is checked here, on the server, so a spent link renders as spent in
  * the first HTML the browser receives. Checking it in the client meant the form

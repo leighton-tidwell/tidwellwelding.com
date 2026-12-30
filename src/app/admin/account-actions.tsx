@@ -59,7 +59,7 @@ const UNCLEAR =
 
 const refusedText = (refused: PasswordRefused) =>
   refused.password === "limited"
-    ? `Too many wrong passwords. Try again ${inHowLong(refused.retryAt, Date.now())}.`
+    ? `Too many password checks. Try again ${inHowLong(refused.retryAt, Date.now())}.`
     : "That is not your password. Nothing was changed.";
 
 /** Whether a link is out, and until when. */
@@ -78,7 +78,8 @@ function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   return `Account ${status}.${until ? ` The reset link works until ${until}.` : ""}`;
 }
 
-/** What asks before it happens. */
+/** What can ask before it happens. A reset asks only when it needs their own
+ * password. */
 type Asked = Exclude<AccountAction, "invite">;
 /** Resolves to what came of it, or why the password was not taken. */
 type Send = (password?: string) => Promise<string | PasswordRefused>;
@@ -156,7 +157,10 @@ export function AccountActions({
     const done = await trackAction(() => turnOn({ ...theirs, password }));
     if ("password" in done) return done;
     if (done.on === "already") return "This account was already active.";
-    const who = may("invite") ? "You" : "Somebody who can invite people";
+    // Whoever can send a reset can send an invite too. The time is only true for
+    // the person who turned the account on.
+    const canSend = may("reset");
+    const who = canSend ? "You" : "Somebody who can send password resets";
     switch (done.email) {
       case "sent":
         return "Account reactivated. We emailed them a link to choose a password.";
@@ -165,7 +169,7 @@ export function AccountActions({
       case "refused":
         return `Account reactivated, but they can't sign in yet: the email with the link didn't go out. ${who} can send it again.`;
       case "limited":
-        return `Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. ${who} can send one ${inHowLong(done.retryAt, Date.now())}.`;
+        return `Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. ${who} ${canSend ? `can send one ${inHowLong(done.retryAt, Date.now())}` : "has to send one later"}.`;
     }
   };
   const deactivate: Send = async (password) =>
