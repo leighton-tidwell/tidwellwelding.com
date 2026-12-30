@@ -1,12 +1,8 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import {
-  internalMutation,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { finishAssignment, ownOpenAssignment } from "./lib/onboarding";
+import { isStarted, lengthOf, watchOf } from "./lib/onboardingAssign";
 
 /**
  * Watching an assigned video. The player reports where it is, and the server
@@ -44,33 +40,6 @@ function limitOf(watch: Watch, now: number): number {
     watch.furthestMs,
     watch.positionMs + Math.min(sinceLast, MAX_CREDIT_MS),
   );
-}
-
-export const watchOf = (
-  ctx: Pick<QueryCtx, "db">,
-  assignmentId: Id<"onboardingAssignments">,
-) =>
-  ctx.db
-    .query("onboardingWatches")
-    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignmentId))
-    .unique();
-
-const lengthRowOf = (
-  ctx: Pick<QueryCtx, "db">,
-  versionId: Id<"onboardingVersions">,
-) =>
-  ctx.db
-    .query("onboardingVideoLengths")
-    .withIndex("by_version", (q) => q.eq("versionId", versionId))
-    .unique();
-
-/** The measured length, or null. Never `onboardingVersions.seconds`, which a
- * browser made up. */
-export async function lengthOf(
-  ctx: Pick<QueryCtx, "db">,
-  versionId: Id<"onboardingVersions">,
-): Promise<number | null> {
-  return (await lengthRowOf(ctx, versionId))?.lengthMs ?? null;
 }
 
 /** Where to resume. More than the length can have been kept from before it was
@@ -117,7 +86,8 @@ export const get = query({
 /** Makes the caller's player the only one that counts, from the furthest point.
  * The newest start wins over all their tabs, devices and other videos, so the
  * same time never counts twice; reports of the others are answered
- * "elsewhere". It earns nothing, and the time counts from now. */
+ * "elsewhere". It earns nothing, and the time counts from now. The task itself
+ * is started first, with `onboarding.start`. */
 export const start = mutation({
   args: ownVideo,
   returns: v.object({ play: v.number(), ...progress }),
@@ -128,6 +98,9 @@ export const start = mutation({
       assignmentId,
       "video",
     );
+    if (!(await isStarted(ctx, assignment))) {
+      throw new ConvexError("Start this task before you play its video.");
+    }
     const { userId } = assignment;
     const watch = await watchOf(ctx, assignmentId);
     // Of this video or another. Its time is never before that of the others.
@@ -263,11 +236,11 @@ export const setLength = internalMutation({
     const version = await ctx.db.get(versionId);
     const task = version && (await ctx.db.get(version.taskId));
     if (task?.kind !== "video") throw new Error(`Not a video: ${versionId}`);
-    const row = await lengthRowOf(ctx, versionId);
-    if (row && row.lengthMs !== lengthMs) {
+    const known = await lengthOf(ctx, versionId);
+    if (known !== null && known !== lengthMs) {
       throw new Error(`${versionId} already has another length`);
     }
-    if (!row) {
+    if (known === null) {
       await ctx.db.insert("onboardingVideoLengths", {
         versionId,
         lengthMs,

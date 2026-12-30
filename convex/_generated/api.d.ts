@@ -84,6 +84,7 @@ import type * as overview from "../overview.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
 import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
 import type * as packingSlips from "../packingSlips.js";
+import type * as paperLoading from "../paperLoading.js";
 import type * as papers from "../papers.js";
 import type * as pdfLayout from "../pdfLayout.js";
 import type * as pdfText from "../pdfText.js";
@@ -192,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   packingSlipPdf: typeof packingSlipPdf;
   packingSlipPdfAction: typeof packingSlipPdfAction;
   packingSlips: typeof packingSlips;
+  paperLoading: typeof paperLoading;
   papers: typeof papers;
   pdfLayout: typeof pdfLayout;
   pdfText: typeof pdfText;
