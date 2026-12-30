@@ -85,8 +85,9 @@ fit the page, it names that text and says to tell the office. That is also what
 somebody gets whose account has a name over 100 characters or an email over 200, from
 before those limits. Every error that isn't one of our own sentences becomes
 "Something went wrong. Open this document again to see whether it was signed.",
-because it can come after the signature was saved. The log then gets the step and the
-kind of error, never the error's own words.
+because it can come after the signature was saved. `papers.sign` then logs the step and
+the kind of error, never the error's own words. Convex keeps its own log of an error
+inside `prepare` or `recordSignature`, and that one has the message.
 
 `signing.isOn` says whether signing is on, for the caller's own open task of the kind
 `sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the

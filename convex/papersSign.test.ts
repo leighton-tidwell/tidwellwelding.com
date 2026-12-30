@@ -725,24 +725,42 @@ test("an error after the signature was saved doesn't say that nothing was signed
   expect(await s.records()).toHaveLength(1);
 });
 
-test.each([
-  ["prepare", "storageId"],
-  ["save", "recordId"],
+const lose = (answer: object, change: object) => {
+  if ("storageId" in answer) Object.assign(answer, change);
+};
+test.each<[string, string, (answer: object, typedName: string) => void]>([
+  [
+    "prepare",
+    "TypeError",
+    (answer, typedName) => {
+      if ("storageId" in answer) throw new TypeError(`Lost for ${typedName}`);
+    },
+  ],
+  ["read the file", "Error", (answer) => lose(answer, { storageId: null })],
+  [
+    "check the page's texts",
+    "TypeError",
+    (answer) => lose(answer, { texts: null }),
+  ],
+  [
+    "save",
+    "TypeError",
+    (answer, typedName) => {
+      if ("recordId" in answer) throw new TypeError(`Lost for ${typedName}`);
+    },
+  ],
 ])(
   "an unknown error at %s: the log gets its kind and the step, nothing else, and nothing of our own refusals",
-  async (step, field) => {
+  async (step, kind, fail) => {
     const s = await start();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(s.sign({ typedName: "" })).rejects.toThrow();
     expect(log).not.toHaveBeenCalled();
-    const failed = signAfter(s, async (answer) => {
-      if (field in answer)
-        throw new TypeError(`Lost for ${s.browser.typedName}`);
-    });
+    const failed = signAfter(s, async (answer) =>
+      fail(answer, s.browser.typedName),
+    );
     await expect(failed).rejects.toMatchObject({ data: UNKNOWN });
-    expect(log.mock.calls).toEqual([
-      ["[papers.sign] failed at:", step, "TypeError"],
-    ]);
+    expect(log.mock.calls).toEqual([["[papers.sign] failed at:", step, kind]]);
   },
 );
 

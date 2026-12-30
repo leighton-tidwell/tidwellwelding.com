@@ -48,7 +48,7 @@ const paper = v.object({
   act: v.union(v.literal("received"), v.literal("agreed")),
   statement: v.string(),
   editionLabel: v.string(),
-  // The start of the day, in UTC.
+  // In milliseconds. Its day in UTC is the date printed on the document.
   editionDate: v.number(),
   pages: v.number(),
   sha256: v.string(),
@@ -225,8 +225,9 @@ export const release = internalMutation({
  * nothing found here has to stay true.
  *
  * Only our own sentences get out. Any other error may come after the signature was
- * saved, so its sentence never says whether it was. The log gets that error's name and
- * the step it came from, never its message, which could hold what was typed.
+ * saved, so its sentence never says whether it was. What this logs is that error's name
+ * and the step it came from, never its message, which could hold what was typed. Convex
+ * itself logs an error thrown inside a mutation in full.
  */
 export const sign = action({
   args: toSign,

@@ -326,6 +326,22 @@ test("a document for contractors: somebody with no work type can give their pass
   await useUpBoth(developer);
 });
 
+test.each<["owner" | "developer" | "hr", string]>([
+  ["owner", "This document isn't meant for your work type."],
+  ["developer", "This document isn't meant for your work type."],
+  ["hr", notMeant],
+])(
+  "a document for another work type, given to somebody with the role %s: what the refusal says",
+  async (role, refusal) => {
+    const s = await start();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.id, { role, workType: "employee" });
+      await ctx.db.patch(s.taskId, { audience: "contractor" });
+    });
+    await documentRefused(s, refusal);
+  },
+);
+
 test("a check counts for that session only", async () => {
   const { t, id, confirmDocument, login, checkedAt, sessions } = await start();
   const other = await person(t, "hr");

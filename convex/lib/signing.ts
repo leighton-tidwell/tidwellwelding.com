@@ -17,7 +17,7 @@ import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
-import { requireAccess, requireSessionEvenLocked } from "./access";
+import { requireAccess, requireSessionEvenLocked, roleOf } from "./access";
 import { checkedWording } from "./consent";
 import {
   documentFits,
@@ -37,10 +37,11 @@ export { signingIsOn };
 /**
  * Signing a document: the switch, the password check, saving the consent wording,
  * what must be true before a signature, the evidence of who signed, and saving it
- * all. Four public functions use this: `isOn` (convex/signing.ts) tells the signer
+ * all. Five public functions use this: `isOn` (convex/signing.ts) tells the signer
  * whether signing is on, `open` (convex/papers.ts) gives somebody their document,
  * `confirmPassword` (convex/signing.ts) saves the password check that
- * `passwordCheckedAt` reads, and `sign` (convex/papers.ts) signs it.
+ * `passwordCheckedAt` reads, `sign` (convex/papers.ts) signs it, and `openSigned`
+ * (convex/papers.ts) gives the finished copy.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -89,7 +90,7 @@ export async function passwordCheckedAt(
 
 /** Refuses a document that isn't for this person's work type, as `workTypeOf`
  * gives it. For an owner or developer with none, only a document for both
- * passes. */
+ * passes. With another work type they aren't told who can close the task. */
 async function requireFits(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -97,10 +98,17 @@ async function requireFits(
 ): Promise<void> {
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (fit.fits) return;
+  if (fit.cause === "workTypeNotSet")
+    throw new ConvexError(
+      "Your work type isn't set yet. A developer can set it.",
+    );
+  const role = roleOf(person);
+  const closer =
+    role === "owner" || role === "developer"
+      ? ""
+      : " The owner can close this task.";
   throw new ConvexError(
-    fit.cause === "workTypeNotSet"
-      ? "Your work type isn't set yet. A developer can set it."
-      : "This document isn't meant for your work type. The owner can close this task.",
+    `This document isn't meant for your work type.${closer}`,
   );
 }
 
