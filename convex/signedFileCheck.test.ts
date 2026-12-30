@@ -264,6 +264,41 @@ describe("a check of more than one page", () => {
     expect(await s.check()).toEqual(found);
   });
 
+  test("adds up the late copies of every page", async () => {
+    const s = await many();
+    await s.t.run(async (ctx) => {
+      const rows = await ctx.db.query("signFiles").collect();
+      for (const i of [1, 2, PAGE + 1]) {
+        const row = rows[i];
+        if (!row) throw new Error("no such copy");
+        await ctx.db.delete(row._id);
+      }
+    });
+    expect(await s.check()).toMatchObject({ signatures: all, lateCopies: 3 });
+  });
+
+  test("a full page of videos doesn't hide the document after it", async () => {
+    const s = await signed();
+    const gone = await s.store("Gone");
+    await s.drop(gone.storageId);
+    const { storageId: key, ...facts } = gone;
+    await s.t.run(async (ctx) => {
+      await ctx.db.delete(s.recordId);
+      await ctx.db.delete(s.copyId);
+      await ctx.db.delete(s.versionId);
+      for (let number = 1; number <= PAGE; number++) {
+        await ctx.db.insert("onboardingVersions", {
+          ...{ ...s.version, bucket: "resources", number },
+          file: { key: "videos/example.mp4" },
+        });
+      }
+      await ctx.db.insert("onboardingVersions", {
+        ...{ ...s.version, number: PAGE + 1, file: { key, ...facts } },
+      });
+    });
+    expect(await s.check()).toMatchObject({ documents: missing });
+  });
+
   test("has no time of finishing until every row was looked at", async () => {
     const s = await many();
     await s.t.mutation(internal.signedFileCheck.start, {});
@@ -287,6 +322,19 @@ test("the next day's check starts at zero and leaves the first one's row alone",
   const rows = await s.checks();
   expect(rows).toHaveLength(2);
   expect(rows[0]).toEqual(first);
+});
+
+test("a step that comes again after the end counts nothing twice", async () => {
+  const s = await signed();
+  await s.check();
+  const [done] = await s.checks();
+  if (!done) throw new Error("no check");
+  for (const part of ["documents", "signatures", "copies"] as const) {
+    await s.t.mutation(internal.signedFileCheck.step, {
+      ...{ checkId: done._id, part, cursor: null },
+    });
+  }
+  expect(await s.checks()).toEqual([done]);
 });
 
 describe("a check that isn't finished when the next one starts", () => {

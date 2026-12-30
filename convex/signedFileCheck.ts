@@ -85,7 +85,8 @@ export const start = internalMutation({
 
 /** Looks at one page of one part, adds up what it found and plans the next, which
  * keeps the place. A step that fails plans none, so its check never gets a
- * `finishedAt`. Only the newest check goes on, so two never run side by side. */
+ * `finishedAt`. Only the newest check goes on, so two never run side by side, and
+ * a finished one never counts a page again. */
 export const step = internalMutation({
   args: {
     checkId: v.id("signedFileChecks"),
@@ -99,7 +100,7 @@ export const step = internalMutation({
   returns: v.null(),
   handler: async (ctx, { checkId, part, cursor }) => {
     const check = await ctx.db.query("signedFileChecks").order("desc").first();
-    if (check?._id !== checkId) return null;
+    if (check?._id !== checkId || check.finishedAt) return null;
     const read = await READ[part](ctx, { numItems: PAGE, cursor });
     const count = { ...check[part] };
     for (const file of read.files) {

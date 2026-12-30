@@ -180,6 +180,14 @@ const filesNaming = (word: string) =>
     .filter((file) => sources[file]?.includes(word))
     .sort();
 
+/** All the files one imports and the internal functions it names. */
+const uses = (file: string) => [
+  ...[...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g)].map(
+    ([, , path]) => path,
+  ),
+  ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
+];
+
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
@@ -352,12 +360,6 @@ describe("signVersions and signOpens", () => {
     ]);
     // A helper elsewhere could do it for them, with the ID of the signature they
     // hold. So these are all the files the two import and the functions they call.
-    const uses = (file: string) => [
-      ...[
-        ...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g),
-      ].map(([, , path]) => path),
-      ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
-    ];
     expect(uses("../signedCopies.ts")).toEqual([
       "convex/values",
       "./_generated/api",
@@ -416,14 +418,25 @@ describe("signVersions and signOpens", () => {
       '...{ checkId, part: "documents", cursor: null },',
       'checkId: v.id("signedFileChecks"),',
       "handler: async (ctx, { checkId, part, cursor }) => {",
-      "if (check?._id !== checkId) return null;",
+      "if (check?._id !== checkId || check.finishedAt) return null;",
       "await ctx.db.patch(checkId, {",
       "...{ checkId, part: next },",
     ]);
-    expect(sources[own]?.match(/\binternal\.[\w.]+/g)).toEqual([
+    expect(uses(own)).toEqual([
+      "convex/server",
+      "convex/values",
+      "./_generated/api",
+      "./_generated/server",
+      "./lib/server",
+      "./lib/storedFile",
+      "./signedCopies",
+      "internal",
       "internal.signedFileCheck.step",
       "internal.signedFileCheck.step",
     ]);
+    expect(backend[own]).not.toMatch(
+      /\bconsole\b|\b(mutation|action|query)\(\{/,
+    );
     expect(backend[own]).not.toMatch(/\b(api|anyApi)\b(?!")/);
   });
 

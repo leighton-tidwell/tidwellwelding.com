@@ -23,7 +23,8 @@ waits for it yet.
 One broken document counts once under `documents` and once more for each signature on it.
 
 It compares with the size and SHA-256 that storage noted when the file arrived. It
-doesn't read the files again, and it doesn't look for files that no row names.
+doesn't read the files again, and it doesn't look for files that no row names. A
+paper that is loaded but not published (`signDrafts`) isn't checked either.
 `storedState` in `convex/lib/storedFile.ts` does the comparing for one file.
 
 A SHA-256 counts only as 64 hex characters or, from storage, as the base64 of its 32
@@ -42,4 +43,5 @@ taken over, so its numbers aren't the whole. With no signatures at all, a check 
 finishes.
 
 Two checks never run side by side: only the newest goes on. So one that stopped doesn't
-hold up the next day's, which starts from the beginning.
+hold up the next day's, which starts from the beginning. A finished check is closed: a step
+that comes again counts nothing.
