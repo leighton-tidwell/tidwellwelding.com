@@ -791,6 +791,15 @@ const press = (
 const ownPassword = () => screen.queryByLabelText(/^Your own password/);
 const accountPanel = () =>
   screen.getByRole("complementary", { name: "Account actions" });
+/** The server answers only once this is called. */
+const holdAnswer = () => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  h.answer = () => held;
+  return () => act(async () => answer());
+};
 
 test("turning an account off asks first, and says who", async () => {
   const { user, change } = await openEli({ name: "Eli Park" });
@@ -894,26 +903,33 @@ test("turning on an account without a role says it has none", async () => {
 test.each([
   [
     { on: "now", email: "unsure" },
+    "status",
     "Account reactivated. We can't tell if the email with the link went out. Ask them to check for it before another one is sent.",
   ],
   [
     { on: "now", email: "refused" },
+    "alert",
     "Account reactivated, but they can't sign in yet: the email with the link didn't go out. You can send it again.",
   ],
   [
     { on: "now", email: "limited", retryAt: Date.now() + 5 * 3_600_000 },
+    "alert",
     "Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. You can send one in 5 hours.",
   ],
-  [{ on: "already" }, "This account was already active."],
+  [{ on: "already" }, "status", "This account was already turned on."],
 ] as const)(
   "an account turned on with %o never says its link was emailed",
-  async (answer, says) => {
+  async (answer, role, says) => {
     h.says["accounts:turnOn"] = answer;
     const { user } = await openEli({ status: "deactivated" });
     await press(user, "Reactivate");
     await press(user, "Reactivate");
-    expect(await screen.findByText(says)).toHaveRole("status");
+    expect(await screen.findByText(says)).toHaveRole(role);
     expect(screen.queryByText(/emailed/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
+    // Asking again takes the old answer away.
+    await press(user, "Reactivate");
+    expect(screen.queryByText(says)).toBeNull();
   },
 );
 
@@ -936,7 +952,7 @@ test.each([
     );
     await press(user, "Reactivate");
     await press(user, "Reactivate");
-    expect(await screen.findByText(says)).toHaveRole("status");
+    expect(await screen.findByText(says)).toHaveRole("alert");
   },
 );
 
@@ -967,6 +983,7 @@ test.each([
     expect(ownPassword()).toHaveAccessibleDescription(
       "Too many password checks. Try again in 10 minutes.",
     );
+    expect(ownPassword()).toHaveFocus();
     // Typing answers the error, and so does Cancel.
     const rule = "Needed because their role is the same as yours or higher.";
     await user.type(ownPassword() as HTMLElement, "2");
@@ -990,7 +1007,12 @@ test.each([
 
     h.says[name] =
       name === "people:setActive" ? null : { on: "now", email: "sent" };
+    const answer = holdAnswer();
     await press(user, button);
+    // Too late to call it off.
+    await press(user, "Cancel");
+    expect(ownPassword()).toHaveValue("mine");
+    await answer();
     expect(ownPassword()).toBeNull();
     expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
   },
@@ -1043,4 +1065,131 @@ test("the question goes when somebody else has already answered it", async () =>
   change({ status: "active" });
   expect(ownPassword()).toBeNull();
   expect(screen.getByRole("heading", { name: "Account" })).toHaveFocus();
+});
+
+test("a late answer leaves somebody who types elsewhere alone", async () => {
+  const { user, change } = await openEli({});
+  const answer = holdAnswer();
+  await press(user, "Deactivate");
+  await press(user, "Deactivate");
+  change({ status: "deactivated" });
+  const box = screen.getByLabelText(/^Full name/);
+  await user.type(box, "Eli");
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  scrolled.mockClear();
+  await answer();
+  expect(accountPanel()).toHaveTextContent("They are signed out");
+  await user.keyboard(" Park");
+  expect(box).toHaveValue("Eli Park");
+  expect(scrolled).not.toHaveBeenCalled();
+});
+
+test("a late wrong password leaves somebody who is in another box alone", async () => {
+  h.says["people:setActive"] = { password: "wrong" };
+  const { user } = await openEli({ role: "owner" });
+  const answer = holdAnswer();
+  await press(user, "Deactivate");
+  await user.type(ownPassword() as HTMLElement, "not-mine{Enter}");
+  const supervisor = screen.getByRole("combobox", { name: /^Supervisor/ });
+  await user.click(supervisor);
+  await answer();
+  expect(ownPassword()).toHaveAccessibleDescription(/not your password/);
+  expect(supervisor).toHaveFocus();
+});
+
+test.each(["before", "after"])(
+  "a wrong password is still said when their role is lowered %s the answer",
+  async (when) => {
+    h.says["people:setActive"] = { password: "wrong" };
+    const { user, change } = await openEli({ role: "owner" });
+    const answer = holdAnswer();
+    await press(user, "Deactivate");
+    await user.type(ownPassword() as HTMLElement, "not-mine{Enter}");
+    if (when === "after") await answer();
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    scrolled.mockClear();
+    change({ role: "employee" });
+    expect(ownPassword()).toBeNull();
+    await answer();
+    const said = within(accountPanel()).getByRole("alert");
+    expect(said).toHaveTextContent(
+      "That is not your password. Nothing was changed.",
+    );
+    expect(new Set(scrolled.mock.contexts)).toEqual(new Set([said]));
+    // The box had the focus.
+    expect(screen.getByRole("heading", { name: /^Deactivate / })).toHaveFocus();
+  },
+);
+
+test.each(["sent", "refused"] as const)(
+  "what came of a reset is brought into view when its email is %s",
+  async (email) => {
+    h.email = email;
+    const { user } = await openEli({});
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    scrolled.mockClear();
+    await press(user, "Send reset");
+    expect(new Set(scrolled.mock.contexts)).toEqual(
+      new Set([within(accountPanel()).getByText(/^Reset link/)]),
+    );
+  },
+);
+
+test.each(["before", "after"])(
+  "what came of turning an account on stays in view when its status arrives %s the answer",
+  async (when) => {
+    h.says["accounts:turnOn"] = { on: "now", email: "refused" };
+    const { user, change } = await openEli({ status: "deactivated" });
+    await press(user, "Reactivate");
+    const answer = holdAnswer();
+    await press(user, "Reactivate");
+    const on = { status: "active", hasPassword: false };
+    if (when === "before") change(on);
+    let asking = true;
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {
+        asking = screen.queryByText("Cancel") !== null;
+      });
+    await answer();
+    const said = within(accountPanel()).getByRole("alert");
+    expect(said).toHaveTextContent("can't sign in yet");
+    expect(asking).toBe(false);
+    scrolled.mockClear();
+    change(on);
+    expect(scrolled.mock.contexts.at(-1)).toBe(said);
+
+    // Whoever does something themselves is not pulled back.
+    await user.keyboard("{Tab}");
+    scrolled.mockClear();
+    change({ hasPassword: true });
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // The next step takes it away, and so does somebody else turning it off.
+    if (when === "before") await press(user, "Send reset");
+    else change({ status: "deactivated" });
+    expect(within(accountPanel()).queryByRole("alert")).toBeNull();
+  },
+);
+
+test("an unclear answer is brought into view from the password box, from its start", async () => {
+  const { user } = await openEli({ role: "owner" });
+  await press(user, "Deactivate");
+  h.answer = () => Promise.reject(new Error("offline"));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  scrolled.mockClear();
+  // Taller than the panel, so its start is above it once its end is in view.
+  const placed = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      return new DOMRect(0, this.role === "alert" ? 70 : 100, 0, 0);
+    });
+  accountPanel().scrollTop = 300;
+  await user.type(ownPassword() as HTMLElement, "mine{Enter}");
+  expect(ownPassword()).toHaveFocus();
+  expect(scrolled.mock.contexts.at(-1)).toBe(
+    within(accountPanel()).getByRole("alert"),
+  );
+  expect(accountPanel().scrollTop).toBeLessThan(300);
+  placed.mockRestore();
 });

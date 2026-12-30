@@ -28,7 +28,7 @@ import {
 } from "../../../convex/lib/permissions";
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
-import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { cannotFocus, closeAndFocus, useFocusOnOpen } from "./focus";
 import type { Person } from "./people";
 import { trackAction } from "./unsaved-changes";
 import { useRun } from "./use-run";
@@ -78,11 +78,20 @@ function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   return `Account ${status}.${until ? ` The reset link works until ${until}.` : ""}`;
 }
 
+/** Whether the focus is in a box or list outside this part of the page by now. A
+ * late answer must not take the focus or move the page then. */
+function typesOutside(part: Element | null | undefined): boolean {
+  const at = document.activeElement;
+  return !!at?.matches("input, textarea, select") && !part?.contains(at);
+}
+
 /** What can ask before it happens. A reset asks only when it needs their own
  * password. */
 type Asked = Exclude<AccountAction, "invite">;
+/** It happened, but somebody still has to send the link. */
+type NoLink = { noLink: string };
 /** Resolves to what came of it, or why the password was not taken. */
-type Send = (password?: string) => Promise<string | PasswordRefused>;
+type Send = (password?: string) => Promise<string | NoLink | PasswordRefused>;
 
 /** The panel beside someone's account: send a link, turn it off or on. Which
  * of these show follows the same rules the server checks. */
@@ -105,8 +114,13 @@ export function AccountActions({
   const { run, busy, error, note, clear } = useRun();
   // Whether the error is about their own password, and so belongs at its box.
   const [atBox, setAtBox] = useState(false);
+  // Red like an error, but the question closes: the account is on.
+  const [noLink, setNoLink] = useState("");
+  const wrong = error || noLink;
   const [asked, setAsked] = useState<Asked | null>(null);
+  const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const said = useRef<HTMLParagraphElement>(null);
 
   const may = (action: AccountAction) =>
     accountRefusal(action, actor, person.id) === null;
@@ -127,18 +141,57 @@ export function AccountActions({
   }, [over]);
 
   const ownPassword = needsOwnPassword(actor.role, person.role);
+  // The box for their own password goes when the other role is lowered.
+  const wrongAtEnd = open && ownPassword && atBox ? "" : wrong;
+  // What came of it is said at the end of the panel, which can be out of view.
+  // The question going and the account's new status move it again, in either
+  // order, so it is kept in view until they do something themselves.
+  const saying = busy ? "" : wrongAtEnd || note;
+  const following = useRef(false);
+  useEffect(() => {
+    if (!saying) return;
+    following.current = true;
+    const stop = () => {
+      following.current = false;
+    };
+    const acts = ["keydown", "pointerdown", "wheel"];
+    for (const act of acts) window.addEventListener(act, stop, true);
+    return () => {
+      stop();
+      for (const act of acts) window.removeEventListener(act, stop, true);
+    };
+  }, [saying]);
+  // Each time this is drawn.
+  useEffect(() => {
+    const [side, text] = [panel.current, said.current];
+    if (!following.current || !side || !text || typesOutside(side)) return;
+    text.scrollIntoView({ block: "nearest" });
+    // One taller than the panel shows from its start.
+    const above =
+      text.getBoundingClientRect().top - side.getBoundingClientRect().top;
+    if (above < 0) side.scrollTop += above;
+  });
+  // Somebody else turned it off again, so there is no link to send.
+  useEffect(() => {
+    if (off) setNoLink("");
+  }, [off]);
   const theirs = { token, userId: person.id };
 
   const start = (doing: string, send: Send, password?: string) =>
     run(
       async () => {
         setAtBox(false);
-        const said = await send(password);
-        if (typeof said === "string") return said;
+        setNoLink("");
+        const result = await send(password);
+        if (typeof result === "string") return result;
+        if ("noLink" in result) {
+          setNoLink(result.noLink);
+          return "";
+        }
         setAtBox(true);
-        throw new ConvexError(refusedText(said));
+        throw new ConvexError(refusedText(result));
       },
-      (said) => said,
+      (result) => result,
       doing,
       UNCLEAR,
     );
@@ -156,7 +209,7 @@ export function AccountActions({
   const reactivate: Send = async (password) => {
     const done = await trackAction(() => turnOn({ ...theirs, password }));
     if ("password" in done) return done;
-    if (done.on === "already") return "This account was already active.";
+    if (done.on === "already") return "This account was already turned on.";
     // Whoever can send a reset can send an invite too. The time is only true for
     // the person who turned the account on.
     const canSend = may("reset");
@@ -167,9 +220,13 @@ export function AccountActions({
       case "unsure":
         return "Account reactivated. We can't tell if the email with the link went out. Ask them to check for it before another one is sent.";
       case "refused":
-        return `Account reactivated, but they can't sign in yet: the email with the link didn't go out. ${who} can send it again.`;
+        return {
+          noLink: `Account reactivated, but they can't sign in yet: the email with the link didn't go out. ${who} can send it again.`,
+        };
       case "limited":
-        return `Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. ${who} ${canSend ? `can send one ${inHowLong(done.retryAt, Date.now())}` : "has to send one later"}.`;
+        return {
+          noLink: `Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. ${who} ${canSend ? `can send one ${inHowLong(done.retryAt, Date.now())}` : "has to send one later"}.`,
+        };
     }
   };
   const deactivate: Send = async (password) =>
@@ -180,6 +237,7 @@ export function AccountActions({
   const ask = (action: Asked) => {
     if (busy) return;
     clear();
+    setNoLink("");
     setAsked(action);
   };
   const canLowerRole =
@@ -213,7 +271,11 @@ export function AccountActions({
   const question = open && questions[open];
 
   return (
-    <aside className="adm-split__side admin-card" aria-label="Account actions">
+    <aside
+      className="adm-split__side admin-card"
+      aria-label="Account actions"
+      ref={panel}
+    >
       <h2
         className="admin-card__title adm-focus-start"
         ref={heading}
@@ -242,8 +304,12 @@ export function AccountActions({
           }}
           onYes={async (password) => {
             if (!(await start(question.doing, question.send, password))) return;
+            // The answer can come late, when they already type somewhere else.
+            const at = document.activeElement;
             flushSync(() => setAsked(null));
-            heading.current?.focus();
+            // Without scrolling, or what came of it goes out of view again.
+            if (cannotFocus(at))
+              heading.current?.focus({ preventScroll: true });
           }}
           onCancel={() => {
             if (busy) return;
@@ -297,13 +363,17 @@ export function AccountActions({
           )}
         </div>
       ) : null}
-      {error && !(question && atBox) ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
+      {wrongAtEnd ? (
+        <p className="admin-gate__error" role="alert" ref={said}>
+          {wrongAtEnd}
         </p>
       ) : null}
       {/* Always here, so a screen reader hears what appears in it. */}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+      <p
+        className={note ? "admin-note" : "admin-sr-only"}
+        role="status"
+        ref={note ? said : undefined}
+      >
         {note}
       </p>
     </aside>
@@ -341,8 +411,14 @@ function Question({
 
   // Any other failure leaves the focus where it was.
   useEffect(() => {
-    if (passwordError) document.getElementById(PASSWORD_BOX)?.focus();
+    const box = document.getElementById(PASSWORD_BOX);
+    if (passwordError && !typesOutside(box?.closest("form"))) box?.focus();
   }, [passwordError]);
+  // The box goes when the other role is lowered, and the focus with it.
+  useEffect(() => {
+    if (!asksPassword && document.activeElement === document.body)
+      opened.current?.focus({ preventScroll: true });
+  }, [asksPassword, opened]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
