@@ -1,0 +1,22 @@
+/** A made-up PDF with this many empty pages. The same bytes every time, so its
+ * SHA-256 can be on the list of test papers. Convex does not deploy this file:
+ * its name has two dots. */
+export function testPaper(name: string, pages: number) {
+  const kids = Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`);
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Pages/Count ${pages}/Kids[${kids.join(" ")}]>>`,
+    ...kids.map(() => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>"),
+  ];
+  let text = `%PDF-1.4\n% Test paper: ${name}\n`;
+  const offsets = objects.map((body, i) => {
+    const at = text.length;
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return `${String(at).padStart(10, "0")} 00000 n \n`;
+  });
+  const size = objects.length + 1;
+  const table = text.length;
+  text += `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}`;
+  text += `trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
+  return new TextEncoder().encode(text);
+}

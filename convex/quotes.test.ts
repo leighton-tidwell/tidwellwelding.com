@@ -10,10 +10,12 @@ import {
   test,
   vi,
 } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import { sha256Hex } from "./auth";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
 import schema from "./schema";
+import { testPaper } from "./testPaper.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -1046,6 +1048,56 @@ describe("requestId and stored row", () => {
         "Verification failed.",
       );
       expect(await blobExists(t, photo)).toBe(false);
+    });
+
+    test("a request that names a draft's file is refused, and the file stays", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const paper = testPaper("one", 2);
+      const sha256 = await sha256Hex(paper.buffer);
+      const draft = await t.run(async (ctx) => {
+        const storageId = await ctx.storage.store(
+          new Blob([paper], { type: "application/pdf" }),
+        );
+        const ownerId = await ctx.db.insert("adminUsers", {
+          email: "owner@example.com",
+          role: "owner",
+          createdAt: Date.now(),
+        });
+        await ctx.db.insert("signDrafts", {
+          storageId,
+          sha256,
+          bytes: paper.byteLength,
+          pages: 2,
+          ownerId,
+          loadedAt: Date.now(),
+        });
+        return storageId;
+      });
+      const file = { storageId: draft, name: "other-shop.pdf" };
+      const refused = "A file did not upload. Try again.";
+      await expectConvexError(
+        t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ ...file, kind: "competitor" }],
+        }),
+        refused,
+      );
+      const { sessionId: _, ...quote } = baseArgs();
+      await expectConvexError(
+        t.mutation(internal.quotes.insertQuote, {
+          ...quote,
+          files: [
+            { ...file, contentType: "application/pdf", size: paper.byteLength },
+          ],
+        }),
+        refused,
+      );
+      expect(await blobExists(t, draft)).toBe(true);
+      const requests = await t.run((ctx) =>
+        ctx.db.query("quoteRequests").collect(),
+      );
+      expect(requests).toEqual([]);
     });
   });
 
