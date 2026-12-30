@@ -74,6 +74,9 @@ export async function run({ ask, print, load = loadSignPaper }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(yesOn)) {
     return stop("that isn't a day like 2027-01-02.");
   }
+  // It can't be changed once the paper is loaded.
+  const again = await ask("The day of the owner's yes once more: ");
+  if (again.trim() !== yesOn) return stop("the two days aren't the same.");
   const typedName = (await ask("Your name: ")).trim();
   if (!typedName) return stop("your name is missing.");
   const lost = await ask(

@@ -43,6 +43,7 @@ The list in `convex/lib/signPapers.ts` has one SHA-256 over all six. This prints
 node -e '
   const w = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const list = [w.title, w.editionLabel, w.editionDate, w.act, w.statement, w.audience];
+  if (!list.every((text) => typeof text === "string")) throw "A text is missing.";
   console.log(require("crypto").createHash("sha256").update(JSON.stringify(list)).digest("hex"));
 ' words.json
 ```
@@ -58,8 +59,9 @@ Start it in a terminal, from the repo's folder, without arguments:
 node scripts/load-sign-paper.mjs
 ```
 
-It asks for the file, the SHA-256, the day of the owner's yes, your name and whether to
-store a lost file again. Leave the last one empty. Then it shows the site and asks for the key. Check the site,
+It asks for the file, the SHA-256, the day of the owner's yes (twice, because it can't
+be changed once the paper is loaded), your name and whether to store a lost file again.
+Leave the last one empty. Then it shows the site and asks for the key. Check the site,
 then paste the key: it isn't shown.
 
 It doesn't start in CI, with a setting that starts with `NODE_`, with an argument or
