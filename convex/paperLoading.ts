@@ -1,51 +1,25 @@
 import { type Infer, v } from "convex/values";
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
-import { whyNotPrintable } from "../src/lib/signed-pdf/signature-page";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
-import { isAdminOwnerId, roleOf, statusOf } from "./lib/access";
-import { HIDDEN } from "./lib/onboarding";
+import {
+  designatedOwner,
+  isName,
+  isWithdrawn,
+  papersHere,
+} from "./lib/paperJobs";
 import { internalMutation, type MutationCtx } from "./lib/server";
 import {
   areSoundLists,
   isSha256,
-  LIVE_URL,
   REAL_PAPERS,
   type SignPaper,
   type signLoadReason,
   TEST_PAPERS,
 } from "./lib/signPapers";
-import { MAX_NAME } from "./people";
 
 type Reason = Infer<typeof signLoadReason>;
 const ACCEPTED: readonly Reason[] = ["stored", "already there", "stored again"];
-
-const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/;
-
-/** The papers for the site this runs on. Convex sets the address itself. */
-function papersHere(): readonly SignPaper[] | undefined {
-  const url = process.env.CONVEX_CLOUD_URL ?? "";
-  if (url === LIVE_URL) return REAL_PAPERS;
-  if (LOCAL_URL.test(url)) return TEST_PAPERS;
-}
-
-/** One line that can be read back. The length comes first: the other checks take
- * long on a long text. */
-const isName = (typed: string) =>
-  typed.length <= MAX_NAME &&
-  !HIDDEN.test(typed) &&
-  !/\s{2}/.test(typed) &&
-  !whyNotPrintable(typed);
-
-/** The account in `ADMIN_OWNER_ID`, if it is an owner's and active. */
-async function designatedOwner(
-  ctx: MutationCtx,
-): Promise<Id<"adminUsers"> | undefined> {
-  const id = ctx.db.normalizeId("adminUsers", process.env.ADMIN_OWNER_ID ?? "");
-  const user = id && (await ctx.db.get(id));
-  if (!user || !isAdminOwnerId(user._id)) return;
-  if (roleOf(user) === "owner" && statusOf(user) === "active") return user._id;
-}
 
 /** Reads a stored file back and says what is wrong with it, if anything. The PDF
  * reader only gets a file whose SHA-256 is the paper's. */
@@ -92,6 +66,7 @@ async function load(
   if (!areSoundLists(REAL_PAPERS, TEST_PAPERS)) return "bad list";
   const paper = list.find(({ cleaned }) => cleaned === sha256);
   if (!paper) return "not on the list";
+  if (await isWithdrawn(ctx, { sha256 })) return "withdrawn";
   // No paper on a sound list is over the limit.
   if (file.byteLength !== paper.bytes) return "wrong size";
   if ((await sha256Hex(file)) !== paper.cleaned) return "wrong file";

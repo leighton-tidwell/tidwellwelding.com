@@ -456,11 +456,14 @@ describe("signRecords and signCorrections", () => {
       expect(filesNaming(name), name).toEqual(allowed);
     }
     // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
+    // ../paperWithdrawing.ts only counts the signatures on a file: "the
+    // withdrawing job adds ..." in signPapers.test.ts holds that it only adds.
     const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
     for (const name of ["saveSignature", "releaseId"]) {
       expect(filesNaming(name), name).toEqual(withCaller);
     }
     expect(filesNaming("signRecords")).toEqual([
+      "../paperWithdrawing.ts",
       "../schema.ts",
       "../signedCopies.ts",
       "../signing.ts",

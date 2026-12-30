@@ -285,6 +285,10 @@ describe("the lasting copy", () => {
     const s = await signed();
     await s.set(s.userId, { status: "deactivated" });
     await s.set(s.taskId, { active: false });
+    await s.add("signWithdrawals", {
+      ...{ sha256: s.file.sha256, versionId: s.versionId },
+      ...{ ownerId: s.userId, at: SIGNED },
+    });
     const { _id, _creationTime, ...open } = (
       await s.all("onboardingAssignments")
     )[0] as Doc<"onboardingAssignments">;

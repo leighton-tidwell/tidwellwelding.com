@@ -17,7 +17,7 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
-import { signLoadReason } from "./lib/signPapers";
+import { signLoadReason, signWithdrawReason } from "./lib/signPapers";
 import { signCopyProblem } from "./signedCopies";
 
 /** Whether a signer says they received a document, or that they agree to it. */
@@ -287,8 +287,8 @@ export default defineSchema({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
-    /** The person it was done to. A change of the shop's settings has neither
-     * this nor a record. */
+    /** The person it was done to. A change of the shop's settings and a
+     * withdrawn paper have neither this nor a record. */
     targetId: v.optional(v.id("adminUsers")),
     /** The job, quote, invoice, slip, request, customer, resource or
      * onboarding task it was done to. */
@@ -411,7 +411,9 @@ export default defineSchema({
     .index("by_task", ["taskId", "number"])
     // A document's key is its file's storage ID, so that the cleanup in
     // convex/uploads.ts can find it here and keep the file.
-    .index("by_file", ["file.key"]),
+    .index("by_file", ["file.key"])
+    // Every version with one file. Not there on every video.
+    .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
   // (docs/onboarding-video-files.md). Nothing makes these yet.
@@ -496,7 +498,8 @@ export default defineSchema({
     ),
   })
     .index("by_user_state", ["userId", "state"])
-    .index("by_user_task", ["userId", "taskId"]),
+    .index("by_user_task", ["userId", "taskId"])
+    .index("by_version_state", ["versionId", "state"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
   // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
@@ -657,7 +660,9 @@ export default defineSchema({
      * copied from signCorrections. */
     replaces: v.optional(v.id("signRecords")),
     reason: v.optional(v.string()),
-  }).index("by_user_assignment", ["userId", "assignmentId"]),
+  })
+    .index("by_user_assignment", ["userId", "assignmentId"])
+    .index("by_sha256", ["sha256"]),
 
   // The finished file of a signature, at most one for each. Rows are only ever
   // added, by `keep` (convex/signedCopies.ts). The cleanup in convex/uploads.ts
@@ -721,6 +726,37 @@ export default defineSchema({
     sha256: v.optional(v.string()),
     result: v.union(v.literal("accepted"), v.literal("refused")),
     reason: signLoadReason,
+  }),
+
+  // A paper's file that may no longer be loaded, given, opened to sign or
+  // signed, in any version, for good. At most one row for each SHA-256. Rows are
+  // only ever added, by convex/paperWithdrawing.ts.
+  signWithdrawals: defineTable({
+    sha256: v.string(),
+    /** The version it was asked for with. None for a paper that was only loaded. */
+    versionId: v.optional(v.id("onboardingVersions")),
+    /** The designated owner at that moment. It doesn't say who ran it. */
+    ownerId: v.id("adminUsers"),
+    at: v.number(),
+  }).index("by_sha256", ["sha256"]),
+
+  // Each try at withdrawing a paper that got an answer. Rows are only ever added,
+  // by convex/paperWithdrawing.ts. Never a title, wording or storage ID.
+  signWithdrawTries: defineTable({
+    at: v.number(),
+    by: v.literal("command line"),
+    /** As in signLoads: it proves nothing about who that was. */
+    typedName: v.optional(v.string()),
+    /** Not there when it was no SHA-256. */
+    sha256: v.optional(v.string()),
+    /** Not there when none was sent, or when there is no such version. */
+    versionId: v.optional(v.id("onboardingVersions")),
+    result: v.union(v.literal("accepted"), v.literal("refused")),
+    reason: signWithdrawReason,
+    /** Only when accepted: what the answer said, over every version with that
+     * file. */
+    openTasks: v.optional(v.number()),
+    signatures: v.optional(v.number()),
   }),
 
   // Somebody was asked to sign a document again, at most one row for each new
