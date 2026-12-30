@@ -2,12 +2,13 @@ import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
 import { currentWording } from "./lib/consent";
+import { ownOpenAssignment } from "./lib/onboarding";
 import { internalMutation, mutation, query } from "./lib/server";
-import { requireOpened, saveSignature } from "./lib/signing";
+import { requireOpened, saveSignature, signingIsOn } from "./lib/signing";
 import { queueCopy } from "./signedCopies";
 
 /**
- * The caller gives their own password again, which signing will ask for. With an
+ * The caller gives their own password again, which signing asks for. With an
  * assignment, it is remembered for that document, as last opened in this session.
  * `passwordCheckedAt` (lib/signing.ts) says how long it counts. Without one, it
  * counts for no document. It lets nobody sign by itself.
@@ -70,14 +71,28 @@ export const currentConsent = query({
 });
 
 /**
+ * Whether signing is on, so that the screen can say so before somebody starts. Only
+ * for the caller's own open task to sign, also when they are locked. It says neither
+ * who switched it nor when, and `saveSignature` checks the switch itself.
+ */
+export const isOn = query({
+  args: { token: v.string(), assignmentId: v.id("onboardingAssignments") },
+  returns: v.boolean(),
+  handler: async (ctx, { token, assignmentId }) => {
+    await ownOpenAssignment(ctx, token, assignmentId, "sign");
+    return await signingIsOn(ctx);
+  },
+});
+
+/**
  * Saves one signature and finishes its task, or gives back the caller's own
  * earlier record of it. `saveSignature` checks everything again here, whatever was
  * checked before the call, takes the consent wording from lib/consent.ts, and works
  * out the page's texts from our own rows and the typed name.
  *
- * Nothing calls it yet. The action that will has to keep the count of tries, read
- * the stored file and check the page's texts first. A new signature gets the job
- * that makes its lasting copy (convex/signedCopies.ts) in this same mutation.
+ * Only `papers.sign` calls it, which keeps the count of tries, reads the stored
+ * file and checks the page's texts first. A new signature gets the job that makes
+ * its lasting copy (convex/signedCopies.ts) in this same mutation.
  */
 export const recordSignature = internalMutation({
   args: {

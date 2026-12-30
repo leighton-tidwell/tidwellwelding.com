@@ -18,12 +18,11 @@ const STILL_TO_CHANGE = [
   "onboardingVideos",
   "people",
   "quotes",
-  "resources",
   "sessions",
   "timeClock",
   "uploads",
 ];
-const HOW_MANY = 11;
+const HOW_MANY = 10;
 
 type Modules = Record<string, Record<string, unknown>>;
 type Registered = Partial<
@@ -62,6 +61,23 @@ test("every function is made by lib/server, but for the files still to change", 
   const files = STILL_TO_CHANGE.map((name) => `./${name}.ts`);
   expect(unchecked(modules)).toEqual(files);
   expect(files).toHaveLength(HOW_MANY);
+});
+
+test("a file with a function lib/server didn't make looks up no ID itself", () => {
+  // Only the database that lib/server gives limits an ID's length. A helper in
+  // another file isn't followed: don't hand it an ID as text from such a file.
+  const sources = import.meta.glob<string>("./**/*.{ts,tsx}", {
+    eager: true,
+    import: "default",
+    query: "?raw",
+  });
+  const looksUp = (file: string) => {
+    const source = sources[file];
+    if (source === undefined) throw new Error(`No source for ${file}`);
+    return source.includes("normalizeId");
+  };
+  expect(looksUp("./jobs.ts")).toBe(true);
+  expect(unchecked(modules).filter(looksUp)).toEqual([]);
 });
 
 test("a function made any other way is found, public or internal", () => {

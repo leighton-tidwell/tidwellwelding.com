@@ -19,6 +19,7 @@ import {
   PERMISSION_LABELS,
   type Permission,
   ROLE_LABELS,
+  ROLES,
   type Role,
 } from "../../../convex/lib/permissions";
 import DateField, { useDateGate } from "./date-field";
@@ -28,6 +29,7 @@ import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
+import { PersonTasks } from "./person-tasks";
 import {
   type Back,
   Dotted,
@@ -736,9 +738,16 @@ function PersonDetail({
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
-  const roles = assignableRoles(actor);
+  // The role they have is listed even when this viewer can't assign it: a
+  // select without it would show another one as theirs.
+  const assignable = assignableRoles(actor);
+  const roles = ROLES.filter(
+    (r) => assignable.includes(r) || r === person.role,
+  );
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canRename = can("users.manage") && (below || person.id === me.id);
+  const canSeeTasks =
+    can("onboarding.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
   const canSendLink =
@@ -804,6 +813,9 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
+          {canSeeTasks ? (
+            <PersonTasks token={token} person={person} me={me} />
+          ) : null}
           {canRename ? <NameCard token={token} person={person} /> : null}
           {canChangeRole || canSupervise ? (
             <section className="admin-card" aria-labelledby="person-access">

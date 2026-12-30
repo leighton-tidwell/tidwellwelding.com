@@ -31,8 +31,9 @@ import { openShiftOf } from "./timeClock";
  * the usual lists (lib/onboardingUsualLists.ts), giving tasks to a person, closing
  * one of theirs, and the lists of one person's tasks. Nothing here takes or
  * returns where a file is kept, its size or its fingerprint. Tasks and versions
- * are made in lib/onboardingCatalog.ts: a video's when it is saved in Resources,
- * and no public function makes one for a document yet.
+ * are made in lib/onboardingCatalog.ts: a video's when it is saved in Resources
+ * (resourceTasks.ts makes the ones for videos from before that), and no public
+ * function makes one for a document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource

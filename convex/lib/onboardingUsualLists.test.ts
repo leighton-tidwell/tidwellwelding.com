@@ -250,6 +250,17 @@ describe("who sees which lists", () => {
     expect(await read()).toEqual([]);
   });
 
+  test("denied a permission, none for a role that holds it", async () => {
+    await fillAll();
+    await override(hr.id, "signedpapers.read", "deny");
+    expect((await read()).map((l) => `${l.role} ${l.workType}`)).toEqual([
+      "employee employee",
+      "employee contractor",
+      "manager employee",
+      "manager contractor",
+    ]);
+  });
+
   test("without onboarding.manage or a session it is refused", async () => {
     await fillAll();
     await expect(read("nobody")).rejects.toThrow("Not signed in.");

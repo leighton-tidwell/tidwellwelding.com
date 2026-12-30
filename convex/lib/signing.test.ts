@@ -75,7 +75,12 @@ async function start(inviteAgain = false) {
   }
 
   const invitedAt = later();
-  const invite = { email: EMAIL, name: NAME, role: "employee" as const };
+  const invite = {
+    email: EMAIL,
+    name: NAME,
+    role: "employee" as const,
+    workType: "contractor" as const,
+  };
   const { userId: id, link } = await t.mutation(internal.people.prepareInvite, {
     token: owner.token,
     ...invite,
@@ -189,9 +194,12 @@ describe("nothing can turn signing on", () => {
     expect(Object.keys(signing).sort()).toEqual([
       "FILE_CHANGED",
       "passwordCheckedAt",
+      "prepareSignature",
+      "requireOnPages",
       "requireOpened",
       "requirePaper",
       "requireReadyToSign",
+      "requireSignedCopy",
       "requireTypedName",
       "saveConsent",
       "saveSignature",
@@ -255,6 +263,7 @@ describe("signVersions and signOpens", () => {
       "../crons.ts",
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedCopyOpens.ts",
       "../signedCopyPdf.ts",
       "../signing.ts",
     ]);
@@ -281,6 +290,7 @@ describe("signVersions and signOpens", () => {
     const naming = [
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedCopyOpens.ts",
       "../signedCopyPdf.ts",
     ];
     expect(filesNaming("signCopyJobs")).toEqual(naming);
@@ -289,7 +299,7 @@ describe("signVersions and signOpens", () => {
     for (const [form, times] of [
       ['ctx.db.insert("signCopyJobs", ', 1],
       ['ctx.db.insert("signFiles", ', 1],
-      ["ctx.db.patch(jobId, ", 3],
+      ["ctx.db.patch(jobId, ", 4],
     ] as const) {
       const parts = rest.split(form);
       expect(parts, form).toHaveLength(times + 1);
@@ -299,7 +309,8 @@ describe("signVersions and signOpens", () => {
     expect(sources["../signedCopyPdf.ts"]).not.toMatch(write);
     // `jobId` has to be a job's ID, never a signature's under that name. It is a
     // function's own argument, which Convex checks against the validator in the
-    // first line, or the row just added. Every line that names it is here.
+    // first line, or the ID of a row just added or read from that table. Every
+    // line that names it is here.
     const jobIds = sources["../signedCopies.ts"]?.match(/.*\bjobId\b.*/g);
     expect(jobIds?.map((line) => line.trim())).toEqual([
       'const job = { jobId: v.id("signCopyJobs") };',
@@ -318,6 +329,8 @@ describe("signVersions and signOpens", () => {
       "handler: async (ctx, { jobId, problem }) => {",
       "const row = await ctx.db.get(jobId);",
       "if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });",
+      "const jobId = row._id;",
+      "await ctx.db.patch(jobId, { wrongFileAt });",
       "jobId: _id,",
     ]);
     // A helper elsewhere could do it for them, with the ID of the signature they
@@ -383,6 +396,7 @@ describe("signVersions and signOpens", () => {
       "recordId",
       "startedAt",
       "tries",
+      "wrongFileAt",
     ]);
     const kinds = fields.problem.members.map(({ kind }) => kind);
     expect(new Set(kinds)).toEqual(new Set(["literal"]));
@@ -472,22 +486,73 @@ describe("signRecords and signCorrections", () => {
     ]);
   });
 
-  test("only one internal function can sign, and nothing calls it", () => {
+  test("only one internal function can sign, and only papers.ts calls it", () => {
     expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
     expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
     const saving = ["../signing.ts", "./signing.ts"];
     expect(filesNaming("saveSignature(")).toEqual(saving);
     expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
-    // The first caller changes this test. ./signing.ts only says so in a comment.
-    expect(filesNaming("recordSignature")).toEqual(saving);
-    expect(sources["./signing.ts"]?.match(/\brecordSignature\b/g)).toHaveLength(
-      1,
+    const papers = sources["../papers.ts"];
+    expect(filesNaming("recordSignature")).toEqual([
+      "../papers.ts",
+      "../signing.ts",
+    ]);
+    expect(papers).toContain("internal.signing.recordSignature,");
+    const calls = backend["../papers.ts"]?.match(/recordSignature/g);
+    expect(calls).toHaveLength(1);
+    // The checks before it, and the texts, are the ones it uses itself.
+    for (const name of ["prepareSignature", "requireOnPages"]) {
+      expect(filesNaming(name), name).toEqual(["../papers.ts", "./signing.ts"]);
+    }
+    // One more of the last: `requireSignedCopy`, held by the test after this one.
+    for (const [name, times] of [
+      ["requireAll", 2],
+      ["forRecord", 2],
+      ["ownRecord", 3],
+    ] as const) {
+      const calls = new RegExp(`await ${name}\\(`, "g");
+      expect(sources["./signing.ts"]?.match(calls), name).toHaveLength(times);
+    }
+    // The test backend knows no second spelling of an ID, so only this holds
+    // that another one is refused.
+    expect(sources["./signing.ts"]).toContain(
+      "if (!assignmentId || assignmentId !== asked.assignmentId) {",
     );
     expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
     // Only the ID in its answer.
     expect(sources["../signing.ts"]?.match(/signRecords/g)).toHaveLength(1);
     expect(sources["../signing.ts"]).toContain(
       'recordId: v.id("signRecords"),',
+    );
+  });
+
+  test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it", () => {
+    const own = "../signedCopyOpens.ts";
+    for (const name of ["requireSignedCopy", "finishedFile", "saveFileFound"]) {
+      const from =
+        name === "requireSignedCopy" ? "./signing.ts" : "../signedCopies.ts";
+      expect(filesNaming(name).sort(), name).toEqual([own, from].sort());
+    }
+    expect(sources[own]?.match(/await requireSignedCopy\(/g)).toHaveLength(2);
+    expect(sources[own]?.match(/await saveFileFound\(/g)).toHaveLength(1);
+    expect(sources[own]?.match(/await writeAudit\(/g)).toHaveLength(1);
+    for (const file of [own, "./storedFile.ts"]) {
+      expect(sources[file], file).not.toMatch(
+        /\b(insert|patch|replace|delete)\b(?!\(\/)|db\[|Object\.values|console/,
+      );
+    }
+    expect(filesNaming("signedCopyOpens")).toEqual([
+      "../_generated/api.d.ts",
+      "../papers.ts",
+    ]);
+    expect(sources["../papers.ts"]?.match(/signedCopyOpens\.\w+/g)).toEqual([
+      "signedCopyOpens.locate",
+      "signedCopyOpens.releaseCopy",
+    ]);
+    // The test backend knows no second spelling of an ID, so only this holds
+    // that another one is refused.
+    expect(sources["./signing.ts"]).toContain(
+      "assignmentId === asked ? await ctx.db.get(assignmentId) : null;",
     );
   });
 
@@ -667,7 +732,7 @@ describe("saveConsent", () => {
     // Caught inside, so that anything it wrote before would be kept.
     await t.run(async (ctx) => {
       await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
-        "Consent version test-1 already has other wording",
+        "the consent wording isn't the one saved for its version",
       );
     });
     expect(await rows(t)).toEqual([first]);
