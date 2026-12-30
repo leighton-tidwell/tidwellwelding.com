@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   bandText,
+  drawnCode,
   drawnText,
   readPdf,
   readRows,
@@ -219,6 +220,10 @@ describe("what a look gives", () => {
     for (const page of pages) {
       expect(page.getSize()).toEqual({ width: 612, height: 792 + 28.5 });
       expect(bandText(page)).toEqual(["SAMPLE. Nobody signed this."]);
+    }
+    // This paper draws nothing, so its pages have only the band and its end.
+    for (const page of pages.slice(0, own.length)) {
+      expect(drawnCode(page)).toHaveLength(2);
     }
     for (const page of pages.slice(own.length)) {
       const text = drawnText(page).map((piece) => piece.text);

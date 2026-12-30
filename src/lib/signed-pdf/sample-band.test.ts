@@ -99,6 +99,76 @@ describe("the band of a sample", () => {
     }
   });
 
+  /** A page that draws this code, or a part of it that does. */
+  async function drawing(code: string, inForm: boolean) {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { context } = pdf;
+    const { node } = pdf.addPage([612, 792]);
+    if (inForm) {
+      const box = { Subtype: "Form", BBox: [0, 0, 612, 792] };
+      const form = context.register(context.flateStream(code, box));
+      node.set(PDFName.of("Resources"), context.obj({ XObject: { F: form } }));
+    }
+    // Two parts, because a page can end a text or a drawing in the next one.
+    const parts = (inForm ? "q /F Do Q" : code).split("|");
+    node.set(
+      PDFName.of("Contents"),
+      context.obj(parts.map((part) => context.register(context.stream(part)))),
+    );
+    return addSampleBand(await pdf.save());
+  }
+
+  it.each([
+    "Q",
+    "q Q Q 0 0 612 900 re f",
+    "Q q",
+    "q|Q|Q",
+    "q (Q) Tj Q Q",
+    "q (a\\)) Tj Q Q",
+    "q % q\nQ Q",
+    "q /q gs Q Q",
+    "q <71> Tj Q[]Q",
+    "BI /W 1 ID q EI Q",
+    "(q never ends",
+    "BI /W 1 ID q",
+  ])(
+    "a page that closes more than it opened, or can't be followed, is refused: %s",
+    async (code) => {
+      for (const inForm of [false, true]) {
+        const text = inForm ? code.replaceAll("|", "\n") : code;
+        await expect(drawing(text, inForm)).rejects.toThrow(
+          "A page closes more than it opened",
+        );
+      }
+    },
+  );
+
+  it.each([
+    "q Q q q Q",
+    "q|Q",
+    "(Q) Tj [(Q) 20 (a(Q)Q)] TJ (\\)Q\\() Tj",
+    "% Q\n/Q gs /Q1 Do",
+    "<</Q /Q>> <51> Tj",
+    "BI /W 1 ID Q EIQ EI q Q",
+  ])("a Q that closes nothing else is fine: %s", async (code) => {
+    for (const inForm of [false, true]) {
+      const text = inForm ? code.replaceAll("|", "\n") : code;
+      const [page] = (await readPdf(await drawing(text, inForm))).getPages();
+      if (!page) throw new Error("no page");
+      expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+    }
+  });
+
+  it("writes no number that a PDF doesn't have", async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    pdf.addPage([612, 792]).setMediaBox(0.0000001, 0, 612, 792);
+    const [page] = (
+      await readPdf(await addSampleBand(await pdf.save()))
+    ).getPages();
+    if (!page) throw new Error("no page");
+    expect(drawnCode(page)[0]).not.toMatch(/\de-/);
+  });
+
   it("fits on a narrow page and grows with a wide one", async () => {
     const narrow = await pageOf(100, 400);
     expect(narrow.size).toBeLessThan(7);

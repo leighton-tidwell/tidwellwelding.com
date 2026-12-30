@@ -38,6 +38,11 @@ that a reader sees, also when it is turned or cropped, so the band covers nothin
 the sample goes through it: the paper next to it is the stored file, byte for byte, and
 a signed copy has no band.
 
+A paper is refused here when a page's drawing code closes more than it opened (`Q`
+without its `q`), because some readers could then draw the page over the band. Such a
+paper can't be published. Save the original again with another program, then clean and
+load it as a new paper.
+
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made
 again for each look and saved nowhere.

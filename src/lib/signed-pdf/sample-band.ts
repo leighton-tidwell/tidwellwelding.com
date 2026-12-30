@@ -1,9 +1,11 @@
 import {
+  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFDocument,
   PDFName,
   type PDFPage,
+  PDFRawStream,
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
@@ -54,11 +56,59 @@ function topOf([left, low, right, top]: Sides, angle: number) {
   return found;
 }
 
+/** Never as 1e-7: a PDF has no such numbers. */
+const plain = (...numbers: number[]) =>
+  numbers.map((number) => Number(number.toFixed(5))).join(" ");
+
+const codeOf = (stream: unknown) => {
+  if (!(stream instanceof PDFRawStream)) throw new SignedPdfError("A page has a part that can't be read");
+  return new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
+};
+
+/** A comment, a text in <>, a name, a word, or anything else. */
+const PIECE =
+  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[^]/giy;
+const IN_TEXT = /\\[^]|[()]/g;
+const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
+
+/** The first match from this place on, and where it ends. */
+function find(what: RegExp, code: string, from: number) {
+  what.lastIndex = from;
+  const found = what.exec(code)?.[0];
+  return { found, end: what.lastIndex };
+}
+
+/** Whether this code never closes, with Q, more than it opened itself, with q.
+ * Only the real ones count: not a Q in a text, a name or a picture. */
+function keepsToItself(code: string): boolean {
+  let open = 0;
+  let texts = 0;
+  for (let at = 0; at < code.length; ) {
+    const { found, end } = find(texts > 0 ? IN_TEXT : PIECE, code, at);
+    if (!found) return false; // A text that never ends.
+    at = end;
+    if (found === "(") texts += 1;
+    if (found === ")" && texts > 0) texts -= 1;
+    if (texts > 0) continue;
+    if (found === "q") open += 1;
+    if (found === "Q") open -= 1;
+    if (open < 0) return false;
+    if (found === "ID") {
+      const picture = find(PICTURE_END, code, at);
+      if (!picture.found) return false;
+      at = picture.end;
+    }
+  }
+  return texts === 0;
+}
+
 /**
  * The same PDF with a band above every page that says it is a sample. Each page
  * gets taller at the top that a reader sees, so the band covers nothing, and what
- * was cut off stays cut off. The same input always gives the same bytes. Only for
- * the sample: a signed copy never goes through here.
+ * was cut off stays cut off. The same input always gives the same bytes. Throws a
+ * SignedPdfError when a page or a part of one closes more than it opened, because
+ * its drawing could then cover the band. Only for the sample: a signed copy never
+ * goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,
@@ -71,6 +121,17 @@ export async function addSampleBand(
   const font = await pdf.embedFont(StandardFonts.HelveticaBold);
   const letters = font.encodeText(SAMPLE_TEXT).toString();
   const widthOfOne = font.widthOfTextAtSize(SAMPLE_TEXT, 1);
+  const check = (code: string) => {
+    if (!keepsToItself(code)) {
+      throw new SignedPdfError("A page closes more than it opened");
+    }
+  };
+  for (const [, part] of context.enumerateIndirectObjects()) {
+    if (!(part instanceof PDFStream)) continue;
+    if (part.dict.get(PDFName.of("Subtype")) === PDFName.of("Form")) {
+      check(codeOf(part));
+    }
+  }
 
   for (const page of pdf.getPages()) {
     const box = shownBox(page);
@@ -96,11 +157,11 @@ export async function addSampleBand(
     // The band comes first, and what the page draws stays inside its old box.
     const before = [
       "q",
-      `${[...along, ...up, ...start].join(" ")} cm`,
-      `0 g 0 0 ${width} ${LINE * size} re f`,
-      `BT ${name} ${size} Tf ${(width - widthOfOne * size) / 2} ${BASELINE * size} Td ${letters} Tj ET`,
+      `${plain(...along, ...up, ...start)} cm`,
+      `0 g 0 0 ${plain(width, LINE * size)} re f`,
+      `BT ${name} ${plain(size)} Tf ${plain((width - widthOfOne * size) / 2, BASELINE * size)} Td ${letters} Tj ET`,
       "Q",
-      `q ${left} ${low} ${right - left} ${top - low} re W n`,
+      `q ${plain(left, low, right - left, top - low)} re W n`,
       "",
     ].join("\n");
     const add = (code: string) => context.register(context.flateStream(code));
@@ -108,6 +169,7 @@ export async function addSampleBand(
     const own = node.get(PDFName.of("Contents"));
     const parts = contents instanceof PDFArray ? contents.asArray() : [];
     if (contents instanceof PDFStream && own) parts.push(own);
+    check(parts.map((part) => codeOf(context.lookup(part))).join("\n"));
     node.set(
       PDFName.of("Contents"),
       context.obj([add(before), ...parts, add("\nQ\n")]),
