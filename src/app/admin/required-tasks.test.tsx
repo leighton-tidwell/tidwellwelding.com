@@ -73,10 +73,17 @@ const show = (tasks: Task[] | undefined, search = "?screen=tasks") => {
   return render(<AdminConsole />);
 };
 const list = () => screen.getByRole("list", { name: "Required tasks" });
+/** What each row says, without the words on the red button. */
 const rows = () =>
   within(list())
     .getAllByRole("listitem")
-    .map((row) => row.textContent?.replace(/\s+/g, " "));
+    .map((row) =>
+      [...row.querySelectorAll(".admin-row__main")]
+        .map((part) => part.textContent)
+        .join(" ")
+        .replace(/\s+/g, " "),
+    );
+const buttons = () => document.querySelectorAll("main .tsws-btn--primary");
 const title = () => screen.getByRole("heading", { level: 1 });
 
 beforeEach(() => {
@@ -141,12 +148,12 @@ describe("the list", () => {
     expect(rows()[0]).toBe(`It ${words}`);
   });
 
-  const HR_CAN = " HR or the owner can close this task.";
+  const OWNER_CAN = " The owner can close this task.";
   test.each<[NonNullable<Task["misfit"]>, string, string, string]>([
     [
       "wrongWorkType",
       "This document isn't meant for your work type.",
-      HR_CAN,
+      OWNER_CAN,
       "Not meant for your work type",
     ],
     [
@@ -155,13 +162,25 @@ describe("the list", () => {
       "",
       "Your work type isn't set yet",
     ],
-    ["notMarked", "This document can't be opened yet.", HR_CAN, "To do"],
+    ["notMarked", "This document can't be opened yet.", OWNER_CAN, "To do"],
   ])("%s says why, and who can help", (misfit, why, ask, state) => {
     for (const role of ["employee", "hr", "owner", "developer"] as const) {
       as(role);
       show([task({ title: "It", kind: "sign", misfit })]);
       const help = role === "employee" || role === "hr" ? ask : "";
       expect(rows(), role).toEqual([`It ${why}${help} ${state}`]);
+      cleanup();
+    }
+  });
+
+  test("a paper to sign names only the owner, the others name HR too", () => {
+    const misfit = "wrongWorkType";
+    for (const kind of ["sign", "acknowledge", "video", "taxform"] as const) {
+      show([task({ title: "It", kind, misfit })]);
+      const who = kind === "sign" ? "The owner" : "HR or the owner";
+      expect(rows(), kind).toEqual([
+        `It This document isn't meant for your work type. ${who} can close this task. Not meant for your work type`,
+      ]);
       cleanup();
     }
   });
@@ -198,7 +217,7 @@ describe("the list", () => {
     const forEverybody = Object.entries(SECTION_OF)
       .filter(([, section]) => section === null)
       .map(([name]) => name);
-    expect(forEverybody).toEqual(["tasks"]);
+    expect(forEverybody).toEqual(["tasks", "task"]);
   });
 
   test("the title takes the focus when the screen opens from another one", () => {
@@ -253,7 +272,45 @@ describe("the list", () => {
     expect(screen.getByText(/The admin is open/)).toHaveTextContent(
       "The admin is open. Please finish these soon.",
     );
-    expect(within(list()).queryByRole("link")).toBeNull();
+    expect(within(list()).getAllByRole("link")).toHaveLength(3);
+    expect(screen.getByText("Need help? Ask the office.")).toBeVisible();
+  });
+
+  test.each<[string, Partial<Task>]>([
+    ["Start video", { seconds: 97 }],
+    ["Carry on", { seconds: 97, secondsLeft: 60 }],
+    ["Read and sign", { kind: "sign" }],
+    ["Open and sign", { kind: "acknowledge" }],
+    ["Start", { kind: "taxform" }],
+  ])("the next one has the only red button: %s", (words, fields) => {
+    const misfit = task({ title: "Misfit", kind: "sign", misfit: "notMarked" });
+    const done = task({ title: "Done", state: "done", closedAt: day(2) });
+    const next = task({ title: "How do I clock in?", ...fields });
+    const later = task({ title: "Later", ...fields });
+    show([done, misfit, next, later]);
+
+    const links = within(list()).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(
+      [done, misfit, next, later].map(
+        ({ assignmentId }) => `/admin?screen=task&id=${assignmentId}`,
+      ),
+    );
+    expect(links[0]).toHaveAccessibleName("Done Video Done");
+    expect(links[1]).toHaveAccessibleName(/^Misfit This document can't be/);
+    expect(links[2]).toHaveAccessibleName(`${words}: How do I clock in?`);
+    expect(links[2]).toHaveTextContent(words);
+    expect(links[3]).toHaveAccessibleName(/^Later .* (To do|Started)$/);
+    expect([...buttons()]).toEqual([links[2]]);
+  });
+
+  test("no red button when none of the open ones fits", () => {
+    show([
+      task({ kind: "sign", misfit: "wrongWorkType" }),
+      task({ kind: "sign", misfit: "workTypeNotSet" }),
+      closed(),
+    ]);
+    expect(within(list()).getAllByRole("link")).toHaveLength(3);
+    expect(buttons()).toHaveLength(0);
   });
 
   test("one closed while it is open changes in place and is said once, the last one too", () => {

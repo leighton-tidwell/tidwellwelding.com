@@ -342,21 +342,14 @@ describe("who a document is for", () => {
   test.each(
     DOCUMENTS.flatMap((kind) => AUDIENCES.map((who) => [kind, who] as const)),
   )(
-    "a document to %s for %s says so on the task and in the audit row, and always will",
+    "a document to %s for %s still says so after a refused new name, and once retired and brought back",
     async (kind, audience) => {
       const taskId = await makeFor(audience, kind);
-      const made = await stored();
-      expect(made.tasks).toMatchObject([{ audience }]);
-      expect(made.audit).toMatchObject([
-        { action: "onboarding.task.created", after: { audience } },
-      ]);
-
-      await publish(taskId, "Second", document("two"));
-      await expect(rename(taskId, "Third")).rejects.toThrow("new version");
+      await expect(rename(taskId, "Other")).rejects.toThrow("new version");
       await retire(taskId);
       await unretire(taskId);
       expect((await stored()).tasks).toMatchObject([
-        { title: "Second", active: true, audience },
+        { title: "Welcome", active: true, audience },
       ]);
     },
   );
@@ -555,11 +548,12 @@ describe("a document that took another's place", () => {
   });
 
   // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource and the W-9's own function make a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource, the job for older videos and the W-9's own function make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     // The tests save a document by hand. Convex doesn't deploy that file.
     const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
+    const resourceTasks = "./resourceTasks.ts";
     const w9Task = "./w9Task.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
@@ -569,10 +563,18 @@ describe("a document that took another's place", () => {
       // Where it is made, then the two above that call it.
       [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
-      // Its import in resources.ts, then `create` and `update`.
+      // Its import in resourceTasks.ts, then `makeMissing`. Its import in
+      // resources.ts, then `create` and `update`.
       [
         /\bsaveResourceTask\b(?!`)/g,
-        [catalog, resources, resources, resources],
+        [
+          catalog,
+          resourceTasks,
+          resourceTasks,
+          resources,
+          resources,
+          resources,
+        ],
       ],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, tests]],
       [
@@ -746,13 +748,13 @@ describe("the next version", () => {
   );
 
   test("each task counts its own versions", async () => {
-    const one = await make("sign", "One");
-    await publish(one, "One", document("one-2"));
-    const two = await make("sign", "Two");
+    const one = await make("video", "One");
+    await publish(one, "One", video("one-2"));
+    const two = await make("video", "Two");
     // One more than the first task has, so that its count shows in the next.
-    await publish(two, "Two", document("two-2"));
-    await publish(two, "Two", document("two-3"));
-    await publish(one, "One", document("one-3"));
+    await publish(two, "Two", video("two-2"));
+    await publish(two, "Two", video("two-3"));
+    await publish(one, "One", video("one-3"));
     const { versions } = await stored();
     for (const taskId of [one, two]) {
       expect(

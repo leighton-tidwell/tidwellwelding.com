@@ -54,6 +54,23 @@ describe("role map", () => {
     expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
   });
 
+  test("HR, owner and developer open everyone's signed documents; anybody can get that or lose it", () => {
+    const holds = (role: Role) =>
+      ROLE_PERMISSIONS[role].includes("signedpapers.read");
+    expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
+    for (const role of [...ROLES, null]) {
+      for (const effect of ["grant", "deny"] as const) {
+        const refusal = overrideRefusal(
+          actor("developer"),
+          role,
+          "signedpapers.read",
+          effect,
+        );
+        expect(refusal, `${effect} ${role}`).toBeNull();
+      }
+    }
+  });
+
   test("a manager sees their team's time and jobs, no wages or people admin", () => {
     const m = ROLE_PERMISSIONS.manager;
     expect(m).toEqual(
@@ -101,6 +118,7 @@ describe("role map", () => {
       "jobs.read.all",
       "resources.manage",
       "onboarding.manage",
+      "signedpapers.read",
     ];
     const ownerAndDeveloper = [
       ...hr,
@@ -296,6 +314,56 @@ describe("role assignment", () => {
   test("roles.assign by override never reaches above HR or the holder's rank", () => {
     const manager = actor("manager", ["roles.assign"]);
     expect(assignableRoles(manager)).toEqual(["employee", "manager"]);
+  });
+
+  /** Someone of `role` with this one permission denied. */
+  const denied = (role: Role, permission: Permission, expiresAt?: number) => ({
+    role,
+    permissions: effectivePermissions(
+      role,
+      [
+        { permission, effect: "grant" },
+        { permission, effect: "deny", expiresAt },
+      ],
+      NOW,
+    ),
+  });
+
+  test("a role holding a permission the actor was denied can't be assigned", () => {
+    const papers = denied("hr", "signedpapers.read");
+    expect(assignableRoles(papers)).toEqual(["employee", "manager"]);
+    expect(roleChangeRefusal(papers, "employee", "hr")).toBe(
+      "You cannot assign the HR role.",
+    );
+    expect(assignableRoles(denied("hr", "time.read.team"))).toEqual([
+      "employee",
+    ]);
+    // Employee holds this one, and can still be assigned.
+    expect(assignableRoles(denied("hr", "time.own"))).toEqual(["employee"]);
+    // Once it has ended it no longer counts.
+    expect(assignableRoles(denied("hr", "signedpapers.read", NOW))).toEqual([
+      "employee",
+      "manager",
+      "hr",
+    ]);
+  });
+
+  test("a permission the actor's role never gave is not one they were denied", () => {
+    // No developer holds taxforms.read, which owner does.
+    expect(assignableRoles(actor("developer"))).toEqual([...ROLES]);
+    expect(assignableRoles(actor("owner"))).toEqual([
+      "employee",
+      "manager",
+      "hr",
+      "owner",
+    ]);
+    for (const role of ["owner", "developer"] as const) {
+      expect(assignableRoles(denied(role, "financials.read"))).toEqual([
+        "employee",
+        "manager",
+        "hr",
+      ]);
+    }
   });
 
   test("you cannot change the role of a peer", () => {
