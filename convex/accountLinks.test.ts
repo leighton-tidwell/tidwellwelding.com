@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import type { ActionCtx } from "./_generated/server";
+import { sendLinkEmail } from "./accountEmails";
 import { person, setup, type T } from "./testing.setup";
 
 /** Sending and using the links that set a password. */
@@ -85,6 +87,13 @@ const rowsAbout = async (t: T, who: Who, action: string) =>
   (await t.run((ctx) => ctx.db.query("auditLog").collect())).filter(
     (row) => row.targetId === who.id && row.action === action,
   );
+
+/** What came of the resets emailed to them. */
+const emailsAbout = async (t: T, who: Who) =>
+  (await rowsAbout(t, who, "user.reset.email")).map(({ actorId, after }) => ({
+    by: actorId,
+    after,
+  }));
 
 /** An owner, and an HR account to send links to. */
 async function two() {
@@ -188,6 +197,9 @@ describe("sending a reset", () => {
         after: { link: link?._id, role: "hr", actorRole: "owner" },
       },
     ]);
+    expect(await emailsAbout(t, hr)).toEqual([
+      { by: owner.id, after: { link: link?._id, outcome: "sent" } },
+    ]);
     expect((await rowsAbout(t, hr, "user.password.set")).at(-1)).toMatchObject({
       actorId: hr.id,
       after: {
@@ -221,8 +233,8 @@ describe("sending a reset", () => {
       });
       const row = (await linksTo(t, hr)).at(-1);
       expect(row).toMatchObject({ notSent: true, usedAt: about(Date.now()) });
-      expect(await rowsAbout(t, hr, "user.reset.refused")).toMatchObject([
-        { actorId: owner.id, after: { link: row?._id } },
+      expect(await emailsAbout(t, hr)).toEqual([
+        { by: owner.id, after: { link: row?._id, outcome: "refused" } },
       ]);
       expect(await signsIn(t, hrEmail, OLD)).toBe(true);
 
@@ -258,8 +270,88 @@ describe("sending a reset", () => {
       emailed: false,
       email: "unsure",
     });
-    expect(await stateOf(t, lastSecret())).toBe("valid");
+    const secret = lastSecret();
+    expect(await stateOf(t, secret)).toBe("valid");
+    const link = (await linksTo(t, hr)).at(-1);
+    expect(await emailsAbout(t, hr)).toEqual([
+      { by: owner.id, after: { link: link?._id, outcome: "unsure" } },
+    ]);
+    const log = JSON.stringify(
+      await t.run((ctx) => ctx.db.query("auditLog").collect()),
+    );
+    expect(log).not.toContain(secret);
+    expect(log).not.toContain(link?.tokenHash);
     await expect(send(t, owner, hr)).rejects.toThrow("in 15 minutes");
+  });
+
+  test("an invite's email is written down as an invite's", async () => {
+    const { t, owner } = await two();
+    await t.action(api.people.invite, {
+      token: owner.token,
+      email: "new@example.com",
+      name: "New Person",
+      role: "employee",
+      workType: "contractor",
+    });
+    const [link] = (
+      await t.run((ctx) => ctx.db.query("setupTokens").collect())
+    ).slice(-1);
+    const rows = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(
+      rows.filter((row) => row.action === "user.invite.email"),
+    ).toMatchObject([
+      {
+        actorId: owner.id,
+        targetId: link?.userId,
+        after: { link: link?._id, outcome: "sent" },
+      },
+    ]);
+  });
+
+  test.each([
+    {
+      email: "sent",
+      mock: { data: { id: "sent" }, error: null },
+      answer: { status: "fulfilled", value: "sent" },
+    },
+    // Its link couldn't be closed, so nobody is told to send it again.
+    {
+      email: "refused",
+      mock: refusal(422),
+      answer: { status: "rejected", reason: new Error("gone") },
+    },
+  ])("what the sender hears when $email can't be saved", async (each) => {
+    sdkSendMock.mockResolvedValueOnce(each.mock);
+    const runMutation = vi.fn().mockRejectedValue(new Error("gone"));
+    const sending = sendLinkEmail({ runMutation } as unknown as ActionCtx, {
+      userId: "user" as Id<"adminUsers">,
+      tokenId: "link" as Id<"setupTokens">,
+      email: "pat@example.com",
+      name: "Pat Example",
+      link: "https://example.com/admin/set-password?token=example",
+      purpose: "reset",
+      hasPassword: true,
+      askedBy: "Sam Example",
+    });
+    expect(await Promise.allSettled([sending])).toEqual([each.answer]);
+    expect(runMutation).toHaveBeenCalledTimes(1);
+  });
+
+  test("needs the right to manage accounts, not only to invite", async () => {
+    const { t, owner, hr } = await two();
+    const worker = await person(t, "employee");
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: hr.id,
+      permission: "users.manage",
+      effect: "deny",
+      reason: "Example",
+    });
+    await expect(send(t, hr, worker)).rejects.toThrow(
+      "You do not have access to that.",
+    );
+    expect(sdkSendMock).not.toHaveBeenCalled();
+    expect(await rowsAbout(t, worker, "user.reset.send")).toEqual([]);
   });
 });
 

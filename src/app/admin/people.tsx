@@ -2,6 +2,7 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
@@ -774,7 +775,7 @@ function PersonDetail({
     person.status === "invited"
       ? person.linkExpiresAt
         ? `The invite link works until ${formatMoment(person.linkExpiresAt)}.`
-        : "Invite link expired or used. Send a new one."
+        : "No invite link works right now. Send a new one."
       : person.linkExpiresAt
         ? `Account ${person.status}. The reset link works until ${formatMoment(person.linkExpiresAt)}.`
         : `Account ${person.status}.`;
@@ -938,8 +939,8 @@ function PersonDetail({
           <p className="admin-note admin-card__lede">{linkNote}</p>
           {canSendLink && person.status === "active" && person.hasPassword ? (
             <p className="admin-note admin-card__lede">
-              A reset doesn't sign anybody out. Their old password keeps working
-              until they use the link. To shut somebody out right away,
+              Sending a reset doesn't sign anybody out. Their old password keeps
+              working until they use the link. To shut somebody out right away,
               deactivate the account.
             </p>
           ) : null}
@@ -952,16 +953,20 @@ function PersonDetail({
                   ariaBusy={busy}
                   onClick={() =>
                     run(
-                      () =>
-                        trackAction(() =>
+                      async () => {
+                        const { email } = await trackAction(() =>
                           sendLink({ token, userId: person.id }),
-                        ),
-                      ({ email }) =>
-                        EMAIL_SAID[email](
+                        );
+                        const said = EMAIL_SAID[email](
                           person.status === "invited"
                             ? "New invite"
                             : "Reset link",
-                        ),
+                        );
+                        // Shown like every other refusal.
+                        if (email === "refused") throw new ConvexError(said);
+                        return said;
+                      },
+                      (said) => said,
                       "Sending…",
                     )
                   }

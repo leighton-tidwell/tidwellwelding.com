@@ -30,9 +30,10 @@ export const dynamic = "force-dynamic";
  *
  * Every failure used to render one "this link is used up" screen. That hid a
  * real outage: a Worker built against the wrong Convex deployment made a valid
- * token look spent, with no exception to find in `wrangler tail`. So each
- * reason now gets its own screen, and a backend we cannot reach says exactly
- * that — and names the step and the kind of error — instead of blaming the link.
+ * token look spent, with no exception to find in `wrangler tail`. So an
+ * expired link, a cut-off one and a backend we cannot reach each get their own
+ * screen, and the last names the step and the kind of error instead of blaming
+ * the link. A used, replaced or unknown link shares one screen.
  */
 
 function Gate({
@@ -128,8 +129,8 @@ export default async function SetPasswordPage({
     return <SetPasswordForm token={token} />;
   }
 
-  // A whole link that is unknown may be for an account that is off, so it gets
-  // the same answer as a used one. A cut-off link gets its own.
+  // A whole link that is unknown gets the same answer as a used one. A cut-off
+  // link gets its own.
   const whole = /^[0-9a-f]{64}$/.test(token);
   if (result.state === "spent" || (result.state === "unknown" && whole)) {
     return (

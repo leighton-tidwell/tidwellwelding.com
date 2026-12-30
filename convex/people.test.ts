@@ -880,11 +880,13 @@ describe("work type", () => {
     expect(contractor.hire.workType).toBe("contractor");
     expect(contractor.log).toMatchObject([
       { action: "user.invite", after: { workType: "contractor" } },
+      { action: "user.invite.email", after: { outcome: "sent" } },
     ]);
 
     const unsaid = await invite("unsaid@example.com", "owner");
     expect(unsaid.hire.workType).toBeNull();
-    expect(unsaid.log).toHaveLength(1);
+    expect(unsaid.log).toHaveLength(2);
+    expect(unsaid.log[0]?.action).toBe("user.invite");
     expect(unsaid.log[0]?.after).not.toHaveProperty("workType");
   });
 
@@ -915,7 +917,8 @@ describe("work type", () => {
       expect(await rowCounts(t)).toEqual({
         accounts: before.accounts + 1,
         links: before.links + 1,
-        audits: before.audits + 1,
+        // The invite, and what came of its email.
+        audits: before.audits + 2,
       });
       expect(sdkSendMock).toHaveBeenCalledTimes(1);
     },

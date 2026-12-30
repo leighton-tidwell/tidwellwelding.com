@@ -22,7 +22,7 @@ const LINK_TTL_MS = 12 * HOUR;
 const EMAIL_EVERY_MS = 4 * HOUR;
 
 /** Gives the place that a request holds its link, and says who gets the email.
- * Null when the place is gone, such as after a password reset: then nothing may
+ * Null when the place is gone, such as after a new password: then nothing may
  * be sent. */
 export const store = internalMutation({
   args: { linkId: v.id("signInLinks"), tokenHash: v.string() },

@@ -413,7 +413,7 @@ export function buildSignInLinkEmail(to: { name: string; link: string }): {
         "Didn’t ask for it? Nothing about your account has changed. Please don’t mark this email as spam, or the next one may not reach you.",
       ) +
       small(
-        "The link is only for you, so please don’t forward this email. It stops working if your password is reset or your role changes.",
+        "The link is only for you, so please don’t forward this email. It stops working if your password or your role changes.",
       ) +
       small(address(link)) +
       `</div>`,
@@ -429,7 +429,7 @@ Keep this email, even if you didn't ask for it. If the sign-in form says there w
 
 Didn't ask for it? Nothing about your account has changed. Please don't mark this email as spam, or the next one may not reach you.
 
-The link is only for you, so please don't forward this email. It stops working if your password is reset or your role changes.`;
+The link is only for you, so please don't forward this email. It stops working if your password or your role changes.`;
   return { html, text };
 }
 

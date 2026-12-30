@@ -56,7 +56,8 @@ export function linkEmail(
   };
 }
 
-/** Never throws, because by now the account has already changed. */
+/** Never throws, because by now the link is made, and for a new invite the
+ * account too. */
 async function sendAccountEmail(
   ctx: ActionCtx,
   email: { to: string; subject: string; html: string; text: string },
@@ -97,7 +98,7 @@ async function sendAccountEmail(
   return outcome;
 }
 
-/** Email the link, and burn it when the email surely didn't go out. */
+/** Email the link, and write down what came of it. */
 export async function sendLinkEmail(
   ctx: ActionCtx,
   link: Link,
@@ -106,31 +107,41 @@ export async function sendLinkEmail(
     to: link.email,
     ...buildSetPasswordEmail(link),
   });
-  if (outcome === "refused") {
-    await ctx.runMutation(internal.accountEmails.linkRefused, {
+  try {
+    await ctx.runMutation(internal.accountEmails.linkEmailed, {
       tokenId: link.tokenId,
+      outcome,
     });
+  } catch (error) {
+    // A refused link that couldn't be closed still counts, so "send it again"
+    // would be wrong: the error goes on.
+    if (outcome === "refused") throw error;
+    // Otherwise only the record is missing, so the sender still hears the answer.
+    console.error("What came of an account email was not saved.", error);
   }
   return outcome;
 }
 
-/** Nobody ever got this link. It burns only itself, and counts toward no
- * limit, so another can be sent at once. */
-export const linkRefused = internalMutation({
-  args: { tokenId: v.id("setupTokens") },
+/** Writes down what came of the email with this link. Without such a row, nobody
+ * knows. Nobody ever got a refused link: it burns only itself, and counts toward
+ * no limit, so another can be sent at once. */
+export const linkEmailed = internalMutation({
+  args: { tokenId: v.id("setupTokens"), outcome: emailOutcome },
   returns: v.null(),
-  handler: async (ctx, { tokenId }) => {
+  handler: async (ctx, { tokenId, outcome }) => {
     const row = await ctx.db.get(tokenId);
     if (!row) return null;
-    await ctx.db.patch(tokenId, {
-      notSent: true,
-      usedAt: row.usedAt ?? Date.now(),
-    });
+    if (outcome === "refused") {
+      await ctx.db.patch(tokenId, {
+        notSent: true,
+        usedAt: row.usedAt ?? Date.now(),
+      });
+    }
     await writeAudit(ctx, {
       ...(row.sentBy !== "command line" && { actorId: row.sentBy }),
-      action: `user.${row.purpose ?? "invite"}.refused`,
+      action: `user.${row.purpose ?? "invite"}.email`,
       targetId: row.userId,
-      after: { link: tokenId },
+      after: { link: tokenId, outcome },
     });
     return null;
   },
