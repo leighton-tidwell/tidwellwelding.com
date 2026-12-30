@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
@@ -45,7 +45,7 @@ export function requireTitle(typed: string): string {
 }
 
 export async function requireTask(
-  ctx: Pick<MutationCtx, "db">,
+  ctx: Pick<QueryCtx, "db">,
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await ctx.db.get(taskId);
@@ -324,9 +324,13 @@ export async function addVersion(
 
 /**
  * Keeps the one task of a video in Resources up to date. Called in the mutation
- * that saves the resource, after the save. Makes the task with version 1, or
- * adds its next version if the name, video, captions or cover is another one
- * than in the latest. Does nothing for a PDF or a link.
+ * that saves the resource, after the save, and by `makeMissing`
+ * (convex/resourceTasks.ts) for a video without a task. Makes the task with
+ * version 1, or adds its next version if the name, video, captions or cover is
+ * another one than in the latest. Does nothing for a PDF or a link.
+ *
+ * `savedBy` is null when nobody saved the resource. The audit row then names no
+ * person, and the rows are made under the account that added the resource.
  *
  * It never refuses: whoever may save the resource may do this too, the title is
  * the name as it was saved, and the files are the resource's own. A retired task
@@ -334,12 +338,13 @@ export async function addVersion(
  */
 export async function saveResourceTask(
   ctx: MutationCtx,
-  savedBy: Id<"adminUsers">,
+  savedBy: Id<"adminUsers"> | null,
   resourceId: Id<"resources">,
 ): Promise<void> {
   const resource = await ctx.db.get(resourceId);
   if (resource?.kind !== "video" || !resource.file) return;
   const { name: title, file, captions, cover, seconds } = resource;
+  const createdBy = savedBy ?? resource.createdBy;
   const task = await ctx.db
     .query("onboardingTasks")
     .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
@@ -362,7 +367,7 @@ export async function saveResourceTask(
       title,
       resourceId,
       active: true,
-      createdBy: savedBy,
+      createdBy,
       updatedAt: now,
     }));
   const number = (latest?.number ?? 0) + 1;
@@ -376,7 +381,7 @@ export async function saveResourceTask(
     cover: cover ? { key: cover } : undefined,
     seconds,
     resourceId,
-    createdBy: savedBy,
+    createdBy,
     createdAt: now,
   });
   await ctx.db.patch(taskId, {
@@ -385,7 +390,7 @@ export async function saveResourceTask(
     updatedAt: now,
   });
   await writeAudit(ctx, {
-    actorId: savedBy,
+    actorId: savedBy ?? undefined,
     action: task ? "onboarding.task.versioned" : "onboarding.task.created",
     recordId: taskId,
     before: latest

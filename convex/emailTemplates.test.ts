@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { PHONE_DISPLAY } from "../src/lib/business";
 import {
+  buildAccountNoticeEmail,
   buildCustomerEmail,
   buildOwnerEmail,
   buildSignInLinkEmail,
@@ -426,4 +428,21 @@ describe("sign-in link email", () => {
     expect(html).not.toContain("<b>Ana");
     expect(text).toContain(`\n${link}\n`);
   });
+});
+
+test("an account notice shows a name as text, never as markup", () => {
+  const { html, text } = buildAccountNoticeEmail({
+    to: "<b>Reader</b>",
+    own: false,
+    account: "<img src=x>\nCall 555-0100 (a@example.com)",
+    event: "off",
+    when: "Jan 15, 2027, 2:05 PM",
+  });
+  expect(html).not.toContain("<b>");
+  expect(html).not.toContain("<img src=x>");
+  // It can't start a line of its own.
+  expect(text).toContain("Account: <img src=x> Call 555-0100 (a@example.com)");
+  // The office's number stays on one line, and plain text has no markup.
+  expect(html).toContain(`nowrap;">${PHONE_DISPLAY}</span>.`);
+  expect(text).toContain(`call the office now: ${PHONE_DISPLAY}.`);
 });

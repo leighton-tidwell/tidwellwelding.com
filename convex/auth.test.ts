@@ -331,7 +331,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
   });
 
   test("a spent link that also expired still reads as spent", async () => {
-    // Burned is burned: the 72h window running out afterwards does not change
+    // Burned is burned: its hours running out afterwards does not change
     // what the holder needs to be told.
     const t = setup();
     const { token } = await userWithToken(t);
@@ -346,7 +346,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
     });
   });
 
-  test("reports a pristine token on an account that already has a password as already_set", async () => {
+  test("reports a pristine invite as spent once the account has a password", async () => {
     const t = setup();
     const { userId, token } = await userWithToken(t);
     // The password arrived by some other route, leaving the token unburned.
@@ -355,7 +355,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
     });
 
     expect(await t.query(api.auth.checkSetupToken, { token })).toEqual({
-      state: "already_set",
+      state: "spent",
     });
   });
 

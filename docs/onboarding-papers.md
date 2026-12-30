@@ -1,27 +1,41 @@
-# Opening a paper to sign
+# Opening and signing a paper
 
-`papers.open` (`convex/papers.ts`) gives a person the document they have to sign.
-No screen calls it yet, and nothing publishes a document yet, so nobody has one to
-open. It works while signing is off, and for a person who is locked.
+`papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
+have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
+Nothing publishes a document yet, so nobody has one to open or sign. All three work for a
+person who is locked. Both ways of opening work while signing is off; signing doesn't.
 
-## What it takes and gives
+| Part                                                              | Where                                                              |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Opening and signing, step by step                                 | `convex/papers.ts`                                                 |
+| What must be true, and the saving                                 | `convex/lib/signing.ts`                                            |
+| The mutation that saves a signature                               | `recordSignature` in `convex/signing.ts`                           |
+| The job that makes the lasting copy                               | `convex/signedCopies.ts` and `convex/signedCopyPdf.ts`             |
+| Opening the lasting copy, and the list of copies that need a look | `convex/signedCopyOpens.ts`                                        |
+| The page's texts, its limits, the PDF                             | `src/lib/signed-pdf/` ([The signed PDF](onboarding-signed-pdf.md)) |
+
+## Opening: what it takes and gives
 
 It takes the session token and the assignment's ID. It gives the title, received
-or agreed, the statement, the edition's label, how many pages, the file's SHA-256,
-and `file`: the PDF itself, as bytes. It never gives a link or says where the file
+or agreed, the statement, the edition's label and date, how many pages, the file's
+SHA-256, when the server released it (`releasedAt`, the same time as in the `signOpens`
+row), and `file`: the PDF itself, as bytes. It never gives a link or says where the file
 is stored, so a screen has to show the bytes it gets.
 
-## What it checks
+## Opening: what it checks
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256 (`requirePaper` in
    `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
-   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16.
+   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
+   compares the size of the file in storage with the one saved for the version.
+   Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
-3. `release` checks all of step 1 again, except the count and the 15 MiB limit. If
-   the size and SHA-256 are the ones saved for the version, it adds a `signOpens`
-   row: who, which assignment, which version, which session and when.
+3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
+   out are the ones saved for the version, it adds a `signOpens` row: who, which
+   assignment, which version, which session and when.
 
 Only after that does the file leave the server. A `signOpens` row says that the
 server released the file, not that it arrived or that anybody read it.
@@ -30,11 +44,54 @@ Somebody else's assignment is refused just like one that was never there. A file
 that is missing or isn't the one saved is refused with "The document's file has
 changed. Tell the office."
 
-One person can open documents 30 times in a fixed 15-minute window, in all their
-sessions together (`OPENS`). A refusal in step 1 doesn't count. Whatever publishes
-a document must refuse one over 4 MiB, the most `cleanOriginal` gives. Nobody can
-open one over 15 MiB, and one just under that can be opened but gets no signed
-copy, because the signature pages make it too big.
+One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
+100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
+sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
+both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
+signed, so whatever publishes a document must refuse it too.
+
+## Signing: what it takes and gives
+
+`papers.sign` takes the session token, the assignment's ID and the typed name, and
+says what the person was shown: the file's SHA-256, the consent's version and
+SHA-256, received or agreed, and the statement's SHA-256. It gives only `signedAt`,
+the time of the signature. Signing again gives the time of the first one, also when
+signing is off by now. It doesn't say which of the two it was.
+
+## Signing: what it checks
+
+1. `prepare` checks the session, then looks for the person's own earlier signature.
+   If there is none, `prepareSignature` (`convex/lib/signing.ts`) checks everything
+   that needs neither the file nor the pages: the same checks as when it is saved.
+   Then it counts the try. Last, it compares the size of the file in storage with
+   the one saved for the version. Nothing has read the file by then.
+2. `sign` reads the file from storage and works out its size and SHA-256. They have
+   to be the ones saved for the version.
+3. `sign` checks that every text fits the signature page (`requireOnPages`).
+4. `signing.recordSignature` checks all of it again in the mutation that saves. It
+   alone decides. If anything changed since step 1, or any part of the saving fails,
+   nothing is saved.
+
+One person can try 20 times in a fixed 15-minute window, in all their sessions
+together (`SIGNS`). A refusal in step 1 doesn't count, and neither does signing
+again. A refusal in a later step does.
+
+A document over 4 MiB (`MAX_ORIGINAL_BYTES`) is refused in steps 1 and 4. That is the
+most `cleanOriginal` gives, and leaves room for the signature pages in a copy that can
+be at most 15 MiB.
+
+Most refusals say what the person can do. When a text other than the typed name doesn't
+fit the page, it names that text and says to tell the office. That is also what
+somebody gets whose account has a name over 100 characters or an email over 200, from
+before those limits. Every error that isn't one of our own sentences becomes
+"Something went wrong. Open this document again to see whether it was signed.",
+because it can come after the signature was saved. `papers.sign` then logs the step and
+the kind of error, never the error's own words. Convex keeps its own log of an error
+inside `prepare` or `recordSignature`, and that one has the message.
+
+`signing.isOn` says whether signing is on, for the caller's own open task of the kind
+`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
+switch itself.
 
 ## Where the files are
 
@@ -66,10 +123,10 @@ until then neither of them keeps it.
 Each signature is meant to get one PDF: the document exactly as it was, with the
 signature pages after it. Signing is off, so there is none yet.
 
-`signing.recordSignature` saves the signature. In the same mutation `queueCopy`
-(`convex/signedCopies.ts`) adds a `signCopyJobs` row and plans the first try, so
-either all of it is saved or nothing. A signature that was already there gets no
-second job. The record itself never changes.
+`papers.sign` calls `signing.recordSignature`, which saves the signature. In the
+same mutation `queueCopy` (`convex/signedCopies.ts`) adds a `signCopyJobs` row and
+plans the first try, so either all of it is saved or nothing. A signature that was
+already there gets no second job. The record itself never changes.
 
 One try:
 
@@ -114,4 +171,98 @@ gets the job's ID and the same `problem`, never an error's own words.
 | `not made`         | Something else went wrong, such as an error while reading or storing a file                                                        |
 
 A copy is late when it isn't there an hour after signing. `isCopyLate` is the one
-place that says so. No screen shows that yet, and nobody can open a copy yet.
+place that says so.
+
+## Opening the lasting copy
+
+`papers.openSigned` takes the session token and the assignment's ID. It gives
+`{ state: "making" }` while there is no copy yet, or `{ state: "ready", fileName, file }`
+with the PDF itself, as bytes. It never gives a link, where the file is stored or the
+record's ID.
+
+The person who signed can open their own copy, without any permission. Anybody with
+`signedpapers.read` can open everybody's, whatever role the signer has. HR, owners and
+developers have that permission by role, and it can be given to or denied for one person.
+`onboarding.manage` alone opens nothing. Only tasks to sign have such a copy, never a
+W-9. It works while signing is off, and after the document was archived or the signer's
+account was turned off. Being locked stops nobody from opening their own copy, but it
+does stop them from opening somebody else's. A deactivated person can open nothing.
+
+1. `locate` checks that (`requireSignedCopy` in `convex/lib/signing.ts`) and counts the
+   opening. Then it compares the size and SHA-256 that storage has for the file with the
+   `signFiles` row (`convex/lib/storedFile.ts`).
+2. `openSigned` reads the file and works out its size and SHA-256 itself.
+3. `releaseCopy` checks again who is asking, and compares what was read with the row. If
+   it is the file that was made, it adds one line to the audit log: who opened it, whose
+   copy it is, the ID of the signature's record and the SHA-256 of the file. No title, no
+   file name and no storage ID. The line is an `onboarding.ownSignedCopyOpened` for the
+   person who signed, and an `onboarding.signedCopyOpened` for anybody else.
+
+Only after that does the file leave the server. Without the line there is no file. The
+line says that the server released the file, not that it arrived.
+
+Somebody else's copy, a document nobody signed and an ID that isn't one all get "There is
+no signed copy for you to open." One person can ask 30 times in a fixed 15-minute window
+(`COPY_OPENS`) and 100 times in a fixed 24-hour window (`DAILY_COPY_OPENS`), all copies
+and all their sessions together. One that is still being made counts for both, a refusal
+in step 1 for neither.
+
+`fileName` is made from the document's title and the day of the signature in the shop's
+time zone, `Example-paper-signed-2027-03-14.pdf` for example. It has only plain letters,
+digits and hyphens, and at most 60 characters of the title. A title without any becomes
+`document`.
+
+A file that is gone or isn't the one that was made is refused with "The signed copy's
+file is missing or has changed. Tell the office." The job's row then gets `wrongFileAt`,
+the time an opening first found that. The next opening that finds the right file takes it
+off again. Nothing makes such a copy again.
+
+## Copies that need a look
+
+`signedCopyOpens.list` is for anybody with `onboarding.manage` who isn't locked. It opens
+no copy. It gives the ones that need somebody to look, only of tasks to sign: the person,
+the document's title, when it was signed, how many tries the job had, and which of two
+problems it is.
+
+| `problem`    | What it means                                                 |
+| ------------ | ------------------------------------------------------------- |
+| `wrong file` | An opening found the file gone or another one (`wrongFileAt`) |
+| `late`       | There is no copy an hour after signing (`isCopyLate`)         |
+
+Wrong files come first, then late copies, each with the longest first. It gives at most
+100 (`LIST_ROWS`) and says in `more` whether there are others. A file that went wrong is
+only on the list once somebody tried to open it. A late copy needs no button: the job
+goes on trying by itself.
+
+## Who opened a copy
+
+No screen shows this yet. `signedCopyOpens.openings` is an internal query to run by hand.
+It takes nothing and changes nothing. On the local stack, with the stack's own URL and
+admin key as in the Makefile:
+
+```sh
+npx convex run signedCopyOpens:openings
+```
+
+It gives the `onboarding.signedCopyOpened` lines of the audit log, newest first, at most
+100, and says in `more` whether there are others:
+
+```json
+{
+  "rows": [
+    {
+      "by": "Example Office",
+      "whose": "Example Welder",
+      "paper": "Example paper",
+      "at": "2027-03-15 04:35"
+    }
+  ],
+  "more": false
+}
+```
+
+`at` is in the shop's time zone. Signers who opened their own copy aren't in it, and those
+lines aren't read, so they can't push another one off. The names and the title are
+today's, and there is no email, file name or ID. Somebody whose account has no name is
+"Unnamed" with their role, and a document that is gone is "Unknown document".
+`copyOpenings` reads the rows, for a screen too.
