@@ -1149,6 +1149,16 @@ describe("email sending (Resend component and SDK mocked)", () => {
     expect(sendEmailManuallyMock).not.toHaveBeenCalled();
     expect(sdkSendMock).not.toHaveBeenCalled();
   });
+
+  test("a local backend without the fake's address keeps the quote and sends nothing", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    const t = setup();
+    await markSessionVerified(t);
+    const res = await t.action(api.quotes.submitQuote, baseArgs());
+    expect(res.ok).toBe(true);
+    expect(sdkSendMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("rate limiting", () => {

@@ -32,7 +32,9 @@ const MISFIT_STATE: Record<Misfit, PersonState> = {
   notMarked: { kind: "to-do" },
 };
 
-function stateOf(task: Task): PersonState {
+export function stateOf(
+  task: Omit<Task, "seconds" | "askedAgain" | "sent">,
+): PersonState {
   // An ended task always has its own date.
   const on = formatDay(task.closedAt ?? task.givenAt);
   switch (task.state) {
@@ -80,7 +82,8 @@ function videoLine({ seconds, secondsLeft }: Task): string {
 
 /** `closesTasks`: they can close a task themselves, so nobody is named. */
 export function lineOf(task: Task, closesTasks: boolean): string {
-  const ask = closesTasks ? "" : " HR or the owner can close this task.";
+  const who = task.kind === "sign" ? "The owner" : "HR or the owner";
+  const ask = closesTasks ? "" : ` ${who} can close this task.`;
   const misfits: Record<Misfit, string> = {
     wrongWorkType: `This document isn't meant for your work type.${ask}`,
     workTypeNotSet: "Your work type isn't set yet. A developer can set it.",
@@ -128,6 +131,27 @@ function watchConnection(onChange: () => void) {
     window.removeEventListener("online", onChange);
     window.removeEventListener("offline", onChange);
   };
+}
+
+/** Says so while there is no connection. Always drawn, so that a screen reader
+ * hears it change. */
+export function OfflineLine({
+  form = false,
+}: {
+  /** The page has something to fill in, and it is kept. */
+  form?: boolean;
+}) {
+  const online = useSyncExternalStore(
+    watchConnection,
+    () => navigator.onLine,
+    () => true,
+  );
+  return (
+    <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
+      {online ? null : "You're offline."}
+      {!online && form && " What you typed stays here."}
+    </p>
+  );
 }
 
 /** What someone else closed while the list was on screen, for a screen reader.
@@ -203,11 +227,6 @@ export function RequiredTasks({
 }) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
   const justClosed = useJustClosed(tasks);
-  const online = useSyncExternalStore(
-    watchConnection,
-    () => navigator.onLine,
-    () => true,
-  );
   const round = currentRound(tasks ?? []);
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
@@ -215,9 +234,7 @@ export function RequiredTasks({
 
   return (
     <>
-      <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
-        {online ? null : "You're offline."}
-      </p>
+      <OfflineLine />
       <PageHeader
         title="Your required tasks"
         meta={left > 0 && "The admin is open. Please finish these soon."}
