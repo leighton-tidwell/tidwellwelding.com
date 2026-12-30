@@ -256,6 +256,7 @@ describe("signVersions and signOpens", () => {
     expect(filesNaming("signFiles")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedFileCheck.ts",
       "../uploads.ts",
     ]);
     const [, keep] =
@@ -275,6 +276,7 @@ describe("signVersions and signOpens", () => {
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
       "../signedCopyPdf.ts",
+      "../signedFileCheck.ts",
       "../signing.ts",
     ]);
     expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
@@ -381,6 +383,45 @@ describe("signVersions and signOpens", () => {
     expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
   });
 
+  test("the daily check adds and changes only its own row, removes nothing, and only the clock starts it", () => {
+    const own = "../signedFileCheck.ts";
+    expect(filesNaming("signedFileChecks")).toEqual(["../schema.ts", own]);
+    expect(filesNaming("signedFileCheck")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../schema.ts",
+      own,
+    ]);
+    let rest = sources[own] ?? "";
+    for (const form of [
+      'ctx.db.insert("signedFileChecks", ',
+      "ctx.db.patch(checkId, ",
+    ]) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(2);
+      rest = parts.join("");
+    }
+    const write = /\b(insert|patch|replace|delete)\b|db\[|Object\.values/;
+    expect(rest).not.toMatch(write);
+    expect(sources["./storedFile.ts"]).not.toMatch(write);
+    // `checkId` is never another row's ID under that name.
+    const checkIds = sources[own]?.match(/.*\bcheckId\b.*/g);
+    expect(checkIds?.map((line) => line.trim())).toEqual([
+      'const checkId = await ctx.db.insert("signedFileChecks", {',
+      '...{ checkId, part: "documents", cursor: null },',
+      'checkId: v.id("signedFileChecks"),',
+      "handler: async (ctx, { checkId, part, cursor }) => {",
+      "if (check?._id !== checkId) return null;",
+      "await ctx.db.patch(checkId, {",
+      "...{ checkId, part: next },",
+    ]);
+    expect(sources[own]?.match(/\binternal\.[\w.]+/g)).toEqual([
+      "internal.signedFileCheck.step",
+      "internal.signedFileCheck.step",
+    ]);
+    expect(backend[own]).not.toMatch(/\b(api|anyApi)\b(?!")/);
+  });
+
   test("no backend code takes an ID of any table, and the job calls no public function", () => {
     const general =
       /\b(TableNames|GenericId|TableNamesInDataModel|keyof\s+DataModel)\b|\bas\s+(any|never|Id)\b|\bany\b(?=\s*[>[\]{,;)=|])/;
@@ -439,9 +480,10 @@ describe("signRecords and signCorrections", () => {
   // An ID is all it takes to change a row, so naming the table isn't the only
   // way in. An ID of a signature comes from one of these tables, the field that
   // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
-  // ../signing.ts and ../signedCopies.ts only some. "no backend code writes the
-  // switch" holds that ./signing.ts only adds, and "the job for the lasting copy
-  // adds ..." that ../signedCopies.ts changes no signature. Whatever calls
+  // ../signing.ts, ../signedCopies.ts and ../signedFileCheck.ts only some. "no
+  // backend code writes the switch" holds that ./signing.ts only adds, "the job
+  // for the lasting copy adds ..." that ../signedCopies.ts changes no signature,
+  // and "the daily check ..." the same for ../signedFileCheck.ts. Whatever calls
   // saveSignature has to be added here, and must not change a row either: that
   // convex/signing.ts doesn't is held by "no code changes or removes a check" in
   // its own test.
@@ -458,6 +500,7 @@ describe("signRecords and signCorrections", () => {
     expect(filesNaming("signRecords")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedFileCheck.ts",
       "../signing.ts",
       "./signing.ts",
     ]);

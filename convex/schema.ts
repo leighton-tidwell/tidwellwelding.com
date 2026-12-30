@@ -31,6 +31,13 @@ const pinnedFile = v.object({
 /** Only a resource's version has a key alone: the file is the resource's own.
  * `requireFiles` in lib/onboardingCatalog.ts refuses any other without both. */
 const versionFile = v.union(pinnedFile, v.object({ key: v.string() }));
+/** How many rows were looked at, and how many of their files aren't in storage or
+ * don't match. */
+const fileCount = v.object({
+  checked: v.number(),
+  missing: v.number(),
+  changed: v.number(),
+});
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -691,6 +698,21 @@ export default defineSchema({
     .index("by_done_queued", ["doneAt", "queuedAt"])
     .index("by_record", ["recordId"])
     .index("by_wrong_file", ["wrongFileAt"]),
+
+  // One daily check of the files that signing depends on, by
+  // convex/signedFileCheck.ts. Numbers and times only: no name and no ID.
+  signedFileChecks: defineTable({
+    startedAt: v.number(),
+    /** Set once every row was looked at. Without it the check is still going,
+     * stopped halfway or was taken over by a newer one, and its numbers aren't
+     * the whole. */
+    finishedAt: v.optional(v.number()),
+    documents: fileCount,
+    signatures: fileCount,
+    copies: fileCount,
+    /** Signatures without a finished copy an hour after signing. */
+    lateCopies: v.number(),
+  }).index("by_finished", ["finishedAt"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.
