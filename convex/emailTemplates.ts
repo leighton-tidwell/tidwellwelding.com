@@ -1,8 +1,6 @@
-import { type Infer, v } from "convex/values";
 import { PHONE_DISPLAY } from "../src/lib/business";
 import type { Estimate } from "./estimate";
 import { LINK_HOURS, type LinkPurpose } from "./lib/accountLinks";
-import { SHOP_TIME_ZONE } from "./lib/timesheet";
 
 /** HTML-escape user-supplied text before it goes into an email body. */
 export function esc(input: string): string {
@@ -495,18 +493,7 @@ export function buildSetPasswordEmail(to: {
 }
 
 /** "password": somebody used a link to set a new one. */
-export const accountEvent = v.union(
-  v.literal("password"),
-  v.literal("off"),
-  v.literal("on"),
-);
-export type AccountEvent = Infer<typeof accountEvent>;
-
-const WHEN = new Intl.DateTimeFormat("en-US", {
-  timeZone: SHOP_TIME_ZONE,
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+export type AccountEvent = "password" | "off" | "on";
 
 /** Says what happened to an account and whom to call. It has no link, so nobody
  * learns to trust one in an email like this. */
@@ -518,7 +505,8 @@ export function buildAccountNoticeEmail(notice: {
   /** The account's name and email. */
   account: string;
   event: AccountEvent;
-  at: number;
+  /** The date and time, in Texas. */
+  when: string;
 }): { subject: string; html: string; text: string } {
   const whose = notice.own ? "your account" : "this account";
   const [subject, what] = {
@@ -534,7 +522,7 @@ export function buildAccountNoticeEmail(notice: {
   }[notice.event] as [string, string];
   const facts = [
     `Account: ${headerSafe(notice.account, 320)}`,
-    `When: ${WHEN.format(notice.at)}, Texas time`,
+    `When: ${notice.when}, Texas time`,
   ];
   const call = `If this isn’t right, call the office now: ${PHONE_DISPLAY}.`;
   const html = wrap(

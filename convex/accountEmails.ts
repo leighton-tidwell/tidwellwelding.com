@@ -4,7 +4,6 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import {
-  accountEvent,
   buildAccountNoticeEmail,
   buildSetPasswordEmail,
 } from "./emailTemplates";
@@ -15,6 +14,7 @@ import { emailSdk } from "./lib/email";
 import { shownName } from "./lib/names";
 import { roleRank } from "./lib/permissions";
 import { internalAction, internalMutation } from "./lib/server";
+import { SHOP_TIME_ZONE } from "./lib/timesheet";
 import { FROM, resend } from "./quotes";
 
 /** Sends the emails about an account. */
@@ -155,6 +155,19 @@ export const linkEmailed = internalMutation({
 /** How long to wait before a notice that didn't go out is tried again. */
 const TRY_AGAIN_MS = [60 * 1000, 10 * 60 * 1000];
 
+// These two are not in emailTemplates.ts, because the public quote page loads
+// that file.
+const accountEvent = v.union(
+  v.literal("password"),
+  v.literal("off"),
+  v.literal("on"),
+);
+const WHEN = new Intl.DateTimeFormat("en-US", {
+  timeZone: SHOP_TIME_ZONE,
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 /**
  * Tell people that something happened to an HR, owner or developer account: the
  * account itself, also when it is off, and every active owner and developer.
@@ -190,7 +203,7 @@ export const sendNotices = internalMutation({
         own: to._id === about._id,
         account: `${shownName(about)} (${about.email})`,
         event,
-        at: Date.now(),
+        when: WHEN.format(Date.now()),
       }),
     }));
     await ctx.scheduler.runAfter(0, internal.accountEmails.deliverNotices, {
