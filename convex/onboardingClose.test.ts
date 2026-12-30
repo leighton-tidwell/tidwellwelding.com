@@ -30,7 +30,8 @@ const TOO_LONG = "Keep the reason to 500 characters or fewer.";
 const NUMBER =
   "This looks like a Social Security, tax or card number. Take it out, then send again.";
 const REASON = "Did this at the other shop";
-const KINDS = ["video", "acknowledge", "sign"] as const;
+/** Closing a document to sign is in paperClosing.test.ts. */
+const KINDS = ["video", "acknowledge"] as const;
 const MANAGERS = ["hr", "owner", "developer"] as const;
 
 type UserId = Id<"adminUsers">;
@@ -76,7 +77,7 @@ const account = (fields: Partial<Doc<"adminUsers">>) =>
     }),
   );
 
-const make = (kind: TaskKind = "sign"): Promise<TaskId> =>
+const make = (kind: TaskKind = "acknowledge"): Promise<TaskId> =>
   t.run(async (ctx) => {
     const task = { title: `Example ${kind}`, files: filesFor(kind) };
     if (kind === "sign" || kind === "acknowledge") {
@@ -686,9 +687,12 @@ test("the rule's answer is what closing then really does", async () => {
   };
   const does = (rule: MayClose) => {
     if (rule.may) return null;
-    return { own: OWN, rank: NO_ACCESS, ownerDecides: OWNER_DECIDES }[
-      rule.cause
-    ];
+    return {
+      signing: NO_ACCESS,
+      own: OWN,
+      rank: NO_ACCESS,
+      ownerDecides: OWNER_DECIDES,
+    }[rule.cause];
   };
   const otherOwner = await account({ role: "owner" });
   for (const role of MANAGERS) {
@@ -777,8 +781,8 @@ describe("the reason", () => {
     expect(shown.tasks).toEqual([
       {
         assignmentId: id,
-        kind: "sign",
-        title: "Example sign",
+        kind: "acknowledge",
+        title: "Example acknowledge",
         state: "waived",
         givenAt: row?.assignedAt,
         closedAt: row?.ended?.at,

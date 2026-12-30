@@ -29,6 +29,7 @@ import {
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
 import { isWithdrawn } from "./paperJobs";
+import { requireMaySign } from "./paperTrial";
 import { OTHERS_COPIES } from "./permissions";
 import { LONGEST_ID } from "./server";
 import { signingIsOn } from "./signSwitches";
@@ -119,8 +120,8 @@ const WITHDRAWN =
 export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
- * document to sign, its file wasn't withdrawn, it fits their work type, and it
- * has its signVersions row. */
+ * document to sign, its file wasn't withdrawn, it fits their work type, their
+ * account may have one, and it has its signVersions row. */
 async function requireSignVersion(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -133,6 +134,7 @@ async function requireSignVersion(
   }
   if (await isWithdrawn(ctx, version.file)) throw new ConvexError(WITHDRAWN);
   await requireFits(ctx, person, version._id);
+  requireMaySign(person, assignment);
   const signVersion = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
@@ -143,8 +145,8 @@ async function requireSignVersion(
 
 /**
  * The document the caller may open, or an error: it is their own open task to
- * sign, fits their work type, and can be signed here. Works while locked and
- * while signing is off. It doesn't look at the file in storage. The session
+ * sign, fits their work type, their account may have one, and it can be signed
+ * here. Works while locked and while signing is off. It doesn't look at the file in storage. The session
  * holds the token's hash, so it must never leave the server.
  */
 export async function requirePaper(

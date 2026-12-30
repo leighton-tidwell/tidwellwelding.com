@@ -256,8 +256,8 @@ describe("giving the document", () => {
     },
   );
 
-  test("`give` is the module's only function, and says no to other arguments", async () => {
-    expect(Object.keys(paperGiving)).toEqual(["give"]);
+  test("`give` and `person` are the module's only functions, and `give` says no to other arguments", async () => {
+    expect(Object.keys(paperGiving).sort()).toEqual(["give", "person"]);
     const { value } = JSON.parse(argsOf(paperGiving.give as never));
     expect(Object.keys(value).sort()).toEqual([
       ...["password", "taskId", "token", "userId"],
@@ -676,6 +676,99 @@ describe("who made the account", () => {
   ])("not known with %s", async (_, rows) => {
     await rows();
     expect(await invitedBy()).toEqual(["notKnown", "notKnown"]);
+  });
+});
+
+describe("looking at the person before giving", () => {
+  const look = (userId: UserId = worker, token = owner.token) =>
+    t.query(api.paperGiving.person, { token, userId });
+  const lookRefused = async (
+    message: string,
+    userId?: UserId,
+    token?: string,
+  ) => {
+    await expect(look(userId, token)).rejects.toMatchObject({ data: message });
+  };
+  const invite = (actorId?: UserId) =>
+    t.run((ctx) =>
+      ctx.db.insert("auditLog", {
+        ...{ action: "user.invite", actorId, targetId: worker, at: 1 },
+      }),
+    );
+  /** An id that was somebody's. */
+  const nobody = async () => {
+    const gone = await account();
+    await t.run((ctx) => ctx.db.delete(gone));
+    return gone;
+  };
+
+  test("both accounts see name, email, account age and inviter, and nothing else", async () => {
+    await invite(await account({ name: "Hana Example", role: "hr" }));
+    const before = await written();
+    const seen = {
+      ...{ name: "Pat Example", email: "pat@example.com", createdAt: MADE },
+      invitedBy: { name: "Hana Example" },
+    };
+    expect(await look()).toEqual(seen);
+    expect(await look(worker, developer.token)).toEqual(seen);
+    expect(await written()).toEqual(before);
+    expect(await give()).toEqual({ result: "given", ...seen });
+    expect(await look()).toEqual(seen);
+  });
+
+  test("a missing inviter is not known", async () => {
+    expect((await look()).invitedBy).toBe("notKnown");
+    const hr = await account({ role: "hr" });
+    await invite(hr);
+    await t.run((ctx) => ctx.db.delete(hr));
+    expect((await look()).invitedBy).toBe("notKnown");
+  });
+
+  test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
+    "another account whose role is %s gets one answer about anybody, known or not",
+    async (role) => {
+      const { id, token } = await person(t, "hr");
+      await change(id, { role, workType: "contractor" });
+      const off = await account({ status: "deactivated" });
+      // Somebody who can have one, the caller, an account that is off, nobody.
+      for (const about of [worker, id, owner.id, off, await nobody()]) {
+        await lookRefused(NO_ACCESS, about, token);
+      }
+    },
+  );
+
+  test("not without being signed in, or once the caller's account is off", async () => {
+    await lookRefused("Not signed in.", worker, "nobody");
+    await change(owner.id, { status: "deactivated" });
+    await expect(look()).rejects.toThrow();
+    await lookRefused(NO_ACCESS, worker, developer.token);
+  });
+
+  test("nothing about somebody who can't have it, with the answer of giving", async () => {
+    const off = await account({ status: "deactivated" });
+    const employee = await account({ workType: "employee" });
+    for (const [message, userId] of [
+      ["This account is off. Tasks can't be added.", off],
+      [NOT_THIS_PERSON, employee],
+      [NOT_THIS_PERSON, owner.id],
+      [NO_ACCESS, await nobody()],
+    ] as const) {
+      await lookRefused(message, userId);
+      await refused(message, { userId });
+    }
+  });
+
+  test("giving checks the person again after the look", async () => {
+    await look();
+    await change(worker, { workType: "employee" });
+    await refused(NOT_THIS_PERSON);
+    await lookRefused(NOT_THIS_PERSON);
+  });
+
+  test("it takes the token and the person only", async () => {
+    const { value } = JSON.parse(argsOf(paperGiving.person as never));
+    expect(Object.keys(value).sort()).toEqual(["token", "userId"]);
+    await lookRefused(ARGS_REFUSED, "nobody" as UserId);
   });
 });
 

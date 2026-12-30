@@ -1,14 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import {
-  type Access,
-  isAdminOwnerId,
-  isSigningAccountId,
-  mayRunSigning,
-  roleOf,
-  statusOf,
-} from "./access";
+import { type Access, isSigningAccountId, roleOf, statusOf } from "./access";
 import { isSavedContractor } from "./onboarding";
 import { mayDecideRefusal, refusalOf } from "./onboardingClose";
 import { outranks } from "./permissions";
@@ -18,27 +11,12 @@ import { signingIsOn } from "./signSwitches";
 /**
  * What giving a document to sign asks on top of any other task: for now one
  * document, one person, and two accounts that may give it. `assignPaper`
- * (onboardingAssign.ts) does the giving. No refusal here names the person who
- * has the document.
+ * (onboardingAssign.ts) does the giving. Opening and signing ask about the person
+ * again (signing.ts). No refusal here names the person who has the document.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
 type Person = Doc<"adminUsers">;
-
-/** Which of the two accounts did something, as audit rows say it. */
-export type SigningRight = "signingOwner" | "signingDeveloper";
-
-/** Refuses everybody but the two accounts that may run signing, with the answer
- * that tells nothing. Ask it before anything that has a reason of its own. */
-export async function requireRunsSigning(
-  ctx: Ctx,
-  { user }: Pick<Access, "user">,
-): Promise<SigningRight> {
-  if (!(await mayRunSigning(ctx, user))) {
-    throw new ConvexError("You do not have access to that.");
-  }
-  return isAdminOwnerId(user._id) ? "signingOwner" : "signingDeveloper";
-}
 
 /** Whether this account may have a document to sign: active, with a role below
  * owner, saved as a contractor, and neither of the two that run signing. */
@@ -57,6 +35,36 @@ export function requireTrialPerson(person: Person): void {
   if (canHavePaper(person)) return;
   throw new ConvexError(
     "This document can only go to an active account that is marked as a contractor and isn't an owner, a developer or one of the two that run signing.",
+  );
+}
+
+/** Refuses to open or sign a document for somebody who couldn't be given it as
+ * their account is now, or who gave it to themselves. */
+export function requireMaySign(
+  person: Person,
+  { assignedBy }: Pick<Doc<"onboardingAssignments">, "assignedBy">,
+): void {
+  if (canHavePaper(person) && assignedBy !== person._id) return;
+  throw new ConvexError(
+    "You can't open or sign this document with this account. Tell the office.",
+  );
+}
+
+/** Refuses to make somebody an owner or a developer while they have a document
+ * to sign open: from then on it couldn't be signed or closed as it should. */
+export async function requireNoOpenPaper(
+  ctx: Ctx,
+  userId: Id<"adminUsers">,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_task", (q) => q.eq("userId", userId))
+    .collect();
+  if (rows.every(({ kind, state }) => kind !== "sign" || state !== "open")) {
+    return;
+  }
+  throw new ConvexError(
+    "They have a document to sign open. It has to be signed or closed before they can become an owner or a developer.",
   );
 }
 

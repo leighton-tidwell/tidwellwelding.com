@@ -65,7 +65,9 @@ signing is off by now. It doesn't say which of the two it was.
    If there is none, `prepareSignature` (`convex/lib/signing.ts`) checks everything
    that needs neither the file nor the pages: the same checks as when it is saved.
    Then it counts the try. Last, it compares the size of the file in storage with
-   the one saved for the version. Nothing has read the file by then.
+   the one saved for the version. Nothing has read the file by then. Who may have a
+   document to sign is in [Giving, signing and closing a document to
+sign](onboarding-give-paper.md).
 2. `sign` reads the file from storage and works out its size and SHA-256. They have
    to be the ones saved for the version.
 3. `sign` checks that every text fits the signature page (`requireOnPages`).
@@ -158,7 +160,7 @@ From then on the file is refused in every version that has it:
 | Signing it         | `papers.sign`, at the first check and again when it saves |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
-open until somebody closes it. Nobody can close their own.
+open until one of the two accounts that run signing closes it.
 
 It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`, and
 that the version is a document's and has exactly this file. Without a version, the
