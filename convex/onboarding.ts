@@ -185,7 +185,7 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced stays retired. */
+ * that was replaced or withdrawn stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
