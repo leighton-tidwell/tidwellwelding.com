@@ -5,6 +5,7 @@ import { sha256Hex } from "./auth";
 import {
   designatedOwner,
   isName,
+  isPublished,
   isWithdrawn,
   papersHere,
 } from "./lib/paperJobs";
@@ -75,6 +76,7 @@ async function load(
   const paper = list.find(({ cleaned }) => cleaned === sha256);
   if (!paper) return "not on the list";
   if (await isWithdrawn(ctx, { sha256 })) return "withdrawn";
+  if (await isPublished(ctx, sha256)) return "published";
   if (!yesOn || !isPastDay(yesOn)) return "bad day";
   if (!words || !areWords(words)) return "bad words";
   if ((await wordsSha256(words)) !== paper.words) return "other words";

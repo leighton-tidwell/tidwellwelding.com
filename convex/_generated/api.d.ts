@@ -92,6 +92,7 @@ import type * as packingSlips from "../packingSlips.js";
 import type * as paperGiving from "../paperGiving.js";
 import type * as paperLoading from "../paperLoading.js";
 import type * as paperLook from "../paperLook.js";
+import type * as paperPublishing from "../paperPublishing.js";
 import type * as paperSample from "../paperSample.js";
 import type * as paperWithdrawing from "../paperWithdrawing.js";
 import type * as papers from "../papers.js";
@@ -210,6 +211,7 @@ declare const fullApi: ApiFromModules<{
   paperGiving: typeof paperGiving;
   paperLoading: typeof paperLoading;
   paperLook: typeof paperLook;
+  paperPublishing: typeof paperPublishing;
   paperSample: typeof paperSample;
   paperWithdrawing: typeof paperWithdrawing;
   papers: typeof papers;

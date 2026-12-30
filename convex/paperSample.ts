@@ -38,7 +38,8 @@ export const make = internalAction({
     sha256: v.string(),
     bytes: v.number(),
     words: signPaperWords,
-    /** Not needed here: `find` in paperLook.ts gives all of this. */
+    /** Not needed here: `find` in paperLook.ts and `start` in
+     * paperPublishing.ts give all of this. */
     wordsSha256: v.string(),
   },
   returns: made,

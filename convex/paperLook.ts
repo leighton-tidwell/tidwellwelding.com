@@ -4,6 +4,7 @@ import { components, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
 import { type ReadyDraft, readyDraft, readyDrafts } from "./lib/paperDrafts";
+import { isPublished } from "./lib/paperJobs";
 import {
   action,
   internalMutation,
@@ -55,13 +56,18 @@ const looked = about.extend({
   sample: v.bytes(),
 });
 
-/** The papers that are loaded and can be looked at, the one loaded last first. */
+/** The papers that are loaded, can be looked at and aren't published, the one
+ * loaded last first. `check` still gives a published one. */
 export const loaded = query({
   args: { token: v.string() },
   returns: v.array(about),
   handler: async (ctx, { token }) => {
     await requireAccess(ctx, token, "onboarding.manage");
-    return (await readyDrafts(ctx)).map(aboutDraft);
+    const ready: ReadyDraft[] = [];
+    for (const draft of await readyDrafts(ctx)) {
+      if (!(await isPublished(ctx, draft.sha256))) ready.push(draft);
+    }
+    return ready.map(aboutDraft);
   },
 });
 

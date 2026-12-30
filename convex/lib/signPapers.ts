@@ -115,6 +115,7 @@ export const signLoadReason = v.union(
   v.literal("bad list"),
   v.literal("not on the list"),
   v.literal("withdrawn"),
+  v.literal("published"),
   v.literal("bad day"),
   v.literal("bad words"),
   v.literal("other words"),

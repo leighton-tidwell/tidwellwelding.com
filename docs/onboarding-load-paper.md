@@ -91,6 +91,7 @@ sends no file at all, only the try. The reason is then `wrong size`.
 | `bad day`     | The day of the yes isn't a real day, or is still to come                       |
 | `bad words`   | The second file isn't there, isn't exactly the six texts, or one can't be used |
 | `other words` | The words aren't exactly the ones on the list                                  |
+| `published`   | The paper is published, so it can't be loaded again                            |
 | `other draft` | The paper is there already, with another day, other words or for another owner |
 
 ## A lost file

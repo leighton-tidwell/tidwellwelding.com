@@ -1,0 +1,191 @@
+import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { ConvexError, type Infer, v } from "convex/values";
+import { components, internal } from "./_generated/api";
+import { recheckPassword, sha256Hex } from "./auth";
+import { requireAccess } from "./lib/access";
+import { makePaperTask } from "./lib/onboardingCatalog";
+import { readyDraft } from "./lib/paperDrafts";
+import { action, internalMutation, type MutationCtx } from "./lib/server";
+import { signPaperWords } from "./lib/signPapers";
+import { signingIsOn } from "./lib/signSwitches";
+import { storedState } from "./lib/storedFile";
+import { NO_PAPER, WRONG_FILE } from "./paperLook";
+
+/** How old a look may be when the paper is published. */
+const LOOK_LASTS = 30 * MINUTE;
+/** Each try makes the sample again, so one person gets this many. */
+const limiter = new RateLimiter(components.rateLimiter, {
+  publishPaper: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
+});
+
+/** What was looked at: each SHA-256 as `check` in paperLook.ts gave it. */
+const args = {
+  token: v.string(),
+  sha256: v.string(),
+  sampleSha256: v.string(),
+  wordsSha256: v.string(),
+};
+type Asked = { [Key in keyof typeof args]: string };
+
+const refusal = v.object({
+  result: v.union(
+    /** A document is published already, in use or not. */
+    v.literal("already"),
+    v.literal("signingOff"),
+    /** Not what was looked at any more. */
+    v.literal("changed"),
+    /** No look at it by this account in this session in the last 30 minutes. */
+    v.literal("lookAgain"),
+  ),
+});
+const answer = v.union(
+  refusal,
+  v.object({ result: v.literal("wrong") }),
+  v.object({ result: v.literal("limited"), retryAt: v.number() }),
+  v.object({
+    result: v.literal("published"),
+    taskId: v.id("onboardingTasks"),
+  }),
+);
+
+/** Whether there is a document to sign, also one that was archived. */
+async function hasPublished(ctx: MutationCtx): Promise<boolean> {
+  if (await ctx.db.query("signTrialPapers").first()) return true;
+  const tasks = await ctx.db.query("onboardingTasks").collect();
+  return tasks.some(({ kind }) => kind === "sign");
+}
+
+/** Everything that publishing asks, apart from the password and the files. */
+async function review(ctx: MutationCtx, asked: Asked) {
+  const { token, sha256, sampleSha256, wordsSha256 } = asked;
+  const access = await requireAccess(ctx, token, "onboarding.manage");
+  const refuse = (result: Infer<typeof refusal>["result"]) => ({ result });
+  const draft = await readyDraft(ctx, sha256);
+  if (!draft) throw new ConvexError(NO_PAPER);
+  if (await hasPublished(ctx)) return refuse("already");
+  if (!(await signingIsOn(ctx))) return refuse("signingOff");
+  if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
+
+  const looks = await ctx.db
+    .query("signLooks")
+    .withIndex("by_look", (q) =>
+      q
+        .eq("sessionId", access.sessionId)
+        .eq("sha256", sha256)
+        .gte("lookedAt", Date.now() - LOOK_LASTS),
+    )
+    .collect();
+  const own = looks.filter(({ userId }) => userId === access.user._id);
+  if (own.length === 0) return refuse("lookAgain");
+  const isSame = own.some(
+    (look) =>
+      look.sampleSha256 === sampleSha256 && look.wordsSha256 === wordsSha256,
+  );
+  return isSame
+    ? { result: "ready" as const, access, draft }
+    : refuse("changed");
+}
+
+/**
+ * Publishes a loaded paper as the one document that can be given to sign. The
+ * caller has to be the one who opened the file and its sample, in this session and
+ * at most 30 minutes ago. The words come from the loaded paper, never from the
+ * browser.
+ *
+ * What the page can act on is an answer, not an error. For a wrong password that
+ * is needed: an error would undo the count of tries.
+ */
+export const publish = action({
+  args: {
+    ...args,
+    /** Both boxes: the statement and the document, then every page of the
+     * sample. */
+    statementChecked: v.boolean(),
+    sampleChecked: v.boolean(),
+    /** The caller's own. */
+    password: v.string(),
+  },
+  returns: answer,
+  handler: async (
+    ctx,
+    { statementChecked, sampleChecked, password, ...asked },
+  ): Promise<Infer<typeof answer>> => {
+    if (!statementChecked || !sampleChecked) {
+      throw new ConvexError("Tick both boxes first.");
+    }
+    const started = await ctx.runMutation(
+      internal.paperPublishing.start,
+      asked,
+    );
+    if (started.result !== "ready") return started;
+    // The code that makes the sample may have changed since the look.
+    const made = await ctx.runAction(internal.paperSample.make, started.paper);
+    if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if ((await sha256Hex(made.sample)) !== asked.sampleSha256) {
+      return { result: "changed" };
+    }
+    return await ctx.runMutation(internal.paperPublishing.save, {
+      ...asked,
+      password,
+    });
+  },
+});
+
+/** Checks everything but the password, counts the try, and says what the sample
+ * needs. Only for `publish`. A refusal doesn't count. */
+export const start = internalMutation({
+  args,
+  returns: v.union(
+    refusal,
+    v.object({
+      result: v.literal("ready"),
+      paper: v.object({
+        storageId: v.id("_storage"),
+        sha256: v.string(),
+        bytes: v.number(),
+        words: signPaperWords,
+        wordsSha256: v.string(),
+      }),
+    }),
+  ),
+  handler: async (ctx, asked) => {
+    const found = await review(ctx, asked);
+    if (found.result !== "ready") return found;
+    const { ok } = await limiter.limit(ctx, "publishPaper", {
+      key: found.access.user._id,
+    });
+    if (!ok) {
+      throw new ConvexError(
+        "You have tried to publish too many times. Try again in 15 minutes.",
+      );
+    }
+    const { storageId, sha256, bytes, words, wordsSha256 } = found.draft;
+    return {
+      result: "ready" as const,
+      paper: { storageId, sha256, bytes, words, wordsSha256 },
+    };
+  },
+});
+
+/** Checks everything again, the password last, and saves the document with all
+ * that belongs to it, or nothing. Only for `publish`, which has just read the
+ * file and made the same sample again. */
+export const save = internalMutation({
+  args: { ...args, password: v.string() },
+  returns: answer,
+  handler: async (ctx, { password, ...asked }) => {
+    const found = await review(ctx, asked);
+    if (found.result !== "ready") return found;
+    const { access, draft } = found;
+    const { storageId, bytes, sha256 } = draft;
+    const file = { key: storageId, bytes, sha256 };
+    if ((await storedState(ctx, file)) !== "fine") {
+      throw new ConvexError(WRONG_FILE);
+    }
+    const checked = await recheckPassword(ctx, access.user, password);
+    if (checked.result === "wrong") return { result: "wrong" as const };
+    if (checked.result === "limited") return checked;
+    const taskId = await makePaperTask(ctx, access, draft, asked.sampleSha256);
+    return { result: "published" as const, taskId };
+  },
+});

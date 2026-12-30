@@ -238,12 +238,18 @@ describe("signVersions and signOpens", () => {
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
     // signedCopies.ts and paperTrial.ts read one. What the first writes is
-    // held below, and the second in paperGiving.test.ts.
+    // held below, and the second in paperGiving.test.ts. onboardingCatalog.ts
+    // adds one with the document it belongs to.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "./onboardingCatalog.ts",
       "./paperTrial.ts",
       "./signing.ts",
+    ]);
+    const catalog = sources["./onboardingCatalog.ts"] ?? "";
+    expect(catalog.match(/.*signVersions.*/g)).toEqual([
+      '  await ctx.db.insert("signVersions", {',
     ]);
     const opening = ["../papers.ts", ...allowed];
     expect(filesNaming("signOpens")).toEqual(opening);

@@ -53,6 +53,15 @@ export async function designatedOwner(
   if (roleOf(user) === "owner" && statusOf(user) === "active") return user._id;
 }
 
+/** Whether a document, in use or not, has this file. */
+export async function isPublished(ctx: Ctx, sha256: string): Promise<boolean> {
+  const version = await ctx.db
+    .query("onboardingVersions")
+    .withIndex("by_sha256", (q) => q.eq("file.sha256", sha256))
+    .first();
+  return version !== null;
+}
+
 /** Whether a file was withdrawn, by its SHA-256: a loaded paper's, or the one a
  * version pins. A version's file without one can't have been. */
 export async function isWithdrawn(

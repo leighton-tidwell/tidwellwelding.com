@@ -547,21 +547,23 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource, the job for older videos and the W-9's own function make a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource, the job for older videos, the W-9's own function and publishing a paper make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     // The tests save a document by hand. Convex doesn't deploy that file.
     const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
     const resourceTasks = "./resourceTasks.ts";
     const w9Task = "./w9Task.ts";
+    const publishing = "./paperPublishing.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\b(?!`)/g, [catalog]],
       // Its import in w9Task.ts, then `make`.
       [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
-      // Where it is made, then the two above that call it.
-      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
+      // Its import in paperPublishing.ts, then `save`.
+      [/\bmakePaperTask\b(?!`)/g, [catalog, publishing, publishing]],
+      // Where it is made, then the three above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
       // Its import in resourceTasks.ts, then `makeMissing`. Its import in
       // resources.ts, then `create` and `update`.
@@ -627,6 +629,8 @@ describe("a document that took another's place", () => {
       // What `makeTask` and `makeW9Task` have saved.
       "./lib/onboardingCatalog.ts audience",
       './lib/onboardingCatalog.ts audience: "contractor"',
+      // `makePaperTask` saves that of the loaded paper.
+      "./lib/onboardingCatalog.ts audience: words.audience",
       // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
@@ -1416,13 +1420,13 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("only one takes a file's hash, none a stored size, and none of onboarding a key", () => {
+  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
-    // It only says which loaded paper is meant. The server compares it with the
+    // They only say which loaded paper is meant. The server compares it with the
     // list and works it out again from the file.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual(["./paperLook.ts check"]);
+    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
     // An upload of a resource does announce its size.
     expect(
       matching(
