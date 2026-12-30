@@ -243,9 +243,7 @@ describe("the list", () => {
   test("with no tasks it says when there will be some", () => {
     show([]);
     screen.getByText("No tasks yet");
-    screen.getByText(
-      "Videos show here once they are saved in Resources. One that was already there shows after its next save.",
-    );
+    screen.getByText("A new video shows here once it is saved in Resources.");
   });
 
   test("while it loads it doesn't say there are none", () => {

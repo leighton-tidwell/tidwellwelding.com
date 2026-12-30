@@ -357,7 +357,7 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
   },
-  "This document can't be signed here.": {
+  "This document can't be signed here. Tell the office.": {
     "only another version has its signVersions row": (s) =>
       s.set(s.signVersion, { versionId: s.otherVersion }),
     "the version belongs to another task": (s) =>
@@ -374,7 +374,7 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "other SHA-256 on the version": (s) =>
       s.set(s.versionId, { file: { ...s.file, sha256: OTHER } }),
   },
-  "That isn't the document you have to sign.": {
+  "That isn't the document you have to sign. Open it again.": {
     "other SHA-256 shown": (s) => {
       s.browser.shownSha256 = OTHER;
     },
@@ -511,7 +511,9 @@ test("a version whose file has a key alone: refused, and no signature is saved",
   await expect(s.ready()).resolves.toBeTruthy();
   await s.set(s.versionId, { file: { key: s.file.key } });
   // The whole wording: the next check would refuse it too, in other words.
-  const refusal = { data: "This document can't be signed here." };
+  const refusal = {
+    data: "This document can't be signed here. Tell the office.",
+  };
   await expect(s.ready()).rejects.toMatchObject(refusal);
   await expect(s.sign()).rejects.toMatchObject(refusal);
   expect(await s.records()).toEqual([]);
@@ -822,7 +824,7 @@ describe("saveSignature", () => {
     await s.add("signConsents", saved);
     const before = await s.rows();
     await expect(s.send({ textsSha256 })).rejects.toThrow(
-      "Consent version v1 already has other wording",
+      "the consent wording isn't the one saved for its version",
     );
     expect(await s.rows()).toEqual(before);
   });
@@ -1095,6 +1097,22 @@ describe("saveSignature", () => {
     expect(theirs).toBe(invented);
   });
 
+  test("a reset sent in the middle stops nothing until its link is used", async () => {
+    const s = await start();
+    const sent = await s.t.mutation(internal.people.prepareLink, {
+      token: s.hrToken,
+      userId: s.userId,
+    });
+    if (!("link" in sent)) throw new Error("no link");
+    expect(await s.ready()).toBeTruthy();
+    await s.t.mutation(api.auth.setPassword, {
+      token: new URL(sent.link).searchParams.get("token") ?? "",
+      password: "another-made-up-password",
+    });
+    expect(await thrown(s.sign())).toContain("Not signed in.");
+    expect(await s.records()).toEqual([]);
+  });
+
   test("renamed, signed, then renamed back: the record keeps both names", async () => {
     const s = await start();
     const rename = (name: string) =>
@@ -1122,10 +1140,12 @@ describe("saveSignature", () => {
     const first = await s.sign();
     const before = await s.records();
     expect(before).toMatchObject([{ earlierPasswordOnRecord: false }]);
-    const { link } = await s.t.mutation(internal.people.prepareLink, {
+    const sent = await s.t.mutation(internal.people.prepareLink, {
       token: s.hrToken,
       userId: s.userId,
     });
+    if (!("link" in sent)) throw new Error("no link");
+    const { link } = sent;
     vi.setSystemTime(Date.now() + MINUTE);
     const password = "another-made-up-password";
     await s.t.mutation(api.auth.setPassword, {
@@ -1282,7 +1302,7 @@ describe("saveSignature", () => {
     await s.set(s.oldRecordId, { versionId: s.otherVersion });
     await change(s);
     await expect(s.again()).rejects.toThrow(
-      "This document can't be signed here.",
+      "This document can't be signed here. Tell the office.",
     );
     await expect(s.records()).resolves.toHaveLength(1);
   });

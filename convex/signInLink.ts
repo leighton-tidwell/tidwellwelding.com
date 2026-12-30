@@ -1,5 +1,4 @@
 import { v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
 import { SITE_URL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import {
@@ -10,6 +9,7 @@ import {
   sha256Hex,
 } from "./auth";
 import { buildSignInLinkEmail, SIGN_IN_LINK_SUBJECT } from "./emailTemplates";
+import { emailSdk } from "./lib/email";
 import { internalAction, internalMutation } from "./lib/server";
 import { FROM, resend } from "./quotes";
 
@@ -22,7 +22,7 @@ const LINK_TTL_MS = 12 * HOUR;
 const EMAIL_EVERY_MS = 4 * HOUR;
 
 /** Gives the place that a request holds its link, and says who gets the email.
- * Null when the place is gone, such as after a password reset: then nothing may
+ * Null when the place is gone, such as after a new password: then nothing may
  * be sent. */
 export const store = internalMutation({
   args: { linkId: v.id("signInLinks"), tokenHash: v.string() },
@@ -74,10 +74,8 @@ export const send = internalAction({
   args: { linkId: v.id("signInLinks") },
   returns: v.null(),
   handler: async (ctx, { linkId }) => {
-    if (!process.env.RESEND_API_KEY) {
-      console.warn("RESEND_API_KEY is unset. Skipping the sign-in link email.");
-      return null;
-    }
+    const sdk = emailSdk("the sign-in link email");
+    if (!sdk) return null;
     const code = randomHex(32);
     const person = await ctx.runMutation(internal.signInLink.store, {
       linkId,
@@ -95,7 +93,6 @@ export const send = internalAction({
     const testMode = process.env.RESEND_TEST_MODE !== "false";
     const to = testMode ? "delivered@resend.dev" : person.email;
     const subject = SIGN_IN_LINK_SUBJECT;
-    const sdk = new ResendSdk(process.env.RESEND_API_KEY);
     // Stays undefined when nobody can tell, such as after a lost connection.
     // The email may still arrive then, so its link stays good.
     let accepted: boolean | undefined;
