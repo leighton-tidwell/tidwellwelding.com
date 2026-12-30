@@ -53,7 +53,7 @@ The row from before the email (`user.invite`, `user.invite.send` or `user.reset.
 
 ## Notices
 
-For an HR, owner or developer account, an email goes out when a link was used to set a new password, when the account is turned off, and when it is turned on. It goes to the account itself and to every active owner and developer. It says which account, what happened and when, and to call the office if that isn't right. It never has a link. One that fails is tried twice more, after 1 and 10 minutes, and never undoes the change.
+For an HR, owner or developer account, an email goes out when a link was used to set a new password, when the account is turned off, and when it is turned on. It goes to the account itself and to every active owner and developer. It says which account, what happened and when, and to call the office if that isn't right. It never has a link. One that fails is tried twice more, after 1 and 10 minutes, and never undoes the change. Without `RESEND_API_KEY` none is sent, and in test mode (`RESEND_TEST_MODE`) all go to Resend's test address.
 
 ## From the command line
 
