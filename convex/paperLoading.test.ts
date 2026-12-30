@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { LIVE_URL, MAX_PAPER_BYTES, type SignPaper } from "./lib/signPapers";
 import * as paperLoading from "./paperLoading";
-import { argsOf, person, setup, type T } from "./testing.setup";
+import { argsOf, setup, type T } from "./testing.setup";
 import { testPaper } from "./testPaper.setup";
 
 /** The lists the job sees. */
@@ -47,6 +47,16 @@ const entry = async (
 
 let t: T;
 let ownerId: Id<"adminUsers">;
+/** Adds an active account. Nobody signs in here. */
+const account = (role: "owner" | "developer", email = `${role}@example.com`) =>
+  t.run((ctx) =>
+    ctx.db.insert("adminUsers", {
+      email,
+      role,
+      createdAt: NOW,
+      status: "active",
+    }),
+  );
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -57,7 +67,7 @@ beforeEach(async () => {
   lists.real = [];
   lists.test = [await entry(one, "a", 2), await entry(two, "b", 3)];
   t = setup();
-  ownerId = (await person(t, "owner")).id;
+  ownerId = await account("owner");
   vi.stubEnv("ADMIN_OWNER_ID", ownerId);
   vi.stubEnv("CONVEX_CLOUD_URL", LOCAL);
 });
@@ -352,7 +362,7 @@ describe("the designated owner", () => {
     ["isn't set", async () => undefined],
     ["is empty", async () => ""],
     ["is no ID", async () => "owner"],
-    ["is a developer's", async () => (await person(t, "developer")).id],
+    ["is a developer's", () => account("developer")],
     [
       "is of a deleted account",
       async () => {
@@ -375,12 +385,7 @@ describe("the designated owner", () => {
 
   test("another one than the draft's: the draft stays as it is", async () => {
     await accepts("stored");
-    const other = await t.run((ctx) =>
-      ctx.db.insert("adminUsers", {
-        ...{ email: "second@example.com", role: "owner", createdAt: NOW },
-        status: "active",
-      }),
-    );
+    const other = await account("owner", "second@example.com");
     vi.stubEnv("ADMIN_OWNER_ID", other);
     await refuses("other draft");
     await refuses("other draft", one, { storeLostFileAgain: true });

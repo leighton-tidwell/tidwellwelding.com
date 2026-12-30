@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
 import { ADMIN_URL } from "./admin-url";
 import { convexLocal, convexRun, isLocalBackend } from "./convex-run";
+import { openSetPassword } from "./set-password";
 
 /**
  * Provisions a disposable admin account on the local Convex backend and walks
@@ -24,7 +25,7 @@ setup(
     const token = convexRun("auth:issueSetupToken", { userId });
 
     // Use the link exactly as the owner would.
-    await page.goto(`/admin/set-password?token=${token}`, { timeout: 60_000 });
+    await openSetPassword(page, token, { timeout: 60_000 });
     await page.getByLabel("New password").fill(TEST_PASSWORD);
     await page.getByLabel("Confirm password").fill(TEST_PASSWORD);
     await page.getByRole("button", { name: "Save password" }).click();
