@@ -32,7 +32,9 @@ const MISFIT_STATE: Record<Misfit, PersonState> = {
   notMarked: { kind: "to-do" },
 };
 
-function stateOf(task: Task): PersonState {
+export function stateOf(
+  task: Omit<Task, "seconds" | "askedAgain" | "sent">,
+): PersonState {
   // An ended task always has its own date.
   const on = formatDay(task.closedAt ?? task.givenAt);
   switch (task.state) {
