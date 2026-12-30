@@ -114,7 +114,8 @@ one of test papers for a local backend.
 `filesInUse` (`convex/uploads.ts`) looks a file up in `onboardingVersions`,
 `signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
 request can delete one that a row names. Save the row right after storing the file:
-until then neither of them keeps it.
+until then a refused quote request can delete it, and the cleanup does once it is a
+day old.
 
 `makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
 

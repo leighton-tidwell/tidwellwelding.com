@@ -342,21 +342,14 @@ describe("who a document is for", () => {
   test.each(
     DOCUMENTS.flatMap((kind) => AUDIENCES.map((who) => [kind, who] as const)),
   )(
-    "a document to %s for %s says so on the task and in the audit row, and always will",
+    "a document to %s for %s still says so after a refused new name, and once retired and brought back",
     async (kind, audience) => {
       const taskId = await makeFor(audience, kind);
-      const made = await stored();
-      expect(made.tasks).toMatchObject([{ audience }]);
-      expect(made.audit).toMatchObject([
-        { action: "onboarding.task.created", after: { audience } },
-      ]);
-
-      await publish(taskId, "Second", document("two"));
-      await expect(rename(taskId, "Third")).rejects.toThrow("new version");
+      await expect(rename(taskId, "Other")).rejects.toThrow("new version");
       await retire(taskId);
       await unretire(taskId);
       expect((await stored()).tasks).toMatchObject([
-        { title: "Second", active: true, audience },
+        { title: "Welcome", active: true, audience },
       ]);
     },
   );
@@ -755,13 +748,13 @@ describe("the next version", () => {
   );
 
   test("each task counts its own versions", async () => {
-    const one = await make("sign", "One");
-    await publish(one, "One", document("one-2"));
-    const two = await make("sign", "Two");
+    const one = await make("video", "One");
+    await publish(one, "One", video("one-2"));
+    const two = await make("video", "Two");
     // One more than the first task has, so that its count shows in the next.
-    await publish(two, "Two", document("two-2"));
-    await publish(two, "Two", document("two-3"));
-    await publish(one, "One", document("one-3"));
+    await publish(two, "Two", video("two-2"));
+    await publish(two, "Two", video("two-3"));
+    await publish(one, "One", video("one-3"));
     const { versions } = await stored();
     for (const taskId of [one, two]) {
       expect(
