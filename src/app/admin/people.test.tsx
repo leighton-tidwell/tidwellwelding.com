@@ -64,7 +64,10 @@ vi.mock("convex/react", () => {
     await h.answer();
     return { emailed: true };
   };
-  return { useQuery: () => h.people, useMutation: send, useAction: send };
+  // Only the list of people. A person's tasks keep loading.
+  const useQuery = (fn: FunctionReference<"query">) =>
+    getFunctionName(fn) === "people:list" ? h.people : undefined;
+  return { useQuery, useMutation: send, useAction: send };
 });
 
 const account = {
