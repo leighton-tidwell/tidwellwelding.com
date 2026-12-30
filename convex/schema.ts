@@ -723,9 +723,9 @@ export default defineSchema({
     .index("by_storage", ["storageId"])
     .index("by_sha256", ["sha256"]),
 
-  // Each time somebody was given a loaded paper and the sample of its signed copy,
-  // always both at once. Rows are only ever added, by convex/paperLook.ts. Apart
-  // from signOpens: looking at a paper is no step in signing it.
+  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
+  // signOpens, because looking at a paper is no step in signing it.
   signLooks: defineTable({
     userId: v.id("adminUsers"),
     sessionId: v.id("adminSessions"),
