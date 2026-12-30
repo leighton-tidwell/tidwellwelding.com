@@ -528,7 +528,7 @@ async function fillInReceived() {
   await press("Review");
 }
 
-test("a paper that only has to be received never says agree", async () => {
+test("a paper that only has to be received never says agree: sign", async () => {
   render(page());
   await fillInReceived();
   expect(document.body).toHaveTextContent("You received itI received this.");
@@ -656,8 +656,10 @@ test("signs nothing when the task closes while the password is checked", async (
 });
 
 test("after a lost answer it can be sent again, without a second password", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android Mobile");
   render(page());
   await fillIn();
+  expect(facts()).toContainEqual(["How", "Electronically, on this phone"]);
   vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
   await press(SIGN);
   expect(screen.getByRole("alert")).toHaveTextContent(
@@ -668,8 +670,14 @@ test("after a lost answer it can be sent again, without a second password", asyn
   // The first try may still be saving, so no word on what was recorded.
   const reason = "Something changed just now. Try again.";
   for (const _ of ["the second try", "the third"]) {
-    vi.mocked(server.sign).mockRejectedValueOnce(refusal(reason));
+    const answer = later();
+    vi.mocked(server.sign).mockImplementationOnce(answer.call as never);
     await press(SIGN);
+    expect(answer.call).toHaveBeenCalledOnce();
+    // The new press takes the old message away.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await answer.no(refusal(reason));
+    await drawn();
     expect(screen.getByRole("alert")).toHaveTextContent(reason);
     expect(document.body).not.toHaveTextContent(NOTHING);
     expect(document.body).not.toHaveTextContent("Nothing is signed until");
@@ -810,21 +818,6 @@ test("the password box goes as soon as the server has accepted the password", as
   await drawn();
   expect(passwordBox()).toHaveValue("");
   expect(passwordBox()).toHaveAttribute("type", "password");
-});
-
-test("on a phone it says so, and a new press takes the old message away", async () => {
-  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android Mobile");
-  render(page());
-  await fillIn();
-  expect(facts()).toContainEqual(["How", "Electronically, on this phone"]);
-  vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
-  await press(SIGN);
-  expect(screen.getByRole("alert")).toHaveTextContent(/^We didn't get/);
-  const answer = later();
-  vi.mocked(server.sign).mockImplementationOnce(answer.call as never);
-  await press(SIGN);
-  expect(answer.call).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("the file and the signature wait for each other", async () => {
@@ -1042,19 +1035,15 @@ test("a paper signed in another tab is shown as signed when it is opened", async
   await screen.findByRole("heading", { name: "Signed" });
   expect(document.body).toHaveTextContent(SAVED);
   expect(tab.close).toHaveBeenCalled();
-});
+  cleanup();
 
-test.each([
-  ["it is still open", async () => ({ tasks: [task()] })],
-  [
-    "nobody can say",
+  // Still open, or nobody can say: then it isn't called signed.
+  for (const answer of [
+    async () => ({ tasks: [task()] }),
     async () => {
       throw new Error("lost");
     },
-  ],
-])(
-  "a paper that can't be opened isn't called signed when %s",
-  async (_, answer) => {
+  ]) {
     render(page());
     await userEvent.click(consentTick());
     vi.mocked(server.open).mockRejectedValueOnce(refusal(NOT_OPEN));
@@ -1065,8 +1054,9 @@ test.each([
     expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
     expect(consentTick()).toBeChecked();
     expect(document.body).not.toHaveTextContent("Your signature is saved.");
-  },
-);
+    cleanup();
+  }
+});
 
 const PAUSED = "Signing here is paused.";
 const PAY = "Pay you have earned doesn't depend on this.";
@@ -1437,7 +1427,12 @@ test("a wrong name can be put right in the profile, unless they are locked", asy
   expect(link()).toBeNull();
 });
 
-test("a paper of the kind acknowledge has no page yet", () => {
+test("a paper of the kind sign has a page, one of the kind acknowledge not yet", () => {
+  showTask();
+  expect(card()).toBeVisible();
+  expect(consentTick()).not.toBeChecked();
+  cleanup();
+
   // The server opens and signs only the kind `sign`.
   showTask({ kind: "acknowledge" });
   expect(
