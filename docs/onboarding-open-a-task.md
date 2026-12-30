@@ -25,8 +25,8 @@ for each task, in `act`:
 - `null`: the version has no such record, or the task isn't a paper. The words of its
   kind stay.
 
-`act` belongs to the version the person got, so a later edition doesn't change it. Pick
-words with `readsAs` in `required-tasks.tsx`, never from `kind` alone.
+`act` belongs to the version the person got, so a later edition doesn't change it. For a
+person's task, pick words with `readsAs` in `required-tasks.tsx`, never from `kind` alone.
 
 ## Adding the page for a kind
 
