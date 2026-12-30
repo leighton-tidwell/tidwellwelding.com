@@ -29,10 +29,12 @@ is stored, so a screen has to show the bytes it gets.
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256, that its file wasn't
    withdrawn, and that it was approved with the current consent wording
-   (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and
-   refuses a file over 15 MiB (`MAX_BYTES`), because Convex can't answer with more
-   than 16. Last, it compares the size of the file in storage with the one saved for
-   the version. Nothing has read the file by then.
+   (`requirePaper` in `convex/lib/signing.ts`). It also checks that the person may
+   have one: see [Giving, signing and closing a document to
+   sign](onboarding-give-paper.md). It then counts the opening, and refuses a file
+   over 15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
+   compares the size of the file in storage with the one saved for the version.
+   Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
 3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
    out are the ones saved for the version, it adds a `signOpens` row: who, which
@@ -46,22 +48,23 @@ that is missing or isn't the one saved is refused with "The document's file has
 changed. Tell the office." A withdrawn file is refused with "This document was
 withdrawn, so it can't be opened or signed. Tell the office."
 
-## The consent wording it was approved with
-
-The `signVersions` row has the version and the SHA-256 of the consent wording in the
-sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
-of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
-or signed: "This document has to be approved again before it can be opened or signed.
-Tell the office." There is no way yet to approve a published document again.
-
-What was signed before stays. Signing again still gives the time of the first
-signature, and the signed copy opens as before.
-
 One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
 signed, and none is loaded, so none can be published.
+
+## The consent wording it was approved with
+
+The `signVersions` row has the version and the SHA-256 of the consent wording in the
+sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
+of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
+or signed. Opening and signing answer "This document has to be approved again before
+it can be opened or signed. Tell the office." Giving says that it can't be given right
+now. There is no way yet to approve a published document again.
+
+What was signed before stays. Signing again still gives the time of the first
+signature, and the signed copy opens as before.
 
 ## Signing: what it takes and gives
 
@@ -79,7 +82,7 @@ signing is off by now. It doesn't say which of the two it was.
    Then it counts the try. Last, it compares the size of the file in storage with
    the one saved for the version. Nothing has read the file by then. Who may have a
    document to sign is in [Giving, signing and closing a document to
-sign](onboarding-give-paper.md).
+   sign](onboarding-give-paper.md).
 2. `sign` reads the file from storage and works out its size and SHA-256. They have
    to be the ones saved for the version.
 3. `sign` checks that every text fits the signature page (`requireOnPages`).
@@ -189,10 +192,10 @@ It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`
 that the version is a document's and has exactly this file. Without a version, the
 paper has to be on the list for this site or have a draft.
 
-| Table               | What it holds                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                 |
-| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, and one fixed reason |
+| Table               | What it holds                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                                                                 |
+| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, one fixed reason and, when accepted, the two numbers from the answer |
 
 The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted
 answer has two numbers, counted in the same transaction over every version with that

@@ -1,6 +1,6 @@
 # The signed PDF
 
-How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)). Nothing outside the folder calls `cleanOriginal` yet, and signing is off. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
+How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)), and so does the sample of a loaded paper ([looking at a paper](onboarding-look-at-paper.md)). Nothing outside the folder calls `cleanOriginal` yet, and signing is off. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
 
 1. `cleanOriginal` (`clean-original.ts`) makes a new PDF with the original's pages.
 2. The owner reads and approves that cleaned file. Once it is loaded, whoever publishes it looks at it again, with a sample of the signed copy ([publishing](onboarding-publish-paper.md)).

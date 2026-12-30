@@ -1,8 +1,8 @@
 # Giving, signing and closing a document to sign
 
 `paperGiving.give` (`convex/paperGiving.ts`) gives one document to sign to one person.
-Nothing calls it from a screen yet. Videos, documents to acknowledge and the W-9 are
-given with `onboarding.assign`, which refuses a document to sign.
+Nothing calls it from a screen yet. Documents to acknowledge and the W-9 are given with
+`onboarding.assign`, which refuses a document to sign and, for now, every video.
 
 It takes the session token, the person, the task and the caller's own password. What
 somebody then signs, and how, is in `docs/onboarding-papers.md`.

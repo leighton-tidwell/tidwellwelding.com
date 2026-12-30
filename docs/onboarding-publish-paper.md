@@ -85,11 +85,11 @@ consent wording in its sample is the current one (`docs/onboarding-papers.md`).
 `paperHistory.list({ token })` (`convex/paperHistory.ts`) gives a row for every document
 to sign, archived ones too. It needs `onboarding.manage`. No screen calls it yet.
 
-| Field       | What it is                                                               |
-| ----------- | ------------------------------------------------------------------------ |
-| `taskId`    | The document                                                             |
-| `published` | Who published the edition that is given now, and when                    |
-| `stopped`   | Who stopped using it last, and when. `null` while the document is in use |
+| Field       | What it is                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------- |
+| `taskId`    | The document                                                                                                   |
+| `published` | Who published the edition that is given now, and when. `null` when it has none                                 |
+| `stopped`   | Who stopped using it last, and when. `null` while the document is in use, and when nothing says who stopped it |
 
 `by` is the name, or "Unnamed HR" and the like for an account without one, and `null`
 when the account is gone. There is never an email. `at` is the time. `published` comes
@@ -101,5 +101,5 @@ stop its document (`docs/onboarding-withdraw-paper.md`), so it isn't in here.
 It is in `convex/lib/consent.ts`, and a draft until `CHECKED` there is filled in. A
 draft can be looked at in the sample, but nothing can be published with it. After a
 document is published the wording can't change: there is no way yet to approve that
-document again with other wording, and with other wording it can't be given or
-signed.
+document again with other wording, and with other wording it can't be given, opened
+or signed.
