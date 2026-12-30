@@ -11,11 +11,11 @@ How somebody else's account gets a new password, and how it is turned off and on
 | Turn an account off (Deactivate)      | `users.manage`                    | `people:setActive`, `active: false` |
 | Turn an account on again (Reactivate) | `users.manage`                    | `accounts:turnOn`                   |
 
-The permission is all it takes. The other account's role doesn't matter, and neither does `ADMIN_OWNER_ID`. Nobody can do any of these to their own account. The rule is in `convex/lib/accountRules.ts`, and the server and the page both use it.
+The permission is all it takes. The other account's role doesn't matter, and neither do `ADMIN_OWNER_ID` and `ADMIN_SIGNING_DEVELOPER_ID`. Nobody can do any of these to their own account. The rule is in `convex/lib/accountRules.ts`, and the server and the page both use it.
 
 A reset, off and on ask for your own password when the other account has the same role as you or a higher one. Each try counts in the same limits as in other places that ask for the password again. A new invite never asks.
 
-Changing a role and saving a deny are different: they still need a higher role than the other person's (a developer: anyone else), and `ADMIN_OWNER_ID` still protects one account there.
+Changing a role and saving a deny are different: they still need a higher role than the other person's (a developer: anyone else), and each of those two settings still protects one account there.
 
 ## What each one does
 
