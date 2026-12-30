@@ -24,7 +24,7 @@ import {
   isVariableDeclaration,
 } from "typescript/ast/is";
 import { createFileSystemLayer } from "typescript/fs";
-import { API } from "typescript/sync";
+import { API, type Checker, type Type, TypeFlags } from "typescript/sync";
 import { expect, test } from "vitest";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -115,6 +115,8 @@ type Found = {
   records: string[];
   /** Whatever looks at one. */
   reads: string[];
+  /** The function around each write that can end a task, by `endsOne`. */
+  saves: string[];
 };
 
 /** Looks through every file, with samples as files of their own, and with
@@ -141,11 +143,12 @@ function lookThrough(samples: string[], inRules = ""): Map<string, Found> {
       ),
     });
     const [program] = snapshot.operation.createdPrograms;
+    const { checker } = program.getProject();
     return new Map(
       names.map((file) => {
         const source = program.getSourceFile(inHere(file));
         if (!source) throw new Error(`${file} wasn't read`);
-        return [file, search(file, source)];
+        return [file, search(file, source, checker)];
       }),
     );
   } finally {
@@ -185,8 +188,81 @@ function fieldOf(node: Node): string | undefined {
   if (isBindingElement(node)) return nameOf(node.propertyName ?? node.name);
 }
 
-function search(file: string, source: Node): Found {
-  const found: Found = { endings: [], states: [], records: [], reads: [] };
+const TABLE = "onboardingAssignments";
+
+/** Whether a type leaves room for this text. */
+function canBe(checker: Checker, type: Type | undefined, text: string) {
+  const fits = (one?: Type): boolean => {
+    if (!one) return false;
+    if (one.flags & (TypeFlags.Any | TypeFlags.Unknown | TypeFlags.String)) {
+      return true;
+    }
+    if (one.isUnionType()) return one.getTypes().some(fits);
+    if (one.isStringLiteralType()) return one.value === text;
+    return (
+      one.isTypeParameter() && fits(checker.getBaseConstraintOfType(one) ?? one)
+    );
+  };
+  return fits(type);
+}
+
+/**
+ * Whether a call is a write that can end somebody's task: a `patch` with a
+ * field that only an ended one has or changes, a `replace`, or an `insert` of
+ * one that isn't open. It goes by type and not by name, so an id or a value the
+ * types say nothing about counts too. Not found, so for the reviewer to see: a
+ * field that a type or a cast leaves out, and `patch` itself kept in a variable.
+ */
+function endsOne(checker: Checker, node: Node): boolean {
+  if (!isCallExpression(node) || !isWrite(node)) return false;
+  const typeOf = (one: Node) => checker.getTypeAtLocation(one);
+  const how = fieldOf(node.expression);
+  const { arguments: given } = node;
+  const [first, second] = given;
+  const last = given.at(-1);
+  if (!first || !last || first === last) return false;
+  const all = (type: Type): readonly Type[] =>
+    type.isUnionType() ? type.getTypes().flatMap(all) : [type];
+  const values = all(typeOf(last));
+  const has = (type: Type, name: string) =>
+    Boolean(type.flags & TypeFlags.Any) ||
+    checker.getPropertyOfType(type, name) !== undefined;
+
+  if (how === "insert") {
+    return (
+      canBe(checker, typeOf(first), TABLE) &&
+      values.some((type) => {
+        const state = checker.getTypeOfPropertyOfType(type, "state");
+        const open = state?.isStringLiteralType() && state.value === "open";
+        return !open || has(type, "finishedAt") || has(type, "ended");
+      })
+    );
+  }
+  // `patch(table, id, value)` is a way to write it too.
+  const id = typeOf(given.length > 2 && second ? second : first);
+  const ofTask = all(id).some(
+    (type) =>
+      Boolean(type.flags & TypeFlags.Any) ||
+      canBe(
+        checker,
+        checker.getTypeOfPropertyOfType(type, "__tableName"),
+        TABLE,
+      ),
+  );
+  if (!ofTask || how === "replace") return ofTask;
+  return values.some((type) =>
+    ["state", "finishedAt", "ended"].some((name) => has(type, name)),
+  );
+}
+
+function search(file: string, source: Node, checker: Checker): Found {
+  const found: Found = {
+    endings: [],
+    states: [],
+    records: [],
+    reads: [],
+    saves: [],
+  };
   const saved = savedIn(source);
   const walk = (node: Node, within?: string, inWrite = false) => {
     const { parent } = node;
@@ -217,6 +293,7 @@ function search(file: string, source: Node): Found {
       found.records.push(node.getText());
     }
     if (fieldOf(node) === "refusal") found.reads.push(node.getText());
+    if (endsOne(checker, node)) found.saves.push(within ?? "?");
 
     const inside = isFunctionDeclaration(node) ? node.name?.text : within;
     const writes =
@@ -285,6 +362,60 @@ test("no code ends a task as signed on paper or as declined", () => {
     return one?.states.length || one?.endings.some((s) => s !== "waived");
   });
   expect(wrong).toEqual(caught);
+});
+
+test("only saveEnding saves an ending", () => {
+  const before = `import type { Doc, Id, TableNames } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { endAssignment } from "./lib/onboarding";
+declare const ctx: MutationCtx;
+declare const row: Doc<"onboardingAssignments">;
+declare const resource: Doc<"resources">;
+declare const either: Id<"onboardingAssignments"> | Id<"resources">;
+declare const untyped: any;
+declare const some: Partial<Doc<"onboardingAssignments">>;
+const { state: _state, ...rest } = row;
+`;
+  const caught = [
+    'ctx.db.patch(row._id, { state: "done" })',
+    "ctx.db.patch(row._id, { finishedAt: 1 })",
+    "ctx.db.patch(row._id, { ended: undefined })",
+    'ctx.db["patch"](row._id, { state: "done" })',
+    'ctx.db.patch("onboardingAssignments", row._id, { state: "done" })',
+    'ctx.db.patch(row._id, endAssignment(row, { state: "done" }, 1))',
+    'const fields = { state: "done" as const }; ctx.db.patch(row._id, fields)',
+    "ctx.db.patch(row._id, some)",
+    "ctx.db.patch(row._id, untyped)",
+    'ctx.db.patch(untyped, { state: "done" })',
+    "ctx.db.patch(either, untyped)",
+    "ctx.db.patch(row._id, row.order ? { finishedAt: 1 } : { order: 1 })",
+    "ctx.db.replace(row._id, row)",
+    "function f<T extends TableNames>(id: Id<T>) { ctx.db.patch(id, untyped) }",
+    'ctx.db.insert("onboardingAssignments", { ...rest, state: "done" })',
+    'ctx.db.insert("onboardingAssignments", { ...rest, state: row.state })',
+    'ctx.db.insert("onboardingAssignments", { ...rest, state: "open" })',
+    'ctx.db.insert("onboardingAssignments", untyped)',
+  ];
+  const fields =
+    'userId: row.userId, taskId: row.taskId, versionId: row.versionId, kind: row.kind, order: 1, assignedBy: row.userId, assignedAt: 1, state: "open"';
+  const passed = [
+    "ctx.db.patch(row._id, { startedAt: 1, versionId: row.versionId })",
+    `ctx.db.insert("onboardingAssignments", { ${fields} })`,
+    'ctx.db.patch(resource._id, { title: "Example" })',
+    "ctx.db.patch(resource._id, untyped)",
+    "ctx.db.replace(resource._id, resource)",
+    'row.userId.replace("a", "b")',
+    "ctx.db.get(row._id)",
+  ];
+  const found = lookThrough(
+    [...caught, ...passed].map((code) => `${before}{\n${code}\n}`),
+  );
+  expect(each(found, "saves")).toEqual([`${RULES}: saveEnding`]);
+
+  const ends = [...caught, ...passed].filter(
+    (_, i) => found.get(`sample-${i}.ts`)?.saves.length,
+  );
+  expect(ends).toEqual(caught);
 });
 
 test("closing looks at refusals, and no function records one", () => {
