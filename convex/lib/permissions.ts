@@ -141,8 +141,10 @@ export type ArchiveKind = keyof typeof ARCHIVE_NEEDS;
 /** What each permission lets someone do, wherever one is shown. */
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.read": "See everyone's accounts",
-  "users.invite": "Invite people",
-  "users.manage": "Rename, reset and deactivate accounts, and set work type",
+  "users.invite":
+    "Invite people, and re-send anybody's invite, whatever their role",
+  "users.manage":
+    "Deactivate, reactivate and reset any other account, whatever its role, and rename and set work type for people below them (a reset also needs “Invite people”)",
   "roles.assign": "Change people's roles",
   "overrides.manage": "Give or remove single permissions",
   "supervision.manage": "Set who reports to whom",
@@ -236,7 +238,9 @@ export function effectivePermissions(
 
 export type Actor = { role: Role; permissions: ReadonlySet<Permission> };
 
-/** Developers can act on anyone; everyone else only on people ranked below. */
+/** Developers can act on anyone; everyone else only on people ranked below.
+ * Links to an account and turning it off and on don't use this: see
+ * accountRules.ts. */
 export function outranks(actor: Role, target: Role | null): boolean {
   return actor === "developer" || roleRank(actor) > roleRank(target);
 }

@@ -1767,6 +1767,7 @@
 }
 
 .admin-actions + .admin-note,
+.adm-account-ask + .admin-note,
 .admin-actions + .admin-live:not(:empty),
 .admin-grid-2 + .admin-note,
 .admin-totals + .admin-note {
@@ -3981,6 +3982,21 @@ html:has(.adm-side) {
 .admin-card__title + .admin-fields,
 .admin-summary > .admin-fields {
   margin-top: 0;
+}
+
+/* A question asked in the Account panel starts here, so its heading stands
+ * nearer to its own text than to what is above it. */
+.admin-fields.adm-account-ask {
+  margin-top: var(--adm-space-5);
+}
+
+.adm-account-ask > .admin-card__title {
+  margin-bottom: 0;
+}
+
+/* A long name or email address breaks instead of widening the page. */
+.adm-account-ask > :is(.admin-card__title, .admin-note) {
+  overflow-wrap: anywhere;
 }
 
 /* A form's boxes carry on into a second block, as far apart as within one. */

@@ -309,20 +309,22 @@ test.describe("the set-password link burns after one use", () => {
     // The server response itself must already say the link is spent. If the
     // check only ran in the browser the form would paint first and flash.
     const html = await setPasswordHtml(request, usedSetupToken);
-    expect(html).toMatch(/used up/i);
+    expect(html).toMatch(/can.t be used anymore/i);
     expect(html).not.toMatch(/New password/i);
 
     await openSetPassword(page, usedSetupToken, { timeout: 60_000 });
-    await expect(page.getByRole("heading", { name: /used up/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /can.t be used anymore/i }),
+    ).toBeVisible();
     await expect(page.getByLabel("New password")).toHaveCount(0);
   });
 
-  test("a made-up token is refused as unrecognized, not as spent", async ({
+  test("a cut-off token is refused as unrecognized, not as spent", async ({
     page,
     request,
   }) => {
-    // A token that never existed gets its own screen: telling someone their
-    // link is "used up" when it was only mistyped sends them hunting for the
+    // A token that isn't whole gets its own screen: telling someone their link
+    // can't be used anymore when it was only cut off sends them hunting for the
     // wrong problem.
     const html = await (
       await request.get("/admin/set-password?token=deadbeefdeadbeefdeadbeef")
@@ -2122,6 +2124,44 @@ test.describe("inviting someone", () => {
     // The list shows them before the email is on its way.
     await expect(name).toHaveValue("", { timeout: 15_000 });
   });
+});
+
+test("a long name and email address fit in the question about an account", async ({
+  page,
+}) => {
+  const name = `${"Longname".repeat(8)}${Date.now()}`;
+  const email = `${"long-address".repeat(4)}-${Date.now()}@tidwellwelding.test`;
+  const id = convexRun("auth:createAdminUser", {
+    email,
+    role: "employee",
+    name,
+  });
+  await signIn(page);
+  await page.goto(`${ADMIN_URL}?screen=people&id=${id}`);
+  const panel = page.getByRole("complementary", { name: "Account actions" });
+  const press = (button: string) =>
+    panel.getByRole("button", { name: button }).click();
+  await press("Deactivate");
+  await expect(
+    panel.getByRole("heading", { name: "Deactivate" }),
+  ).toBeFocused();
+  await press("Deactivate");
+  await press("Reactivate");
+  const question = panel.locator("form");
+  await expect(question).toContainText(email);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    // Nothing is cut off at the panel's edge, nor makes the page wider.
+    await expect
+      .poll(() =>
+        question.evaluate((form) =>
+          [...form.children, document.documentElement]
+            .filter((part) => part.scrollWidth > part.clientWidth)
+            .map((part) => part.tagName),
+        ),
+      )
+      .toEqual([]);
+  }
 });
 
 test.describe("time clock", () => {

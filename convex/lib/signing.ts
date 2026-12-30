@@ -420,9 +420,10 @@ export type SignerEvidence = {
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
   /** The audit log shows they had a password before this one, which
-   * passwordSetFrom may not: a reset account switched off and on gets an
-   * invite. False means none found, never that there was none: an account older
-   * than the audit log may have no row. */
+   * passwordSetFrom may not: one older than the log, reset from the command
+   * line and then switched off and on, gets an invite. False means none found,
+   * never that there was none: an account older than the audit log may have no
+   * row. */
   earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */
   linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
@@ -506,18 +507,28 @@ export async function signerEvidence(
     (await anyoneSent(
       changes("user.reset.send", (q) => q.lt("at", passwordSetAt)),
     ));
-  // A new link stops the older ones working, so the newest is the one used. Of
-  // two in the same millisecond, it is the one added last.
+  // The row for this password names the link that was used. Older rows don't
+  // name it, or don't say who sent it. Then the newest "sent" row says it, up to
+  // when that link was made or, if that isn't known, when the password was set:
+  // back then a new link stopped the older ones working. Of two rows in the same
+  // millisecond, it is the one added last.
+  const used = set?.after?.link;
+  const sentBefore = used?.sentAt ?? passwordSetAt;
   const links = await Promise.all(
     LINK_SENT.map((action) =>
-      changes(action, (q) => q.lte("at", passwordSetAt))
+      changes(action, (q) => q.lte("at", sentBefore))
         .order("desc")
         .first(),
     ),
   );
-  const [link] = links
+  const [newest] = links
     .filter((sent) => sent !== null)
     .sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
+  const linkSent = used?.sentBy
+    ? { by: used.sentBy, at: used.sentAt }
+    : newest
+      ? { by: newest.actorId ?? ("command line" as const), at: newest.at }
+      : null;
   const rename = await changes("user.name", (q) =>
     q.gte("at", assignment.assignedAt),
   ).first();
@@ -527,7 +538,7 @@ export async function signerEvidence(
     passwordSetAt,
     passwordSetFrom: set?.after?.purpose ?? null,
     earlierPasswordOnRecord,
-    linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
+    linkSent,
     nameDiffers: !plain(name) || plain(typedName) !== plain(name),
     nameChanged: rename !== null,
     ...(rename && {
