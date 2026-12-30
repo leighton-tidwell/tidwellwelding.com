@@ -61,14 +61,15 @@ const plain = (...numbers: number[]) =>
   numbers.map((number) => Number(number.toFixed(5))).join(" ");
 
 const codeOf = (stream: unknown) => {
-  if (!(stream instanceof PDFRawStream)) throw new SignedPdfError("A page has a part that can't be read");
+  if (!(stream instanceof PDFRawStream))
+    throw new SignedPdfError("A page has a part that can't be read");
   return new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
 };
 
 /** A comment, a text in <>, a name, a word, or anything else. */
 const PIECE =
-  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[^]/giy;
-const IN_TEXT = /\\[^]|[()]/g;
+  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|./gisy;
+const IN_TEXT = /\\.|[()]/gs;
 const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
 
 /** The first match from this place on, and where it ends. */
