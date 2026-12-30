@@ -28,8 +28,10 @@ is stored, so a screen has to show the bytes it gets.
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256, and that its file wasn't
-   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
-   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
+   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It also checks that the
+   person may have one: see [Giving, signing and closing a document to
+   sign](onboarding-give-paper.md). It then counts the opening, and refuses a file
+   over 15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
    compares the size of the file in storage with the one saved for the version.
    Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
@@ -67,7 +69,7 @@ signing is off by now. It doesn't say which of the two it was.
    Then it counts the try. Last, it compares the size of the file in storage with
    the one saved for the version. Nothing has read the file by then. Who may have a
    document to sign is in [Giving, signing and closing a document to
-sign](onboarding-give-paper.md).
+   sign](onboarding-give-paper.md).
 2. `sign` reads the file from storage and works out its size and SHA-256. They have
    to be the ones saved for the version.
 3. `sign` checks that every text fits the signature page (`requireOnPages`).
@@ -173,10 +175,10 @@ It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`
 that the version is a document's and has exactly this file. Without a version, the
 paper has to be on the list for this site or have a draft.
 
-| Table               | What it holds                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                 |
-| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, and one fixed reason |
+| Table               | What it holds                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                                                                 |
+| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, one fixed reason and, when accepted, the two numbers from the answer |
 
 The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted
 answer has two numbers, counted in the same transaction over every version with that
