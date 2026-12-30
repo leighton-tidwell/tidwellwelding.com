@@ -3,9 +3,12 @@ import path from "node:path";
 
 const ROOT = path.join(__dirname, "..", "..");
 
-/** The backend `make e2e` starts, and nothing else. */
+/** The backend `make e2e` starts, and nothing else. A deploy key counts for more
+ * than the address, so with one of these set the command would go elsewhere. */
 export const isLocalBackend = () =>
   !process.env.E2E_CONVEX_FLAGS &&
+  !process.env.CONVEX_DEPLOY_KEY &&
+  !process.env.CONVEX_DEPLOYMENT_TOKEN &&
   /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(
     process.env.CONVEX_SELF_HOSTED_URL ?? "",
   );
