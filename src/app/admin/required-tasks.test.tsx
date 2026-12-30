@@ -50,6 +50,7 @@ const task = (fields: Partial<Task> = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
@@ -116,7 +117,12 @@ describe("the list", () => {
       "Fill in and sign. About 10 minutes, in one go To do",
       { kind: "taxform" },
     ],
+    ["Read and sign To do", { kind: "sign", act: "agreed" }],
     ["Open it, then sign that you received it To do", { kind: "acknowledge" }],
+    [
+      "Open it, then sign that you received it To do",
+      { kind: "sign", act: "received" },
+    ],
   ])("an open one reads: %s", (words, fields) => {
     show([task({ title: "It", ...fields })]);
     expect(rows()).toEqual([`It ${words}`]);
@@ -129,6 +135,14 @@ describe("the list", () => {
       { state: "done", kind: "acknowledge" },
     ],
     ["Read and sign Agreed and signed", { state: "done", kind: "sign" }],
+    [
+      "Read and sign Agreed and signed",
+      { state: "done", kind: "sign", act: "agreed" },
+    ],
+    [
+      "Open it, then sign that you received it Received",
+      { state: "done", kind: "sign", act: "received" },
+    ],
     [
       "Fill in and sign. About 10 minutes, in one go Signed",
       { state: "done", kind: "taxform" },
@@ -280,7 +294,9 @@ describe("the list", () => {
     ["Start video", { seconds: 97 }],
     ["Carry on", { seconds: 97, secondsLeft: 60 }],
     ["Read and sign", { kind: "sign" }],
+    ["Read and sign", { kind: "sign", act: "agreed" }],
     ["Open and sign", { kind: "acknowledge" }],
+    ["Open and sign", { kind: "sign", act: "received" }],
     ["Start", { kind: "taxform" }],
   ])("the next one has the only red button: %s", (words, fields) => {
     const misfit = task({ title: "Misfit", kind: "sign", misfit: "notMarked" });

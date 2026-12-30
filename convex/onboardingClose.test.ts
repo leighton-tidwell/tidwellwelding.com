@@ -786,6 +786,7 @@ describe("the reason", () => {
         closedAt: row?.ended?.at,
         closedBy: "hr",
         misfit: null,
+        act: null,
         seconds: null,
         secondsLeft: null,
         askedAgain: null,

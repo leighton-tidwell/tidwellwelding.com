@@ -66,7 +66,7 @@ vi.mock("convex/browser", () => ({
 }));
 
 type Fields = Partial<
-  Pick<Task, "kind" | "state" | "closedAt" | "closedBy" | "misfit">
+  Pick<Task, "kind" | "act" | "state" | "closedAt" | "closedBy" | "misfit">
 >;
 const task = (fields: Fields = {}): Task => ({
   assignmentId: "a" as Task["assignmentId"],
@@ -77,6 +77,7 @@ const task = (fields: Fields = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
@@ -529,7 +530,7 @@ async function fillInReceived() {
 }
 
 test("a paper that only has to be received never says agree: sign", async () => {
-  render(page());
+  render(page({ act: "received" }));
   await fillInReceived();
   expect(document.body).toHaveTextContent("You received itI received this.");
   await userEvent.type(passwordBox(), "made-up");
@@ -1463,4 +1464,11 @@ test("another task opens fresh, with nothing ticked in the one before", async ()
   expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
   expect(consentTick()).not.toBeChecked();
   expect(card()).not.toHaveTextContent("sent you");
+});
+
+test("a paper signed earlier says what the signature meant", () => {
+  const change = showTask({ act: "received", ...SIGNED });
+  expect(step()).toHaveAccessibleName("Received");
+  change({ act: "agreed", ...SIGNED });
+  expect(step()).toHaveAccessibleName("Signed");
 });

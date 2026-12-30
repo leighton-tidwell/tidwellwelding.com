@@ -221,6 +221,9 @@ const sharedFields = {
   closedBy: v.union(v.string(), v.null()),
   /** Why an open document doesn't fit the person's work type of now. */
   misfit: v.union(misfitValidator, v.null()),
+  /** What signing their version of a document means. `null` when nothing is
+   * known about that, and for anything else than a document. */
+  act: v.union(v.literal("received"), v.literal("agreed"), v.null()),
 };
 
 export const ownTaskValidator = v.object({
@@ -265,6 +268,15 @@ async function versionOf(ctx: Ctx, { _id, versionId }: Assignment) {
   return version;
 }
 
+async function actOf(ctx: Ctx, { versionId }: Assignment) {
+  // Not `unique`: a second row must not take somebody's whole list away.
+  const signVersion = await ctx.db
+    .query("signVersions")
+    .withIndex("by_version", (q) => q.eq("versionId", versionId))
+    .first();
+  return signVersion?.act ?? null;
+}
+
 async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
   const { _id, versionId, kind, state, finishedAt, ended } = assignment;
   const fit =
@@ -280,6 +292,7 @@ async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
     closedAt: finishedAt ?? ended?.at ?? null,
     closedBy: ended ? await nameOf(ctx, ended.by) : null,
     misfit: fit && !fit.fits ? fit.cause : null,
+    act: await actOf(ctx, assignment),
   };
 }
 
