@@ -5,6 +5,7 @@ import { MAX_NAME } from "../people";
 import { isAdminOwnerId, roleOf, statusOf } from "./access";
 import { HIDDEN } from "./onboarding";
 import {
+  areSoundLists,
   LIVE_URL,
   REAL_PAPERS,
   type SignPaper,
@@ -13,7 +14,7 @@ import {
 
 /**
  * What the two command-line jobs with papers share: the one that loads a paper
- * and the one that withdraws it.
+ * and the one that withdraws it. Showing a loaded paper uses part of it too.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -25,6 +26,13 @@ export function papersHere(): readonly SignPaper[] | undefined {
   const url = process.env.CONVEX_CLOUD_URL ?? "";
   if (url === LIVE_URL) return REAL_PAPERS;
   if (LOCAL_URL.test(url)) return TEST_PAPERS;
+}
+
+/** The paper with this file on the list for the site this runs on, if both lists
+ * can be used. */
+export function listedPaper(sha256: string): SignPaper | undefined {
+  if (!areSoundLists(REAL_PAPERS, TEST_PAPERS)) return;
+  return papersHere()?.find(({ cleaned }) => cleaned === sha256);
 }
 
 /** One line that can be read back, with single plain spaces and only between

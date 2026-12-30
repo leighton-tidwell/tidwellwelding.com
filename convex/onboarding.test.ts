@@ -1416,11 +1416,13 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("none takes a file's hash or stored size, and none of onboarding a key", () => {
+  test("only one takes a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
+    // It only says which loaded paper is meant. The server compares it with the
+    // list and works it out again from the file.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual([]);
+    ).toEqual(["./paperLook.ts check"]);
     // An upload of a resource does announce its size.
     expect(
       matching(
