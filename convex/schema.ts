@@ -255,8 +255,18 @@ export default defineSchema({
     // role change to employee, manager or hr fills in contractor
     // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
-    // Server time at which they first had no required task left, after having
-    // had one. Nothing writes or reads it yet (docs/onboarding-due-dates.md).
+    // When they were given all starter tasks, by server time, and the role and
+    // work type those were for. Nothing writes it yet
+    // (docs/onboarding-due-dates.md).
+    starterList: v.optional(
+      v.object({
+        at: v.number(),
+        role: roleValidator,
+        workType: workTypeValidator,
+      }),
+    ),
+    // Server time at which they finished onboarding. Set once, only by
+    // `markIfOnboarded` (lib/onboarding.ts), which needs `starterList`.
     onboardedAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
@@ -507,7 +517,7 @@ export default defineSchema({
      * `onboardingWatches`. */
     startedAt: v.optional(v.number()),
     /** Missing means required. Read only by `isRequired`
-     * (lib/onboardingAssign.ts). */
+     * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
      * means no date. Nothing writes or reads it yet
