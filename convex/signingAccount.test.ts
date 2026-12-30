@@ -74,7 +74,7 @@ test("an id the database would read as the account's is still not exactly it", a
   /** With a lookup of our own, which convex-test can't do. */
   const check = (sent: string) =>
     t.run((ctx) => {
-      const db = Object.create(ctx.db, { normalizeId: { value: () => id } });
+      const db = { ...ctx.db, normalizeId: () => id };
       return _handler({ db }, { id: sent });
     });
   expect(await check(id)).toEqual(READY);

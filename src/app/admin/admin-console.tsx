@@ -40,6 +40,7 @@ import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
 import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
+import { RequiredTask } from "./required-task";
 import { RequiredTasks, RequiredTasksCard } from "./required-tasks";
 import {
   EditResource,
@@ -456,6 +457,7 @@ function Screens({
   const first = opening && HOME_OF[opening];
   const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
+  const closesTasks = me.role === "owner" || me.role === "developer";
   // One person opens inside Time, which stays the first screen. In People they
   // get their own page in place of the list, and that isn't.
   const onFirst =
@@ -554,7 +556,21 @@ function Screens({
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
-          closesTasks={me.role === "owner" || me.role === "developer"}
+          closesTasks={closesTasks}
+          onOpen={(id) => go({ name: "task", id })}
+        />
+      )}
+      {view?.name === "task" && (
+        <RequiredTask
+          token={token}
+          id={view.id}
+          closesTasks={closesTasks}
+          back={{
+            label: "Your required tasks",
+            to: { name: "tasks" },
+            onOpen: () => go({ name: "tasks" }),
+          }}
+          onOpen={go}
         />
       )}
       {view === null && (
