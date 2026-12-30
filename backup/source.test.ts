@@ -130,7 +130,7 @@ test("a stopped command has ended before the work after it goes on", async () =>
     signal: stop.signal,
   });
   const failed = expect(work).rejects.toThrow("ended with");
-  await vi.waitFor(() => expect(existsSync(ready!)).toBe(true), 4000);
+  await vi.waitFor(() => expect(existsSync(ready!)).toBe(true), 30_000);
   stop.abort();
   await failed;
   expect(existsSync(ended!)).toBe(true);

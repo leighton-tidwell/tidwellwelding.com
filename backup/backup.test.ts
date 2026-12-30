@@ -39,6 +39,7 @@ type Options = {
   /** What to type when a question with this text shows. "\x03" is Ctrl+C. */
   answers?: [question: string, typed: (shown: string) => string][];
   isTTY?: boolean;
+  outputIsTTY?: boolean;
   now?: string;
   exportZip?: (source: Source, signal: AbortSignal) => Promise<Buffer>;
 };
@@ -50,7 +51,9 @@ async function run(args: string[], options: Options = {}) {
     isTTY: options.isTTY ?? true,
     setRawMode: (on: boolean) => raw.push(on),
   });
-  const output = new PassThrough();
+  const output = Object.assign(new PassThrough(), {
+    isTTY: options.outputIsTTY ?? true,
+  });
   const answers = [...(options.answers ?? [])];
   const sources: Source[] = [];
   let shown = "";
@@ -241,6 +244,16 @@ test("a saved key of the older type stops every command, before any export", asy
     expect(sources).toEqual([]);
   }
   expect(readdirSync(place)).toEqual([]);
+});
+
+test("a new key never goes to a file or another program", async () => {
+  const { code, shown } = await run(["new-key"], {
+    outputIsTTY: false,
+    answers: [["see the key once.", () => "\n"]],
+  });
+  expect(code).toBe(2);
+  expect(shown).toBe("Run this in a terminal and type the key when asked.\n");
+  expect(await savedKey(dir)).toBeUndefined();
 });
 
 test("the secret key is never read from a pipe", async () => {

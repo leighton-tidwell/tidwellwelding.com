@@ -29,7 +29,7 @@ Never put the secret key in the command. You are asked for it.`;
 
 export type Surroundings = {
   input: Input;
-  output: NodeJS.WritableStream;
+  output: NodeJS.WritableStream & { isTTY?: boolean };
   env: NodeJS.ProcessEnv;
   home: string;
   now: () => Date;
@@ -38,7 +38,7 @@ export type Surroundings = {
   exportZip: (source: Source, signal: AbortSignal) => Promise<Buffer>;
 };
 
-/** Returns the exit code: 0 done, 1 checked and wrong, 2 not done. */
+/** Returns the exit code: 0 done, 1 checked and wrong, 2 not done or not finished. */
 export async function backup(
   args: string[],
   at: Surroundings,
@@ -49,7 +49,8 @@ export async function backup(
   const say = (text: string) => at.output.write(`${text}\n`);
   /** Undefined only after Ctrl+C, which ends the command. */
   const ask = async (question: string, length: number) => {
-    if (!at.input.isTTY) {
+    // Output that goes to a file or another program would keep a new key.
+    if (!at.input.isTTY || !at.output.isTTY) {
       throw new Stop(2, "Run this in a terminal and type the key when asked.");
     }
     prompt ??= hiddenPrompt(at.input, at.output, () => left.abort());
@@ -166,9 +167,9 @@ async function newKey(
   say: (text: string) => void,
   ask: (question: string, length: number) => Promise<string>,
 ): Promise<void> {
+  await ask("Get a pen and paper. Press Enter to see the key once.", 0);
   const secret = await generateHybridIdentity();
   const key = await identityToRecipient(secret);
-  await ask("Get a pen and paper. Press Enter to see the key once.", 0);
   const groups = secret.match(/.{1,5}/g) ?? [];
   const rows = [0, 4, 8, 12].map((i) => groups.slice(i, i + 4).join("  "));
   // A second screen: the terminal doesn't keep it for scrolling back.
