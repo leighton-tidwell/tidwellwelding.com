@@ -19,7 +19,7 @@ import {
 } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
 import * as onboarding from "./onboarding";
-import { person, setup, type T } from "./testing.setup";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
@@ -151,7 +151,9 @@ function eachNode(source: string, file: string, visit: (node: Node) => void) {
 }
 
 /** Each call of a member `insert` that isn't written as `insert("table"`, the
- * one form a search for a table's name finds. */
+ * one form a search for a table's name finds. Not found, so for the reviewer to
+ * see: an `insert` in a wrapper of its own, and one taken off the database first
+ * and called by itself. */
 function unnamedInserts(source: string, file = "code.ts"): string[] {
   const found: Node[] = [];
   eachNode(source, file, (node) => {
@@ -1266,11 +1268,11 @@ test("no public function takes or returns a file's key, size or hash", () => {
   for (const fn of functions.filter((f) => f.isPublic)) {
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
-    expect(fn.exportArgs() + fn.exportReturns()).not.toMatch(
+    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
     );
     // They can show who a document is for, never set it.
-    expect(fn.exportArgs()).not.toMatch(/"audience"/);
+    expect(argsOf(fn)).not.toMatch(/"audience"/);
   }
   // The helpers that do take them can't be called from outside.
   for (const helper of [makeTask, addVersion, markReplaced, saveResourceTask]) {
@@ -1303,16 +1305,14 @@ describe("every public function Convex deploys", () => {
   test("none takes a file's hash or stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
     expect(
-      matching((fn) =>
-        /"(sha256|hash|fingerprint|bytes)"/.test(fn.exportArgs()),
-      ),
+      matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
     ).toEqual([]);
     // An upload of a resource does announce its size.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /"(any|key|from|to|size|bucket)"/.test(fn.exportArgs()),
+          /"(any|key|from|to|size|bucket)"/.test(argsOf(fn)),
       ),
     ).toEqual([]);
   });
