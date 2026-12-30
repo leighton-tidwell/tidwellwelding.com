@@ -1,6 +1,6 @@
 # Password resets and accounts that are off
 
-How somebody else's account gets a new password, and how it is turned off and on again. It is done on the person's page in People, or from the command line when nobody can sign in there. For everything else about people, see [admin-rbac-jobs.md](admin-rbac-jobs.md).
+How somebody else's account gets a new password, and how it is turned off and on again. It is done on the person's page in People. When nobody can sign in there, the command line can make a reset link's code and turn an account on. For everything else about people, see [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## Who may do what
 
@@ -25,7 +25,7 @@ Changing a role and saving a deny are different: they still need a higher role t
 
 **On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
 
-When somebody leaves for good, lower their role too. That works while the account is off, and it keeps the account small if it is ever turned on again.
+When somebody leaves for good, turn the account off first, then lower their role. That works while the account is off, and it keeps the account small if it is ever turned on again.
 
 ## Links
 

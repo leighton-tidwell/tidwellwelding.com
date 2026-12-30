@@ -872,6 +872,12 @@ test("turning an account on says which role comes back and since when it was off
   ).toHaveRole("status");
 });
 
+test("turning on an account without a role says it has none", async () => {
+  const { user } = await openEli({ status: "deactivated", role: null });
+  await press(user, "Reactivate");
+  expect(accountPanel()).toHaveTextContent("Role: No role. They need");
+});
+
 test.each([
   [
     { on: "now", email: "unsure" },
@@ -948,6 +954,25 @@ test.each([
     expect(ownPassword()).toHaveAccessibleDescription(
       "Too many password checks. Try again in 10 minutes.",
     );
+    // Typing answers the error, and so does Cancel.
+    const rule = "Needed because their role is the same as yours or higher.";
+    await user.type(ownPassword() as HTMLElement, "2");
+    expect(ownPassword()).toHaveAccessibleDescription(rule);
+
+    // Not about the password, so not at its box.
+    h.answer = async () => {
+      throw new Error("offline");
+    };
+    await press(user, button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We can't tell if that went through. Check this account before you try again.",
+    );
+    expect(ownPassword()).toHaveAccessibleDescription(rule);
+    await press(user, "Cancel");
+    expect(screen.queryByRole("alert")).toBeNull();
+    h.answer = async () => {};
+    await press(user, button);
+    await user.type(ownPassword() as HTMLElement, "mine");
 
     h.says[name] =
       name === "people:setActive" ? null : { on: "now", email: "sent" };
@@ -969,21 +994,27 @@ test("an owner's invite is sent again by somebody of a lower role, at once", asy
 });
 
 test("each permission shows its own buttons for an owner's account", async () => {
-  const seen: [permissions: string[], buttons: string[]][] = [
-    [["users.invite"], []],
-    [["users.manage"], ["Deactivate"]],
-    [
-      ["users.invite", "users.manage"],
-      ["Send reset", "Deactivate"],
-    ],
+  const invite = ["users.invite"];
+  const manage = ["users.manage"];
+  const both = [...invite, ...manage];
+  const seen: [status: string, permissions: string[], buttons: string[]][] = [
+    ["active", invite, []],
+    ["active", manage, ["Deactivate"]],
+    ["active", both, ["Send reset", "Deactivate"]],
+    ["invited", invite, ["Re-send invite"]],
+    ["invited", manage, ["Deactivate"]],
+    ["invited", both, ["Re-send invite", "Deactivate"]],
+    ["deactivated", invite, []],
+    ["deactivated", manage, ["Reactivate"]],
+    ["deactivated", both, ["Reactivate"]],
   ];
-  for (const [permissions, buttons] of seen) {
-    await openEli({ role: "owner" }, { role: "hr", permissions });
+  for (const [status, permissions, buttons] of seen) {
+    await openEli({ status, role: "owner" }, { role: "hr", permissions });
     expect(
       within(accountPanel())
         .queryAllByRole("button")
         .map((button) => button.textContent?.trim()),
-      permissions.join(" and "),
+      `${status}, ${permissions.join(" and ")}`,
     ).toEqual(buttons);
     cleanup();
   }
