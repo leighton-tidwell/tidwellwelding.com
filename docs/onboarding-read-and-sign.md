@@ -53,12 +53,12 @@ counts it, so nothing calls it before a press (`src/app/admin/use-pdf.ts`).
 ## Signing
 
 One press on the red button does two calls: `signing.confirmPassword`, then
-`papers.sign`. When an earlier try already had the password accepted, the box isn't
-there and only the second call is made. The second gets what was on the page: the tidy
-name, the file's and the statement's SHA-256, agreed or received, and the wording agreed
-to. While they run, no other press counts. After 2 seconds the page says "Waiting for
-confirmation. Keep this page open." Then it shows "Signed" or "Received", with the time
-from the server.
+`papers.sign`. The password box goes as soon as the password is accepted. When an
+earlier try already had it accepted, only the second call is made. The second gets what
+was on the page: the tidy name, the file's and the statement's SHA-256, agreed or
+received, and the wording agreed to. While they run, no other press counts. After 2
+seconds the page says "Waiting for confirmation. Keep this page open." Then it shows
+"Signed" or "Received", with the time from the server.
 
 "Received" is for a paper that is only received. The task doesn't say so, the opened
 paper does. Someone who comes back later to a paper of the kind `sign` sees "Signed".

@@ -53,6 +53,11 @@ test.each([
   expect(refusalFor(words, READ).at).toBe(at);
 });
 
+test("a name that is too long is put right at the name", () => {
+  const words = "Keep the name to 100 characters or fewer.";
+  expect(refusalFor(words, READ)).toEqual({ at: "name", title: words });
+});
+
 test("after an unclear answer nothing says that no signature was saved", () => {
   const nothing = "Not signed. No signature was saved.";
   const off = "Signing here is off. Ask the office for paper.";

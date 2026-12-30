@@ -122,9 +122,11 @@ export function CheckStep({
               });
               if (!answer.ok) throw new ConvexError(answer.error ?? "");
               passwordOk = true;
-              // When the page asks again, the box starts empty and hidden.
+              // The box goes now, so nothing is typed in it while the signature
+              // is on its way. If the page asks again, it is empty and hidden.
               setPassword("");
               setShown(false);
+              onTries({ ...tries, passwordOk });
             }
             const statementSha256 = await sha256Hex(paper.statement);
             // The paper can close while the password is checked.

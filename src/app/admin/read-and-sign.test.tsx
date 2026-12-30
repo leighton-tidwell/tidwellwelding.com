@@ -791,6 +791,42 @@ test("each new file asks for the password again, also a lost one", async () => {
   );
 });
 
+test("the password box goes as soon as the server has accepted the password", async () => {
+  const checked = later();
+  const answer = later();
+  server.confirm = checked.call;
+  server.sign = answer.call;
+  render(page());
+  await fillIn();
+  await press("Show password");
+  await press(SIGN);
+  expect(passwordBox()).toHaveValue("made-up");
+  await checked.yes({ ok: true });
+  await drawn();
+  expect(answer.call).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText("Your password")).toBeNull();
+
+  await answer.no(refusal("Give your password again."));
+  await drawn();
+  expect(passwordBox()).toHaveValue("");
+  expect(passwordBox()).toHaveAttribute("type", "password");
+});
+
+test("on a phone it says so, and a new press takes the old message away", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android Mobile");
+  render(page());
+  await fillIn();
+  expect(facts()).toContainEqual(["How", "Electronically, on this phone"]);
+  vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
+  await press(SIGN);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^We didn't get/);
+  const answer = later();
+  vi.mocked(server.sign).mockImplementationOnce(answer.call as never);
+  await press(SIGN);
+  expect(answer.call).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("the file and the signature wait for each other", async () => {
   const file = later();
   const answer = later();
