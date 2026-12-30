@@ -71,6 +71,7 @@ export async function run({ ask, print, load = loadSignPaper }) {
     return stop("the file must be named after its SHA-256, with .pdf.");
   }
   const typedName = (await ask("Your name: ")).trim();
+  if (!typedName) return stop("your name is missing.");
   const lost = await ask(
     'Store a lost file again? Type "yes", or leave empty: ',
   );

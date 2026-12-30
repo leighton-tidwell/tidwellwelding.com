@@ -117,14 +117,17 @@ code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
 cleaned file, its SHA-256, the name of who is at the command line and, for a lost file
 only, `storeLostFileAgain`.
 
-- It compares the site, the name, the owner account in `ADMIN_OWNER_ID`, both lists,
-  and the file's size and SHA-256. After storing the file it reads it back, compares
-  it again and counts the pages. If that fails, it deletes the file it just stored.
+- It checks the site, the form of the name (not who it is), the owner account in
+  `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
+  it reads it back, compares it again and counts the pages. If that fails, it deletes
+  the file it just stored.
 - A paper that is already there is accepted without storing it twice, if its draft
   and its file are still right.
 - If storage no longer has a draft's file, the try is refused. With
   `storeLostFileAgain: true` the file is stored again and the draft gets the new
   storage ID.
+- A draft with another owner, size or page count is refused, and so is one whose stored
+  file is a different file. `storeLostFileAgain` doesn't change that.
 - It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
   ends with an error saves nothing.
 

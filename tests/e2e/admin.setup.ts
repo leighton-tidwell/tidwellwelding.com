@@ -74,7 +74,10 @@ setup(
 // earlier run saved belongs to that account.
 setup("a local backend has a designated owner", () => {
   setup.skip(!isLocalBackend(), "Only a local backend's settings are changed.");
-  if (convexLocal("env", "get", "ADMIN_OWNER_ID")) return;
+  const ownerId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  // Only an empty answer means that there is none.
+  if (ownerId === undefined) throw new Error("convex env get failed");
+  if (ownerId) return;
   const userId = convexRun("auth:createAdminUser", {
     email: `e2e-owner-${Date.now()}@tidwellwelding.test`,
   });
