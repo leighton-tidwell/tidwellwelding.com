@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession, requireSessionEvenLocked } from "./lib/access";
-import { addVersion, makeTask } from "./lib/onboardingCatalog";
+import { makeTask } from "./lib/onboardingCatalog";
 import type { ResourceFile } from "./lib/resources";
-import { person, setup, type T } from "./testing.setup";
+import {
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 
 /** Starting a video task, and which version its person does. */
 
@@ -439,22 +445,26 @@ describe("whose task it is", () => {
     await readAll(version);
     const make = (kind: "video" | "sign") =>
       t.run(async (ctx) => {
-        const access = await requireSession(ctx, hr.token);
         const file = {
           key: `by-hand-${kind}`,
           sha256: "a".repeat(64),
           bytes: 9,
         };
-        const taskId = await makeTask(ctx, access, {
-          kind,
-          title: "Made by hand",
-          audience: kind === "sign" ? "both" : undefined,
-          files: {
-            bucket: kind === "sign" ? "signing" : "resources",
-            file,
-            ...(kind === "video" && { seconds: 9 }),
-          },
-        });
+        const title = "Made by hand";
+        const taskId =
+          kind === "sign"
+            ? await saveDocument(ctx, hr.id, {
+                kind,
+                title,
+                audience: "both",
+                files: { bucket: "signing", file },
+              })
+            : await makeTask(ctx, await requireSession(ctx, hr.token), {
+                kind,
+                title,
+                audience: undefined,
+                files: { bucket: "resources", file, seconds: 9 },
+              });
         const task = await ctx.db.get(taskId);
         return (await ctx.db.get(
           task?.currentVersion as VersionId,
@@ -487,8 +497,7 @@ describe("whose task it is", () => {
   test("a paper keeps the version it was given with, also after a refused start", async () => {
     const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 9 });
     const paper = await t.run(async (ctx) => {
-      const access = await requireSession(ctx, hr.token);
-      const taskId = await makeTask(ctx, access, {
+      const taskId = await saveDocument(ctx, hr.id, {
         kind: "acknowledge",
         title: "Handbook",
         audience: "both",
@@ -499,8 +508,8 @@ describe("whose task it is", () => {
       return first as Doc<"onboardingVersions">;
     });
     const assignmentId = await give(paper, { kind: "acknowledge" });
-    await t.run(async (ctx) =>
-      addVersion(ctx, await requireSession(ctx, hr.token), paper.taskId, {
+    await t.run((ctx) =>
+      saveDocumentVersion(ctx, hr.id, paper.taskId, {
         title: "Handbook, new edition",
         files: { bucket: "signing", file: pin("two") },
       }),
