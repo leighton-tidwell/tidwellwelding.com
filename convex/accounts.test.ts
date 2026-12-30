@@ -136,6 +136,8 @@ const linksTo = (t: T, who: Who) =>
       .withIndex("by_user", (q) => q.eq("userId", who.id))
       .collect(),
   );
+const openLinks = async (t: T, who: Who) =>
+  (await linksTo(t, who)).filter((row) => row.usedAt === undefined).length;
 const usePassword = (t: T, token: string, password = NEW) =>
   t.mutation(api.auth.setPassword, { token, password });
 
@@ -154,6 +156,8 @@ describe("who may", () => {
     { role: "owner", named: false },
     { role: "developer", named: false },
     { role: "owner", named: true },
+    // An older account can have no role.
+    { role: undefined, named: false },
   ] as const;
 
   describe.each(Object.entries(actors))("%s", (_name, actorIn) => {
@@ -162,7 +166,8 @@ describe("who may", () => {
       async ({ role, named }) => {
         const t = setup();
         const actor = await actorIn(t);
-        const target = await person(t, role, "target");
+        const target = await person(t, role ?? "employee", "target");
+        if (!role) await t.run((ctx) => ctx.db.patch(target.id, { role }));
         if (named) vi.stubEnv("ADMIN_OWNER_ID", target.id);
         expect(await calls.reset(t, actor, target, PASSWORD)).toEqual({
           emailed: true,
@@ -305,11 +310,14 @@ describe("your own password", () => {
 });
 
 describe("turning an account off", () => {
-  test("ends its sign-ins, and says so once in the audit log", async () => {
+  test("ends its sign-ins and links, and says so once in the audit log", async () => {
     const t = setup();
     const hr = await person(t, "hr");
     const owner = await person(t, "owner");
+    await calls.reset(t, hr, owner, PASSWORD);
+    expect(await openLinks(t, owner)).toBe(1);
     await calls.off(t, hr, owner, PASSWORD);
+    expect(await openLinks(t, owner)).toBe(0);
     expect(await t.query(api.people.me, { token: owner.token })).toBeNull();
     expect((await signIn(t, owner.email)).ok).toBe(false);
     // Off already: nothing more happens, and no password is asked.
@@ -669,10 +677,13 @@ describe("from the command line", () => {
     const t = setup();
     const owner = await person(t, "owner");
     const developer = await person(t, "developer");
+    await calls.reset(t, developer, owner);
     await switchOff(t, owner);
     await switchOff(t, developer);
 
     const secret = await restore(t, owner);
+    // Only the new link: the one from before is over.
+    expect(await openLinks(t, owner)).toBe(1);
     expect(await statusOf(t, owner)).toBe("active");
     expect(await t.query(api.people.me, { token: owner.token })).toBeNull();
     expect((await signIn(t, owner.email)).ok).toBe(false);
@@ -686,7 +697,7 @@ describe("from the command line", () => {
 
     const rows = [
       ...(await rowsAbout(t, owner, "user.status")),
-      ...(await rowsAbout(t, owner, "user.reset.send")),
+      ...(await rowsAbout(t, owner, "user.reset.send")).slice(-1),
     ];
     expect(rows).toMatchObject([
       { before: "deactivated", after: { status: "active", role: "owner" } },

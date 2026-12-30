@@ -67,7 +67,7 @@ For when nobody who could do it in the console can sign in. Add `--prod` for pro
 If somebody else may be using an account:
 
 1. Shut them out: turn the account off, or run `auth:issuePasswordReset` for it.
-2. Turn on the accounts that were turned off meanwhile, on the page or with `auth:restoreAccount`.
+2. Turn on the accounts that were turned off meanwhile, on the page or with `auth:restoreAccount`. If the page says no link was sent, use `auth:issuePasswordReset`.
 3. Look at what that account did in `auditLog`: new accounts, roles it changed, invites that are still open, single permissions it gave, and resets it sent. Undo what isn't right.
 
 ## Going back to an older version
