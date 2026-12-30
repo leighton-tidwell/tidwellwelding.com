@@ -47,6 +47,7 @@ const task = (title: string, fields: Partial<Task> = {}) => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   edition: null,
   ...fields,
 });
@@ -137,6 +138,25 @@ test("open tasks come first in the order given, then ended ones, newest first", 
     "Newest Closed by Olga, Dec 9, 2026",
     "Middle Finished Dec 5, 2026, 8:10 AM Agreed and signed here",
     "Oldest Finished Dec 2, 2026, 8:10 AM Done, watched here",
+  ]);
+});
+
+test("a paper that is only received never reads as agreed or signed", () => {
+  const signed = { kind: "sign", state: "done", closedAt: day(3) } as const;
+  const papers = [
+    task("Pay", { ...signed, act: "agreed" }),
+    task("Safety", { ...signed, act: "received" }),
+  ];
+  open("eli", papers);
+  expect(rows()).toEqual([
+    "Pay Finished Dec 3, 2026, 8:10 AM Agreed and signed here",
+    "Safety Finished Dec 3, 2026, 8:10 AM Received here",
+  ]);
+  cleanup();
+  open("hr", papers);
+  expect(rows()).toEqual([
+    "Pay Finished Dec 3, 2026, 8:10 AM Agreed and signed",
+    "Safety Finished Dec 3, 2026, 8:10 AM Received",
   ]);
 });
 

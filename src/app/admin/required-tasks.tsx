@@ -24,7 +24,10 @@ type Misfit = NonNullable<Task["misfit"]>;
 
 /** The kind whose words fit. A paper to sign that is only received is never
  * called agreed or signed. */
-export const readsAs = ({ kind, act }: Task): Task["kind"] =>
+export const readsAs = ({
+  kind,
+  act,
+}: Pick<Task, "kind" | "act">): Task["kind"] =>
   kind === "sign" && act === "received" ? "acknowledge" : kind;
 
 const isOpen = (task: Task) => task.state === "open";

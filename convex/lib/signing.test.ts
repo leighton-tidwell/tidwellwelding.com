@@ -238,16 +238,21 @@ describe("signVersions and signOpens", () => {
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./signing.ts"];
     // signedCopies.ts reads one. What it writes is held below.
+    // onboardingAssign.ts reads one for the lists, and adds only an assignment.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "./onboardingAssign.ts",
       "./signing.ts",
     ]);
     const opening = ["../papers.ts", ...allowed];
     expect(filesNaming("signOpens")).toEqual(opening);
-    const papers = sources["../papers.ts"] ?? "";
-    expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
+    const write = /\.(insert|patch|replace|delete)\b.*/g;
+    expect(sources["../papers.ts"]?.match(write)).toEqual([
       '.insert("signOpens", {',
+    ]);
+    expect(sources["./onboardingAssign.ts"]?.match(write)).toEqual([
+      '.insert("onboardingAssignments", {',
     ]);
   });
 

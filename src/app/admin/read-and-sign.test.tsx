@@ -1112,10 +1112,10 @@ test("paused in the middle, and turned on again: what they typed is still there"
 });
 
 test("a paper that only has to be received is paused like any other", async () => {
-  const { rerender } = render(page());
+  const { rerender } = render(page({ act: "received" }));
   await fillInReceived();
   server.on = false;
-  rerender(page());
+  rerender(page({ act: "received" }));
   expectFocusOn(`${PAUSED}${NOTHING}`);
   expect(screen.getByText(PAPER)).toBeVisible();
   expect(screen.getByText(PAY)).toBeVisible();
@@ -1125,7 +1125,7 @@ test("a paper that only has to be received is paused like any other", async () =
   expect(server.sign).not.toHaveBeenCalled();
 
   server.on = true;
-  rerender(page());
+  rerender(page({ act: "received" }));
   expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
   await userEvent.type(passwordBox(), "made-up");
   await press("Sign: I received it");
@@ -1230,14 +1230,28 @@ test("without a connection it says that what they typed is kept, until it is sig
   await userEvent.click(consentTick());
   await press("Continue");
   await userEvent.type(nameBox(), "Dana");
-  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  act(() => void window.dispatchEvent(new Event("offline")));
+  const online = vi.spyOn(navigator, "onLine", "get");
+  const goOffline = () => {
+    online.mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+  };
+  goOffline();
   expect(
     screen.getByText("You're offline. What you typed stays here."),
   ).toHaveRole("status");
   expect(nameBox()).toHaveValue("Dana");
 
   rerender(page(SIGNED));
+  expect(screen.getByText("You're offline.")).toHaveRole("status");
+  cleanup();
+
+  // Also right after signing, while the list still has it open.
+  online.mockReturnValue(true);
+  render(page());
+  await fillIn();
+  await press(SIGN);
+  expect(step()).toHaveAccessibleName("Signed");
+  goOffline();
   expect(screen.getByText("You're offline.")).toHaveRole("status");
 });
 

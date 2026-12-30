@@ -34,6 +34,9 @@ Back button leaves the page.
 Every step says "Prefer paper or don't want to sign? Ask the owner." That is text
 only and sends nothing.
 
+Without a connection, the page of an open paper says "You're offline. What you typed
+stays here."
+
 ## The paper
 
 Open and Download stand next to every step. Each press calls `papers.open`, which
