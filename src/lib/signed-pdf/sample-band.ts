@@ -68,8 +68,8 @@ const codeOf = (stream: unknown) => {
 
 /** A comment, a text in <>, a name, a word, or anything else. */
 const PIECE =
-  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|./gisy;
-const IN_TEXT = /\\.|[()]/gs;
+  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
+const IN_TEXT = /\\[\s\S]|[()]/g;
 const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
 
 /** The first match from this place on, and where it ends. */
