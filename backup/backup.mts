@@ -47,13 +47,13 @@ export async function backup(
   const left = new AbortController();
   const signal = AbortSignal.any([at.signal, left.signal]);
   const say = (text: string) => at.output.write(`${text}\n`);
-  /** Undefined only after Ctrl+C, which ends the command. */
+  /** Undefined only after Ctrl+C or a stop from outside: the command ends. */
   const ask = async (question: string, length: number) => {
     // Output that goes to a file or another program would keep a new key.
     if (!at.input.isTTY || !at.output.isTTY) {
       throw new Stop(2, "Run this in a terminal and type the key when asked.");
     }
-    prompt ??= hiddenPrompt(at.input, at.output, () => left.abort());
+    prompt ??= hiddenPrompt(at.input, at.output, at.signal, () => left.abort());
     const typed = await prompt.ask(question, length);
     if (typed === undefined) throw new Stop(2, "\nStopped.");
     return typed;
@@ -112,13 +112,6 @@ async function command(
       open?: boolean;
     };
   });
-  const saved = await savedKey(at.home);
-  if (options.name === "new-key") {
-    if (saved) {
-      throw new Stop(2, `There is a key already: ${fingerprint(saved)}.`);
-    }
-    return newKey(at, say, ask);
-  }
   if (options.name === "check") {
     const set = await readSet(options.set, options.sha256);
     say(`Whole set, made ${set.complete.madeAt}. SHA-256: ${set.sha256}`);
@@ -129,6 +122,13 @@ async function command(
     const { list } = await openSet(set, await readSecret(typed));
     say(summary(list));
     return say("OK: the set opened and is the same as its list.");
+  }
+  const saved = await savedKey(at.home);
+  if (options.name === "new-key") {
+    if (saved) {
+      throw new Stop(2, `There is a key already: ${fingerprint(saved)}.`);
+    }
+    return newKey(at, say, ask);
   }
 
   if (!saved) throw new Stop(2, "There is no key yet. Run new-key first.");

@@ -19,6 +19,7 @@ const env = (url: string) => ({
   CONVEX_SELF_HOSTED_ADMIN_KEY: "made-up-key",
 });
 
+vi.mock("./run.mts", { spy: true }); // The real one, unless a test says so.
 afterEach(() => vi.unstubAllEnvs());
 
 test("an address on this computer is fine", () => {
@@ -115,6 +116,21 @@ test("Convex's command goes only to the given database, whatever the shell or an
     other.close();
     rmSync(scratch, { recursive: true });
   }
+});
+
+test("for the live site, Convex's command gets that name and the saved sign-in only", async () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "backup-test-"));
+  vi.stubEnv("HOME", scratch);
+  vi.stubEnv("CONVEX_DEPLOY_KEY", "prod:other-otter-456|made-up");
+  vi.stubEnv("CONVEX_DEPLOYMENT", "prod:other-otter-456");
+  vi.mocked(run).mockResolvedValueOnce("");
+  const { signal } = new AbortController();
+  await convex(["export"], { live: "happy-otter-123" }, scratch, signal);
+  const [, args, options] = vi.mocked(run).mock.lastCall!;
+  expect(args.slice(1)).toEqual(["export", "--deployment", "happy-otter-123"]);
+  expect(options?.env?.HOME).toBe(scratch);
+  expect(JSON.stringify(options?.env)).not.toContain("CONVEX_");
+  rmSync(scratch, { recursive: true });
 });
 
 test("a stopped command has ended before the work after it goes on", async () => {

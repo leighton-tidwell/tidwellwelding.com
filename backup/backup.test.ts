@@ -41,6 +41,7 @@ type Options = {
   isTTY?: boolean;
   outputIsTTY?: boolean;
   now?: string;
+  signal?: AbortSignal;
   exportZip?: (source: Source, signal: AbortSignal) => Promise<Buffer>;
 };
 
@@ -82,7 +83,7 @@ async function run(args: string[], options: Options = {}) {
     },
     home: dir,
     now: () => new Date(options.now ?? "2026-12-29T12:00:00Z"),
-    signal: new AbortController().signal,
+    signal: options.signal ?? new AbortController().signal,
     exportZip: async (source, signal) => {
       sources.push(source);
       return options.exportZip?.(source, signal) ?? zipOf(exportEntries());
@@ -156,6 +157,44 @@ test("an export that fails or is cut off leaves nothing that looks good", async 
     expect(shown).not.toContain("secret detail");
   }
   expect(readdirSync(place)).toEqual([]);
+});
+
+test("a stop during the export reaches it and leaves nothing", async () => {
+  await saveKey(dir, key);
+  const stop = new AbortController();
+  let heard = false;
+  const { code, shown } = await run(["make", "--place", place], {
+    signal: stop.signal,
+    exportZip: async (_, signal) => {
+      stop.abort();
+      heard = signal.aborted;
+      return zipOf(exportEntries());
+    },
+  });
+  expect(heard).toBe(true);
+  expect(code).toBe(2);
+  expect(shown).toMatch(/\nStopped\.\n$/);
+  expect(readdirSync(place)).toEqual([]);
+});
+
+test("a stop from outside takes the new key off the screen and ends the command", async () => {
+  const stop = new AbortController();
+  const { code, shown } = await run(["new-key"], {
+    signal: stop.signal,
+    answers: [
+      ["see the key once.", () => "\n"],
+      [
+        "It isn't shown again.",
+        () => {
+          stop.abort();
+          return "";
+        },
+      ],
+    ],
+  });
+  expect(code).toBe(2);
+  expect(shown.endsWith("\x1b[?1049l\nStopped.\n")).toBe(true);
+  expect(await savedKey(dir)).toBeUndefined();
 });
 
 test("a new key is saved only after it was typed back from paper", async () => {
@@ -244,6 +283,18 @@ test("a saved key of the older type stops every command, before any export", asy
     expect(sources).toEqual([]);
   }
   expect(readdirSync(place)).toEqual([]);
+});
+
+test("a set can be checked also when the saved key is damaged", async () => {
+  await saveKey(dir, key);
+  await run(["make", "--place", place]);
+  const set = path.join(place, readdirSync(place)[0]!);
+  writeFileSync(path.join(dir, ".tsws-backup", "key.json"), "{");
+  expect(await run(["check", "--set", set])).toMatchObject({ code: 0 });
+  expect(await run(["make", "--place", place])).toMatchObject({
+    code: 2,
+    sources: [],
+  });
 });
 
 test("a new key never goes to a file or another program", async () => {

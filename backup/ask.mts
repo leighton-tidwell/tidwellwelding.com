@@ -12,10 +12,10 @@ export type Prompt = {
   /**
    * What was typed, without spaces, over as many lines as it takes to get to
    * `length` characters. A key of the older type is shorter: it comes back at
-   * once, to be refused. Undefined after Ctrl+C.
+   * once, to be refused. Undefined after Ctrl+C or a stop from outside.
    */
   ask(question: string, length: number): Promise<string | undefined>;
-  /** Hides everything typed until the user leaves with Ctrl+C. */
+  /** Hides everything typed until Ctrl+C or a stop from outside. */
   left(): Promise<void>;
 };
 
@@ -23,6 +23,7 @@ export type Prompt = {
 export function hiddenPrompt(
   input: Input,
   output: NodeJS.WritableStream,
+  stop: AbortSignal,
   onLeave: () => void,
 ): Prompt {
   const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
@@ -56,6 +57,8 @@ export function hiddenPrompt(
     });
   });
   lines.on("line", (line) => onLine(line));
+  stop.addEventListener("abort", () => lines.close());
+  if (stop.aborted) lines.close();
 
   return {
     ask(question, length) {
