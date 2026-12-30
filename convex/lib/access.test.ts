@@ -1,9 +1,11 @@
 import type { ConvexError } from "convex/values";
-import { expect, test } from "vitest";
-import type { Doc } from "../_generated/dataModel";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Doc, Id } from "../_generated/dataModel";
 import { person, setup } from "../testing.setup";
-import { requireAccessEvenLocked } from "./access";
-import { NO_ROLE_MESSAGE } from "./permissions";
+import { mayRunSigning, requireAccessEvenLocked } from "./access";
+import { NO_ROLE_MESSAGE, ROLES, type Role } from "./permissions";
+
+afterEach(() => vi.unstubAllEnvs());
 
 test("the gate for a locked person still asks for a session and the permission", async () => {
   const t = setup();
@@ -54,6 +56,109 @@ test("the gate for a locked person still asks for a session and the permission",
     }
   });
   expect(await enter()).toBe("Not signed in.");
+});
+
+describe("who may run signing", () => {
+  /** Two active owners and two active developers. The settings name the first
+   * of each. */
+  async function staff() {
+    const t = setup();
+    const add = (email: string, role: Role) =>
+      t.run((ctx) =>
+        ctx.db.insert("adminUsers", {
+          email,
+          role,
+          status: "active",
+          createdAt: 1,
+        }),
+      );
+    const owner = await add("owner@example.com", "owner");
+    const otherOwner = await add("other-owner@example.com", "owner");
+    const developer = await add("developer@example.com", "developer");
+    const otherDeveloper = await add("other-dev@example.com", "developer");
+    vi.stubEnv("ADMIN_OWNER_ID", owner);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer);
+    /** Everybody who may, as the database is now. */
+    const who = () =>
+      t.run(async (ctx) => {
+        const may: Id<"adminUsers">[] = [];
+        for (const user of await ctx.db.query("adminUsers").collect()) {
+          if (await mayRunSigning(ctx, user)) may.push(user._id);
+        }
+        return may;
+      });
+    const set = (id: Id<"adminUsers">, to: Partial<Doc<"adminUsers">>) =>
+      t.run((ctx) => ctx.db.patch(id, to));
+    return { t, owner, otherOwner, developer, otherDeveloper, who, set };
+  }
+
+  test("only the two accounts in the settings", async () => {
+    const { owner, developer, who } = await staff();
+    expect(await who()).toEqual([owner, developer]);
+  });
+
+  test.each<[string, (id: string) => string | undefined]>([
+    ["missing", () => undefined],
+    ["empty", () => ""],
+    ["an id no account has", () => "unknown"],
+    ["its id with a space after it", (id) => `${id} `],
+    ["its id twice", (id) => `${id},${id}`],
+  ])("a setting that is %s names nobody", async (_, value) => {
+    const { owner, developer, who } = await staff();
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", value(developer));
+    expect(await who()).toEqual([owner]);
+    // The second account needs the first one.
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer);
+    vi.stubEnv("ADMIN_OWNER_ID", value(owner));
+    expect(await who()).toEqual([]);
+  });
+
+  test("each only with its own role, and the second only while the first may", async () => {
+    const { owner, developer, who, set } = await staff();
+    for (const role of [...ROLES, undefined]) {
+      await set(owner, { role });
+      expect(await who()).toEqual(role === "owner" ? [owner, developer] : []);
+    }
+    await set(owner, { role: "owner" });
+    for (const role of [...ROLES, undefined]) {
+      await set(developer, { role });
+      const both = role === "developer";
+      expect(await who()).toEqual(both ? [owner, developer] : [owner]);
+    }
+  });
+
+  test("each only while it is active, and the second only while the first may", async () => {
+    const { owner, developer, who, set } = await staff();
+    for (const [id, left] of [
+      [owner, []],
+      [developer, [owner]],
+    ] as const) {
+      for (const status of ["deactivated", "invited", undefined] as const) {
+        await set(id, { status });
+        expect(await who()).toEqual(left);
+      }
+      // Rows from before there was a status: a password makes them active.
+      await set(id, { passwordSetAt: 1 });
+      expect(await who()).toEqual([owner, developer]);
+    }
+  });
+
+  test("nobody once the account in ADMIN_OWNER_ID is gone", async () => {
+    const { t, owner, who } = await staff();
+    await t.run((ctx) => ctx.db.delete(owner));
+    expect(await who()).toEqual([]);
+  });
+
+  test("one id in both settings is no second account", async () => {
+    const { owner, developer, who, set } = await staff();
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", owner);
+    expect(await who()).toEqual([owner]);
+    await set(owner, { role: "developer" });
+    expect(await who()).toEqual([]);
+    vi.stubEnv("ADMIN_OWNER_ID", developer);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer);
+    expect(await who()).toEqual([]);
+  });
 });
 
 /** The backend's own code, by file. The file's own name says whether it is a
