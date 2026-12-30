@@ -19,7 +19,8 @@ export function HistoryList({
   id: string;
   title: string;
   className?: string;
-  items: { key: string; what: ReactNode; at: number; by: string | null }[];
+  /** `by`: null when we don't know who, left out when it isn't to be said. */
+  items: { key: string; what: ReactNode; at: number; by?: string | null }[];
   /** There are older ones that are not in `items`. */
   more: boolean;
 }) {
@@ -50,9 +51,10 @@ export function HistoryList({
             {what}
             <span className="adm-history__meta">
               <span className="adm-nowrap">
-                {formatDay(at)}, {formatClock(at)} ·
-              </span>{" "}
-              {by ?? "Unknown person"}
+                {formatDay(at)}, {formatClock(at)}
+                {by === undefined ? null : " ·"}
+              </span>
+              {by === undefined ? null : ` ${by ?? "Unknown person"}`}
             </span>
           </li>
         ))}

@@ -3155,8 +3155,7 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-tasks div.admin-row:hover,
-  li.ob-row:hover {
+  .ob-tasks div.admin-row:hover {
     background: none;
   }
 }
@@ -3202,12 +3201,6 @@
   row-gap: 2px;
   padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
-}
-
-/* Only to read: no arrow, nothing to press. */
-li.ob-row {
-  padding-right: var(--adm-space-4);
-  cursor: default;
 }
 
 li + li > .ob-row {

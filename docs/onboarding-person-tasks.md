@@ -2,8 +2,9 @@
 
 The first card on a person's page in People, under their account details, is
 Required tasks (`src/app/admin/person-tasks.tsx`). It shows which tasks they
-still have to do and which have ended. It is for reading only: nothing on it
-gives or closes a task.
+still have to do and which have ended. Each row opens the page
+of that task ([onboarding-close-task.md](onboarding-close-task.md)). Nothing on
+the card itself gives or closes one.
 
 - **Who sees it.** Somebody with `onboarding.manage`, for people below them and
   for themselves. The page itself needs `users.read`. A developer sees the card

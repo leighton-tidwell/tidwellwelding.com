@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -51,6 +57,7 @@ const task = (title: string, fields: Partial<Task> = {}) => ({
   ...fields,
 });
 
+const onOpenTask = vi.fn();
 const account = {
   title: null,
   status: "active",
@@ -76,6 +83,7 @@ function open(
       onFilters={() => {}}
       config={configOf("people")}
       onGone={() => {}}
+      onOpenTask={onOpenTask}
     />,
   );
 }
@@ -138,6 +146,17 @@ test("open tasks come first in the order given, then ended ones, newest first", 
     "Middle Finished Dec 5, 2026, 8:10 AM Agreed and signed here",
     "Oldest Finished Dec 2, 2026, 8:10 AM Done, watched here",
   ]);
+});
+
+test("each task, ended or not, opens its own page", () => {
+  open("eli", [task("Video"), task("Read", { state: "done" })]);
+  const link = (name: RegExp) => within(card()).getByRole("link", { name });
+  expect(link(/^Video/)).toHaveAttribute(
+    "href",
+    "/?screen=person-task&id=Video&person=eli",
+  );
+  fireEvent.click(link(/^Read/));
+  expect(onOpenTask.mock.calls).toEqual([["Read", "eli"]]);
 });
 
 test("a finished task without a time never shows the day it was given", () => {

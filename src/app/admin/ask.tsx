@@ -1,9 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ds";
 import { focusScreenHeading } from "./focus";
 import { ReasonForm, type Why } from "./reason-form";
+
+export type FormProps = {
+  /** Runs the work, which resolves true once it is done. */
+  onSend: (work: () => Promise<boolean>) => void;
+  onCancel: () => void;
+};
 
 /** A question or a notice over the page. Without `no`, it only informs. */
 export type Question = {
@@ -21,6 +33,8 @@ export type Question = {
   /** Asks for a reason too. A yes sends it, and the question stays until the
    * server has taken it. */
   why?: Why;
+  /** The same with boxes and buttons of its own, `no` among them. */
+  form?: (props: FormProps) => ReactNode;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;
 };
@@ -112,7 +126,10 @@ export function useAskWhy() {
     };
   }, []);
   return useCallback(
-    (question: Omit<Question, "no" | "afterwards"> & { why: Why }) =>
+    (
+      question: Omit<Question, "no" | "afterwards"> &
+        ({ why: Why } | { form: NonNullable<Question["form"]> }),
+    ) =>
       ask({
         ...question,
         no: "Cancel",
@@ -157,11 +174,14 @@ function QuestionDialog({ question }: { question: Question }) {
     dialog.current.showModal();
     // A notice opens by itself, maybe while they type. With the focus on its
     // button, the next space or Enter would close it unread.
-    if (question.no === undefined) words.current?.focus();
+    // A form of its own starts at its heading too, with more than one line to
+    // read before the box.
+    if (question.no === undefined || question.form) words.current?.focus();
   }, [question]);
-  const { text, more, yes, no, why, onYes, onNo } = question;
+  const { text, more, yes, no, why, form, onYes, onNo } = question;
   // Over a form it is a heading; on its own it is all there is to read.
-  const Words = why ? "h2" : "p";
+  const hasForm = Boolean(why || form);
+  const Words = hasForm ? "h2" : "p";
 
   // Not left to the close event: it comes a moment later, and by then the same
   // thing may be asked again and must not be taken as answered.
@@ -186,7 +206,7 @@ function QuestionDialog({ question }: { question: Question }) {
     <dialog
       ref={dialog}
       className="adm adm-ask"
-      role={why ? undefined : "alertdialog"}
+      role={hasForm ? undefined : "alertdialog"}
       aria-labelledby="adm-ask-text"
       aria-describedby={more ? "adm-ask-more" : undefined}
       // Escape closes it too, which is a no. Taken from the key press and not
@@ -207,7 +227,7 @@ function QuestionDialog({ question }: { question: Question }) {
         ref={words}
         // Only on a notice: in a question a browser would pick the words, as the
         // first thing that can take the focus, and not the safe answer.
-        tabIndex={no === undefined ? -1 : undefined}
+        tabIndex={no === undefined || form ? -1 : undefined}
       >
         {text}
       </Words>
@@ -216,7 +236,12 @@ function QuestionDialog({ question }: { question: Question }) {
           {more}
         </p>
       ) : null}
-      {why && no ? (
+      {form ? (
+        form({
+          onSend: (work) => void send(work),
+          onCancel: () => answer(false),
+        })
+      ) : why && no ? (
         <ReasonForm
           why={why}
           yes={yes}
