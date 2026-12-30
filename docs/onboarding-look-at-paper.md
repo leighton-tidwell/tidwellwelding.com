@@ -28,13 +28,18 @@ to tell whoever looks after the site.
 ## The sample
 
 `convex/paperSample.ts` makes the sample with the code that finishes a signed copy
-(`docs/onboarding-signed-pdf.md`): the paper's own pages, unchanged, then the
-signature pages. In place of a person's name and email it says "SAMPLE. Nobody signed
-this.", and the record ID at the top of each signature page is
-`SAMPLE-nobody-signed-this`. The paper's own pages have no such mark.
+(`docs/onboarding-signed-pdf.md`): the paper's own pages, then the signature pages. In
+place of a person's name and email it says "SAMPLE. Nobody signed this.", and the
+record ID at the top of each signature page is `SAMPLE-nobody-signed-this`.
+
+Then `addSampleBand` (`src/lib/signed-pdf/sample-band.ts`) puts a band with the same
+words above every page, the paper's own pages too. Each page gets taller at the top
+that a reader sees, also when it is turned or cropped, so the band covers nothing. Only
+the sample goes through it: the paper next to it is the stored file, byte for byte, and
+a signed copy has no band.
 
 The times in it are fixed, so the same paper gives the same sample every time. It
-changes only when the code, the layout or the wording to agree to changes. It is made
+changes only when the code, the layout, the band or the wording to agree to changes. It is made
 again for each look and saved nowhere.
 
 Both files together can be at most 15 MiB, because Convex sends no answer over 16 MiB.

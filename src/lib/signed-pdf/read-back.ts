@@ -32,11 +32,8 @@ export function drawnText(page: PDFPage) {
   )) {
     letters.set(glyph, Buffer.from(hex, "hex").swap16().toString("utf16le"));
   }
-  const contents = page.node.Contents();
-  if (!(contents instanceof PDFArray)) throw new Error("no contents");
-  const code = contents.asArray().map((part) => decode(context.lookup(part)));
   return Array.from(
-    code
+    drawnCode(page)
       .join("\n")
       .matchAll(
         /\n(?:0 0 0|0\.35 0\.35 0\.35) rg\n\S+ (\S+) Tf\s[^<]*?1 0 0 1 (\S+) (\S+) Tm\s+<(\w+)> Tj/g,
@@ -49,6 +46,24 @@ export function drawnText(page: PDFPage) {
     }),
   );
 }
+
+/** What the page draws, piece by piece, as code. */
+export function drawnCode(page: PDFPage) {
+  const contents = page.node.Contents();
+  if (!(contents instanceof PDFArray)) throw new Error("no contents");
+  return contents
+    .asArray()
+    .map((part) => decode(page.doc.context.lookup(part)));
+}
+
+/** The text of each sample band on the page. */
+export const bandText = (page: PDFPage) =>
+  Array.from(
+    drawnCode(page)
+      .join("\n")
+      .matchAll(/\/SampleBand\S* \S+ Tf \S+ \S+ Td <(\w+)> Tj/g),
+    ([, hex = ""]) => Buffer.from(hex, "hex").toString("latin1"),
+  );
 
 /** The signature pages as rows: a label, then each line of its text. Without
  * the title and the small type under it. A row that runs on to the next page has

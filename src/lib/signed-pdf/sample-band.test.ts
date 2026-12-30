@@ -1,0 +1,110 @@
+import { createHash } from "node:crypto";
+import { PDFDict, PDFDocument, PDFName, StandardFonts } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { finishSignedPdf } from "./finish-signed-pdf";
+import { LAYOUT_VERSION } from "./page-texts";
+import { bandText, drawnCode, readPdf } from "./read-back";
+import { addSampleBand, SAMPLE_TEXT } from "./sample-band";
+import { facts } from "./sample-facts";
+
+const boxOf = (box: { x: number; y: number; width: number; height: number }) =>
+  [box.x, box.y, box.x + box.width, box.y + box.height] as const;
+
+/** Two pages of 700 by 900 of which 612 by 612 is shown, both set by the page
+ * tree. They share what they draw and what they draw it with. */
+async function makePaper(rotate: number) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  const { context } = pdf;
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const code = context.stream("BT /F1 20 Tf 100 300 Td (Invented) Tj ET q");
+  const contents = context.register(code);
+  const resources = context.register(context.obj({ Font: { F1: font.ref } }));
+  for (const shown of [contents, context.obj([contents])]) {
+    const { node } = pdf.addPage([700, 900]);
+    node.set(PDFName.of("Contents"), shown);
+    node.set(PDFName.of("Resources"), resources);
+    node.delete(PDFName.of("MediaBox"));
+  }
+  const tree = pdf.catalog.Pages();
+  tree.set(PDFName.of("MediaBox"), context.obj([0, 0, 700, 900]));
+  tree.set(PDFName.of("CropBox"), context.obj([20, 30, 632, 642]));
+  tree.set(PDFName.of("Rotate"), context.obj(rotate));
+  return new Uint8Array(await pdf.save({ useObjectStreams: false }));
+}
+
+async function pageOf(width: number, height: number) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  pdf.addPage([width, height]);
+  const [page] = (
+    await readPdf(await addSampleBand(await pdf.save()))
+  ).getPages();
+  if (!page) throw new Error("no page");
+  const [, size, x] =
+    /SampleBand\S* (\S+) Tf (\S+) /.exec(drawnCode(page).join("\n")) ?? [];
+  return { page, size: Number(size), x: Number(x) };
+}
+
+describe("the band of a sample", () => {
+  // The last says which way is right, which way is up, and where the band starts.
+  it.each([
+    [0, [20, 30, 632, 670.5], "1 0 0 1 20 642 cm"],
+    [90, [-8.5, 30, 632, 642], "0 1 -1 0 20 30 cm"],
+    [180, [20, 1.5, 632, 642], "-1 0 0 -1 632 30 cm"],
+    [270, [20, 30, 660.5, 642], "0 -1 1 0 632 642 cm"],
+    [-90, [20, 30, 660.5, 642], "0 -1 1 0 632 642 cm"],
+  ])(
+    "on a cropped page turned by %i, it is above what was shown, and what was cut off stays cut off",
+    async (rotate, box, place) => {
+      const paper = await makePaper(rotate);
+      const pages = (await readPdf(await addSampleBand(paper))).getPages();
+      expect(pages).toHaveLength(2);
+      for (const page of pages) {
+        expect(boxOf(page.getMediaBox())).toEqual(box);
+        expect(boxOf(page.getCropBox())).toEqual(box);
+        expect(page.getRotation().angle).toBe(rotate);
+        expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+        const [band = "", ...rest] = drawnCode(page);
+        expect(band.split("\n").slice(0, 2)).toEqual(["q", place]);
+        // The band is closed, then only the old box can be drawn in.
+        expect(band).toMatch(/\nQ\nq 20 30 612 612 re W n\n$/);
+        expect(rest).toEqual([
+          "BT /F1 20 Tf 100 300 Td (Invented) Tj ET q",
+          "\nQ\n",
+        ]);
+        const fonts = page.node
+          .Resources()
+          ?.lookup(PDFName.of("Font"), PDFDict);
+        expect(fonts?.keys()).toHaveLength(2);
+      }
+    },
+  );
+
+  it("is on every page of a signed copy, and the copy and the paper stay as they were", async () => {
+    const paper = await makePaper(90);
+    const sha256 = createHash("sha256").update(paper).digest("hex");
+    const all = { ...facts, sha256 };
+    const copy = await finishSignedPdf(paper, LAYOUT_VERSION, all);
+    const before = copy.slice();
+    const sample = await addSampleBand(copy);
+    expect(copy).toEqual(before);
+    const pages = (await readPdf(sample)).getPages();
+    expect(pages.length).toBeGreaterThan(2);
+    for (const page of pages) expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+    // The signature pages aren't turned.
+    expect(pages.at(-1)?.getSize()).toEqual({ width: 612, height: 820.5 });
+    // The same bytes again, and the real copy has no band.
+    expect(await addSampleBand(copy)).toEqual(sample);
+    for (const page of (await readPdf(copy)).getPages().slice(2)) {
+      expect(bandText(page)).toEqual([]);
+    }
+  });
+
+  it("fits on a narrow page and grows with a wide one", async () => {
+    const narrow = await pageOf(100, 400);
+    expect(narrow.size).toBeLessThan(7);
+    expect(narrow.x).toBeCloseTo(5);
+    const wide = await pageOf(1224, 792);
+    expect(wide.size).toBe(24);
+    expect(wide.page.getHeight()).toBe(792 + 57);
+  });
+});

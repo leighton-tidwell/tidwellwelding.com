@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { drawnText, readPdf, readRows } from "../src/lib/signed-pdf/read-back";
+import {
+  bandText,
+  drawnText,
+  readPdf,
+  readRows,
+} from "../src/lib/signed-pdf/read-back";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
@@ -31,18 +36,18 @@ vi.mock("./lib/signPapers", async (original) => ({
     return fake.test;
   },
 }));
-vi.mock("../src/lib/signed-pdf/finish-signed-pdf", async (original) => {
+vi.mock("../src/lib/signed-pdf/sample-band", async (original) => {
   const real =
-    await original<typeof import("../src/lib/signed-pdf/finish-signed-pdf")>();
-  const finishSignedPdf: typeof real.finishSignedPdf = async (...args) => {
-    const made = await real.finishSignedPdf(...args);
+    await original<typeof import("../src/lib/signed-pdf/sample-band")>();
+  const addSampleBand: typeof real.addSampleBand = async (...args) => {
+    const made = await real.addSampleBand(...args);
     await fake.meanwhile?.();
     if (!fake.extra) return made;
     const longer = new Uint8Array(made.byteLength + fake.extra);
     longer.set(made);
     return longer;
   };
-  return { ...real, finishSignedPdf };
+  return { ...real, addSampleBand };
 });
 
 const MINUTE = 60_000;
@@ -203,14 +208,19 @@ describe("what a look gives", () => {
     expect(opens).toEqual([]);
   });
 
-  test("the sample is the paper with a signer's pages, and each of those says it is a sample", async () => {
-    const { sample } = await check();
+  test("the sample is the paper with a signer's pages, and every page says it is a sample", async () => {
+    const { file, sample } = await check();
     const bytes = new Uint8Array(sample);
-    // The paper itself is in it unchanged.
-    expect(bytes.slice(0, one.byteLength)).toEqual(one);
-    const pages = (await readPdf(bytes)).getPages().slice(2);
-    expect(pages.length).toBeGreaterThan(0);
+    const pages = (await readPdf(bytes)).getPages();
+    // The paper's own pages are in it, each taller by the band.
+    const own = (await readPdf(new Uint8Array(file))).getPages();
+    expect(own).toHaveLength(2);
+    expect(pages.length).toBeGreaterThan(own.length);
     for (const page of pages) {
+      expect(page.getSize()).toEqual({ width: 612, height: 792 + 28.5 });
+      expect(bandText(page)).toEqual(["SAMPLE. Nobody signed this."]);
+    }
+    for (const page of pages.slice(own.length)) {
       const text = drawnText(page).map((piece) => piece.text);
       expect(text.join("\n")).toContain("SAMPLE-nobody-signed-this");
     }
