@@ -153,7 +153,7 @@ From then on the file is refused in every version that has it:
 | What               | Where                                                     |
 | ------------------ | --------------------------------------------------------- |
 | Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`     |
-| Giving it          | `assignTasks`: it gives nothing and says what to untick   |
+| Giving it          | `paperGiving.give`: it gives nothing                      |
 | Opening it to sign | `papers.open`, also when the task was given before        |
 | Signing it         | `papers.sign`, at the first check and again when it saves |
 

@@ -141,6 +141,32 @@ export async function saveDocumentVersion(
   return versionId;
 }
 
+/** Saves a document's current version as given and open, whatever its kind and
+ * whoever has it, for tests about what comes after giving. */
+export async function saveGiven(
+  ctx: MutationCtx,
+  assignedBy: Id<"adminUsers">,
+  userId: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+): Promise<Id<"onboardingAssignments">> {
+  const task = await ctx.db.get(taskId);
+  if (!task?.currentVersion) throw new Error(`No version for task ${taskId}`);
+  const rows = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_state", (q) => q.eq("userId", userId))
+    .collect();
+  return await ctx.db.insert("onboardingAssignments", {
+    userId,
+    taskId,
+    versionId: task.currentVersion,
+    kind: task.kind,
+    order: Math.max(0, ...rows.map(({ order }) => order)) + 1,
+    assignedBy,
+    assignedAt: Date.now(),
+    state: "open",
+  });
+}
+
 type SetAll = FunctionArgs<typeof api.archive.setAll>;
 
 /** Reads the list of what goes with a customer or a job, then agrees to it, as

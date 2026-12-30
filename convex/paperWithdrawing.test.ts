@@ -10,6 +10,7 @@ import {
   person,
   saveDocument,
   saveDocumentVersion,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
@@ -84,11 +85,15 @@ const versionOf = (taskId: TaskId) =>
     if (!id) throw new Error("no version");
     return id;
   });
-/** A made-up document to sign, published with this file. */
-async function publish(sha256 = ONE, title = "Example paper") {
+/** A made-up document, to sign unless said otherwise, published with this file. */
+async function publish(
+  sha256 = ONE,
+  title = "Example paper",
+  kind: "sign" | "acknowledge" = "sign",
+) {
   const taskId = await t.run((ctx) =>
     saveDocument(ctx, owner.id, {
-      ...{ title, kind: "sign", audience: "both", files: filesWith(sha256) },
+      ...{ title, kind, audience: "both", files: filesWith(sha256) },
     }),
   );
   return { taskId, version: await versionOf(taskId) };
@@ -455,6 +460,10 @@ describe("a withdrawn file isn't given", () => {
   beforeEach(async () => {
     worker = (await person(t, "employee")).id;
   });
+  /** One that is given in a list, with the same file as one to sign: only that
+   * one can be withdrawn. paperGiving.test.ts gives one to sign. */
+  const publishPage = (sha256 = ONE, title = "Example paper") =>
+    publish(sha256, title, "acknowledge");
   const give = (...taskIds: TaskId[]) =>
     t.mutation(api.onboarding.assign, {
       ...{ token: owner.token, userId: worker, taskIds },
@@ -466,8 +475,9 @@ describe("a withdrawn file isn't given", () => {
   };
 
   test("nothing else in that list is given either", async () => {
-    const { taskId, version } = await publish();
-    const good = await publish(TWO, "Other file");
+    const { taskId } = await publishPage();
+    const { version } = await publish();
+    const good = await publishPage(TWO, "Other file");
     await withdraw({ version });
     await refusesToGive(taskId);
     await refusesToGive(good.taskId, taskId);
@@ -477,7 +487,8 @@ describe("a withdrawn file isn't given", () => {
   });
 
   test("retired and brought back, or in another version: still not", async () => {
-    const { taskId, version } = await publish();
+    const { taskId } = await publishPage();
+    const { version } = await publish();
     await withdraw({ version });
     const sent = { token: owner.token, taskId };
     await t.mutation(api.onboarding.retireTask, sent);
@@ -485,7 +496,7 @@ describe("a withdrawn file isn't given", () => {
     await refusesToGive(taskId);
     await addEdition(taskId, ONE);
     await refusesToGive(taskId);
-    await refusesToGive((await publish()).taskId);
+    await refusesToGive((await publishPage()).taskId);
     // An edition with another file can be given.
     await addEdition(taskId, TWO);
     await give(taskId);
@@ -494,7 +505,7 @@ describe("a withdrawn file isn't given", () => {
 
   test("an open task with it can still be closed", async () => {
     const { taskId, version } = await publish();
-    await give(taskId);
+    await t.run((ctx) => saveGiven(ctx, owner.id, worker, taskId));
     await withdraw({ version });
     const [task] = (await kept()).tasks;
     if (!task) throw new Error("no task");

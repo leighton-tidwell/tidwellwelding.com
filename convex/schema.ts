@@ -17,7 +17,11 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
-import { signLoadReason, signWithdrawReason } from "./lib/signPapers";
+import {
+  signInvitedBy,
+  signLoadReason,
+  signWithdrawReason,
+} from "./lib/signPapers";
 import { signCopyProblem } from "./signedCopies";
 
 /** Whether a signer says they received a document, or that they agree to it. */
@@ -499,7 +503,8 @@ export default defineSchema({
   })
     .index("by_user_state", ["userId", "state"])
     .index("by_user_task", ["userId", "taskId"])
-    .index("by_version_state", ["versionId", "state"]),
+    .index("by_version_state", ["versionId", "state"])
+    .index("by_kind", ["kind"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
   // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
@@ -758,6 +763,30 @@ export default defineSchema({
      * file. */
     openTasks: v.optional(v.number()),
     signatures: v.optional(v.number()),
+  }),
+
+  // The one document that can be given to sign for now. At most one row, which
+  // stays whatever happens to the document. Rows are only ever added, and
+  // nothing adds one yet.
+  signTrialPapers: defineTable({
+    taskId: v.id("onboardingTasks"),
+    by: v.id("adminUsers"),
+    at: v.number(),
+  }),
+
+  // The one person who can be given that document for now. At most one row, which
+  // stays however their task ends. Rows are only ever added, by `assignPaper`
+  // (convex/lib/onboardingAssign.ts).
+  signTrialPeople: defineTable({
+    userId: v.id("adminUsers"),
+    /** The first time they were given it. */
+    assignmentId: v.id("onboardingAssignments"),
+    by: v.id("adminUsers"),
+    at: v.number(),
+    /** Of the account at that moment. */
+    email: v.string(),
+    accountCreatedAt: v.number(),
+    invitedBy: signInvitedBy,
   }),
 
   // Somebody was asked to sign a document again, at most one row for each new

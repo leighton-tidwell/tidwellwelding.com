@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -10,13 +10,13 @@ import {
   person,
   saveDocument,
   saveDocumentVersion,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const OFF = "This account is off. Tasks can't be added.";
-const DOCUMENTS = ["acknowledge", "sign"] as const;
 /** Every file's size. No id or time has this many digits in a row, so finding it
  * in an answer means that a size was returned. */
 const FILE_SIZE = 4_321_432_143_214_321;
@@ -51,6 +51,8 @@ beforeEach(async () => {
   hr = await person(t, "hr");
   worker = await account({ role: "employee", name: "Pat Example" });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 const account = (fields: Partial<Doc<"adminUsers">>) =>
   t.run((ctx) =>
@@ -102,6 +104,21 @@ const direct = (taskId: TaskId, userId = worker, token = hr.token) =>
 const mine = (token = hr.token) => t.query(api.onboarding.mine, { token });
 const forPerson = (userId = worker, token = hr.token) =>
   t.query(api.onboarding.forPerson, { token, userId });
+
+/** Saves documents as given by hand, for what a list shows of them: one to sign
+ * isn't given here. Returns the ids of the new assignments. */
+const giveByHand = (
+  taskIds: TaskId[],
+  userId = worker,
+  by = hr.id,
+): Promise<AssignmentId[]> =>
+  t.run(async (ctx) => {
+    const ids: AssignmentId[] = [];
+    for (const taskId of taskIds) {
+      ids.push(await saveGiven(ctx, by, userId, taskId));
+    }
+    return ids;
+  });
 
 /** Saves a video as given by hand, to HR and by HR unless `fields` say
  * otherwise: nothing gives one yet. */
@@ -184,7 +201,7 @@ const override = (
 
 describe("giving tasks", () => {
   test("saves the current version, who gave it, the server's time and one audit row each", async () => {
-    const [form, page] = [await make("Form", "sign"), await make("Page")];
+    const [form, page] = [await make("Form"), await make("Page")];
     const from = Date.now();
     expect(await assign([page, form])).toEqual({ given: 2 });
 
@@ -199,7 +216,7 @@ describe("giving tasks", () => {
         userId: worker,
         taskId,
         versionId: versions[i]?.currentVersion,
-        kind: taskId === form ? "sign" : "acknowledge",
+        kind: "acknowledge",
         order: i + 1,
         assignedBy: hr.id,
         assignedAt: expect.any(Number),
@@ -315,7 +332,7 @@ describe("a task the person already has", () => {
   ])("is skipped when open and it %s", async (_, change) => {
     await setAccount(worker, { workType: "employee" });
     const [old, fresh] = [
-      await make("Old", "sign", "employee"),
+      await make("Old", "acknowledge", "employee"),
       await make("Fresh"),
     ];
     await assign([old]);
@@ -345,7 +362,7 @@ describe("a task that can't be given", () => {
     `Page is for ${who} only. Untick it, or change the work type.`;
   const NOT_SET = "Set the work type first to give Page, or untick it.";
 
-  describe.each(DOCUMENTS)("to %s", (kind) => {
+  describe("to acknowledge", () => {
     test.each<[Audience, WorkType | undefined, string | null]>([
       ["employee", "employee", null],
       ["employee", "contractor", onlyFor("employees")],
@@ -358,7 +375,7 @@ describe("a task that can't be given", () => {
       ["both", undefined, null],
     ])("for %s, person %s: %s", async (audience, workType, message) => {
       await setAccount(worker, { workType });
-      const taskId = await make("Page", kind, audience);
+      const taskId = await make("Page", "acknowledge", audience);
       if (message) {
         await refused(() => assign([taskId]), message);
         await refused(() => direct(taskId), message);
@@ -370,9 +387,9 @@ describe("a task that can't be given", () => {
     test("in every role, with each work type and with none, which stays empty", async () => {
       const developer = await person(t, "developer");
       const [forEmployees, forContractors, forBoth] = [
-        await make("Page", kind, "employee"),
-        await make("Page", kind, "contractor"),
-        await make("Page", kind, "both"),
+        await make("Page", "acknowledge", "employee"),
+        await make("Page", "acknowledge", "contractor"),
+        await make("Page", "acknowledge", "both"),
       ];
       const [EMPLOYEES, CONTRACTORS] = [
         onlyFor("employees"),
@@ -423,12 +440,38 @@ describe("a task that can't be given", () => {
   });
 
   test("a document that doesn't say who it is for", async () => {
-    const taskId = await make("Page", "sign");
+    const taskId = await make("Page");
     await t.run((ctx) => ctx.db.patch(taskId, { audience: undefined }));
     await refused(
       () => assign([taskId]),
       "Page doesn't say who it is for. Untick it.",
     );
+  });
+
+  test("none to sign, for anybody and whoever asks, nor the papers beside it", async () => {
+    const [owner, developer] = [
+      await person(t, "owner"),
+      await person(t, "developer"),
+    ];
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    const page = await make("Page");
+    for (const audience of ["employee", "contractor", "both"] as const) {
+      const form = await make("Form", "sign", audience);
+      for (const [{ token }, message] of [
+        [hr, NO_ACCESS],
+        [developer, NO_ACCESS],
+        [owner, "Form is given on its own, with your password. Untick it."],
+      ] as const) {
+        for (const workType of ["employee", "contractor", undefined] as const) {
+          const to = await account({ role: "employee", workType });
+          await refused(() => assign([form], to, token), message);
+          await refused(() => assign([page, form], to, token), message);
+          await refused(() => assign([form, page], to, token), message);
+          await refused(() => direct(form, to, token), message);
+        }
+      }
+    }
+    expect(await stored()).toEqual(NOTHING);
   });
 
   test("no video, whoever asks and however it was made, nor the papers beside it", async () => {
@@ -474,7 +517,7 @@ describe("a task that can't be given", () => {
     const good = await make("Good");
     const retired = await make("Retired");
     await retire(retired);
-    const misfit = await make("Misfit", "sign", "employee");
+    const misfit = await make("Misfit", "acknowledge", "employee");
     const RETIRED = "Retired is no longer in use. Untick it.";
     const MISFIT =
       "Misfit is for employees only. Untick it, or change the work type.";
@@ -646,11 +689,7 @@ describe("assignVersion, called by other server code", () => {
 
 describe("the caller's own tasks", () => {
   /** Gives HR these tasks and returns the ids of the new assignments. */
-  async function giveMe(...taskIds: TaskId[]): Promise<AssignmentId[]> {
-    await assign(taskIds, hr.id);
-    const { assignments } = await stored();
-    return assignments.slice(-taskIds.length).map(({ _id }) => _id);
-  }
+  const giveMe = (...taskIds: TaskId[]) => giveByHand(taskIds, hr.id);
   const measure = (id: AssignmentId, lengthMs: number) =>
     t.run(async (ctx) => {
       const row = await ctx.db.get(id);
@@ -900,8 +939,9 @@ describe("the caller's own tasks", () => {
         await setAccount(me.id, {
           workType: audience === "both" ? undefined : audience,
         });
-        const documents = DOCUMENTS.map((kind) => make("Page", kind, audience));
-        await assign(await Promise.all(documents), me.id);
+        for (const kind of ["acknowledge", "sign"] as const) {
+          await giveByHand([await make("Page", kind, audience)], me.id);
+        }
       }
       await setAccount(me.id, { workType: undefined });
 
@@ -921,7 +961,7 @@ describe("the caller's own tasks", () => {
     });
 
     test("somebody made an owner and moved back, with none set and as a contractor", async () => {
-      await assign([await make("Page", "sign", "contractor")], me.id);
+      await giveByHand([await make("Page", "sign", "contractor")], me.id);
       for (const [workType, asOwner] of [
         [undefined, "workTypeNotSet"],
         ["contractor", null],
@@ -937,7 +977,7 @@ describe("the caller's own tasks", () => {
     });
 
     test("one for contractors stays open when the person is marked an employee", async () => {
-      await assign([await make("Page", "sign", "contractor")], me.id);
+      await giveByHand([await make("Page", "sign", "contractor")], me.id);
       const before = await stored();
       expect(await misfits()).toEqual([null]);
       await t.mutation(api.people.setWorkType, {
@@ -988,11 +1028,7 @@ describe("the caller's own tasks", () => {
 
 describe("one person's tasks, for whoever may give them", () => {
   /** Gives the worker these tasks and returns the ids of the assignments. */
-  async function giveWorker(...taskIds: TaskId[]): Promise<AssignmentId[]> {
-    await assign(taskIds);
-    const { assignments } = await stored();
-    return assignments.slice(-taskIds.length).map(({ _id }) => _id);
-  }
+  const giveWorker = (...taskIds: TaskId[]) => giveByHand(taskIds, worker);
 
   test("exactly eleven fields, in the order given, ended ones too, and reading writes nothing", async () => {
     await setAccount(hr.id, { name: "Hana Example" });
@@ -1095,9 +1131,7 @@ describe("one person's tasks, for whoever may give them", () => {
         await make("Form", "sign", "employee"),
       ];
       await giveVideo(film, { userId: me.id, assignedBy: me.id });
-      await assign([form], me.id, me.token);
-      const [, second] = (await stored()).assignments;
-      await end(second?._id as AssignmentId, { assignedBy: worker });
+      await giveByHand([form], me.id, worker);
       await setAccount(me.id, { workType: "contractor" });
 
       const own = (await mine(me.token)).tasks;

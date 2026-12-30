@@ -117,3 +117,11 @@ export const signWithdrawReason = v.union(
   v.literal("version needed"),
   v.literal("not known"),
 );
+
+/** Who made the account of somebody who is given a document to sign: a person,
+ * or the command line. `notKnown` when the audit log doesn't say. */
+export const signInvitedBy = v.union(
+  v.object({ userId: v.id("adminUsers") }),
+  v.literal("commandLine"),
+  v.literal("notKnown"),
+);

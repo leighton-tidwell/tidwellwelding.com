@@ -3,7 +3,6 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { finishAssignment, type TaskKind } from "./lib/onboarding";
-import { assignVersion } from "./lib/onboardingAssign";
 import { makeTask, type TaskFiles } from "./lib/onboardingCatalog";
 import {
   type MayClose,
@@ -16,6 +15,7 @@ import {
   person,
   saveDocument,
   saveDocumentVersion,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
@@ -94,19 +94,10 @@ const publish = (taskId: TaskId) =>
     }),
   );
 /** A new open assignment of a document's current version. */
-const give = async (taskId: TaskId, userId = worker.id) =>
-  (
-    await t.run(async (ctx) =>
-      assignVersion(
-        ctx,
-        await requireSession(ctx, by.developer.token),
-        userId,
-        taskId,
-      ),
-    )
-  )._id;
+const give = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
+  t.run((ctx) => saveGiven(ctx, by.developer.id, userId, taskId));
 
-/** The same for a video, saved by hand. */
+/** The same for a video. */
 const giveVideo = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
   t.run(async (ctx) => {
     const versionId = (await ctx.db.get(taskId))?.currentVersion;
