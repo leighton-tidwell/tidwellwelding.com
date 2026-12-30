@@ -242,6 +242,7 @@ describe("nothing can turn signing on", () => {
       "src/lib/signed-pdf/finish-signed-pdf",
       "src/lib/signed-pdf/limits",
       "src/lib/signed-pdf/page-texts",
+      "src/lib/signed-pdf/signature-page",
     ]);
     for (const [code, outside] of [
       ['export { x } from "../../scripts/x"', "scripts/x"],
@@ -345,8 +346,19 @@ describe("signVersions and signOpens", () => {
     expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
       '.insert("signOpens", {',
     ]);
-    // Nor does other code name the module, so none calls its two steps.
-    expect(backendWith(/\bpapers\b/)).toEqual(["../papers.ts"]);
+    // Nor does other code name the module, so none calls its two steps. A name
+    // for the module comes after one of these; a variable of that name doesn't.
+    const module = /[."'`/{,]\s*papers\b/;
+    expect(backendWith(module)).toEqual(["../papers.ts"]);
+    for (const code of [
+      "internal.papers.release",
+      'internal["papers"].release',
+      "const { papers } = internal",
+      "const { signing, papers } = internal",
+      'import { release } from "./papers"',
+    ]) {
+      expect(code).toMatch(module);
+    }
   });
 
   test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
