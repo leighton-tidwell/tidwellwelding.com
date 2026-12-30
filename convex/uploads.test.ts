@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { sha256Hex } from "./auth";
 import { setup, type T } from "./testing.setup";
+import { testPaper } from "./testPaper.setup";
 
 const HOUR = 3_600_000;
 
@@ -140,18 +142,21 @@ test("a paper and a finished file stay, however old, and an abandoned upload goe
 });
 
 /** A paper that was loaded, as its two rows: the file and the draft. */
-const loadDraft = () =>
-  t.run(async (ctx) => {
+const loadDraft = async () => {
+  const file = testPaper("one", 2);
+  const sha256 = await sha256Hex(file.buffer);
+  return await t.run(async (ctx) => {
     const ownerId = await ctx.db.insert("adminUsers", {
       ...{ email: "owner@example.com", role: "owner", createdAt: Date.now() },
     });
-    const storageId = await ctx.storage.store(new Blob(["x"]));
+    const storageId = await ctx.storage.store(new Blob([file]));
     await ctx.db.insert("signDrafts", {
-      ...{ storageId, sha256: "a".repeat(64), bytes: 1, pages: 1 },
+      ...{ storageId, sha256, bytes: file.byteLength, pages: 2 },
       ...{ ownerId, loadedAt: Date.now() },
     });
     return storageId;
   });
+};
 
 test("a draft's file stays, however old, and a file next to it goes", async () => {
   const draft = await loadDraft();

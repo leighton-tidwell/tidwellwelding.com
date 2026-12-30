@@ -11,9 +11,11 @@ import {
   vi,
 } from "vitest";
 import { api, internal } from "./_generated/api";
+import { sha256Hex } from "./auth";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
 import schema from "./schema";
+import { testPaper } from "./testPaper.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -1051,21 +1053,26 @@ describe("requestId and stored row", () => {
     test("a request that names a draft's file is refused, and the file stays", async () => {
       const t = setup();
       await markSessionVerified(t);
-      const draft = await storeBlob(t, 1024, "application/pdf");
-      await t.run(async (ctx) => {
+      const paper = testPaper("one", 2);
+      const sha256 = await sha256Hex(paper.buffer);
+      const draft = await t.run(async (ctx) => {
+        const storageId = await ctx.storage.store(
+          new Blob([paper], { type: "application/pdf" }),
+        );
         const ownerId = await ctx.db.insert("adminUsers", {
           email: "owner@example.com",
           role: "owner",
           createdAt: Date.now(),
         });
         await ctx.db.insert("signDrafts", {
-          storageId: draft,
-          sha256: "a".repeat(64),
-          bytes: 1024,
-          pages: 1,
+          storageId,
+          sha256,
+          bytes: paper.byteLength,
+          pages: 2,
           ownerId,
           loadedAt: Date.now(),
         });
+        return storageId;
       });
       const file = { storageId: draft, name: "other-shop.pdf" };
       const refused = "A file did not upload. Try again.";
@@ -1080,7 +1087,9 @@ describe("requestId and stored row", () => {
       await expectConvexError(
         t.mutation(internal.quotes.insertQuote, {
           ...quote,
-          files: [{ ...file, contentType: "application/pdf", size: 1024 }],
+          files: [
+            { ...file, contentType: "application/pdf", size: paper.byteLength },
+          ],
         }),
         refused,
       );
