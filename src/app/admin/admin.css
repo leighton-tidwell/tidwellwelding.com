@@ -3256,6 +3256,24 @@ li + li > .ob-row {
 
 /* ---- reading and signing a paper ---- */
 
+/* The step, and over its name the button back to the one before. */
+.ob-step {
+  display: grid;
+  gap: var(--adm-space-2);
+  justify-items: start;
+}
+
+.ob-step + .adm-split {
+  margin-top: var(--adm-space-5);
+}
+
+/* What comes first on a phone is the document, so the step stands apart. */
+@media (max-width: 639.98px) {
+  .ob-first {
+    gap: var(--adm-space-5);
+  }
+}
+
 .ob-message + p {
   margin-top: var(--adm-space-4);
 }
@@ -3269,8 +3287,18 @@ li + li > .ob-row {
   color: var(--adm-ink);
 }
 
+.ob-step__count {
+  display: block;
+  margin-bottom: var(--adm-space-1);
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-small);
+  line-height: var(--adm-leading);
+  color: var(--adm-ink-2);
+}
+
 .ob-paper,
-.ob-ended {
+.ob-ended,
+.ob-form {
   display: grid;
   gap: var(--adm-space-3);
 }
@@ -3285,7 +3313,10 @@ li + li > .ob-row {
 }
 
 .ob-paper p,
-.ob-message p {
+.ob-message p,
+.ob-legal,
+.ob-prefer-paper,
+.ob-act {
   margin: 0;
 }
 
@@ -3324,6 +3355,30 @@ li + li > .ob-row {
   flex: 1 1 auto;
 }
 
+/* Legal words, set apart as they are. Each sentence has its own line. */
+.ob-legal {
+  padding: var(--adm-space-4);
+  border: 1px dashed var(--adm-control-edge);
+  border-radius: var(--adm-radius-panel);
+  white-space: pre-line;
+}
+
+.ob-prefer-paper {
+  padding-top: var(--adm-space-3);
+  color: var(--adm-ink-2);
+}
+
+/* What the tick beside the statement says: agreeing stands out more than
+ * having received it. */
+.ob-act {
+  justify-self: start;
+}
+
+.ob-act--agreed {
+  background: var(--adm-select);
+  color: var(--adm-on-select);
+}
+
 /* Never by color alone: it has an icon and a heading. */
 .ob-message {
   padding: var(--adm-space-3) var(--adm-space-4);
@@ -3355,6 +3410,10 @@ li + li > .ob-row {
   .ob-buttons {
     display: flex;
     flex-wrap: wrap;
+  }
+
+  .ob-prefer-paper {
+    padding-top: 0;
   }
 }
 
