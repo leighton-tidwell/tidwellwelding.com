@@ -72,13 +72,13 @@ beforeEach(async () => {
   vi.stubEnv("CONVEX_CLOUD_URL", LOCAL);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
   // No run in this file writes a log line.
   for (const level of ["log", "info", "warn", "error"] as const) {
     expect(console[level]).not.toHaveBeenCalled();
   }
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  vi.useRealTimers();
 });
 
 type Change = Partial<{
@@ -409,6 +409,9 @@ describe("the typed name", () => {
     ["has a line break", "Wanda\nExample"],
     ["has a line separator", "Wanda\u2028Example"],
     ["has two spaces in a row", "Wanda  Example"],
+    ["starts with a space", " Wanda Example"],
+    ["ends with a space", "Wanda Example "],
+    ["has a no-break space", "Wanda\u00a0Example"],
     ["has a hidden character", "Wanda\u200bExample"],
     ["can't be printed", "Wanda \u540d"],
   ])("one that %s isn't kept", async (_, typedName) => {

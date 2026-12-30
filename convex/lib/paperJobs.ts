@@ -27,12 +27,12 @@ export function papersHere(): readonly SignPaper[] | undefined {
   if (LOCAL_URL.test(url)) return TEST_PAPERS;
 }
 
-/** One line that can be read back. The length comes first: the other checks take
- * long on a long text. */
+/** One line that can be read back, with single plain spaces and only between
+ * words. The length comes first: the other checks take long on a long text. */
 export const isName = (typed: string) =>
   typed.length <= MAX_NAME &&
   !HIDDEN.test(typed) &&
-  !/\s{2}/.test(typed) &&
+  !/^\s|\s$|\s{2}|[^\S ]/.test(typed) &&
   !whyNotPrintable(typed);
 
 /** The account in `ADMIN_OWNER_ID`, if it is an owner's and active. */
