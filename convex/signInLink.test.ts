@@ -660,7 +660,12 @@ describe("the 12 emails a day for accounts that aren't owners", () => {
     await person(t, "manager");
     await fillPlaces(t, 12);
     const setRole = (userId: Id<"adminUsers">, role: "owner" | "hr") =>
-      t.mutation(api.people.setRole, { token, userId, role });
+      t.mutation(api.people.setRole, {
+        token,
+        userId,
+        role,
+        password: PASSWORD,
+      });
     await getsNone(t, "hr@example.com");
     await setRole(hrId, "owner");
     await newLink(t, "hr@example.com");

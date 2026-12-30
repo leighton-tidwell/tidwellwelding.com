@@ -91,10 +91,12 @@ async function start(inviteAgain = false) {
     role: "employee" as const,
     workType: "contractor" as const,
   };
-  const { userId: id, link } = await t.mutation(internal.people.prepareInvite, {
+  const invited = await t.mutation(internal.people.prepareInvite, {
     token: owner.token,
     ...invite,
   });
+  if ("password" in invited) throw new Error("not invited");
+  const { userId: id, link } = invited;
   const again = { token: owner.token, userId: id };
   // The next link to her may only go out after a while.
   if (inviteAgain) vi.setSystemTime(Date.now() + 15 * MINUTE);

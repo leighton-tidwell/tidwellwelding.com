@@ -2,12 +2,20 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type SubmitEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { isEmail } from "../../../convex/emailTemplates";
 import { LINK_HOURS } from "../../../convex/lib/accountLinks";
+import { overrideNeedsPassword } from "../../../convex/lib/accountRules";
 import { dayOf, dayProblem, dayTimeToInstant } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
 import type { WorkType } from "../../../convex/lib/onboarding";
@@ -22,13 +30,14 @@ import {
   ROLES,
   type Role,
 } from "../../../convex/lib/permissions";
-import { AccountActions, EMAIL_SAID } from "./account-actions";
+import { AccountActions, EMAIL_SAID, Question } from "./account-actions";
 import DateField, { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import { FilteredList, type FilterProps } from "./filter-bar";
-import { focusScreenHeading } from "./focus";
+import { closeAndFocus, focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
+import { rolePasswordHint, useOwnPassword } from "./own-password";
 import { PersonTasks } from "./person-tasks";
 import {
   type Back,
@@ -170,7 +179,12 @@ export default function People({
       }
       side={
         canInvite ? (
-          <InviteCard token={token} actor={actor} people={people ?? []} />
+          <InviteCard
+            token={token}
+            actor={actor}
+            email={me.email}
+            people={people ?? []}
+          />
         ) : null
       }
       empty={
@@ -256,14 +270,18 @@ const mayLeaveOutWorkType = (role: string) =>
 function InviteCard({
   token,
   actor,
+  email,
   people,
 }: {
   token: string;
   actor: Actor;
+  /** Of whoever sends the invite. */
+  email: string;
   people: Person[];
 }) {
   const invite = useAction(api.people.invite);
-  const { run, busy, error, note, feedback, clear } = useRun();
+  const running = useRun();
+  const { run, busy, error, note, feedback, clear } = running;
   // The panel is taller than a laptop's window, and what came of the invite is
   // said at its end.
   const said = useRef<HTMLDivElement>(null);
@@ -288,6 +306,13 @@ function InviteCard({
     ? null
     : "Enter a valid email address.";
   const optional = mayLeaveOutWorkType(form.role);
+  const own = useOwnPassword({
+    id: "invite-own-password",
+    hint: rolePasswordHint(actor.role, form.role as Role),
+    attempt: gate.attempt,
+    run: running,
+    email,
+  });
 
   const send = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -295,6 +320,7 @@ function InviteCard({
     const ready = gate.ready([
       { id: "invite-name", problem: nameProblem },
       { id: "invite-email", problem: emailProblem },
+      own.check,
     ]);
     if (!ready) return;
     const { supervisorId, title, workType, ...who } = form;
@@ -311,6 +337,7 @@ function InviteCard({
                 | Id<"adminUsers">
                 | undefined,
               ...(workType ? { workType: workType as WorkType } : {}),
+              password: own.value,
             }),
           ),
         ({ email }) =>
@@ -322,6 +349,7 @@ function InviteCard({
     );
     if (!sent) return;
     gate.reset();
+    own.empty();
     // Unless the next person was typed meanwhile.
     setForm((now) => (now === form ? NO_INVITE : now));
   };
@@ -376,6 +404,7 @@ function InviteCard({
           value={form.supervisorId}
           onChange={set("supervisorId")}
         />
+        {own.box}
       </div>
       <WorkTypeChoice
         id="invite-work-type"
@@ -489,6 +518,7 @@ function PickAndSave({
   value,
   button,
   hint,
+  passwordHint = () => null,
   save,
   done,
   onSaved,
@@ -500,7 +530,9 @@ function PickAndSave({
   button: string;
   /** Shown while the pick is not saved. */
   hint: string;
-  save: (value: string) => Promise<unknown>;
+  /** Why this pick takes your own password. Null when it doesn't. */
+  passwordHint?: (value: string) => string | null;
+  save: (value: string, password?: string) => Promise<unknown>;
   done: string;
   /** Also runs when the save took this choice off the screen. */
   onSaved?: () => void;
@@ -509,11 +541,42 @@ function PickAndSave({
   const { markEdited, sendEdits } = useUnsavedChanges({
     same: picked === null,
   });
-  const { run, busy, error, note, clear } = useRun();
+  const running = useRun();
+  const { run, busy, feedback, clear } = running;
+  const gate = useDateGate();
   const [asked, setAsked] = useState(false);
   const next = picked ?? value;
+  const own = useOwnPassword({
+    id: `${useId()}-own-password`,
+    hint: next === value ? null : passwordHint(next),
+    attempt: gate.attempt,
+    run: running,
+  });
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (next === value) {
+      setAsked(true);
+      return;
+    }
+    if (!gate.ready([own.check])) return;
+    const failed = `The ${label.toLowerCase()} was not changed. Try again.`;
+    const saved = await sendEdits(() =>
+      run(() => save(next, own.value), done, undefined, failed),
+    );
+    if (!saved) {
+      // The old one, picked meanwhile, is still what is stored.
+      setPicked((now) => (now === value ? null : now));
+      return;
+    }
+    gate.reset();
+    own.empty();
+    // Unless another one was picked meanwhile.
+    setPicked((now) => (now === next ? null : now));
+    onSaved?.();
+  };
   return (
-    <div className="adm-stack adm-pick">
+    <form className="adm-stack adm-pick" noValidate onSubmit={submit}>
       <Select
         label={label}
         options={options}
@@ -534,43 +597,14 @@ function PickAndSave({
             : undefined
         }
       />
+      {own.box}
       <div className="admin-actions">
-        <Button
-          variant="secondary"
-          size="sm"
-          ariaBusy={busy}
-          onClick={async () => {
-            if (busy) return;
-            if (next === value) {
-              setAsked(true);
-              return;
-            }
-            const failed = `The ${label.toLowerCase()} was not changed. Try again.`;
-            const saved = await sendEdits(() =>
-              run(() => save(next), done, undefined, failed),
-            );
-            if (!saved) {
-              // The old one, picked meanwhile, is still what is stored.
-              setPicked((now) => (now === value ? null : now));
-              return;
-            }
-            // Unless another one was picked meanwhile.
-            setPicked((now) => (now === next ? null : now));
-            onSaved?.();
-          }}
-        >
+        <Button type="submit" variant="secondary" size="sm" ariaBusy={busy}>
           {button}
         </Button>
       </div>
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
-        {note}
-      </p>
-    </div>
+      {feedback}
+    </form>
   );
 }
 
@@ -659,6 +693,8 @@ function PersonDetail({
   const removeOverride = useMutation(api.people.removeOverride);
   const removal = useRun();
   const overridesHeading = useRef<HTMLHeadingElement>(null);
+  const [removing, setRemoving] = useState<Id<"permissionOverrides">>();
+  const asked = person.overrides.find((o) => o.id === removing);
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
@@ -676,6 +712,16 @@ function PersonDetail({
   const canSupervise = can("supervision.manage");
   const canSetWorkType = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
+
+  const remove = async (o: Person["overrides"][number], password?: string) => {
+    const removed = await removal.run(
+      () => removeOverride({ token, overrideId: o.id, password }),
+      `Override “${PERMISSION_LABELS[o.permission]}” removed.`,
+      "Removing…",
+    );
+    // Its button goes with the row.
+    if (removed) overridesHeading.current?.focus();
+  };
 
   // Given your own rank, they are no longer below you, so the choice that said
   // so and had the focus goes away. It is said, and the focus kept, up here.
@@ -746,8 +792,16 @@ function PersonDetail({
                     value={person.role ?? ""}
                     button="Change role"
                     hint="Not changed yet. Changing it signs them out."
-                    save={(role) =>
-                      setRole({ token, userId: person.id, role: role as Role })
+                    passwordHint={(role) =>
+                      rolePasswordHint(actor.role, role as Role)
+                    }
+                    save={(role, password) =>
+                      setRole({
+                        token,
+                        userId: person.id,
+                        role: role as Role,
+                        password,
+                      })
                     }
                     done={ROLE_CHANGED}
                     onSaved={() => setRoleSaved(true)}
@@ -794,7 +848,7 @@ function PersonDetail({
             ) : (
               <div className="admin-list admin-list--overrides">
                 {person.overrides.map((o) => (
-                  <div key={o.id} className="admin-row">
+                  <div key={o.id} id={`override-${o.id}`} className="admin-row">
                     <span className="admin-row__main">
                       <span className="admin-row__title">
                         {PERMISSION_LABELS[o.permission]}
@@ -815,14 +869,13 @@ function PersonDetail({
                         size="sm"
                         ariaLabel={`Remove “${PERMISSION_LABELS[o.permission]}”`}
                         ariaBusy={removal.busy}
-                        onClick={async () => {
-                          const removed = await removal.run(
-                            () => removeOverride({ token, overrideId: o.id }),
-                            `Override “${PERMISSION_LABELS[o.permission]}” removed.`,
-                            "Removing…",
-                          );
-                          // Its button goes with the row.
-                          if (removed) overridesHeading.current?.focus();
+                        onClick={() => {
+                          if (!overrideNeedsPassword(o.permission, o, null)) {
+                            remove(o);
+                          } else if (!removal.busy) {
+                            removal.clear();
+                            setRemoving(o.id);
+                          }
                         }}
                       >
                         Remove
@@ -833,6 +886,26 @@ function PersonDetail({
               </div>
             )}
 
+            {asked ? (
+              <Question
+                key={asked.id}
+                title={`Remove “${PERMISSION_LABELS[asked.permission]}”?`}
+                yes="Remove"
+                passwordHint={ACCOUNTS_HINT}
+                run={removal}
+                onYes={(password) => remove(asked, password)}
+                onCancel={() => {
+                  if (removal.busy) return;
+                  removal.clear();
+                  closeAndFocus(
+                    () => setRemoving(undefined),
+                    `override-${asked.id}`,
+                  );
+                }}
+              >
+                Their role decides about it again.
+              </Question>
+            ) : null}
             {removal.feedback}
 
             {canOverride ? (
@@ -853,6 +926,9 @@ function PersonDetail({
   );
 }
 
+const ACCOUNTS_HINT =
+  "Needed because this permission is about other people's accounts.";
+
 const NO_RULE = { permission: "", effect: "grant", reason: "", expires: "" };
 
 /** Gives or takes one permission, whatever the person's role says. */
@@ -866,7 +942,8 @@ function OverrideForm({
   person: Person;
 }) {
   const setOverride = useMutation(api.people.setOverride);
-  const { run, busy, feedback, clear } = useRun();
+  const running = useRun();
+  const { run, busy, feedback, clear } = running;
   const gate = useDateGate();
   const [rule, setRule] = useState(NO_RULE);
   const { markEdited, sendEdits } = useUnsavedChanges({
@@ -899,6 +976,27 @@ function OverrideForm({
     },
   });
 
+  // To the end of that day at the shop, wherever this is pressed.
+  const expiresAt = rule.expires
+    ? (dayTimeToInstant(`${rule.expires}T23:59`) ?? undefined)
+    : undefined;
+  const effect = rule.effect as "grant" | "deny";
+  const own = useOwnPassword({
+    id: "override-own-password",
+    hint:
+      rule.permission &&
+      overrideNeedsPassword(
+        rule.permission as Permission,
+        person.overrides.find((o) => o.permission === rule.permission) ?? null,
+        { effect, expiresAt },
+      )
+        ? ACCOUNTS_HINT
+        : null,
+    attempt: gate.attempt,
+    run: running,
+    email: me.email,
+  });
+
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -906,6 +1004,7 @@ function OverrideForm({
       { id: "override-permission", problem: permissionProblem },
       { id: "override-reason", problem: reasonProblem },
       { id: "override-expires", problem: expiresProblem },
+      own.check,
     ]);
     if (!ready) return;
     const saved = await sendEdits(() =>
@@ -915,18 +1014,17 @@ function OverrideForm({
             token,
             userId: person.id,
             permission: rule.permission as Permission,
-            effect: rule.effect as "grant" | "deny",
+            effect,
             reason: rule.reason,
-            // To the end of that day at the shop, wherever this is pressed.
-            expiresAt: rule.expires
-              ? (dayTimeToInstant(`${rule.expires}T23:59`) ?? undefined)
-              : undefined,
+            expiresAt,
+            password: own.value,
           }),
         "Override saved.",
       ),
     );
     if (!saved) return;
     gate.reset();
+    own.empty();
     // Unless the next one was started meanwhile.
     setRule((now) => (now === rule ? NO_RULE : now));
   };
@@ -987,6 +1085,7 @@ function OverrideForm({
           problem={expiresProblem}
           reveal={gate.attempt}
         />
+        {own.box}
       </div>
       <div className="admin-actions">
         <Button type="submit" ariaBusy={busy}>

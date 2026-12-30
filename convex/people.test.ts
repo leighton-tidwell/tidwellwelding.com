@@ -380,7 +380,7 @@ describe("invites", () => {
       role: "employee",
       workType: "contractor",
     });
-    expect(res.emailed).toBe(true);
+    expect(res).toMatchObject({ emailed: true });
 
     const hire = (await t.query(api.people.list, { token: hr.token })).find(
       (p) => p.email === "new.hire@example.com",
@@ -423,7 +423,7 @@ describe("invites", () => {
       role: "employee",
       workType: "contractor",
     });
-    expect(res.emailed).toBe(false);
+    expect(res).toMatchObject({ emailed: false });
     expect(sdkSendMock).not.toHaveBeenCalled();
   });
 
@@ -797,6 +797,7 @@ describe("work type", () => {
         permission: "users.manage",
         effect,
         reason: "Example",
+        password: PASSWORD,
       });
     await override(hr.id, "deny");
     await refused(setType(t, hr.token, worker));
@@ -871,6 +872,7 @@ describe("work type", () => {
         email,
         name: "Sam Doe",
         role,
+        password: PASSWORD,
         ...(workType && { workType }),
       });
       const people = await t.query(api.people.list, { token });
@@ -910,7 +912,13 @@ describe("work type", () => {
       const t = setup();
       const { token } = await person(t, "owner");
       const before = await rowCounts(t);
-      const invite = { token, email: "new@example.com", name: "Sam Doe", role };
+      const invite = {
+        token,
+        email: "new@example.com",
+        name: "Sam Doe",
+        role,
+        password: PASSWORD,
+      };
       const answer = await t.action(api.people.invite, invite).catch((e) => e);
       expect(answer).toBeInstanceOf(ConvexError);
       expect(answer.data).toBe(
@@ -935,7 +943,8 @@ describe("work type", () => {
     const { token } = await person(t, "developer");
     const invite = async (role: Role, workType?: WorkType) => {
       const email = `${role}-${workType}@example.com`;
-      const args = { token, email, name: "Sam Doe", role, workType };
+      const who = { email, name: "Sam Doe", role, workType };
+      const args = { token, ...who, password: PASSWORD };
       await t.action(api.people.invite, args).catch(() => {});
       const people = await t.query(api.people.list, { token });
       const hire = people.find((p) => p.email === email);
@@ -972,6 +981,7 @@ describe("work type", () => {
           token: actor.token,
           userId: id,
           role: next,
+          password: PASSWORD,
         });
       const written = async () => (await audits(t, id)).slice(made);
       return { t, id, actor, to, written };
@@ -1966,12 +1976,19 @@ describe("roles someone denied a permission may assign", () => {
       name: "New Hire",
       role,
       workType: "employee",
+      password: PASSWORD,
     });
   const setRole = (
     { t, token }: Denied,
     userId: Id<"adminUsers">,
     role: Role,
-  ) => t.mutation(api.people.setRole, { token, userId, role });
+  ) =>
+    t.mutation(api.people.setRole, {
+      token,
+      userId,
+      role,
+      password: PASSWORD,
+    });
   const roleOf = ({ t }: Denied, id: Id<"adminUsers">) =>
     t.run(async (ctx) => (await ctx.db.get(id))?.role);
 

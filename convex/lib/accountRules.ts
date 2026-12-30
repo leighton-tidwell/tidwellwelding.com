@@ -1,6 +1,7 @@
 import {
   type Actor,
   type Permission,
+  ROLE_PERMISSIONS,
   type Role,
   roleRank,
 } from "./permissions";
@@ -37,3 +38,39 @@ export function accountRefusal(
 export function needsOwnPassword(actor: Role, target: Role | null): boolean {
   return roleRank(target) >= roleRank(actor);
 }
+
+/** The permissions that reach other people's accounts. */
+const ACCOUNT_PERMISSIONS: readonly Permission[] = [
+  "users.invite",
+  "users.manage",
+];
+
+/** Whether giving somebody this role, or inviting them to it, also takes the
+ * actor's own password: for the same or a higher role, and for any role that
+ * can invite or manage accounts. */
+export function roleNeedsPassword(actor: Role, given: Role | null): boolean {
+  return (
+    needsOwnPassword(actor, given) ||
+    (given !== null &&
+      ACCOUNT_PERMISSIONS.some((p) => ROLE_PERMISSIONS[given].includes(p)))
+  );
+}
+
+/** One person's rule for one permission. Without `expiresAt` it stays. */
+type Rule = { effect: "grant" | "deny"; expiresAt?: number | null };
+
+/** Whether this change of somebody's rule for a permission also takes the
+ * actor's own password: for one that reaches accounts, granting it, and
+ * lifting a deny or letting it end sooner. `next` null removes the rule. */
+export function overrideNeedsPassword(
+  permission: Permission,
+  saved: Rule | null,
+  next: Rule | null,
+): boolean {
+  if (!ACCOUNT_PERMISSIONS.includes(permission)) return false;
+  if (next?.effect === "grant") return true;
+  if (saved?.effect !== "deny") return false;
+  return next === null || endOf(next) < endOf(saved);
+}
+
+const endOf = (rule: Rule) => rule.expiresAt ?? Number.POSITIVE_INFINITY;

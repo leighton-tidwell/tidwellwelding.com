@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { Button, Icon, Input } from "@/components/ds";
+import { Button, Icon } from "@/components/ds";
 import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { PasswordRefused } from "../../../convex/accounts";
@@ -29,6 +29,7 @@ import {
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import { closeAndFocus, useFocusOnOpen } from "./focus";
+import { rolePasswordHint, useOwnPassword } from "./own-password";
 import type { Person } from "./people";
 import { trackAction } from "./unsaved-changes";
 import { useRun } from "./use-run";
@@ -57,11 +58,6 @@ function formatMoment(ms: number): string {
 const UNCLEAR =
   "We can't tell if that went through. Check this account before you try again.";
 
-const refusedText = (refused: PasswordRefused) =>
-  refused.password === "limited"
-    ? `Too many password checks. Try again ${inHowLong(refused.retryAt, Date.now())}.`
-    : "That is not your password. Nothing was changed.";
-
 /** Whether a link is out, and until when. */
 function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   const until = linkExpiresAt && formatMoment(linkExpiresAt);
@@ -78,9 +74,6 @@ function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   return `Account ${status}.${until ? ` The reset link works until ${until}.` : ""}`;
 }
 
-/** What can ask before it happens. A reset asks only when it needs their own
- * password. */
-type Asked = Exclude<AccountAction, "invite">;
 /** Resolves to what came of it, or why the password was not taken. */
 type Send = (password?: string) => Promise<string | PasswordRefused>;
 
@@ -102,10 +95,9 @@ export function AccountActions({
   const sendLink = useAction(api.people.sendLink);
   const setActive = useMutation(api.people.setActive);
   const turnOn = useAction(api.accounts.turnOn);
-  const { run, busy, error, note, clear } = useRun();
-  // Whether the error is about their own password, and so belongs at its box.
-  const [atBox, setAtBox] = useState(false);
-  const [asked, setAsked] = useState<Asked | null>(null);
+  const running = useRun();
+  const { run, busy, error, note, clear } = running;
+  const [asked, setAsked] = useState<AccountAction | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const may = (action: AccountAction) =>
@@ -126,18 +118,16 @@ export function AccountActions({
     if (document.activeElement === document.body) heading.current?.focus();
   }, [over]);
 
-  const ownPassword = needsOwnPassword(actor.role, person.role);
+  // Null when it doesn't take their own password.
+  const passwordHint = (action: AccountAction) =>
+    action === "invite" || needsOwnPassword(actor.role, person.role)
+      ? rolePasswordHint(actor.role, person.role, "their")
+      : null;
   const theirs = { token, userId: person.id };
 
   const start = (doing: string, send: Send, password?: string) =>
     run(
-      async () => {
-        setAtBox(false);
-        const said = await send(password);
-        if (typeof said === "string") return said;
-        setAtBox(true);
-        throw new ConvexError(refusedText(said));
-      },
+      () => send(password),
       (said) => said,
       doing,
       UNCLEAR,
@@ -175,9 +165,8 @@ export function AccountActions({
   const deactivate: Send = async (password) =>
     (await setActive({ ...theirs, active: false, password })) ??
     "They are signed out and can't sign in.";
-  const resetPassword = emailLink("Reset link");
 
-  const ask = (action: Asked) => {
+  const ask = (action: AccountAction) => {
     if (busy) return;
     clear();
     setAsked(action);
@@ -185,15 +174,22 @@ export function AccountActions({
   const canLowerRole =
     canChangeRole && person.role !== null && person.role !== ROLES[0];
   const questions: Record<
-    Asked,
+    AccountAction,
     { title: string; text: ReactNode; yes: string; doing: string; send: Send }
   > = {
+    invite: {
+      title: `Send ${name} a new invite?`,
+      text: `We'll email a link to ${person.email}. They use it to choose a password. The invite they have now stops working.`,
+      yes: "Re-send invite",
+      doing: "Sending…",
+      send: emailLink("New invite"),
+    },
     reset: {
       title: `Send ${name} a password reset?`,
       text: `We'll email a link to ${person.email}. They use it to choose a new password.`,
       yes: "Send reset",
       doing: "Sending…",
-      send: resetPassword,
+      send: emailLink("Reset link"),
     },
     off: {
       title: `Deactivate ${name}?`,
@@ -234,12 +230,8 @@ export function AccountActions({
           key={open}
           title={question.title}
           yes={question.yes}
-          asksPassword={ownPassword}
-          passwordError={atBox ? error : ""}
-          busy={busy}
-          onType={() => {
-            if (!busy) clear();
-          }}
+          passwordHint={passwordHint(open)}
+          run={running}
           onYes={async (password) => {
             if (!(await start(question.doing, question.send, password))) return;
             flushSync(() => setAsked(null));
@@ -255,31 +247,24 @@ export function AccountActions({
         </Question>
       ) : Object.values(shows).some(Boolean) ? (
         <div className="admin-actions admin-actions--stack">
-          {shows.invite ? (
-            <Button
-              variant="secondary"
-              block
-              ariaBusy={busy}
-              onClick={() => start("Sending…", emailLink("New invite"))}
-            >
-              <Icon name="mail" /> Re-send invite
-            </Button>
-          ) : null}
-          {shows.reset ? (
-            <div id="account-reset">
-              <Button
-                variant="secondary"
-                block
-                ariaBusy={busy}
-                harmless={ownPassword}
-                onClick={() =>
-                  ownPassword ? ask("reset") : start("Sending…", resetPassword)
-                }
-              >
-                <Icon name="mail" /> Send reset
-              </Button>
-            </div>
-          ) : null}
+          {/* These two ask only when it takes their own password. */}
+          {(["invite", "reset"] as const).map((action) => {
+            const { yes, doing, send } = questions[action];
+            const asks = passwordHint(action) !== null;
+            return shows[action] ? (
+              <div key={action} id={`account-${action}`}>
+                <Button
+                  variant="secondary"
+                  block
+                  ariaBusy={busy}
+                  harmless={asks}
+                  onClick={() => (asks ? ask(action) : start(doing, send))}
+                >
+                  <Icon name="mail" /> {yes}
+                </Button>
+              </div>
+            ) : null;
+          })}
           {(["off", "on"] as const).map((action) =>
             shows[action] ? (
               <div key={action} id={`account-${action}`}>
@@ -297,7 +282,7 @@ export function AccountActions({
           )}
         </div>
       ) : null}
-      {error && !(question && atBox) ? (
+      {error ? (
         <p className="admin-gate__error" role="alert">
           {error}
         </p>
@@ -310,44 +295,39 @@ export function AccountActions({
   );
 }
 
-const PASSWORD_BOX = "account-own-password";
-
 /** Asks in place whether to go on, with their own password when that takes it. */
-function Question({
+export function Question({
   title,
   yes,
-  asksPassword,
-  passwordError,
-  busy,
-  onType,
+  passwordHint,
+  run,
   onYes,
   onCancel,
   children,
 }: {
   title: string;
   yes: string;
-  asksPassword: boolean;
-  passwordError: string;
-  busy: boolean;
-  onType: () => void;
+  /** Why it takes their own password. Null when it doesn't. */
+  passwordHint: string | null;
+  run: Parameters<typeof useOwnPassword>[0]["run"];
   onYes: (password?: string) => Promise<void>;
   onCancel: () => void;
   children: ReactNode;
 }) {
   const opened = useFocusOnOpen<HTMLHeadingElement>();
   const gate = useDateGate();
-  const [password, setPassword] = useState("");
-  const missing = asksPassword && !password ? "Enter your password." : null;
-
-  // Any other failure leaves the focus where it was.
-  useEffect(() => {
-    if (passwordError) document.getElementById(PASSWORD_BOX)?.focus();
-  }, [passwordError]);
+  const { busy } = run;
+  const own = useOwnPassword({
+    id: "question-own-password",
+    hint: passwordHint,
+    attempt: gate.attempt,
+    run,
+  });
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (busy || !gate.ready([{ id: PASSWORD_BOX, problem: missing }])) return;
-    onYes(asksPassword ? password : undefined);
+    if (busy || !gate.ready([own.check])) return;
+    onYes(own.value);
   };
 
   return (
@@ -364,25 +344,7 @@ function Question({
         {title}
       </h3>
       <p className="admin-note">{children}</p>
-      {asksPassword ? (
-        <Input
-          id={PASSWORD_BOX}
-          label="Your own password"
-          type="password"
-          value={password}
-          onChange={(next) => {
-            onType();
-            setPassword(next);
-          }}
-          autoComplete="current-password"
-          required
-          hint="Needed because their role is the same as yours or higher."
-          error={
-            passwordError ||
-            (gate.attempt > 0 ? (missing ?? undefined) : undefined)
-          }
-        />
-      ) : null}
+      {own.box}
       <div className="admin-actions admin-actions--flush">
         <Button variant="secondary" ariaDisabled={busy} onClick={onCancel}>
           Cancel

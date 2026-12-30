@@ -54,16 +54,16 @@ export type PasswordRefused = Infer<
   typeof wrongPassword | typeof passwordLimited
 >;
 
-/** Asks for the actor's own password when this account needs it. Null means go
- * on. Return anything else to the page and change nothing: throwing would undo
- * the count of wrong tries. */
+/** Asks for the actor's own password when `needed`. Null means go on. Return
+ * anything else to the page and change nothing: throwing would undo the count
+ * of wrong tries. */
 export async function ownPasswordRefusal(
   ctx: MutationCtx,
   actor: Access,
-  target: Doc<"adminUsers">,
+  needed: boolean,
   password: string | undefined,
 ): Promise<PasswordRefused | null> {
-  if (!needsOwnPassword(actor.role, roleOf(target))) return null;
+  if (!needed) return null;
   if (!password) {
     throw new ConvexError(
       "Enter your password to do this. If there is no box for it, reload the page.",
@@ -133,7 +133,12 @@ export const prepareTurnOn = internalMutation({
     const actor = await requireAccess(ctx, token, "users.manage");
     const target = await requireOther(ctx, actor, "on", userId);
     if (statusOf(target) !== "deactivated") return { on: "already" };
-    const refused = await ownPasswordRefusal(ctx, actor, target, password);
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      needsOwnPassword(actor.role, roleOf(target)),
+      password,
+    );
     if (refused) return refused;
     const { user, purpose } = await reopenAccount(ctx, target, actor);
     // No 15 minutes between links here: the account has just lost any it had.
