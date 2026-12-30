@@ -1115,7 +1115,9 @@ test.each(["before", "after"])(
     expect(said).toHaveTextContent(
       "That is not your password. Nothing was changed.",
     );
-    expect(scrolled.mock.contexts).toEqual([said]);
+    expect(new Set(scrolled.mock.contexts)).toEqual(new Set([said]));
+    // The box had the focus.
+    expect(screen.getByRole("heading", { name: /^Deactivate / })).toHaveFocus();
   },
 );
 
@@ -1127,8 +1129,67 @@ test.each(["sent", "refused"] as const)(
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     scrolled.mockClear();
     await press(user, "Send reset");
-    expect(scrolled.mock.contexts).toEqual([
-      within(accountPanel()).getByText(/^Reset link/),
-    ]);
+    expect(new Set(scrolled.mock.contexts)).toEqual(
+      new Set([within(accountPanel()).getByText(/^Reset link/)]),
+    );
   },
 );
+
+test.each(["before", "after"])(
+  "what came of turning an account on stays in view when its status arrives %s the answer",
+  async (when) => {
+    h.says["accounts:turnOn"] = { on: "now", email: "refused" };
+    const { user, change } = await openEli({ status: "deactivated" });
+    await press(user, "Reactivate");
+    const answer = holdAnswer();
+    await press(user, "Reactivate");
+    const on = { status: "active", hasPassword: false };
+    if (when === "before") change(on);
+    let asking = true;
+    const scrolled = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {
+        asking = screen.queryByText("Cancel") !== null;
+      });
+    await answer();
+    const said = within(accountPanel()).getByRole("alert");
+    expect(said).toHaveTextContent("can't sign in yet");
+    expect(asking).toBe(false);
+    scrolled.mockClear();
+    change(on);
+    expect(scrolled.mock.contexts.at(-1)).toBe(said);
+
+    // Whoever does something themselves is not pulled back.
+    await user.keyboard("{Tab}");
+    scrolled.mockClear();
+    change({ hasPassword: true });
+    expect(scrolled).not.toHaveBeenCalled();
+
+    // The next step takes it away, and so does somebody else turning it off.
+    if (when === "before") await press(user, "Send reset");
+    else change({ status: "deactivated" });
+    expect(within(accountPanel()).queryByRole("alert")).toBeNull();
+  },
+);
+
+test("an unclear answer is brought into view from the password box, from its start", async () => {
+  const { user } = await openEli({ role: "owner" });
+  await press(user, "Deactivate");
+  h.answer = () => Promise.reject(new Error("offline"));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  scrolled.mockClear();
+  // Taller than the panel, so its start is above it once its end is in view.
+  const placed = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      return new DOMRect(0, this.role === "alert" ? 70 : 100, 0, 0);
+    });
+  accountPanel().scrollTop = 300;
+  await user.type(ownPassword() as HTMLElement, "mine{Enter}");
+  expect(ownPassword()).toHaveFocus();
+  expect(scrolled.mock.contexts.at(-1)).toBe(
+    within(accountPanel()).getByRole("alert"),
+  );
+  expect(accountPanel().scrollTop).toBeLessThan(300);
+  placed.mockRestore();
+});

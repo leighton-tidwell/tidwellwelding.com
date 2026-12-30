@@ -78,8 +78,8 @@ function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   return `Account ${status}.${until ? ` The reset link works until ${until}.` : ""}`;
 }
 
-/** Whether somebody types in a box outside this part of the page by now. A late
- * answer must not take the focus or the page from them. */
+/** Whether the focus is in a box or list outside this part of the page by now. A
+ * late answer must not take the focus or move the page then. */
 function typesOutside(part: Element | null | undefined): boolean {
   const at = document.activeElement;
   return !!at?.matches("input, textarea, select") && !part?.contains(at);
@@ -143,12 +143,38 @@ export function AccountActions({
   const ownPassword = needsOwnPassword(actor.role, person.role);
   // The box for their own password goes when the other role is lowered.
   const wrongAtEnd = open && ownPassword && atBox ? "" : wrong;
-  // With a long name the panel is taller than a laptop's window, and what came
-  // of it is said at its end.
+  // What came of it is said at the end of the panel, which can be out of view.
+  // The question going and the account's new status move it again, in either
+  // order, so it is kept in view until they do something themselves.
+  const saying = busy ? "" : wrongAtEnd || note;
+  const following = useRef(false);
   useEffect(() => {
-    if (busy || !(note || wrongAtEnd) || typesOutside(panel.current)) return;
-    said.current?.scrollIntoView({ block: "nearest" });
-  }, [busy, note, wrongAtEnd]);
+    if (!saying) return;
+    following.current = true;
+    const stop = () => {
+      following.current = false;
+    };
+    const acts = ["keydown", "pointerdown", "wheel"];
+    for (const act of acts) window.addEventListener(act, stop, true);
+    return () => {
+      stop();
+      for (const act of acts) window.removeEventListener(act, stop, true);
+    };
+  }, [saying]);
+  // Each time this is drawn.
+  useEffect(() => {
+    const [side, text] = [panel.current, said.current];
+    if (!following.current || !side || !text || typesOutside(side)) return;
+    text.scrollIntoView({ block: "nearest" });
+    // One taller than the panel shows from its start.
+    const above =
+      text.getBoundingClientRect().top - side.getBoundingClientRect().top;
+    if (above < 0) side.scrollTop += above;
+  });
+  // Somebody else turned it off again, so there is no link to send.
+  useEffect(() => {
+    if (off) setNoLink("");
+  }, [off]);
   const theirs = { token, userId: person.id };
 
   const start = (doing: string, send: Send, password?: string) =>
@@ -388,6 +414,11 @@ function Question({
     const box = document.getElementById(PASSWORD_BOX);
     if (passwordError && !typesOutside(box?.closest("form"))) box?.focus();
   }, [passwordError]);
+  // The box goes when the other role is lowered, and the focus with it.
+  useEffect(() => {
+    if (!asksPassword && document.activeElement === document.body)
+      opened.current?.focus({ preventScroll: true });
+  }, [asksPassword, opened]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
