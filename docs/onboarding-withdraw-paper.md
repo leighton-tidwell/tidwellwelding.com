@@ -55,7 +55,7 @@ After two tries without a clear answer: stop, delete the key, and look at
 2. Give the owner the two numbers it shows: the open tasks with this file and the saved
    signatures on it. The owner decides what the people who signed get.
 3. Have the open tasks closed with `onboarding.closeTask`. No screen does it yet. Who
-   can is under "Closing somebody's task" in `docs/admin-rbac-jobs.md`.
+   can is under "Closing it" in `docs/onboarding-give-paper.md`.
 4. Take the paper off its list in `convex/lib/signPapers.ts` with the next change.
 
 ## After a restore, or with older code
