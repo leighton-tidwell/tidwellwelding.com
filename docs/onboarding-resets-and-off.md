@@ -72,4 +72,4 @@ If somebody else may be using an account:
 
 ## Going back to an older version
 
-The new fields in `setupTokens` (`passwordSetAt`, `sentBy`, `notSent`) are optional, so older code can run with them. But they have to stay in `convex/schema.ts`: Convex refuses a schema that doesn't know a field some row already has.
+The new fields in `setupTokens` (`passwordSetAt`, `sentBy`, `notSent`) are optional, so older code can run with them. But they have to stay in `convex/schema.ts`: Convex refuses a schema that doesn't know a field some row already has. Undoing the whole change takes these fields out too, so put them back before you deploy.
