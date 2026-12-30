@@ -145,7 +145,12 @@ test("it names the account, the time and the phone, and links to nothing", async
   const secret = await newPassword(t, hr);
   expect(sent()).toHaveLength(3);
   for (const { html, text, to } of sent()) {
+    const whose = to === "hr@example.com" ? "your account" : "this account";
     for (const body of [html, text]) {
+      // The command line prints its link, so the email can't say it was emailed.
+      expect(body).toContain(
+        `Somebody used a link to set a new password for ${whose}.`,
+      );
       expect(body).toContain("hr (hr@example.com)");
       expect(body).toMatch(/Jan 15, 2027, 2:05\sPM, Texas time/);
       expect(body).toContain(PHONE_DISPLAY);
@@ -153,9 +158,6 @@ test("it names the account, the time and the phone, and links to nothing", async
     }
     expect(html).not.toMatch(/<a\b/);
     expect(text).not.toContain("http");
-    expect(text).toContain(
-      to === "hr@example.com" ? "your account" : "this account",
-    );
   }
 });
 

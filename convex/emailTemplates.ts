@@ -524,7 +524,7 @@ export function buildAccountNoticeEmail(notice: {
   const [subject, what] = {
     password: [
       "New password on a TSWS admin account",
-      `Somebody used an emailed link to set a new password for ${whose}.`,
+      `Somebody used a link to set a new password for ${whose}.`,
     ],
     off: [
       "TSWS admin account turned off",
