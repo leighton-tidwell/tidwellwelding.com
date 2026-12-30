@@ -42,7 +42,9 @@ contractors. Then the rules in `convex/lib/paperTrial.ts`, in this order:
 
 1. Signing is on.
 2. The document is the one in `signTrialPapers`, and its current version has one row in
-   `signVersions`. Publishing adds both (`docs/onboarding-publish-paper.md`).
+   `signVersions`, approved with the current consent wording
+   (`docs/onboarding-papers.md`). Publishing adds both
+   (`docs/onboarding-publish-paper.md`).
 3. Nobody else was ever given a document to sign.
 4. If this person had it before, every earlier one was closed. A signed or declined one
    can't be given again.

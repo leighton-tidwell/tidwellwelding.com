@@ -27,11 +27,12 @@ is stored, so a screen has to show the bytes it gets.
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
-   `signVersions` row and its file's size and SHA-256, and that its file wasn't
-   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
-   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
-   compares the size of the file in storage with the one saved for the version.
-   Nothing has read the file by then.
+   `signVersions` row and its file's size and SHA-256, that its file wasn't
+   withdrawn, and that it was approved with the current consent wording
+   (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and
+   refuses a file over 15 MiB (`MAX_BYTES`), because Convex can't answer with more
+   than 16. Last, it compares the size of the file in storage with the one saved for
+   the version. Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
 3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
    out are the ones saved for the version, it adds a `signOpens` row: who, which
@@ -44,6 +45,17 @@ Somebody else's assignment is refused just like one that was never there. A file
 that is missing or isn't the one saved is refused with "The document's file has
 changed. Tell the office." A withdrawn file is refused with "This document was
 withdrawn, so it can't be opened or signed. Tell the office."
+
+## The consent wording it was approved with
+
+The `signVersions` row has the version and the SHA-256 of the consent wording in the
+sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
+of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
+or signed: "This document has to be approved again before it can be opened or signed.
+Tell the office." There is no way yet to approve a published document again.
+
+What was signed before stays. Signing again still gives the time of the first
+signature, and the signed copy opens as before.
 
 One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their

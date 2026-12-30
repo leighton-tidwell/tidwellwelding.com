@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { type Access, isSigningAccountId, roleOf, statusOf } from "./access";
+import { currentWording } from "./consent";
 import { isSavedContractor } from "./onboarding";
 import { mayDecideRefusal, refusalOf } from "./onboardingClose";
 import { outranks } from "./permissions";
@@ -68,7 +69,18 @@ export async function requireNoOpenPaper(
   );
 }
 
-/** Refuses unless signing is on, this is the one document that can be given, and
+/** Whether a document's version was approved with the consent wording that is
+ * current now. With another one it can't be given, opened or signed. */
+export async function hasCurrentConsent({
+  consentVersion,
+  consentSha256,
+}: Doc<"signVersions">): Promise<boolean> {
+  const { version, sha256 } = await currentWording();
+  return consentVersion === version && consentSha256 === sha256;
+}
+
+/** Refuses unless signing is on, this is the one document that can be given, it was
+ * approved with the current consent wording, and
  * nobody else was ever given one. It is given again only after it was closed,
  * and only by the owner account once this person refused it or said they don't
  * want to sign. Returns this person's row, or null the first time. */
@@ -95,7 +107,9 @@ export async function requireTrial(
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", versionId))
     .take(2);
-  if (signVersions.length !== 1) throw cantBeGiven();
+  const [signVersion] = signVersions;
+  if (!signVersion || signVersions.length !== 1) throw cantBeGiven();
+  if (!(await hasCurrentConsent(signVersion))) throw cantBeGiven();
 
   const people = await ctx.db.query("signTrialPeople").take(2);
   // Every document to sign that anybody was ever given, however it ended.

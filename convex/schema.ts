@@ -594,6 +594,10 @@ export default defineSchema({
     editionDate: v.number(),
     /** How many pages the file has. */
     pages: v.number(),
+    /** The consent wording in the sample that was approved. The version is opened,
+     * signed and given only while this is the current one. */
+    consentVersion: v.string(),
+    consentSha256: v.string(),
   }).index("by_version", ["versionId"]),
 
   // The server released a document's file to one session. Rows are only ever

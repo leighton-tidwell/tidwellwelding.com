@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { currentWording } from "./lib/consent";
 import type { TaskFiles } from "./lib/onboardingCatalog";
 import type { Role } from "./lib/permissions";
 import { declaredArgs } from "./lib/server";
@@ -22,6 +23,13 @@ const modules = import.meta.glob([
 ]);
 
 const PASSWORD = "a-long-enough-password";
+
+/** What is saved for a document that was approved with the current consent
+ * wording. */
+export async function approvedConsent() {
+  const { version, sha256 } = await currentWording();
+  return { consentVersion: version, consentSha256: sha256 };
+}
 
 export function setup() {
   const t = convexTest(schema, modules);

@@ -6,7 +6,7 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { sha256Hex } from "../auth";
 import schema from "../schema";
-import { person, setup } from "../testing.setup";
+import { approvedConsent, person, setup } from "../testing.setup";
 import { requireSession } from "./access";
 import { ARGS_REFUSED } from "./server";
 import {
@@ -162,6 +162,7 @@ async function start() {
     editionLabel: "1.0",
     editionDate: START,
     pages: 3,
+    ...(await approvedConsent()),
   });
   const opened = { userId, assignmentId, versionId, sessionId };
   const releasedAt = START + MINUTE;
@@ -477,6 +478,12 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       }),
     "password checked for no document, as in every older row": (s) =>
       s.set(s.check, { assignmentId: undefined, releaseId: undefined }),
+  },
+  "This document has to be approved again before it can be opened or signed.": {
+    "approved with another version of the consent wording": (s) =>
+      s.set(s.signVersion, { consentVersion: "0" }),
+    "approved with other words under the same version": (s) =>
+      s.set(s.signVersion, { consentSha256: OTHER }),
   },
   "The consent wording has changed.": {
     "agreed to an older wording": () => {
@@ -1084,6 +1091,7 @@ describe("saveSignature", () => {
       editionLabel: "2.0",
       editionDate: START + MINUTE,
       pages: 1,
+      ...(await approvedConsent()),
     });
     // The page is still the one that was checked, title and edition included.
     await s.send({ textsSha256 });

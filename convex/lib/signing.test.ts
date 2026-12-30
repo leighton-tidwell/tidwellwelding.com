@@ -431,6 +431,8 @@ describe("signVersions and signOpens", () => {
     const { signVersions, signOpens } = schema.tables;
     expect(Object.keys(signVersions.validator.fields).sort()).toEqual([
       "act",
+      "consentSha256",
+      "consentVersion",
       "editionDate",
       "editionLabel",
       "pages",

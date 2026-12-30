@@ -29,7 +29,7 @@ import {
 } from "./onboarding";
 import type { PinnedFile } from "./onboardingCatalog";
 import { isWithdrawn } from "./paperJobs";
-import { requireMaySign } from "./paperTrial";
+import { hasCurrentConsent, requireMaySign } from "./paperTrial";
 import { OTHERS_COPIES } from "./permissions";
 import { LONGEST_ID } from "./server";
 import { signingIsOn } from "./signSwitches";
@@ -117,11 +117,14 @@ async function requireFits(
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 const WITHDRAWN =
   "This document was withdrawn, so it can't be opened or signed. Tell the office.";
+const APPROVE_AGAIN =
+  "This document has to be approved again before it can be opened or signed. Tell the office.";
 export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
  * document to sign, its file wasn't withdrawn, it fits their work type, their
- * account may have one, and it has its signVersions row. */
+ * account may have one, and it has its signVersions row, approved with the current
+ * consent wording. */
 async function requireSignVersion(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -140,6 +143,9 @@ async function requireSignVersion(
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
     .unique();
   if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
+  if (!(await hasCurrentConsent(signVersion))) {
+    throw new ConvexError(APPROVE_AGAIN);
+  }
   return signVersion;
 }
 
