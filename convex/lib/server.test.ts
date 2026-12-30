@@ -10,6 +10,7 @@ import {
   ARGS_REFUSED,
   action,
   internalAction,
+  internalMutation,
   internalQuery,
   mutation,
   query,
@@ -345,6 +346,54 @@ describe("an ID", () => {
     expect(thrown).not.toHaveProperty("cause");
     const { message, stack } = thrown as Error;
     expect([message, stack, String(thrown)].join()).not.toContain(MADE_UP);
+  });
+});
+
+describe("the database a function gets", () => {
+  type Db = Record<string, unknown> & { system: Record<string, unknown> };
+  /** Runs a function on a database of our own, and gives back what it got. */
+  const got = (build: typeof query, db: object) => {
+    const { _handler } = build({
+      args: {},
+      handler: (ctx) => ctx,
+    }) as unknown as { _handler: (ctx: object, args: object) => { db: Db } };
+    return _handler({ db, auth: "auth", storage: "storage" }, {});
+  };
+
+  test.each([
+    ["query", query],
+    ["mutation", mutation],
+    ["internalQuery", internalQuery],
+    ["internalMutation", internalMutation],
+  ])("limits the length of an ID in a %s, and nothing else", (_, build) => {
+    // Another spelling of an ID is still the function's to accept.
+    const normalizeId = vi.fn(() => "found");
+    const reads = { get: vi.fn(), query: vi.fn(), table: vi.fn() };
+    const writes = { insert: vi.fn(), patch: vi.fn(), replace: vi.fn() };
+    const others = { ...reads, ...writes, delete: vi.fn(), vars: {} };
+    const system = { ...reads, normalizeId };
+    const { db, ...ctx } = got(build as unknown as typeof query, {
+      ...others,
+      normalizeId,
+      system,
+    });
+    for (const reader of [db, db.system]) {
+      const lookup = reader.normalizeId as (table: string, id: string) => null;
+      normalizeId.mockClear();
+      expect(lookup("jobs", "a".repeat(65))).toBeNull();
+      expect(normalizeId).not.toHaveBeenCalled();
+      expect(lookup("jobs", "a".repeat(64))).toBe("found");
+      expect(normalizeId).toHaveBeenCalledWith("jobs", "a".repeat(64));
+    }
+    expect(ctx).toEqual({ auth: "auth", storage: "storage" });
+    const own = expect.any(Function);
+    expect(db).toEqual({
+      ...others,
+      normalizeId: own,
+      system: { ...reads, normalizeId: own },
+    });
+    for (const [name, original] of Object.entries(others))
+      expect(db[name], name).toBe(original);
   });
 });
 

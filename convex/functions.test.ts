@@ -18,26 +18,30 @@ const STILL_TO_CHANGE = [
   "onboardingVideos",
   "people",
   "quotes",
-  "resources",
   "sessions",
   "timeClock",
   "uploads",
 ];
-const HOW_MANY = 11;
+const HOW_MANY = 10;
 
 type Modules = Record<string, Record<string, unknown>>;
 type Registered = Partial<
   Record<"isQuery" | "isMutation" | "isAction" | typeof declaredArgs, unknown>
 >;
 
-const modules = import.meta.glob<Record<string, unknown>>(
-  [
-    "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-    "!./**/*.*.ts",
-    "!./_generated/**",
-  ],
+const loaders = import.meta.glob<Record<string, unknown>>(
+  ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
   // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
-  { eager: true, exhaustive: true } as { eager: true },
+  { eager: false, exhaustive: true } as { eager: false },
+);
+/** Without the files whose own name has a second dot, such as this test: those
+ * are never loaded. A dot in a folder's name doesn't count. */
+const modules: Modules = Object.fromEntries(
+  await Promise.all(
+    Object.entries(loaders)
+      .filter(([file]) => !/\.[^/]*\.ts$/.test(file))
+      .map(async ([file, load]) => [file, await load()] as const),
+  ),
 );
 
 /** The files with a function that `lib/server` didn't make. */
@@ -57,6 +61,23 @@ test("every function is made by lib/server, but for the files still to change", 
   const files = STILL_TO_CHANGE.map((name) => `./${name}.ts`);
   expect(unchecked(modules)).toEqual(files);
   expect(files).toHaveLength(HOW_MANY);
+});
+
+test("a file with a function lib/server didn't make looks up no ID itself", () => {
+  // Only the database that lib/server gives limits an ID's length. A helper in
+  // another file isn't followed: don't hand it an ID as text from such a file.
+  const sources = import.meta.glob<string>("./**/*.{ts,tsx}", {
+    eager: true,
+    import: "default",
+    query: "?raw",
+  });
+  const looksUp = (file: string) => {
+    const source = sources[file];
+    if (source === undefined) throw new Error(`No source for ${file}`);
+    return source.includes("normalizeId");
+  };
+  expect(looksUp("./jobs.ts")).toBe(true);
+  expect(unchecked(modules).filter(looksUp)).toEqual([]);
 });
 
 test("a function made any other way is found, public or internal", () => {

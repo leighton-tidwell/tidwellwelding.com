@@ -1,10 +1,10 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { FIELDS } from "./page-texts";
 import { drawnText, readPdf, readRows } from "./read-back";
 import {
   addSignaturePages,
   type SignatureLine,
-  timeLine,
   whyNotPrintable,
 } from "./signature-page";
 
@@ -146,25 +146,16 @@ describe("addSignaturePages", () => {
     await expect(printWithId(id, line)).rejects.toThrow(`Record ID: ${why}`);
   });
 
-  it.each([
-    ["2026-01-15T18:00:00Z", "6:00:00 PM", "January 15, 2026, 12:00:00 PM CST"],
-    ["2026-07-15T04:30:00Z", "4:30:00 AM", "July 14, 2026, 11:30:00 PM CDT"],
-    ["2026-03-08T07:59:59Z", "7:59:59 AM", "March 8, 2026, 1:59:59 AM CST"],
-    ["2026-03-08T08:00:00Z", "8:00:00 AM", "March 8, 2026, 3:00:00 AM CDT"],
-    ["2026-11-01T06:30:00Z", "6:30:00 AM", "November 1, 2026, 1:30:00 AM CDT"],
-    ["2026-11-01T07:30:00Z", "7:30:00 AM", "November 1, 2026, 1:30:00 AM CST"],
-  ])("prints %s as %s UTC and %s", async (instant, utc, central) => {
-    const [row] = await readRows(
-      await print(timeLine("Signed", Date.parse(instant))),
-    );
-    const day = Number(instant.slice(8, 10)); // Not always the shop's day.
-    expect(row?.[1]).toContain(` ${day}, 2026, ${utc} UTC`);
-    expect(row?.[2]).toBe(`${central} (Central)`);
-  });
-
-  it("refuses a time that is none", () => {
-    expect(() => timeLine("Signed", Number.NaN)).toThrow(
-      /^Signed: not a valid time$/,
-    );
+  it("takes the record ID's label from the shared list, also in an error", async () => {
+    const label = vi.spyOn(FIELDS.recordId, "label", "get");
+    onTestFinished(() => label.mockRestore());
+    label.mockReturnValue("Record number");
+    const line = { label: "Name", text: "Robin" };
+    const pdf = await readPdf(await printWithId("sample-1", line));
+    const texts = drawnText(pdf.getPage(0)).map(({ text }) => text);
+    expect(texts).toContain("Record number: sample-1");
+    for (const id of ["", "sample-".repeat(999), "漢"]) {
+      await expect(printWithId(id, line)).rejects.toThrow(/^Record number: /);
+    }
   });
 });

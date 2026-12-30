@@ -1487,6 +1487,14 @@
     overflow-y: auto;
   }
 
+  /* The invite scrolls with the page instead: it is taller than most windows,
+   * and what it sends must not sit out of sight inside the panel. */
+  .adm-split__side--in-page {
+    position: static;
+    max-height: none;
+    overflow-y: visible;
+  }
+
   .adm-split__main {
     grid-column: 1;
     grid-row: 1;
@@ -1759,6 +1767,7 @@
 }
 
 .admin-actions + .admin-note,
+.adm-account-ask + .admin-note,
 .admin-actions + .admin-live:not(:empty),
 .admin-grid-2 + .admin-note,
 .admin-totals + .admin-note {
@@ -2131,6 +2140,49 @@
 
 .adm-radio input:checked {
   box-shadow: inset 0 0 0 6px var(--adm-accent);
+}
+
+/* A few choices, each a card of its own (work-type.tsx). */
+.admin-grid-2 + .adm-choice {
+  margin-top: var(--adm-space-4);
+}
+
+.adm-choice > legend {
+  padding: 0;
+}
+
+/* The other ring would run through the legend. */
+.adm .adm-choice:focus-visible {
+  box-shadow: none;
+}
+
+.adm-choice__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--adm-space-3);
+  margin-block: var(--adm-space-3);
+}
+
+.adm-choice__card {
+  border: var(--adm-hairline) solid var(--adm-control-edge);
+}
+
+.adm-choice__card:has(:checked) {
+  border-color: var(--adm-ink);
+  box-shadow: inset 0 0 0 var(--adm-hairline) var(--adm-ink);
+}
+
+.adm-choice__about {
+  display: block;
+}
+
+.adm .adm-choice + .tsws-btn--quiet {
+  min-height: var(--adm-target);
+}
+
+/* Scrolled to, it stops short of the edge. */
+.adm-said {
+  scroll-margin-block: var(--adm-space-4);
 }
 
 .adm-options__sub {
@@ -3103,7 +3155,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-row.admin-row:hover {
+  .ob-tasks div.admin-row:hover,
+  li.ob-row:hover {
     background: none;
   }
 }
@@ -3117,6 +3170,10 @@
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
+}
+
+.admin-card > .ob-progress {
+  margin-bottom: var(--adm-space-4);
 }
 
 /* One block for each task. The words over it say the same. */
@@ -3143,20 +3200,29 @@
   position: relative;
   flex-wrap: wrap;
   row-gap: 2px;
-  padding-right: var(--adm-space-4);
+  padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
+}
+
+/* Only to read: no arrow, nothing to press. */
+li.ob-row {
+  padding-right: var(--adm-space-4);
   cursor: default;
+}
+
+li + li > .ob-row {
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
 .ob-row > .admin-row__main {
   flex: 1 1 12rem;
 }
 
-.ob-row > .admin-row__main:last-child {
+.ob-row > .admin-row__main + .admin-row__main {
   flex: 0 1 auto;
 }
 
-.ob-row .tsws-icon {
+.ob-row > .admin-row__main .tsws-icon {
   position: absolute;
   top: 18px;
   left: var(--adm-space-4);
@@ -3164,6 +3230,258 @@
   padding: 7px;
   border: 1px solid;
   border-radius: 50%;
+}
+
+.ob-row > .admin-row__chev {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: var(--adm-space-4);
+}
+
+/* The next one: a card of its own, in its place in the list. */
+.ob-row--now {
+  padding-top: var(--adm-space-5);
+  padding-right: var(--adm-space-4);
+  padding-bottom: var(--adm-space-5);
+  border-radius: var(--adm-radius-card);
+  box-shadow: inset 0 0 0 1px var(--adm-control-edge);
+  font-size: 18px;
+}
+
+.ob-row--now > .admin-row__main + .admin-row__main {
+  font-size: var(--adm-text-body);
+}
+
+.ob-row__start {
+  display: grid;
+  flex: 1 0 100%;
+  margin-top: var(--adm-space-3);
+}
+
+/* Its link covers the whole card. A button that lifts or presses in would shrink
+ * the cover to itself mid-click, so this one stays still; the long selector
+ * outranks the lift on hover. */
+.adm .ob-row--now .ob-row__start > .tsws-btn--primary {
+  position: static;
+  transform: none;
+}
+
+/* ---- reading and signing a paper ---- */
+
+/* The step, and over its name the button back to the one before. */
+.ob-step {
+  display: grid;
+  gap: var(--adm-space-2);
+  justify-items: start;
+}
+
+.ob-step + .adm-split {
+  margin-top: var(--adm-space-5);
+}
+
+/* What comes first on a phone is the document, so the step stands apart. */
+@media (max-width: 639.98px) {
+  .ob-first {
+    gap: var(--adm-space-5);
+  }
+}
+
+.ob-message + p {
+  margin-top: var(--adm-space-4);
+}
+
+.adm .ob-step__name {
+  margin: 0;
+  font-family: var(--adm-serif);
+  font-size: 1.5rem;
+  font-weight: var(--adm-weight);
+  line-height: var(--adm-leading-tight);
+  color: var(--adm-ink);
+}
+
+.ob-step__count {
+  display: block;
+  margin-bottom: var(--adm-space-1);
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-small);
+  line-height: var(--adm-leading);
+  color: var(--adm-ink-2);
+}
+
+.ob-paper,
+.ob-ended,
+.ob-form,
+.ob-facts > div {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-ended {
+  justify-items: start;
+}
+
+.ob-ended > :is(.ob-paper, .ob-buttons, .ob-message) {
+  width: 100%;
+  max-width: 576px;
+}
+
+.ob-paper p,
+.ob-message p,
+.ob-legal,
+.ob-prefer-paper,
+.ob-act,
+.ob-facts,
+.ob-facts :is(dd, p) {
+  margin: 0;
+}
+
+.ob-paper__what,
+.ob-message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ob-paper__title,
+.ob-message__title {
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.ob-paper__title ~ p,
+.ob-message__title ~ p {
+  color: var(--adm-ink-2);
+}
+
+/* Always there, so a message in it is read out. Empty, it takes no room. */
+.ob-paper > [role="status"]:empty {
+  position: absolute;
+}
+
+/* Side by side, or under each other when the words are large. */
+.ob-paper__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-2);
+}
+
+.ob-paper__buttons > * {
+  flex: 1 1 auto;
+}
+
+/* Legal words, set apart as they are. Each sentence has its own line. */
+.ob-legal {
+  padding: var(--adm-space-4);
+  border: 1px dashed var(--adm-control-edge);
+  border-radius: var(--adm-radius-panel);
+  white-space: pre-line;
+}
+
+.ob-prefer-paper {
+  padding-top: var(--adm-space-3);
+  color: var(--adm-ink-2);
+}
+
+/* What the tick beside the statement says: agreeing stands out more than
+ * having received it. */
+.ob-act {
+  justify-self: start;
+}
+
+.ob-act--agreed {
+  background: var(--adm-select);
+  color: var(--adm-on-select);
+}
+
+.ob-facts {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ob-facts > div {
+  gap: var(--adm-space-1);
+}
+
+.ob-facts dt {
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+/* The name, on its line. */
+.ob-sign {
+  display: block;
+  padding-bottom: var(--adm-space-1);
+  border-bottom: 1px solid var(--adm-ink);
+  font-family: var(--adm-serif);
+  font-size: 1.75rem;
+  line-height: calc(36 / 28);
+}
+
+.ob-show {
+  align-self: start;
+}
+
+/* Buttons and a link that look like text are as tall as the others here. */
+.adm :is(.ob-step, .ob-buttons) > .tsws-btn--quiet,
+.adm .tsws-btn--quiet.ob-show {
+  min-height: var(--adm-target);
+}
+
+/* Never by color alone: it has an icon and a heading. */
+.ob-message {
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
+  scroll-margin-top: 160px;
+}
+
+.ob-message__icon {
+  margin-top: 2px;
+}
+
+.ob-message--good {
+  background: var(--adm-ok-tint);
+}
+
+.ob-message--problem {
+  background: var(--adm-danger-tint);
+}
+
+/* The buttons of a step: as wide as the page on a phone. */
+.ob-buttons {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+@media (min-width: 640px) {
+  .ob-buttons {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .ob-prefer-paper {
+    padding-top: 0;
+  }
+
+  .ob-facts > div {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: var(--adm-space-3);
+  }
+}
+
+.adm .ob-row__start > a::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+@container (min-width: 560px) {
+  .ob-row__start {
+    justify-items: start;
+  }
 }
 
 /* ================================================== line items ========= */
@@ -3631,6 +3949,23 @@ html:has(.adm-side) {
   gap: var(--adm-space-4);
 }
 
+/* What the form adds under its fields: an answer, or an offer and its button. */
+.admin-gate__more {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin-top: var(--adm-space-4);
+}
+
+.admin-gate__answer {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+.admin-gate__answer strong {
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
 /* ======================================================= quotes ========= */
 
 .admin-fields {
@@ -3653,6 +3988,21 @@ html:has(.adm-side) {
 .admin-card__title + .admin-fields,
 .admin-summary > .admin-fields {
   margin-top: 0;
+}
+
+/* A question asked in the Account panel starts here, so its heading stands
+ * nearer to its own text than to what is above it. */
+.admin-fields.adm-account-ask {
+  margin-top: var(--adm-space-5);
+}
+
+.adm-account-ask > .admin-card__title {
+  margin-bottom: 0;
+}
+
+/* A long name or email address breaks instead of widening the page. */
+.adm-account-ask > :is(.admin-card__title, .admin-note) {
+  overflow-wrap: anywhere;
 }
 
 /* A form's boxes carry on into a second block, as far apart as within one. */
@@ -4847,6 +5197,193 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   outline-offset: 2px;
 }
 
+/* Every control of the player is as easy to hit, on a wide screen too. */
+.adm .adm-required-video .tsws-btn {
+  min-height: var(--adm-target);
+}
+
+/* A calm message. Always with an icon and a heading, never colour alone. */
+.ob-note {
+  display: flex;
+  gap: var(--adm-space-3);
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border-radius: var(--adm-radius-panel);
+}
+
+.ob-note strong,
+.ob-player__under strong {
+  font-weight: var(--adm-weight-medium);
+}
+
+.ob-note p {
+  margin: 0;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.ob-note__button {
+  margin-top: var(--adm-space-3);
+}
+
+/* How much of something is done. */
+.ob-line {
+  height: 6px;
+  overflow: hidden;
+  background: #6a675f;
+  border-radius: var(--adm-radius-pill);
+}
+
+.ob-line span {
+  display: block;
+  height: 100%;
+  background: #fff;
+}
+
+/* The player for a required video. Dark in both themes, like the video. */
+.ob-player {
+  --ob-grip: 16px;
+  overflow: hidden;
+  color: #fff;
+  background: #12110f;
+  border-radius: var(--adm-radius-card);
+  /* A contrast theme would take the line and its dot away. */
+  forced-color-adjust: none;
+}
+
+.ob-player__picture {
+  position: relative;
+  border-radius: 0;
+}
+
+/* Inside, because the player cuts off what is around it. */
+.adm .ob-player :focus-visible {
+  outline-color: #fff;
+  outline-offset: -2px;
+}
+
+.ob-player__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--adm-space-1);
+  min-width: var(--adm-target);
+  min-height: var(--adm-target);
+  padding: 0 var(--adm-space-2);
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--adm-radius-control);
+  cursor: pointer;
+}
+
+.ob-player__button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.adm .ob-player .ob-player__start {
+  position: absolute;
+  inset: 0;
+  width: 72px;
+  height: 72px;
+  margin: auto;
+  color: #12110f;
+  background: #fff;
+  border-radius: 50%;
+  outline-offset: 2px;
+}
+
+.ob-player__bar {
+  padding: 0 var(--adm-space-3) var(--adm-space-1);
+}
+
+.ob-player__line {
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: var(--adm-target);
+  margin: 0 var(--adm-space-1);
+}
+
+/* Over the watched part, and half a grip wider on both sides: the dot is right
+ * above its place. A press past the dot is one ahead, so it is cut off there. */
+.ob-player__slider {
+  position: absolute;
+  left: calc(var(--ob-grip) / -2);
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: none;
+  clip-path: inset(0 calc(var(--ob-grip) / 2 - 8px) 0 0);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.ob-player__slider::-webkit-slider-thumb {
+  width: var(--ob-grip);
+  height: var(--adm-target);
+  appearance: none;
+  background: radial-gradient(circle, #fff 7px, transparent 8px);
+}
+
+.ob-player__slider::-moz-range-thumb {
+  width: var(--ob-grip);
+  height: var(--adm-target);
+  background: radial-gradient(circle, #fff 7px, transparent 8px);
+  border: 0;
+}
+
+/* As big as a finger. */
+@media (pointer: coarse) {
+  .ob-player {
+    --ob-grip: 44px;
+  }
+}
+
+.ob-player__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--adm-space-2);
+  font-size: var(--adm-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ob-player__under,
+.ob-player__message,
+.ob-player__points {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-player__message > * {
+  grid-area: 1 / 1;
+}
+
+.ob-player__room {
+  visibility: hidden;
+}
+
+.ob-player__points {
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-player__points li {
+  display: flex;
+  gap: var(--adm-space-3);
+}
+
+/* Before it starts, a message comes over the points: one of them says it. */
+.ob-player__message:has(+ .ob-player__points),
+.ob-player__message + .ob-player__points {
+  grid-area: 1 / 1;
+}
+
 .adm-file {
   width: 100%;
   min-height: 44px;
@@ -4938,4 +5475,67 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .adm-missing {
   color: var(--adm-ink-2);
+}
+
+/* The page that lists every task: one column, as wide as a line reads well. */
+.ob-task-groups {
+  max-width: 920px;
+}
+
+.ob-task-groups summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+/* Safari draws its own arrow. */
+.ob-task-groups summary::-webkit-details-marker {
+  display: none;
+}
+
+.ob-tasks > li + li {
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.ob-tasks summary.admin-row {
+  border-bottom: 0;
+}
+
+/* A row with nothing to open. */
+.ob-tasks div.admin-row {
+  cursor: default;
+}
+
+.ob-task-groups details[open] > summary .ob-chev {
+  transform: rotate(90deg);
+}
+
+.ob-task-open {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+  padding: var(--adm-space-3) var(--adm-space-4) var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .ob-task-open {
+    padding-inline: var(--adm-space-5);
+  }
+}
+
+.ob-unused > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--adm-space-2);
+  min-height: 44px;
+}
+
+/* A thumb's height, one under the other. */
+@media (max-width: 639.98px) {
+  .ob-task-open .admin-actions {
+    display: grid;
+  }
+
+  .ob-task-open .tsws-btn {
+    min-height: 44px;
+  }
 }

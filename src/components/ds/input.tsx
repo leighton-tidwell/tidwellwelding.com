@@ -47,6 +47,9 @@ export type InputProps = {
     | "decimal"
     | "search"
     | "url";
+  /** Off for what isn't prose, such as a password that is shown. */
+  spellCheck?: boolean;
+  autoCapitalize?: "none";
   maxLength?: number;
   /** Bounds for date and number inputs; a date picker stops at them. */
   min?: string;
@@ -80,6 +83,8 @@ export default function Input({
   disabled = false,
   autoComplete,
   inputMode,
+  spellCheck,
+  autoCapitalize,
   maxLength,
   min,
   max,
@@ -177,6 +182,8 @@ export default function Input({
             type={type}
             autoComplete={autoComplete}
             inputMode={inputMode}
+            spellCheck={spellCheck}
+            autoCapitalize={autoCapitalize}
             min={min}
             max={max}
           />

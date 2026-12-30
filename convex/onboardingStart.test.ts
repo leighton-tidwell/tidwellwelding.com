@@ -575,6 +575,20 @@ describe("before and after the start", () => {
       expect(said).not.toContain(String(secret));
     }
   });
+
+  test("whoever gives the tasks sees the same title as the person", async () => {
+    const { id, version } = await newVideo();
+    await give(version);
+    await give(version, { order: 2, startedAt: 1 });
+    await update(id);
+    const { tasks } = await t.query(api.onboarding.forPerson, {
+      token: hr.token,
+      userId: worker.id,
+    });
+    const titles = ["Clocking in and out", "Clocking in"];
+    expect(tasks.map(({ title }) => title)).toEqual(titles);
+    expect((await mine()).map(({ title }) => title)).toEqual(titles);
+  });
 });
 
 test("the table of files takes only the known reasons", async () => {

@@ -5,12 +5,16 @@ import type { MutationCtx } from "./_generated/server";
 import { recheckPassword, sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
 import { passwordCheckedAt, signingIsOn } from "./lib/signing";
-import { person, setup, type T } from "./testing.setup";
+import * as signing from "./signing";
+import { argsOf, person, setup, type T } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./lib/access", async (original) => ({
   ...(await original<typeof import("./lib/access")>()),
   requireSession: async () => {
+    throw new Error("Locked.");
+  },
+  requireAccess: async () => {
     throw new Error("Locked.");
   },
 }));
@@ -207,7 +211,7 @@ test("an assignment ID that isn't one is refused, and nothing is saved", async (
 type Change = (s: Start, db: MutationCtx["db"]) => Promise<unknown>;
 const notOpen = "That task is not open for you.";
 const notMeant =
-  "This document isn't meant for your work type. HR or the owner can close this task.";
+  "This document isn't meant for your work type. The owner can close this task.";
 const notOpened = "Open the document first.";
 
 /** The document is refused with the right and a wrong password: nothing
@@ -321,6 +325,22 @@ test("a document for contractors: somebody with no work type can give their pass
   await documentRefused(developer, notSet);
   await useUpBoth(developer);
 });
+
+test.each<["owner" | "developer" | "hr", string]>([
+  ["owner", "This document isn't meant for your work type."],
+  ["developer", "This document isn't meant for your work type."],
+  ["hr", notMeant],
+])(
+  "a document for another work type, given to somebody with the role %s: what the refusal says",
+  async (role, refusal) => {
+    const s = await start();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.id, { role, workType: "employee" });
+      await ctx.db.patch(s.taskId, { audience: "contractor" });
+    });
+    await documentRefused(s, refusal);
+  },
+);
 
 test("a check counts for that session only", async () => {
   const { t, id, confirmDocument, login, checkedAt, sessions } = await start();
@@ -731,13 +751,102 @@ test("the consent wording takes nothing but the session", async () => {
   }
 });
 
+// Locked, as above.
+test("whether signing is on: yes or no and nothing else, also while locked", async () => {
+  const { t, id, token, assignmentId } = await start();
+  const asked = () => t.query(api.signing.isOn, { token, assignmentId });
+  expect(await asked()).toBe(false);
+  const settings = { signingOn: true, updatedBy: id, updatedAt: START };
+  const row = await t.run((ctx) => ctx.db.insert("signSettings", settings));
+  expect(await asked()).toBe(true);
+  await t.run((ctx) => ctx.db.patch(row, { signingOn: false }));
+  expect(await asked()).toBe(false);
+});
+
+test.each(notSignedIn)("%s: no answer about the switch", async (_, before) => {
+  const s = await start();
+  await before(s);
+  const { t, token, assignmentId } = s;
+  const asked = t.query(api.signing.isOn, { token, assignmentId });
+  await expect(asked).rejects.toThrow("Not signed in.");
+});
+
+test.each<[string, (s: Start) => Promise<unknown>]>([
+  [
+    "somebody else's task",
+    async ({ t, assignmentId }) => {
+      const { id: userId } = await person(t, "owner");
+      await t.run((ctx) => ctx.db.patch(assignmentId, { userId }));
+    },
+  ],
+  [
+    "a finished task",
+    ({ t, assignmentId }) =>
+      t.run((ctx) => ctx.db.patch(assignmentId, { state: "done" })),
+  ],
+  [
+    "a task to read",
+    ({ t, assignmentId }) =>
+      t.run((ctx) => ctx.db.patch(assignmentId, { kind: "acknowledge" })),
+  ],
+])("%s: no answer about the switch either", async (_, change) => {
+  const s = await start();
+  await change(s);
+  const { t, token, assignmentId } = s;
+  const asked = t.query(api.signing.isOn, { token, assignmentId });
+  await expect(asked).rejects.toThrow(notOpen);
+});
+
+test("saving a signature isn't public, takes no consent ID, mark, time or older record, and gives back three fields", () => {
+  const found = Object.entries(signing).map(([name, fn]) => [
+    name,
+    "isPublic" in fn ? "public" : "isInternal" in fn && "internal",
+  ]);
+  expect(Object.fromEntries(found)).toEqual({
+    confirmPassword: "public",
+    currentConsent: "public",
+    isOn: "public",
+    recordSignature: "internal",
+  });
+  const fn = signing.recordSignature as unknown as {
+    exportArgs: () => string;
+    exportReturns: () => string;
+  };
+  const fields = (json: string) => Object.keys(JSON.parse(json).value).sort();
+  expect(fields(fn.exportReturns())).toEqual([
+    "created",
+    "recordId",
+    "signedAt",
+  ]);
+  expect(fields(argsOf(fn))).toEqual([
+    "act",
+    "assignmentId",
+    "consentSha256",
+    "consentVersion",
+    "shownSha256",
+    "statementSha256",
+    "storedSha256",
+    "textsSha256",
+    "token",
+    "typedName",
+  ]);
+});
+
 test("no code changes or removes a check", () => {
   const sources = import.meta.glob<string>(
-    ["./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!./**/*.test.{ts,tsx}"],
-    { query: "?raw", import: "default", eager: true },
+    "./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    {
+      query: "?raw",
+      import: "default",
+      eager: true,
+      exhaustive: true,
+    } as { query: "?raw"; import: "default"; eager: true },
   );
-  const naming = Object.keys(sources).filter((file) =>
-    sources[file]?.includes("signChecks"),
+  // The file's own name says whether it is a test, not its folder's.
+  const naming = Object.keys(sources).filter(
+    (file) =>
+      !/\.test\.tsx?$/.test(file) && sources[file]?.includes("signChecks"),
   );
   // lib/signing.test.ts holds that lib/signing.ts only adds consent wording and
   // signatures.

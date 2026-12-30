@@ -91,3 +91,28 @@ test("an address that can't be used has the same screen, and is named", async ()
   ]);
   expect(h.query).not.toHaveBeenCalled();
 });
+
+test("a link that can't be used says why, as far as anyone may know", async () => {
+  // Used, replaced, never issued or for an account that is off: one answer.
+  const answers = [];
+  for (const state of ["spent", "unknown"]) {
+    h.query.mockResolvedValueOnce({ state });
+    await open("0f".repeat(32));
+    expect(title()).toBe("This link can't be used anymore");
+    answers.push(document.body.textContent);
+  }
+  expect(answers[0]).toBe(answers[1]);
+  expect(answers[0]).toContain(
+    "Each link works only once, and a newer link can replace an older one. If you already chose a password, sign in below. Otherwise ask for a new link.",
+  );
+  // One that lost its end on the way says so.
+  h.query.mockResolvedValueOnce({ state: "unknown" });
+  await open("0f".repeat(31));
+  expect(title()).toBe("We don't recognize that link");
+  h.query.mockResolvedValueOnce({ state: "expired" });
+  await open("first");
+  expect(title()).toBe("This link has expired");
+  expect(document.body).toHaveTextContent(
+    "reset a password works for 24 hours, and one to set up an account for 72 hours. This one has run out. Ask for a new link.",
+  );
+});

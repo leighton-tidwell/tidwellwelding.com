@@ -1,5 +1,5 @@
 import { makeFunctionReference } from "convex/server";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -121,14 +121,21 @@ const override = (
 
 const deny = (permission: Permission) => override(hr.id, permission, "deny");
 
-/** The backend's own code, by file: every kind of file Convex deploys. */
-const sources = import.meta.glob<string>(
-  [
-    "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-    "!./**/*.test.ts",
-    "!./_generated/**",
-  ],
-  { query: "?raw", import: "default", eager: true },
+/** The backend's own code, by file: every kind of file Convex deploys. The
+ * file's own name says whether it is a test, not its folder's. */
+const sources = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(
+      ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
+    ),
+  ).filter(([file]) => !/\.test\.ts$/.test(file)),
 );
 
 /** What the parser has to read a file as. */
@@ -493,17 +500,31 @@ describe("a document that took another's place", () => {
   });
 
   // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource makes a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource, the job for older videos and the W-9's own function make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     const resources = "./resources.ts";
+    const resourceTasks = "./resourceTasks.ts";
+    const w9Task = "./w9Task.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\b(?!`)/g, [catalog]],
+      // Its import in w9Task.ts, then `make`.
+      [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
+      // Where it is made, then the two above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
-      // Its import in resources.ts, then `create` and `update`.
+      // Its import in resourceTasks.ts, then `makeMissing`. Its import in
+      // resources.ts, then `create` and `update`.
       [
         /\bsaveResourceTask\b(?!`)/g,
-        [catalog, resources, resources, resources],
+        [
+          catalog,
+          resourceTasks,
+          resourceTasks,
+          resources,
+          resources,
+          resources,
+        ],
       ],
       [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog]],
       [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog, catalog]],
@@ -512,7 +533,7 @@ describe("a document that took another's place", () => {
         Array.from(source.matchAll(name), () => file),
       );
       // One entry for each time: where it is made or used, or where a row is
-      // saved (a task by makeTask and saveResourceTask, a version by addVersion
+      // saved (a task by saveTask and saveResourceTask, a version by addVersion
       // too).
       expect(found, String(name)).toEqual(files);
     }
@@ -547,9 +568,13 @@ describe("a document that took another's place", () => {
       written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
-      // `makeTask` and `markReplaced`: the row, then the audit log.
+      // Saving a task: the row, then the audit log.
       "./lib/onboardingCatalog.ts audience",
       "./lib/onboardingCatalog.ts audience",
+      // What `makeTask` and `makeW9Task` have saved.
+      "./lib/onboardingCatalog.ts audience",
+      './lib/onboardingCatalog.ts audience: "contractor"',
+      // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // What `tasks` returns, and its validator.
@@ -1286,14 +1311,20 @@ describe("every public function Convex deploys", () => {
     exportArgs: () => string;
     exportReturns: () => string;
   };
-  const modules = import.meta.glob<Record<string, Registered>>(
-    [
-      "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-      "!./**/*.*.ts",
-      "!./_generated/**",
-    ],
-    { eager: true },
+  const loaders = import.meta.glob<Record<string, Registered>>(
+    ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    { eager: false, exhaustive: true } as { eager: false },
   );
+  let modules: Record<string, Record<string, Registered>> = {};
+  // Without the files whose own name has a second dot, such as this test: those
+  // are never loaded. A dot in a folder's name doesn't count.
+  beforeAll(async () => {
+    const loaded = Object.entries(loaders)
+      .filter(([file]) => !/\.[^/]*\.ts$/.test(file))
+      .map(async ([file, load]) => [file, await load()] as const);
+    modules = Object.fromEntries(await Promise.all(loaded));
+  });
   const matching = (test: (fn: Registered, file: string) => boolean) =>
     Object.entries(modules).flatMap(([file, exported]) =>
       Object.entries(exported)

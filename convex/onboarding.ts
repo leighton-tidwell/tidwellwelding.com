@@ -24,16 +24,17 @@ import {
   requireTitle,
 } from "./lib/onboardingCatalog";
 import { closeAssignment } from "./lib/onboardingClose";
+import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
 import { openShiftOf } from "./timeClock";
 
 /**
- * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, closing one of theirs, starting a video, and the lists of
- * one person's tasks.
- * Nothing here takes or returns where a file is kept, its size or its
- * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts: a
- * video's when it is saved in Resources, and no public function makes one for a
- * document yet.
+ * Required onboarding: the list of tasks and what a manager may do to it, reading
+ * the usual lists (lib/onboardingUsualLists.ts), giving tasks to a person, closing
+ * one of theirs, starting a video, and the lists of one person's tasks. Nothing
+ * here takes or returns where a file is kept, its size or its fingerprint. Tasks
+ * and versions are made in lib/onboardingCatalog.ts: a video's when it is saved in
+ * Resources (resourceTasks.ts makes the ones for videos from before that), and no
+ * public function makes one for a document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -100,6 +101,14 @@ export const tasks = query({
   },
 });
 
+/** The usual lists the caller may change, and never a word about the others. */
+export const usualLists = query({
+  args: { token: v.string() },
+  returns: v.array(usualListValidator),
+  handler: async (ctx, { token }) =>
+    readUsualLists(ctx, await requireAccess(ctx, token, "onboarding.manage")),
+});
+
 /** Only the name on the managers' list: versions and assignments stay as they
  * are. A document is signed under its title, so that one changes only with a
  * new version. A video in Resources is renamed there. */
@@ -146,6 +155,9 @@ async function setActive(
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
+  if (!active && task.kind === "taxform") {
+    throw new ConvexError("The W-9 can't be removed.");
+  }
   await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
   await writeAudit(ctx, {
     actorId: access.user._id,
@@ -157,7 +169,7 @@ async function setActive(
   return null;
 }
 
-/** Whoever has the task open still has to do it. */
+/** Whoever has the task open still has to do it. Never the W-9. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

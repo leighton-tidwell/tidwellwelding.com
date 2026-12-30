@@ -1,7 +1,15 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
 
@@ -25,6 +33,17 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. With a running clock the thread
+ * limit's one-hour window, which starts at a random moment in the last hour, can
+ * end between two calls, and the message limit gives one back every 6 seconds. */
+async function stopClock(t: ReturnType<typeof setup>) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  // On a stopped clock, convex-test's own time still moves 1 ms after two calls.
+  // Make those two here, before anything is counted.
+  for (let i = 0; i < 2; i++) await t.run(async () => {});
 }
 
 async function expectConvexError(p: Promise<unknown>, snippet: string) {
@@ -86,6 +105,7 @@ describe("startThread", () => {
 
   test("7th thread for one session hits the per-session limit with the in-voice error", async () => {
     const t = setup();
+    await stopClock(t);
     for (let i = 0; i < 6; i++) {
       await t.mutation(api.chat.startThread, { sessionId: SESSION });
     }
@@ -351,6 +371,7 @@ describe("sendMessage replies", () => {
 describe("sendMessage rate limiting", () => {
   test("11th message inside a minute hits the token bucket with the in-voice error", async () => {
     const t = setup();
+    await stopClock(t);
     const threadId = await t.mutation(api.chat.startThread, {
       sessionId: SESSION,
     });

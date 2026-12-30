@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { hasPrivateNumber, refusePrivateNumbers } from "./lib/privateNumbers";
+import {
+  hasPrivateNumber,
+  refusePrivateNumbers,
+  refusePrivateNumbersAndNineDigits,
+} from "./lib/privateNumbers";
 
 // Made up. The cards are the ones card companies publish for testing.
 test.each([
@@ -140,4 +144,21 @@ test("the refusal doesn't repeat the text", () => {
       data: "This looks like a Social Security, tax or card number. Take it out, then send again.",
     }),
   );
+});
+
+test("nine digits in a row can be refused too, but not eight or ten", () => {
+  const found =
+    "This looks like a Social Security, tax or card number. Take it out, then send again.";
+  for (const text of [
+    "123456789",
+    "Mine is 123456789.",
+    "12345\u200b6789",
+    "\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19",
+    "123-45-6789",
+  ]) {
+    expect(() => refusePrivateNumbersAndNineDigits(text), text).toThrow(found);
+  }
+  for (const text of ["Order 12345678", "Call 5550101234", "12-24-2026"]) {
+    expect(() => refusePrivateNumbersAndNineDigits(text), text).not.toThrow();
+  }
 });
