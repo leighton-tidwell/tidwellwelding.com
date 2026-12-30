@@ -319,12 +319,12 @@ test.describe("the set-password link burns after one use", () => {
     await expect(page.getByLabel("New password")).toHaveCount(0);
   });
 
-  test("a made-up token is refused as unrecognized, not as spent", async ({
+  test("a cut-off token is refused as unrecognized, not as spent", async ({
     page,
     request,
   }) => {
-    // A token that never existed gets its own screen: telling someone their
-    // link is "used" when it was only mistyped sends them hunting for the
+    // A token that isn't whole gets its own screen: telling someone their link
+    // can't be used anymore when it was only cut off sends them hunting for the
     // wrong problem.
     const html = await (
       await request.get("/admin/set-password?token=deadbeefdeadbeefdeadbeef")

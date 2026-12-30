@@ -149,8 +149,7 @@ export const createAdminUser = internalMutation({
  * is returned once, to the caller that emails or prints it.
  *
  * A new invite burns the older links. A reset burns nothing: until one is used,
- * nothing about the account changes, so nobody can keep a person from the link
- * they are about to open by sending another.
+ * nothing about the account changes.
  */
 export async function mintSetupToken(
   ctx: MutationCtx,

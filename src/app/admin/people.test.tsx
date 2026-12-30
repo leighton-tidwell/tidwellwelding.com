@@ -687,23 +687,47 @@ test("the work type in an invite follows the role", async () => {
   expect(radios()).toEqual(CONTRACTOR);
 });
 
-test.each([
-  [
-    "unsure",
-    /^We can't tell if the email went out\. Ask them to check for it before you send another\.$/,
-  ],
-  ["refused", /^Reset link not sent: the email didn't go out/],
-] as const)("a reset whose email is %s says so", async (email, says) => {
-  h.email = email;
+test("a reset whose email may have gone out says so", async () => {
+  h.email = "unsure";
   const { user } = await openEli({ linkExpiresAt: null });
   await user.click(screen.getByRole("button", { name: "Send reset" }));
-  expect(await screen.findByText(says)).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      /^We can't tell if the email went out\. Ask them to check for it before you send another\.$/,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([
+  ["active", "Send reset", /^Reset link not sent: the email didn't go out/],
+  [
+    "invited",
+    "Re-send invite",
+    /^New invite not sent: the email didn't go out/,
+  ],
+])(
+  "an email to an %s account that didn't go out is an error",
+  async (status, button, says) => {
+    h.email = "refused";
+    const { user } = await openEli({ status, linkExpiresAt: null });
+    await user.click(screen.getByRole("button", { name: button }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(says);
+    expect(screen.queryByText("Sending…")).toBeNull();
+  },
+);
+
+test("an invited person without a working link needs a new one", async () => {
+  await openEli({ status: "invited", linkExpiresAt: null });
+  expect(
+    screen.getByText("No invite link works right now. Send a new one."),
+  ).toBeInTheDocument();
 });
 
 test("an open reset shows, and what works until it is used", async () => {
   const linkExpiresAt = Date.UTC(2026, 11, 30, 17);
   const keepsWorking =
-    /^A reset doesn't sign anybody out\. Their old password keeps working until they use the link\./;
+    /^Sending a reset doesn't sign anybody out\. Their old password keeps working until they use the link\./;
   await openEli({ linkExpiresAt, hasPassword: true });
   expect(
     screen.getByText(

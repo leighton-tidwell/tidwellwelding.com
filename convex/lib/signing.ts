@@ -411,9 +411,9 @@ export type SignerEvidence = {
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
   /** The audit log shows they had a password before this one, which
-   * passwordSetFrom may not: a reset account switched off and on gets an
-   * invite. False means none found, never that there was none: an account older
-   * than the audit log may have no row. */
+   * passwordSetFrom may not: an account whose password was taken away, switched
+   * off and on, gets an invite. False means none found, never that there was
+   * none: an account older than the audit log may have no row. */
   earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */
   linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
@@ -497,9 +497,10 @@ export async function signerEvidence(
     (await anyoneSent(
       changes("user.reset.send", (q) => q.lt("at", passwordSetAt)),
     ));
-  // The link that was used may not say who sent it, or, for an older password,
-  // not be written down. Then the newest row up to when it was sent says it: back
-  // then a new link stopped the older ones working. Of two rows in the same
+  // The row for this password names the link that was used. Older rows don't
+  // name it, or don't say who sent it. Then the newest "sent" row says it, up to
+  // when that link was made or, if that isn't known, when the password was set:
+  // back then a new link stopped the older ones working. Of two rows in the same
   // millisecond, it is the one added last.
   const used = set?.after?.link;
   const sentBefore = used?.sentAt ?? passwordSetAt;
