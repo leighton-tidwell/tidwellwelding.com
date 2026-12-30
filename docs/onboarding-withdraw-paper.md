@@ -54,7 +54,7 @@ After two tries without a clear answer: stop, delete the key, and look at
    date, the reason and who decided.
 2. Give the owner the two numbers it shows: the open tasks with this file and the saved
    signatures on it. The owner decides what the people who signed get.
-3. Have the open tasks closed. Nobody can close their own, so somebody above them does.
+3. Have the open tasks closed. Who can is in `docs/onboarding-papers.md`.
 4. Take the paper off its list in `convex/lib/signPapers.ts` with the next change.
 
 ## After a restore, or with older code
