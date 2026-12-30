@@ -85,7 +85,7 @@ async function signIn(page: Page) {
 /** A second person with their own password, set in a tab that then closes. */
 async function addStaff(
   context: BrowserContext,
-  role: "manager" | "hr",
+  role: "manager" | "hr" | "owner",
   name?: string,
 ) {
   const email = `e2e-${role}-${Date.now()}@tidwellwelding.test`;
@@ -101,7 +101,7 @@ async function addStaff(
     setup.getByRole("heading", { name: "You are set" }),
   ).toBeVisible();
   await setup.close();
-  return { email, password };
+  return { email, password, userId };
 }
 
 /** Its words are "Account", and on a computer the person's name and role too. */
@@ -2162,6 +2162,45 @@ test("a long name and email address fit in the question about an account", async
       )
       .toEqual([]);
   }
+});
+
+test("what came of it is in view at the end of a long account panel", async ({
+  page,
+  context,
+}) => {
+  const name = `${"Longname".repeat(8)}${Date.now()}`;
+  const { userId } = await addStaff(context, "owner", name);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page);
+  await page.goto(`${ADMIN_URL}?screen=people&id=${userId}`);
+  const panel = page.getByRole("complementary", { name: "Account actions" });
+  const press = (button: string) =>
+    panel.getByRole("button", { name: button }).click();
+  const confirm = async (button: string) => {
+    await press(button);
+    await panel.getByLabel("Your own password").fill(credentials().password);
+    await press(button);
+  };
+  const inView = async (role: "status" | "alert", says: string) => {
+    const said = panel.getByRole(role).filter({ hasText: says });
+    await expect(said).toBeVisible();
+    expect(
+      await panel.evaluate((side) => side.scrollHeight - side.clientHeight),
+    ).toBeGreaterThan(0);
+    // Browsers scroll to whole pixels, so a part of one can stay hidden.
+    await expect(said).toBeInViewport({ ratio: 0.98 });
+  };
+  // Zoomed in, the panel is too long without the question too.
+  await page.setViewportSize({ width: 1280, height: 200 });
+  await confirm("Deactivate");
+  await inView("status", "signed out");
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await confirm("Reactivate");
+  await inView("status", "Account reactivated.");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // Turning it on just sent a link, so the server refuses another one now.
+  await confirm("Send reset");
+  await inView("alert", "Not sent: there is a limit");
 });
 
 test.describe("time clock", () => {
