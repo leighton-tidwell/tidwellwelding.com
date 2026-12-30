@@ -707,7 +707,8 @@ export default defineSchema({
     sha256: v.string(),
     bytes: v.number(),
     pages: v.number(),
-    /** The designated owner when it was loaded. */
+    /** The designated owner when it was loaded: the owner account whose id was
+     * in ADMIN_OWNER_ID. */
     ownerId: v.id("adminUsers"),
     loadedAt: v.number(),
   })

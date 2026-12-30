@@ -1001,42 +1001,59 @@ test.each(KINDS)(
   },
 );
 
-test.each(KINDS)(
+/** Retires a new task and brings it back, twice: only the first one counts. */
+async function broughtBack(kind: (typeof KINDS)[number]) {
+  const taskId = await make(kind);
+  await assignTwice(taskId);
+  await retire(taskId);
+  const before = await stored();
+  expect(await unretire(taskId)).toBeNull();
+  const after = await stored();
+  expect(after.tasks).toEqual([
+    {
+      ...before.tasks[0],
+      active: true,
+      updatedAt: after.tasks[0]?.updatedAt,
+    },
+  ]);
+  expect(after.versions).toEqual(before.versions);
+  expect(after.assignments).toEqual(before.assignments);
+  expect(after.audit.slice(2)).toMatchObject([
+    {
+      actorId: hr.id,
+      action: "onboarding.task.updated",
+      recordId: taskId,
+      before: { active: false },
+      after: { active: true },
+    },
+  ]);
+
+  await unretire(taskId);
+  expect(await stored()).toEqual(after);
+  return taskId;
+}
+
+test.each(["video"] as const)(
   "a retired task (%s) comes back as it was and takes its next version",
   async (kind) => {
-    const taskId = await make(kind);
-    await assignTwice(taskId);
-    await retire(taskId);
-    const before = await stored();
-    expect(await unretire(taskId)).toBeNull();
-    const after = await stored();
-    expect(after.tasks).toEqual([
-      {
-        ...before.tasks[0],
-        active: true,
-        updatedAt: after.tasks[0]?.updatedAt,
-      },
-    ]);
-    expect(after.versions).toEqual(before.versions);
-    expect(after.assignments).toEqual(before.assignments);
-    expect(after.audit.slice(2)).toMatchObject([
-      {
-        actorId: hr.id,
-        action: "onboarding.task.updated",
-        recordId: taskId,
-        before: { active: false },
-        after: { active: true },
-      },
-    ]);
-
-    await unretire(taskId);
-    expect(await stored()).toEqual(after);
-
-    await publish(taskId, "Next", filesFor(kind, "next"));
+    const taskId = await broughtBack(kind);
+    await tryPublish(taskId, "Next", filesFor(kind, "next"));
     expect((await stored()).versions).toMatchObject([
       { taskId, number: 1 },
       { taskId, number: 2 },
     ]);
+  },
+);
+
+test.each(DOCUMENTS)(
+  "a retired document to %s comes back as it was and still refuses a next version",
+  async (kind) => {
+    const taskId = await broughtBack(kind);
+    const before = await stored();
+    await expect(
+      tryPublish(taskId, "Next", document("next")),
+    ).rejects.toMatchObject({ data: NO_DOCUMENT });
+    expect(await stored()).toEqual(before);
   },
 );
 

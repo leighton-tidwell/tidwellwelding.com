@@ -105,11 +105,12 @@ the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
 `signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
-SHA-256, the size, the pages, the designated owner and when. `signLoads` is for each
-try at loading one: when, the name typed at the command line, the SHA-256, accepted
-or refused, and one fixed reason. No function gives a draft or its storage ID to a
-browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by SHA-256: one
-list for the live site, empty so far, and one of test papers for a local backend.
+SHA-256, the size, the pages, the designated owner (the owner account whose id is in
+`ADMIN_OWNER_ID`) and when. `signLoads` is for each try at loading one: when, the
+name typed at the command line, the SHA-256, accepted or refused, and one fixed
+reason. No function gives a draft or its storage ID to a browser. Which papers may be
+loaded is in `convex/lib/signPapers.ts`, by SHA-256: one list for the live site,
+empty so far, and one of test papers for a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
@@ -128,11 +129,11 @@ only, `storeLostFileAgain`.
 - It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
   ends with an error saves nothing.
 
-`filesInUse` (`convex/uploads.ts`) looks a file up in `onboardingVersions`,
+`filesInUse` (`convex/uploads.ts`) also looks a file up in `onboardingVersions`,
 `signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
-request can delete one that a row names. Save the row right after storing the file:
-until then a refused quote request can delete it, and the cleanup does once it is a
-day old.
+request can delete one that a row names. Save the row right after storing the file.
+Without a row, a refused quote request that names the file can delete it in its first
+hour, and the daily cleanup does once it is over a day old.
 
 `makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
 
