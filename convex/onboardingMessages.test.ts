@@ -7,7 +7,7 @@ import type { MessageKind, TaskKind } from "./lib/onboarding";
 import { makeTask, makeW9Task } from "./lib/onboardingCatalog";
 import { ARGS_REFUSED } from "./lib/server";
 import * as onboardingMessages from "./onboardingMessages";
-import { argsOf, person, setup, type T } from "./testing.setup";
+import { argsOf, person, saveDocument, setup, type T } from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const NOT_OPEN = "That task is not open for you.";
@@ -59,18 +59,28 @@ const give = (
 ): Promise<AssignmentId> =>
   t.run(async (ctx) => {
     const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 1 });
-    const taskId =
-      kind === "taxform"
-        ? (await makeW9Task(ctx, developer.id, BLANK_W9)).taskId
-        : await makeTask(ctx, await requireSession(ctx, developer.token), {
-            kind,
-            title: `Example ${kind}`,
-            audience: kind === "video" ? undefined : "both",
-            files:
-              kind === "video"
-                ? { bucket: "resources", file: pin("video"), seconds: 60 }
-                : { bucket: "signing", file: pin("page") },
-          });
+    const title = `Example ${kind}`;
+    const make = async () => {
+      if (kind === "taxform") {
+        return (await makeW9Task(ctx, developer.id, BLANK_W9)).taskId;
+      }
+      if (kind === "video") {
+        const access = await requireSession(ctx, developer.token);
+        return makeTask(ctx, access, {
+          kind,
+          title,
+          audience: undefined,
+          files: { bucket: "resources", file: pin("video"), seconds: 60 },
+        });
+      }
+      return saveDocument(ctx, developer.id, {
+        kind,
+        title,
+        audience: "both",
+        files: { bucket: "signing", file: pin("page") },
+      });
+    };
+    const taskId = await make();
     const versionId = (await ctx.db.get(taskId))?.currentVersion;
     if (!versionId) throw new Error("No version");
     return ctx.db.insert("onboardingAssignments", {
