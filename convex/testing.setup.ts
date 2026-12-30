@@ -2,7 +2,10 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import type { FunctionArgs } from "convex/server";
 import { convexTest } from "convex-test";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { writeAudit } from "./lib/audit";
+import type { TaskFiles } from "./lib/onboardingCatalog";
 import type { Role } from "./lib/permissions";
 import { declaredArgs } from "./lib/server";
 import schema from "./schema";
@@ -57,6 +60,85 @@ export function argsOf(fn: {
 }): string {
   const declared = fn[declaredArgs] as { json: unknown } | undefined;
   return declared ? JSON.stringify(declared.json) : fn.exportArgs();
+}
+
+/** Saves a document with its version 1, as `makeTask` saves a video. That one
+ * refuses a document, so a test that only needs one to be there makes it here.
+ * Checks nothing. */
+export async function saveDocument(
+  ctx: MutationCtx,
+  createdBy: Id<"adminUsers">,
+  document: Pick<Doc<"onboardingTasks">, "title" | "audience"> & {
+    kind: "acknowledge" | "sign";
+    files: TaskFiles;
+  },
+): Promise<Id<"onboardingTasks">> {
+  const { files, ...task } = document;
+  const now = Date.now();
+  const taskId = await ctx.db.insert("onboardingTasks", {
+    ...task,
+    active: true,
+    createdBy,
+    updatedAt: now,
+  });
+  const versionId = await ctx.db.insert("onboardingVersions", {
+    ...files,
+    taskId,
+    number: 1,
+    title: task.title,
+    createdBy,
+    createdAt: now,
+  });
+  await ctx.db.patch(taskId, { currentVersion: versionId });
+  await writeAudit(ctx, {
+    actorId: createdBy,
+    action: "onboarding.task.created",
+    recordId: taskId,
+    after: { ...task, versionId, number: 1 },
+  });
+  return taskId;
+}
+
+/** Saves a document's next version, as `addVersion` saves a video's. */
+export async function saveDocumentVersion(
+  ctx: MutationCtx,
+  createdBy: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  { title, files }: { title: string; files: TaskFiles },
+): Promise<Id<"onboardingVersions">> {
+  const versions = await ctx.db
+    .query("onboardingVersions")
+    .withIndex("by_task", (q) => q.eq("taskId", taskId))
+    .collect();
+  const latest = versions.at(-1);
+  if (!latest) throw new Error(`No version for task ${taskId}`);
+  const now = Date.now();
+  const number = latest.number + 1;
+  const versionId = await ctx.db.insert("onboardingVersions", {
+    ...files,
+    taskId,
+    number,
+    title,
+    createdBy,
+    createdAt: now,
+  });
+  await ctx.db.patch(taskId, {
+    title,
+    currentVersion: versionId,
+    updatedAt: now,
+  });
+  await writeAudit(ctx, {
+    actorId: createdBy,
+    action: "onboarding.task.versioned",
+    recordId: taskId,
+    before: {
+      title: latest.title,
+      versionId: latest._id,
+      number: latest.number,
+    },
+    after: { title, versionId, number },
+  });
+  return versionId;
 }
 
 type SetAll = FunctionArgs<typeof api.archive.setAll>;
