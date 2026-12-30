@@ -1,5 +1,4 @@
 import { ConvexError, v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
 import { EMAIL, SITE_URL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -31,6 +30,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { emailSdk } from "./lib/email";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import {
@@ -510,16 +510,14 @@ function setupLink(secret: string): string {
   return `${base}/admin/set-password?token=${secret}`;
 }
 
-/** Email the link. Returns false when email is not configured, so the caller
+/** Email the link. Returns false when `emailSdk` gives no client, so the caller
  * can say so instead of claiming it went out. */
 async function sendLinkEmail(
   ctx: Parameters<typeof resend.sendEmailManually>[0],
   link: Link,
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY is unset. Skipping the account email.");
-    return false;
-  }
+  const sdk = emailSdk("the account email");
+  if (!sdk) return false;
   const subject =
     link.purpose === "invite"
       ? "Set up your TSWS admin account"
@@ -537,7 +535,6 @@ async function sendLinkEmail(
     process.env.RESEND_TEST_MODE !== "false"
       ? "delivered@resend.dev"
       : link.email;
-  const sdk = new ResendSdk(process.env.RESEND_API_KEY);
   await resend.sendEmailManually(
     ctx,
     { from: FROM, to, subject },

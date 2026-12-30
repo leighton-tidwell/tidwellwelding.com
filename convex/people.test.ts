@@ -55,7 +55,10 @@ beforeEach(() => {
   sdkSendMock.mockResolvedValue({ data: { id: "sent" }, error: null });
   vi.stubEnv("RESEND_API_KEY", "test-key-not-real");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 /** A signed-in account of the given role, set up through the real link. */
 async function person(
@@ -398,6 +401,23 @@ describe("invites", () => {
 
     const log = await audits(t, hire.id);
     expect(log[0]).toMatchObject({ action: "user.invite", actorId: hr.id });
+  });
+
+  test("a local backend without the fake's address says the invite wasn't emailed", async () => {
+    const t = setup();
+    const hr = await person(t, "hr");
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await t.action(api.people.invite, {
+      token: hr.token,
+      email: "new.hire@example.com",
+      name: "New Hire",
+      role: "employee",
+      workType: "contractor",
+    });
+    expect(res.emailed).toBe(false);
+    expect(sdkSendMock).not.toHaveBeenCalled();
   });
 
   test("HR cannot invite an owner", async () => {
