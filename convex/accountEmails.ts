@@ -62,8 +62,7 @@ export function linkEmail(
   };
 }
 
-/** Never throws, because by now the link is made, and for a new invite the
- * account too. */
+/** Never throws, because what the email is about has already been saved. */
 async function sendAccountEmail(
   ctx: ActionCtx,
   email: { to: string; subject: string; html: string; text: string },
