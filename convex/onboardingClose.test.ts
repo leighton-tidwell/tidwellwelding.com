@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { finishAssignment, type TaskKind } from "./lib/onboarding";
 import { assignVersion } from "./lib/onboardingAssign";
-import { addVersion, makeTask, type TaskFiles } from "./lib/onboardingCatalog";
+import { makeTask, type TaskFiles } from "./lib/onboardingCatalog";
 import {
   type MayClose,
   mayClose,
@@ -12,7 +12,13 @@ import {
   requireMayEndFor,
 } from "./lib/onboardingClose";
 import { ROLES } from "./lib/permissions";
-import { person, setup, type T } from "./testing.setup";
+import {
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const OWN = "You can't close your own task.";
@@ -71,17 +77,18 @@ const account = (fields: Partial<Doc<"adminUsers">>) =>
   );
 
 const make = (kind: TaskKind = "sign"): Promise<TaskId> =>
-  t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, by.developer.token), {
-      kind,
-      title: `Example ${kind}`,
-      audience: kind === "video" ? undefined : "both",
-      files: filesFor(kind),
-    }),
-  );
+  t.run(async (ctx) => {
+    const task = { title: `Example ${kind}`, files: filesFor(kind) };
+    if (kind === "sign" || kind === "acknowledge") {
+      const document = { ...task, kind, audience: "both" } as const;
+      return saveDocument(ctx, by.developer.id, document);
+    }
+    const access = await requireSession(ctx, by.developer.token);
+    return makeTask(ctx, access, { ...task, kind, audience: undefined });
+  });
 const publish = (taskId: TaskId) =>
-  t.run(async (ctx) =>
-    addVersion(ctx, await requireSession(ctx, by.developer.token), taskId, {
+  t.run((ctx) =>
+    saveDocumentVersion(ctx, by.developer.id, taskId, {
       title: "Example, next one",
       files: filesFor("sign"),
     }),
