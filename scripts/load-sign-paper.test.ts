@@ -144,6 +144,7 @@ describe("what it asks and sends", () => {
     ["SHA-256 the owner said yes to: ", "b".repeat(64)],
     ["File: ", "/made-up/contract.pdf"],
     ["File: ", ""],
+    ["Your name: ", " "],
     ["Deploy key (not shown): ", "tsws-local|made-up-secret"],
     ["Deploy key (not shown): ", "prod:made-up-animal-1|made-up-secret"],
     ["Deploy key (not shown): ", ""],
