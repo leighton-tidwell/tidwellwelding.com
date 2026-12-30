@@ -6,15 +6,21 @@ shows one task of one person: its state, what can be done about it, and its
 history.
 
 - **Who may open it.** Whoever sees the card
-  ([onboarding-person-tasks.md](onboarding-person-tasks.md)). For anybody else,
-  or a task that isn't that person's, the page says the task can't be shown.
+  ([onboarding-person-tasks.md](onboarding-person-tasks.md)). Without
+  `onboarding.manage` or the People section, the address shows the opening
+  screen instead. For a person whose tasks you may not see, or a task that isn't
+  that person's, the page says the task can't be shown.
 - **Notes on an open task.** A document for the other work type, one that needs
   a work type first, and one that can't be opened yet each say so. They don't
   show on your own task.
 - **What now?** Whether "Close this task" shows is the server's answer, `mayEnd`
   on the task. The page never works it out from roles. When the answer is no,
-  the page says who can close it instead. `onboarding.forPerson` doesn't send
-  `mayEnd` yet, and without it the page offers nothing and says nothing.
+  the page says so, and who can close it if there is somebody to name. On an
+  owner's or developer's own task it says nothing. `onboarding.forPerson`
+  doesn't send `mayEnd` yet, and without it the page offers nothing and says
+  nothing.
+- **When only the owner can close it.** The page adds that the person can still
+  sign it here themselves, but not when one of the notes above applies.
 - **History.** When the task was given and when it ended, with who. Your own
   page doesn't say who gave it. The reason for closing isn't in the server's
   answer, so it doesn't show.
@@ -29,6 +35,15 @@ or done.
   stays in the box, with how many are too many. It isn't cut.
 - The hint says what to leave out. For a W-9 it says not to type a tax number.
 - When the server refuses or doesn't answer, the dialog stays with the text.
+- While it saves, a second press does nothing and Escape doesn't close the
+  dialog.
 - When the task ends some other way meanwhile, the dialog goes and a notice says
   that the task has ended already.
 - After closing, the page shows the new state and says "Closed."
+
+## Not shown yet
+
+- Closing somebody's last open required task can open the admin for them. The
+  dialog doesn't say so, because the server doesn't send it yet.
+- An owner who may close a task isn't told here that a refusal or "I don't want
+  to sign" is on record, and doesn't see the person's message.

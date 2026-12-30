@@ -80,8 +80,8 @@ function MisfitNote({
 }
 
 /** What stands in place of the button, or null for nothing at all. */
-function whyNot(answer: MayClose, me: Me): ReactNode {
-  if (answer.may) return null;
+function whyNot({ mayEnd: answer, misfit }: Task, me: Me): ReactNode {
+  if (!answer || answer.may) return null;
   switch (answer.cause) {
     case "own":
       // Nobody is above these two, so there is nobody to send them to.
@@ -102,8 +102,8 @@ function whyNot(answer: MayClose, me: Me): ReactNode {
               : `They said on ${on} that they don't want to sign this document.`}
           </p>
           <p>
-            Only the owner can close this task. They can still sign it here
-            themselves.
+            Only the owner can close this task.
+            {misfit ? null : " They can still sign it here themselves."}
           </p>
           <p>Talk with them. Pay they have earned doesn't depend on this.</p>
         </TaskNote>
@@ -202,7 +202,7 @@ function Shown({
     });
   };
 
-  const instead = open && task.mayEnd ? whyNot(task.mayEnd, me) : null;
+  const instead = open ? whyNot(task, me) : null;
   return (
     <>
       <PageHeader
@@ -212,7 +212,7 @@ function Shown({
       />
       <div className="adm-split">
         <div className="adm-split__main">
-          <div className="admin-card" ref={state} tabIndex={-1}>
+          <div className="admin-card ob-state" ref={state} tabIndex={-1}>
             {task.kind === "taxform" && open ? (
               "Not done yet"
             ) : (

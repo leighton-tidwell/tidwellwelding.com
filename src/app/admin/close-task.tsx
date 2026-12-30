@@ -61,6 +61,7 @@ export function CloseTaskForm({
   const shown = gate.attempt > typedAt ? problem : null;
 
   const send = () => {
+    if (busy) return;
     if (!gate.ready([{ id: box, problem }])) return;
     onSend(async () => {
       const done = await run(() => close(reason), NO_ANSWER);

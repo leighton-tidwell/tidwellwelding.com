@@ -195,6 +195,8 @@ function QuestionDialog({ question }: { question: Question }) {
   }
 
   async function send(work: () => Promise<boolean>) {
+    // A second press would end the wait for the first, and let Escape close it.
+    if (sending === question) return;
     sending = question;
     const done = await work();
     sending = null;

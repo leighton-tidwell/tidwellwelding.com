@@ -220,6 +220,25 @@ describe("what can be done", () => {
     expect(main()).toHaveTextContent(said);
   });
 
+  test.each`
+    misfit              | said
+    ${null}             | ${"Only the owner can close this task. They can still sign it here themselves."}
+    ${"wrongWorkType"}  | ${"Only the owner can close this task."}
+    ${"workTypeNotSet"} | ${"Only the owner can close this task."}
+    ${"notMarked"}      | ${"Only the owner can close this task."}
+  `("with misfit $misfit, the note says: $said", ({ misfit, said }) => {
+    const mayEnd = {
+      may: false,
+      cause: "ownerDecides",
+      why: "refused",
+      at: day(4),
+    };
+    open({ misfit, mayEnd });
+    expect(screen.getByText(/^Only the owner can close/).textContent).toBe(
+      said,
+    );
+  });
+
   test("says that their rank is too low", () => {
     open({ mayEnd: { may: false, cause: "rank" } });
     expect(main()).toHaveTextContent("You can't close this person's tasks.");
@@ -369,6 +388,43 @@ describe("closing", () => {
     expect(box()).toHaveValue("Signed on paper");
     expect(box()).toHaveFocus();
     expect(screen.queryByText("Closed.")).toBeNull();
+  });
+
+  test("a second press while it saves sends nothing more, and Escape can't close it", async () => {
+    let refuse = (_: Error) => {};
+    server.close = () =>
+      new Promise((_, reject) => {
+        refuse = reject;
+      });
+    start();
+    type("Signed on paper");
+    const question = dialog() as HTMLDialogElement;
+    const button = within(question).getByRole("button", {
+      name: "Close this task",
+    });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    // What Escape does: the browser asks first, then closes.
+    const closed = new Promise((done) =>
+      question.addEventListener("close", done, { once: true }),
+    );
+    await act(async () => {
+      question.dispatchEvent(new Event("cancel", { cancelable: true }));
+      question.close();
+      await closed;
+    });
+    expect(dialog()).toBe(question);
+    expect(question.open).toBe(true);
+    expect(server.closings).toHaveLength(1);
+
+    await act(async () =>
+      refuse(new ConvexError("You do not have access to that.")),
+    );
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent(
+      "You do not have access to that.",
+    );
+    expect(box()).toHaveValue("Signed on paper");
+    expect(server.closings).toHaveLength(1);
   });
 
   test("Keep the task changes nothing", () => {

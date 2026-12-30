@@ -5195,6 +5195,12 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   min-height: var(--adm-target);
 }
 
+/* The state of one task, on its own page. With the space after the icon, about
+ * the gap of the notes below it. */
+.ob-state .tsws-icon {
+  margin-right: var(--adm-space-2);
+}
+
 /* A calm message. Always with an icon and a heading, never colour alone. */
 .ob-note {
   display: flex;
