@@ -868,6 +868,7 @@ describe("once it has ended", () => {
         versionId,
         lengthMs: 60_000,
       });
+      await patch(id, { startedAt: 1 });
       const own = { token: worker.token, assignmentId: id };
       const { play } = await t.mutation(api.onboardingVideos.start, own);
       const report = (n: number, positionMs: number) =>
