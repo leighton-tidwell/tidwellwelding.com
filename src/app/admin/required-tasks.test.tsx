@@ -148,12 +148,12 @@ describe("the list", () => {
     expect(rows()[0]).toBe(`It ${words}`);
   });
 
-  const HR_CAN = " HR or the owner can close this task.";
+  const OWNER_CAN = " The owner can close this task.";
   test.each<[NonNullable<Task["misfit"]>, string, string, string]>([
     [
       "wrongWorkType",
       "This document isn't meant for your work type.",
-      HR_CAN,
+      OWNER_CAN,
       "Not meant for your work type",
     ],
     [
@@ -162,13 +162,25 @@ describe("the list", () => {
       "",
       "Your work type isn't set yet",
     ],
-    ["notMarked", "This document can't be opened yet.", HR_CAN, "To do"],
+    ["notMarked", "This document can't be opened yet.", OWNER_CAN, "To do"],
   ])("%s says why, and who can help", (misfit, why, ask, state) => {
     for (const role of ["employee", "hr", "owner", "developer"] as const) {
       as(role);
       show([task({ title: "It", kind: "sign", misfit })]);
       const help = role === "employee" || role === "hr" ? ask : "";
       expect(rows(), role).toEqual([`It ${why}${help} ${state}`]);
+      cleanup();
+    }
+  });
+
+  test("a paper to sign names only the owner, the others name HR too", () => {
+    const misfit = "wrongWorkType";
+    for (const kind of ["sign", "acknowledge", "video", "taxform"] as const) {
+      show([task({ title: "It", kind, misfit })]);
+      const who = kind === "sign" ? "The owner" : "HR or the owner";
+      expect(rows(), kind).toEqual([
+        `It This document isn't meant for your work type. ${who} can close this task. Not meant for your work type`,
+      ]);
       cleanup();
     }
   });

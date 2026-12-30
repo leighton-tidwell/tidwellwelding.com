@@ -1,15 +1,19 @@
 # Reading and signing a paper
 
-`src/app/admin/read-and-sign.tsx` is the page for a paper to sign, or to sign for as
-received. Nothing opens it yet.
+`src/app/admin/read-and-sign.tsx` is the page for a task of the kind `sign`: a paper to
+agree to, or one that is only received. How a task gets its page:
+`docs/onboarding-open-a-task.md`.
+
+A task of the kind `acknowledge` has no page yet. The server doesn't open one:
+`papers.open` takes only a task of the kind `sign`.
 
 ## The steps
 
 1. **To sign here, agree to this first.** It shows the wording from
    `signing.currentConsent`, with an empty box to tick. New wording clears the
    tick and brings the person back here.
-2. **Read and add your name.** Once the file has come, it shows the statement with
-   an empty box to tick, and a box for the name (`src/app/admin/name-step.tsx`). A
+2. **Read and add your name.** It has a box for the name. Once the file has come, it
+   also shows the statement with an empty box to tick (`src/app/admin/name-step.tsx`). A
    document that changed clears the tick.
 3. **Check it, then sign.** It asks for the password and shows once more what gets
    signed (`src/app/admin/check-step.tsx`): the document's title, edition and date,
@@ -38,23 +42,23 @@ counts it, so nothing calls it before a press (`src/app/admin/use-pdf.ts`).
 - **Open** makes the new tab right at the press, before it asks the server, because
   a browser blocks a tab that comes later. When the tab is blocked, the server isn't
   asked.
-- The file's address works in this browser only. It ends with the next press, or when
-  the page closes.
+- The file's address works in this browser only. It ends when the next file comes,
+  or when the page closes.
 - The page says when the site sent the file, by the server's clock (`releasedAt`). It
   doesn't say that anybody read it.
 - When the server refuses, the page shows the server's own sentence and keeps what the
   person ticked and typed. If the paper turns out to be signed by then, such as in
-  another tab, the page shows "Signed".
+  another tab, the page shows how it ended.
 
 ## Signing
 
 One press on the red button does two calls: `signing.confirmPassword`, then
-`papers.sign`. When an earlier try already had the password accepted, the box isn't
-there and only the second call is made. The second gets what was on the page: the tidy
-name, the file's and the statement's SHA-256, agreed or received, and the wording agreed
-to. While they run, no other press counts. After 2 seconds the page says "Waiting for
-confirmation. Keep this page open." Then it shows "Signed" or "Received", with the time
-from the server.
+`papers.sign`. The password box goes as soon as the password is accepted. When an
+earlier try already had it accepted, only the second call is made. The second gets what
+was on the page: the tidy name, the file's and the statement's SHA-256, agreed or
+received, and the wording agreed to. While they run, no other press counts. After 2
+seconds the page says "Waiting for confirmation. Keep this page open." Then it shows
+"Signed" or "Received", with the time from the server.
 
 "Received" is for a paper that is only received. The task doesn't say so, the opened
 paper does. Someone who comes back later to a paper of the kind `sign` sees "Signed".
@@ -88,7 +92,7 @@ in the server's files, so rewording one of those there fails it.
 | No answer                                                               | Says to press again: that never signs twice      |
 
 After "No answer" to `papers.sign`, or "Something went wrong", the first try can still be
-running. From then on the page doesn't say "Nothing was recorded.", "Nothing was signed."
+running. From then on the page doesn't say "No signature was saved.", "Nothing was signed."
 or "Nothing is signed until you press the button below." It doesn't say so either when
 the task couldn't be read again after `papers.sign` was called. If only the password call
 got no answer, nothing was sent to sign, and the last sentence stays.
@@ -100,15 +104,14 @@ with a button to the list. When the task couldn't be read again, it says the sam
 
 ## While signing is paused
 
-`signing.isOn` tells the page of a paper to sign whether signing is on, for the person's
-own open task only. A paper to sign for as received doesn't ask.
+`signing.isOn` tells the page whether signing is on, for the person's own open task only.
 
 - Off as they arrive: "Signing here is paused." stands in place of the steps. The
   document still opens.
-- Turned off later: the same, with "Not signed. Nothing was recorded." once they have
-  ticked something or gone on. Turned on again, they are back at their step.
+- Turned off later: the same, with "Not signed. No signature was saved." once they
+  have ticked something or gone on. Turned on again, they are back at their step.
 - While a signature is on its way, or its answer is unclear, that stays on screen.
-- A signed paper shows "Signed", whatever the switch says.
+- A signed paper shows "Signed" or "Received", whatever the switch says.
 
 ## Signed
 
@@ -117,7 +120,7 @@ The same page shows right after signing and whenever the person comes back to it
 - **Your signed copy** (`src/app/admin/signed-copy.tsx`) has Open and Download. The
   server makes the copy after the signature, so it can answer that it isn't ready. The
   page then says so, and the person can press again. It asks only on a press, because
-  the server counts every ask.
+  the server limits how often one person can ask.
 - When the server says why there is no copy, such as too many openings or a file that has
   changed, the page shows that sentence. For any other error it says that the signature
   is saved, and to try again or ask HR for a copy.
@@ -131,3 +134,7 @@ browser's storage. When someone else closes the task, the steps go. The page the
 "This task was closed while you had it open. You didn't sign it here, and what you
 typed wasn't saved.", how the task ended, and the way back to the list. Someone who
 comes later sees only the last two.
+
+When the paper no longer fits the person's work type, `required-task.tsx` takes the whole
+page away and says so. A password check that is still running then ends without a call to
+`papers.sign`.

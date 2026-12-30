@@ -3423,6 +3423,12 @@ li + li > .ob-row {
   align-self: start;
 }
 
+/* Buttons and a link that look like text are as tall as the others here. */
+.adm :is(.ob-step, .ob-buttons) > .tsws-btn--quiet,
+.adm .tsws-btn--quiet.ob-show {
+  min-height: var(--adm-target);
+}
+
 /* Never by color alone: it has an icon and a heading. */
 .ob-message {
   padding: var(--adm-space-3) var(--adm-space-4);
@@ -3444,7 +3450,7 @@ li + li > .ob-row {
   background: var(--adm-danger-tint);
 }
 
-/* The one button of a step: as wide as the page on a phone. */
+/* The buttons of a step: as wide as the page on a phone. */
 .ob-buttons {
   display: grid;
   gap: var(--adm-space-2);

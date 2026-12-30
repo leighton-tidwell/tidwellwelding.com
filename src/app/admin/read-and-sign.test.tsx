@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Questions } from "./ask";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
+import { RequiredTask } from "./required-task";
 import type { Task } from "./required-tasks";
 import { hasUnsaved, signOutSafely, startSession } from "./unsaved-changes";
 
@@ -32,6 +33,7 @@ const server = vi.hoisted(() => ({
   name: null as string | null,
   account: true,
   locked: false,
+  tasks: [] as unknown[],
 }));
 
 vi.mock("convex/react", () => {
@@ -42,6 +44,7 @@ vi.mock("convex/react", () => {
       "people:me": server.account
         ? { name: server.name, email: "sam@example.com", locked: server.locked }
         : undefined,
+      "onboarding:mine": { tasks: server.tasks },
       "papers:open": server.open,
       "signing:confirmPassword": server.confirm,
       "papers:sign": server.sign,
@@ -356,7 +359,7 @@ const statementTick = () => screen.getByRole("checkbox", { name: "I agree" });
 const nameBox = () => screen.getByLabelText("Type your full name");
 const passwordBox = () => screen.getByLabelText("Your password");
 const SIGN = "Sign: I agree";
-const NOTHING = "Not signed. Nothing was recorded.";
+const NOTHING = "Not signed. No signature was saved.";
 const refusal = (words: string) => new ConvexError(words);
 
 /** From step 1 to a filled-in step 3. */
@@ -506,41 +509,38 @@ test("a double press signs once, with what was on the page", async () => {
   expect(document.body).not.toHaveTextContent("while you had it open");
 });
 
-test.each([
-  ["sign", true],
-  // The server only says whether signing is on for a paper to sign.
-  ["acknowledge", undefined],
-] as const)(
-  "a paper that only has to be received never says agree: %s",
-  async (kind, on) => {
-    server.on = on;
-    server.open = vi.fn(async () => ({
-      ...paper,
-      act: "received",
-      statement: "I received this.",
-    }));
-    render(page({ kind }));
-    await userEvent.click(consentTick());
-    await press("Continue");
-    await press("Download");
-    const box = screen.getByRole("checkbox", { name: "I received this" });
-    expect(box).toHaveAccessibleDescription(
-      "This does not say you agree with it.",
-    );
-    await userEvent.click(box);
-    await userEvent.type(nameBox(), "Sam Example");
-    await press("Review");
-    expect(document.body).toHaveTextContent("You received itI received this.");
-    await userEvent.type(passwordBox(), "made-up");
-    await press("Sign: I received it");
-    expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent(
-      "Received",
-    );
-    expect(server.sign).toHaveBeenCalledWith(
-      expect.objectContaining({ act: "received" }),
-    );
-  },
-);
+/** From step 1 to a filled-in step 3, for a paper that is only received. */
+async function fillInReceived() {
+  server.open = vi.fn(async () => ({
+    ...paper,
+    act: "received",
+    statement: "I received this.",
+  }));
+  await userEvent.click(consentTick());
+  await press("Continue");
+  await press("Download");
+  const box = screen.getByRole("checkbox", { name: "I received this" });
+  expect(box).toHaveAccessibleDescription(
+    "This does not say you agree with it.",
+  );
+  await userEvent.click(box);
+  await userEvent.type(nameBox(), "Sam Example");
+  await press("Review");
+}
+
+test("a paper that only has to be received never says agree: sign", async () => {
+  render(page());
+  await fillInReceived();
+  expect(document.body).toHaveTextContent("You received itI received this.");
+  await userEvent.type(passwordBox(), "made-up");
+  await press("Sign: I received it");
+  expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent(
+    "Received",
+  );
+  expect(server.sign).toHaveBeenCalledWith(
+    expect.objectContaining({ act: "received" }),
+  );
+});
 
 const OTHER_NAME =
   "This is not the name on your account.If it is right, go on. HR will see that they differ.";
@@ -656,8 +656,10 @@ test("signs nothing when the task closes while the password is checked", async (
 });
 
 test("after a lost answer it can be sent again, without a second password", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android Mobile");
   render(page());
   await fillIn();
+  expect(facts()).toContainEqual(["How", "Electronically, on this phone"]);
   vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
   await press(SIGN);
   expect(screen.getByRole("alert")).toHaveTextContent(
@@ -668,8 +670,14 @@ test("after a lost answer it can be sent again, without a second password", asyn
   // The first try may still be saving, so no word on what was recorded.
   const reason = "Something changed just now. Try again.";
   for (const _ of ["the second try", "the third"]) {
-    vi.mocked(server.sign).mockRejectedValueOnce(refusal(reason));
+    const answer = later();
+    vi.mocked(server.sign).mockImplementationOnce(answer.call as never);
     await press(SIGN);
+    expect(answer.call).toHaveBeenCalledOnce();
+    // The new press takes the old message away.
+    expect(screen.queryByRole("alert")).toBeNull();
+    await answer.no(refusal(reason));
+    await drawn();
     expect(screen.getByRole("alert")).toHaveTextContent(reason);
     expect(document.body).not.toHaveTextContent(NOTHING);
     expect(document.body).not.toHaveTextContent("Nothing is signed until");
@@ -789,6 +797,27 @@ test("each new file asks for the password again, also a lost one", async () => {
       expect.objectContaining({ password }),
     ),
   );
+});
+
+test("the password box goes as soon as the server has accepted the password", async () => {
+  const checked = later();
+  const answer = later();
+  server.confirm = checked.call;
+  server.sign = answer.call;
+  render(page());
+  await fillIn();
+  await press("Show password");
+  await press(SIGN);
+  expect(passwordBox()).toHaveValue("made-up");
+  await checked.yes({ ok: true });
+  await drawn();
+  expect(answer.call).toHaveBeenCalledOnce();
+  expect(screen.queryByLabelText("Your password")).toBeNull();
+
+  await answer.no(refusal("Give your password again."));
+  await drawn();
+  expect(passwordBox()).toHaveValue("");
+  expect(passwordBox()).toHaveAttribute("type", "password");
 });
 
 test("the file and the signature wait for each other", async () => {
@@ -1006,6 +1035,27 @@ test("a paper signed in another tab is shown as signed when it is opened", async
   await screen.findByRole("heading", { name: "Signed" });
   expect(document.body).toHaveTextContent(SAVED);
   expect(tab.close).toHaveBeenCalled();
+  cleanup();
+
+  // Still open, or nobody can say: then it isn't called signed.
+  for (const answer of [
+    async () => ({ tasks: [task()] }),
+    async () => {
+      throw new Error("lost");
+    },
+  ]) {
+    render(page());
+    await userEvent.click(consentTick());
+    vi.mocked(server.open).mockRejectedValueOnce(refusal(NOT_OPEN));
+    server.readAgain = vi.fn(answer);
+    await press("Open");
+    expect(within(card()).getByRole("alert")).toHaveTextContent(NOT_OPEN);
+    expect(server.readAgain).toHaveBeenCalledOnce();
+    expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+    expect(consentTick()).toBeChecked();
+    expect(document.body).not.toHaveTextContent("Your signature is saved.");
+    cleanup();
+  }
 });
 
 const PAUSED = "Signing here is paused.";
@@ -1058,6 +1108,27 @@ test("paused in the middle, and turned on again: what they typed is still there"
   await userEvent.type(passwordBox(), "made-up");
   await press(SIGN);
   await screen.findByRole("heading", { name: "Signed" });
+});
+
+test("a paper that only has to be received is paused like any other", async () => {
+  const { rerender } = render(page());
+  await fillInReceived();
+  server.on = false;
+  rerender(page());
+  expectFocusOn(`${PAUSED}${NOTHING}`);
+  expect(screen.getByText(PAPER)).toBeVisible();
+  expect(screen.getByText(PAY)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
+  await press("Download");
+  expect(saved).toHaveLength(2);
+  expect(server.sign).not.toHaveBeenCalled();
+
+  server.on = true;
+  rerender(page());
+  expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
+  await userEvent.type(passwordBox(), "made-up");
+  await press("Sign: I received it");
+  await screen.findByRole("heading", { name: "Received" });
 });
 
 test("the server's own word that signing is paused counts too", async () => {
@@ -1153,6 +1224,22 @@ test("new wording while it is being signed: a yes counts, a no waits", async () 
   expect(step()).toHaveAccessibleName("Signed");
 });
 
+test("without a connection it says that what they typed is kept, until it is signed", async () => {
+  const { rerender } = render(page());
+  await userEvent.click(consentTick());
+  await press("Continue");
+  await userEvent.type(nameBox(), "Dana");
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("offline")));
+  expect(
+    screen.getByText("You're offline. What you typed stays here."),
+  ).toHaveRole("status");
+  expect(nameBox()).toHaveValue("Dana");
+
+  rerender(page(SIGNED));
+  expect(screen.getByText("You're offline.")).toHaveRole("status");
+});
+
 test("nothing typed goes into the browser's storage", async () => {
   const store = vi.spyOn(Storage.prototype, "setItem");
   render(page());
@@ -1163,7 +1250,82 @@ test("nothing typed goes into the browser's storage", async () => {
   expect(document.cookie).toBe("");
 });
 
+const CLOSED = "You can't sign this here now.";
 const NOT_HERE = "You didn't sign it here, and what you typed wasn't saved.";
+const CLOSED_WORDS = `${CLOSED}${NOT_HERE}`;
+
+/** The page inside the screen that takes it away when the paper stops fitting. */
+function showTask(first?: Fields) {
+  const screenFor = () => (
+    <RequiredTask
+      token="the-token"
+      id={"a" as Task["assignmentId"]}
+      back={{ label: "Back", to: { name: "tasks" }, onOpen: goBack }}
+      closesTasks={false}
+      onOpen={onOpen}
+    />
+  );
+  server.tasks = [task(first)];
+  const { rerender } = render(screenFor());
+  return (fields?: Fields) => {
+    server.tasks = [task(fields)];
+    rerender(screenFor());
+  };
+}
+
+test("a paper that stops fitting with all typed is not signed", async () => {
+  const change = showTask();
+  await fillIn();
+  change({ misfit: "wrongWorkType" });
+  expectFocusOn(CLOSED_WORDS);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(server.confirm).not.toHaveBeenCalled();
+  expect(server.sign).not.toHaveBeenCalled();
+
+  change();
+  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+  expect(consentTick()).not.toBeChecked();
+  expect(card()).not.toHaveTextContent("sent you");
+});
+
+test("a paper that closes during the password check is never sent", async () => {
+  const answer = later();
+  server.confirm = answer.call;
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  change({ misfit: "wrongWorkType" });
+  await answer.yes({ ok: true });
+  // The statement's fingerprint would come before the call.
+  await act(() => new Promise((done) => setTimeout(done, 20)));
+  expect(server.sign).not.toHaveBeenCalled();
+  expectFocusOn(CLOSED_WORDS);
+});
+
+test("an answer that comes after the paper closed changes nothing", async () => {
+  const answer = later();
+  server.sign = answer.call;
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  await vi.waitFor(() => expect(answer.call).toHaveBeenCalled());
+  change({ misfit: "wrongWorkType" });
+  await answer.no(refusal("This document isn't meant for your work type."));
+  expectFocusOn(CLOSED_WORDS);
+  expect(screen.queryByRole("alert")).toBeNull();
+  change();
+  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+});
+
+test("a paper that was signed first stays signed", async () => {
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  // A signed task has no misfit, whatever their work type is now.
+  change({ state: "done", closedAt: SIGNED_AT });
+  expect(step()).toHaveAccessibleName("Signed");
+  expect(screen.queryByText(CLOSED)).toBeNull();
+});
 
 const copyCard = () => screen.getByRole("region", { name: "Your signed copy" });
 
@@ -1172,7 +1334,9 @@ test("a signed paper offers its copy, and asks for it only on a press", async ()
   expect(copyCard()).toBeVisible();
   expect(server.copy).not.toHaveBeenCalled();
   expect(
-    screen.getByText("On a shared computer, sign out when you are done."),
+    screen.getByText(
+      "On a shared computer, close your copy, delete any download and sign out when you are done.",
+    ),
   ).toBeVisible();
 
   await press("Open");
@@ -1263,7 +1427,40 @@ test("a wrong name can be put right in the profile, unless they are locked", asy
   expect(link()).toBeNull();
 });
 
-test("a paper to sign for as received opens here too", () => {
-  render(page({ kind: "acknowledge", ...SIGNED }));
-  expect(step()).toHaveAccessibleName("Received");
+test("a paper of the kind sign has a page, one of the kind acknowledge not yet", () => {
+  showTask();
+  expect(card()).toBeVisible();
+  expect(consentTick()).not.toBeChecked();
+  cleanup();
+
+  // The server opens and signs only the kind `sign`.
+  showTask({ kind: "acknowledge" });
+  expect(
+    screen.getByText(
+      "This task can't be opened here yet. Need help? Ask the office.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Document" })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("another task opens fresh, with nothing ticked in the one before", async () => {
+  const [a, b] = ["a", "b"].map((id) => id as Task["assignmentId"]);
+  server.tasks = [task(), { ...task(), assignmentId: b }];
+  const screenFor = (id = a) => (
+    <RequiredTask
+      token="the-token"
+      id={id as Task["assignmentId"]}
+      back={{ label: "Back", to: { name: "tasks" }, onOpen: goBack }}
+      closesTasks={false}
+      onOpen={onOpen}
+    />
+  );
+  const { rerender } = render(screenFor());
+  await fillIn();
+  rerender(screenFor(b));
+  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+  expect(consentTick()).not.toBeChecked();
+  expect(card()).not.toHaveTextContent("sent you");
 });

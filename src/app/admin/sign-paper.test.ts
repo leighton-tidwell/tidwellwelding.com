@@ -53,13 +53,16 @@ test.each([
   expect(refusalFor(words, READ).at).toBe(at);
 });
 
-test("after an unclear answer nothing says that nothing was recorded", () => {
-  const nothing = "Not signed. Nothing was recorded.";
+test("after an unclear answer nothing says that no signature was saved", () => {
+  const nothing = "Not signed. No signature was saved.";
   const off = "Signing here is off. Ask the office for paper.";
   const file = "The document's file has changed. Tell the office.";
   expect(serverWords).toContain(JSON.stringify(file));
   expect(refusalFor(off, READ).help).toBe(nothing);
   expect(refusalFor(file, READ).title).toBe(nothing);
+  // A name to put right says only what is wrong with it.
+  const long = "Keep the name to 100 characters or fewer.";
+  expect(refusalFor(long, READ)).toEqual({ at: "name", title: long });
   for (const unsure of [STILL_RUNNING, NOT_READ]) {
     expect(refusalFor(off, unsure)).toMatchObject({
       at: "paused",
@@ -114,19 +117,21 @@ test("an unknown error, or a task that isn't open, depends on the task itself", 
   );
 });
 
-test.each([
+test.each<[name: string, fault: string | RegExp, alike?: string]>([
   ["Zoë O’Example-Łuk", ""],
   ["李", ""],
   ["", "Type your full name."],
   ["12 !", "Type your full name."],
-  ["Sam\u200bExample", /hidden character/],
+  ["Sam\u200bExample", /hidden character/, "Sam\u{1D159}Example"],
   ["a".repeat(100), ""],
   ["a".repeat(101), /100 characters or fewer/],
   // Counted as people see them: each is two marks here, one on paper.
   ["e\u0301".repeat(100), ""],
-])("the name %j", (name, fault) => {
-  if (fault) expect(nameFault(name)).toMatch(fault);
-  else expect(nameFault(name)).toBe("");
+])("the name %j", (name, fault, alike = name) => {
+  for (const typed of [name, alike]) {
+    if (fault) expect(nameFault(typed)).toMatch(fault);
+    else expect(nameFault(typed)).toBe("");
+  }
 });
 
 test("names are the same but for spaces, capitals and accents typed apart", () => {

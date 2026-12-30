@@ -36,7 +36,7 @@ type Step = keyof typeof STEPS;
 const keyOf = ({ sha256, act, statement }: Sent) =>
   JSON.stringify([sha256, act, statement]);
 
-/** For a paper that is signed, or signed for as received. */
+/** The page of one paper: the steps while it is open, then how it ended. */
 export function ReadAndSign({
   token,
   task,
@@ -54,7 +54,7 @@ export function ReadAndSign({
   const signed = signedAt !== null || task.state === "done";
   return (
     <>
-      <OfflineLine />
+      <OfflineLine form={open && !signed} />
       {open && !signed ? (
         <Steps
           token={token}
@@ -69,11 +69,7 @@ export function ReadAndSign({
           {signed ? (
             <>
               <Signed
-                heading={
-                  act === "received" || task.kind === "acknowledge"
-                    ? "Received"
-                    : "Signed"
-                }
+                heading={act === "received" ? "Received" : "Signed"}
                 at={signedAt ?? task.closedAt}
                 focus={wasOpen}
               />
@@ -91,7 +87,10 @@ export function ReadAndSign({
                 )}
                 <BackLink back={back} />
               </div>
-              <p>On a shared computer, sign out when you are done.</p>
+              <p>
+                On a shared computer, close your copy, delete any download and
+                sign out when you are done.
+              </p>
             </>
           ) : (
             <>
@@ -153,12 +152,12 @@ function Steps({
 }) {
   const consent = useQuery(api.signing.currentConsent, { token });
   const me = useQuery(api.people.me, { token });
-  /** Whether signing is on. The server says so only for a paper to sign. */
-  const on = useQuery(
-    api.signing.isOn,
-    task.kind === "sign" ? { token, assignmentId: task.assignmentId } : "skip",
-  );
-  const loading = on === undefined && task.kind === "sign";
+  /** Whether signing is on. */
+  const on = useQuery(api.signing.isOn, {
+    token,
+    assignmentId: task.assignmentId,
+  });
+  const loading = on === undefined;
   const { url } = useConvex();
   const openPaper = useAction(api.papers.open);
   const [step, setStep] = useState<Step>(1);

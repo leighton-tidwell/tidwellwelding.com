@@ -71,7 +71,7 @@ export type Refusal = PdfFault & {
 
 export const NOT_OPENED =
   "Open the document first. You sign exactly that file.";
-export const NOT_SIGNED = "Not signed. Nothing was recorded.";
+export const NOT_SIGNED = "Not signed. No signature was saved.";
 const CHANGED = "The document has changed. Open it and tick it again.";
 
 /** The server's sentences that need more than to be shown. */
@@ -141,8 +141,8 @@ function afterReading(reason: string, notSigned: boolean): Refusal | undefined {
 
 /** `reason` is the server's sentence, or "" when no answer came. `notSigned`:
  * the task was read again after it, and isn't signed. Without that, or when an
- * earlier unclear try can still be running, nothing here says that nothing was
- * recorded or signed. */
+ * earlier unclear try can still be running, nothing here says that no signature
+ * was saved. */
 export function refusalFor(
   reason: string,
   { notSigned, wasUnclear }: { notSigned: boolean; wasUnclear: boolean },
