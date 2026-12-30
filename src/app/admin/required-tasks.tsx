@@ -80,7 +80,8 @@ function videoLine({ seconds, secondsLeft }: Task): string {
 
 /** `closesTasks`: they can close a task themselves, so nobody is named. */
 export function lineOf(task: Task, closesTasks: boolean): string {
-  const ask = closesTasks ? "" : " HR or the owner can close this task.";
+  const who = task.kind === "sign" ? "The owner" : "HR or the owner";
+  const ask = closesTasks ? "" : ` ${who} can close this task.`;
   const misfits: Record<Misfit, string> = {
     wrongWorkType: `This document isn't meant for your work type.${ask}`,
     workTypeNotSet: "Your work type isn't set yet. A developer can set it.",

@@ -13,6 +13,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
+import { RequiredTask } from "./required-task";
 import type { Task } from "./required-tasks";
 import { hasUnsaved, signOutSafely } from "./unsaved-changes";
 
@@ -31,6 +32,7 @@ const server = vi.hoisted(() => ({
   name: null as string | null,
   account: true,
   locked: false,
+  tasks: [] as unknown[],
 }));
 
 vi.mock("convex/react", () => {
@@ -41,6 +43,7 @@ vi.mock("convex/react", () => {
       "people:me": server.account
         ? { name: server.name, email: "sam@example.com", locked: server.locked }
         : undefined,
+      "onboarding:mine": { tasks: server.tasks },
       "papers:open": server.open,
       "signing:confirmPassword": server.confirm,
       "papers:sign": server.sign,
@@ -1074,7 +1077,82 @@ test("nothing typed goes into the browser's storage", async () => {
   expect(document.cookie).toBe("");
 });
 
+const CLOSED = "You can't sign this here now.";
 const NOT_HERE = "You didn't sign it here, and what you typed wasn't saved.";
+const CLOSED_WORDS = `${CLOSED}${NOT_HERE}`;
+
+/** The page inside the screen that takes it away when the paper stops fitting. */
+function showTask(first?: Fields) {
+  const screenFor = () => (
+    <RequiredTask
+      token="the-token"
+      id={"a" as Task["assignmentId"]}
+      back={{ label: "Back", to: { name: "tasks" }, onOpen: goBack }}
+      closesTasks={false}
+      onOpen={onOpen}
+    />
+  );
+  server.tasks = [task(first)];
+  const { rerender } = render(screenFor());
+  return (fields?: Fields) => {
+    server.tasks = [task(fields)];
+    rerender(screenFor());
+  };
+}
+
+test("a paper that stops fitting with all typed is not signed", async () => {
+  const change = showTask();
+  await fillIn();
+  change({ misfit: "wrongWorkType" });
+  expectFocusOn(CLOSED_WORDS);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(server.confirm).not.toHaveBeenCalled();
+  expect(server.sign).not.toHaveBeenCalled();
+
+  change();
+  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+  expect(consentTick()).not.toBeChecked();
+  expect(card()).not.toHaveTextContent("sent you");
+});
+
+test("a paper that closes during the password check is never sent", async () => {
+  const answer = later();
+  server.confirm = answer.call;
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  change({ misfit: "wrongWorkType" });
+  await answer.yes({ ok: true });
+  // The statement's fingerprint would come before the call.
+  await act(() => new Promise((done) => setTimeout(done, 20)));
+  expect(server.sign).not.toHaveBeenCalled();
+  expectFocusOn(CLOSED_WORDS);
+});
+
+test("an answer that comes after the paper closed changes nothing", async () => {
+  const answer = later();
+  server.sign = answer.call;
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  await vi.waitFor(() => expect(answer.call).toHaveBeenCalled());
+  change({ misfit: "wrongWorkType" });
+  await answer.no(refusal("This document isn't meant for your work type."));
+  expectFocusOn(CLOSED_WORDS);
+  expect(screen.queryByRole("alert")).toBeNull();
+  change();
+  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
+});
+
+test("a paper that was signed first stays signed", async () => {
+  const change = showTask();
+  await fillIn();
+  await press(SIGN);
+  // A signed task has no misfit, whatever their work type is now.
+  change({ state: "done", closedAt: SIGNED_AT });
+  expect(step()).toHaveAccessibleName("Signed");
+  expect(screen.queryByText(CLOSED)).toBeNull();
+});
 
 const copyCard = () => screen.getByRole("region", { name: "Your signed copy" });
 
@@ -1175,6 +1253,6 @@ test("a wrong name can be put right in the profile, unless they are locked", asy
 });
 
 test("a paper to sign for as received opens here too", () => {
-  render(page({ kind: "acknowledge", ...SIGNED }));
+  showTask({ kind: "acknowledge", ...SIGNED });
   expect(step()).toHaveAccessibleName("Received");
 });

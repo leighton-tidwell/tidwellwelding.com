@@ -570,6 +570,7 @@ function Screens({
             to: { name: "tasks" },
             onOpen: () => go({ name: "tasks" }),
           }}
+          onOpen={go}
         />
       )}
       {view === null && (

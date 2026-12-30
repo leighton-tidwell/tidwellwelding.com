@@ -1,7 +1,7 @@
 # Reading and signing a paper
 
 `src/app/admin/read-and-sign.tsx` is the page for a paper to sign, or to sign for as
-received. Nothing opens it yet.
+received. How a task gets its page: `docs/onboarding-open-a-task.md`.
 
 ## The steps
 
@@ -121,3 +121,7 @@ browser's storage. When someone else closes the task, the steps go. The page the
 "This task was closed while you had it open. You didn't sign it here, and what you
 typed wasn't saved.", how the task ended, and the way back to the list. Someone who
 comes later sees only the last two.
+
+When the paper no longer fits the person's work type, `required-task.tsx` takes the whole
+page away and says so. A password check that is still running then ends without a call to
+`papers.sign`.
