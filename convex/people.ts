@@ -41,6 +41,11 @@ import {
   statusOf,
 } from "./lib/access";
 import { inHowLong } from "./lib/accountLinks";
+import {
+  needsOwnPassword,
+  overrideNeedsPassword,
+  roleNeedsPassword,
+} from "./lib/accountRules";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
@@ -63,8 +68,8 @@ import { hasResources } from "./resources";
 /**
  * People: accounts, roles, supervisors and per-user overrides. Every change
  * here writes auditLog. Rules about who may do what are in lib/permissions.ts
- * and, for links and turning accounts off and on, in lib/accountRules.ts; this
- * file applies them to rows.
+ * and, for links, turning accounts off and on and what takes the caller's own
+ * password, in lib/accountRules.ts; this file applies them to rows.
  */
 
 export const MAX_NAME = 100;
@@ -425,6 +430,10 @@ export const list = query({
 
 /* ------------------------------------------------------------- invites --- */
 
+/** The caller's own, where lib/accountRules.ts asks for it. Pages from before
+ * it send none and are told to reload. */
+const ownPassword = v.optional(v.string());
+
 const inviteArgs = {
   token: v.string(),
   email: v.string(),
@@ -435,6 +444,7 @@ const inviteArgs = {
   supervisorId: v.optional(v.id("adminUsers")),
   hiredAt: v.optional(v.number()),
   workType: v.optional(workTypeValidator),
+  password: ownPassword,
 };
 
 /** Refuses while this person, or the sender, has had too many links. */
@@ -457,7 +467,10 @@ const mayLackWorkType = (role: Role) =>
 
 export const prepareInvite = internalMutation({
   args: inviteArgs,
-  handler: async (ctx, { token, ...args }): Promise<Link> => {
+  handler: async (
+    ctx,
+    { token, password, ...args },
+  ): Promise<Link | PasswordRefused> => {
     const actor = await requireAccess(ctx, token, "users.invite");
     const email = args.email.trim().toLowerCase();
     if (!isEmail(email)) throw new ConvexError("Enter a valid email address.");
@@ -494,6 +507,14 @@ export const prepareInvite = internalMutation({
       requireDate(args.hiredAt, "The hire date", { minYear: 1950 });
     }
 
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      roleNeedsPassword(actor.role, args.role),
+      password,
+    );
+    if (refused) return refused;
+
     const profile = { ...args, email, name };
     const userId = await ctx.db.insert("adminUsers", {
       ...profile,
@@ -511,9 +532,7 @@ export const prepareInvite = internalMutation({
 const sendLinkArgs = {
   token: v.string(),
   userId: v.id("adminUsers"),
-  /** The sender's own, for a reset to somebody of the same or a higher role.
-   * Pages from before it send none and are told to reload. */
-  password: v.optional(v.string()),
+  password: ownPassword,
 };
 
 /**
@@ -536,10 +555,14 @@ export const prepareLink = internalMutation({
     const purpose = status === "invited" ? "invite" : "reset";
     await requireOther(ctx, actor, purpose, userId);
     await requireLinkAllowed(ctx, actor, userId);
-    if (purpose === "reset") {
-      const refused = await ownPasswordRefusal(ctx, actor, target, password);
-      if (refused) return refused;
-    }
+    const asks = purpose === "reset" ? needsOwnPassword : roleNeedsPassword;
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      asks(actor.role, roleOf(target)),
+      password,
+    );
+    if (refused) return refused;
     return await makeLink(ctx, actor, target, purpose);
   },
 });
@@ -551,8 +574,9 @@ type Sent = { emailed: boolean; email: EmailOutcome };
 // have to persist it in a scheduled job's arguments to email it.
 export const invite = action({
   args: inviteArgs,
-  handler: async (ctx, args): Promise<Sent> => {
+  handler: async (ctx, args): Promise<Sent | PasswordRefused> => {
     const link = await ctx.runMutation(internal.people.prepareInvite, args);
+    if ("password" in link) return link;
     const email = await sendLinkEmail(ctx, link);
     return { emailed: email === "sent", email };
   },
@@ -577,8 +601,7 @@ export const setActive = mutation({
     token: v.string(),
     userId: v.id("adminUsers"),
     active: v.boolean(),
-    /** As in sendLinkArgs. */
-    password: v.optional(v.string()),
+    password: ownPassword,
   },
   handler: async (
     ctx,
@@ -589,7 +612,12 @@ export const setActive = mutation({
     if (active) throw new ConvexError("Reload the page and try again.");
     const before = statusOf(target);
     if (before === "deactivated") return null;
-    const refused = await ownPasswordRefusal(ctx, actor, target, password);
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      needsOwnPassword(actor.role, roleOf(target)),
+      password,
+    );
     if (refused) return refused;
     await ctx.db.patch(userId, { status: "deactivated" });
     await revokeSessions(ctx, userId);
@@ -685,8 +713,16 @@ export const updateMyProfile = mutation({
 });
 
 export const setRole = mutation({
-  args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
-  handler: async (ctx, { token, userId, role }) => {
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    role: roleValidator,
+    password: ownPassword,
+  },
+  handler: async (
+    ctx,
+    { token, userId, role, password },
+  ): Promise<PasswordRefused | null> => {
     const actor = await requireAccess(ctx, token, "roles.assign");
     const target = await requireSubordinate(ctx, actor, userId);
     const before = roleOf(target);
@@ -695,7 +731,14 @@ export const setRole = mutation({
     if (isAdminOwnerId(target._id)) {
       throw new ConvexError("This account's role can't be changed here.");
     }
-    if (before === role) return;
+    if (before === role) return null;
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      roleNeedsPassword(actor.role, role),
+      password,
+    );
+    if (refused) return refused;
     if (!target.workType && !mayLackWorkType(role)) {
       const workType = "contractor";
       await ctx.db.patch(userId, { role, workType });
@@ -725,6 +768,7 @@ export const setRole = mutation({
       await audit(ctx, actor, "override.remove", userId, overrideSnapshot(row));
     }
     await audit(ctx, actor, "user.role", userId, before, role);
+    return null;
   },
 });
 
@@ -772,8 +816,12 @@ export const setOverride = mutation({
     effect: v.union(v.literal("grant"), v.literal("deny")),
     reason: v.string(),
     expiresAt: v.optional(v.number()),
+    password: ownPassword,
   },
-  handler: async (ctx, { token, userId, ...rule }) => {
+  handler: async (
+    ctx,
+    { token, userId, password, ...rule },
+  ): Promise<PasswordRefused | null> => {
     const actor = await requireAccess(ctx, token, "overrides.manage");
     const target = await requireSubordinate(ctx, actor, userId);
     const refusal = overrideRefusal(
@@ -806,6 +854,13 @@ export const setOverride = mutation({
         "This account's permissions can't be taken away here.",
       );
     }
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      overrideNeedsPassword(rule.permission, existing[0] ?? null, rule),
+      password,
+    );
+    if (refused) return refused;
     for (const o of existing) await ctx.db.delete(o._id);
     const after = { ...rule, reason, grantedBy: actor.user._id };
     await ctx.db.insert("permissionOverrides", {
@@ -821,17 +876,32 @@ export const setOverride = mutation({
       existing[0] ? overrideSnapshot(existing[0]) : undefined,
       after,
     );
+    return null;
   },
 });
 
 export const removeOverride = mutation({
-  args: { token: v.string(), overrideId: v.id("permissionOverrides") },
-  handler: async (ctx, { token, overrideId }) => {
+  args: {
+    token: v.string(),
+    overrideId: v.id("permissionOverrides"),
+    password: ownPassword,
+  },
+  handler: async (
+    ctx,
+    { token, overrideId, password },
+  ): Promise<PasswordRefused | null> => {
     const actor = await requireAccess(ctx, token, "overrides.manage");
     const row = await ctx.db.get(overrideId);
-    if (!row) return;
+    if (!row) return null;
     const target = await requireSubordinate(ctx, actor, row.userId);
     await assertCanUndo(ctx, actor, roleOf(target), row);
+    const refused = await ownPasswordRefusal(
+      ctx,
+      actor,
+      overrideNeedsPassword(row.permission, row, null),
+      password,
+    );
+    if (refused) return refused;
     await ctx.db.delete(overrideId);
     await audit(
       ctx,
@@ -840,6 +910,7 @@ export const removeOverride = mutation({
       row.userId,
       overrideSnapshot(row),
     );
+    return null;
   },
 });
 

@@ -1,19 +1,23 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { PasswordRefused } from "../../../convex/accounts";
 import { failureText } from "./failure-text";
+import { isRefused, refusedText } from "./own-password";
 import { trackSave } from "./unsaved-changes";
 
 /** Runs an async call, one at a time, keeping what came of it for display.
  * True when it worked. A second press lands before React has drawn the button
- * as busy, so a ref is what stops it. */
+ * as busy, so a ref is what stops it. A password the server didn't take is in
+ * `refused`, for its own box, and not in `feedback`. */
 export function useRun() {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [refused, setRefused] = useState("");
   const [note, setNote] = useState("");
   const run = async <T,>(
-    fn: () => Promise<T>,
+    fn: () => Promise<T | PasswordRefused>,
     done: string | ((result: T) => string),
     doing = "Saving…",
     failed?: string,
@@ -22,9 +26,20 @@ export function useRun() {
     running.current = true;
     setBusy(true);
     setError("");
+    setRefused("");
     setNote(doing);
     try {
-      const result = await trackSave(fn);
+      const result = await trackSave(async () => {
+        const answer = await fn();
+        if (!isRefused(answer)) return answer;
+        setRefused(refusedText(answer));
+        // How trackSave knows that nothing was saved.
+        return false;
+      });
+      if (result === false) {
+        setNote("");
+        return false;
+      }
       setNote(typeof done === "string" ? done : done(result));
       return true;
     } catch (err) {
@@ -53,11 +68,13 @@ export function useRun() {
     run,
     busy,
     error,
+    refused,
     note,
     feedback,
     clear: () => {
       setNote("");
       setError("");
+      setRefused("");
     },
   };
 }

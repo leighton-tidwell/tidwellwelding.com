@@ -13,7 +13,11 @@ import { ConvexError } from "convex/values";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { ROLE_PERMISSIONS, type Role } from "../../../convex/lib/permissions";
+import {
+  PERMISSION_LABELS,
+  ROLE_PERMISSIONS,
+  type Role,
+} from "../../../convex/lib/permissions";
 import { Questions } from "./ask";
 import { configOf } from "./list-filters";
 import PeopleScreen, { type Me } from "./people";
@@ -406,6 +410,7 @@ test("giving someone your own role says so where it can still be read", async ()
   await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
   await user.selectOptions(screen.getByLabelText("Role"), "manager");
   h.people = h.people.map((p) => ({ ...p, role: "manager" }));
+  await user.type(ownPassword() as HTMLElement, "mine");
   await user.click(screen.getByRole("button", { name: "Change role" }));
   rerender(page());
   expect(await screen.findByText(/^Role changed/)).toHaveRole("status");
@@ -650,6 +655,8 @@ const openInvite = (role: Role) => {
   const send = async () => {
     await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
     await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+    const own = ownPassword();
+    if (own) await user.type(own, "mine");
     await user.click(screen.getByRole("button", { name: "Send invite" }));
     return h.sent.at(-1)?.args;
   };
@@ -996,15 +1003,201 @@ test.each([
   },
 );
 
-test("an owner's invite is sent again by somebody of a lower role, at once", async () => {
+test("an invite is sent again with your password for an owner, at once for an employee", async () => {
+  const employee = await openEli({ status: "invited" });
+  await press(employee.user, "Re-send invite");
+  expect(h.sent).toMatchObject([{ name: "people:sendLink" }]);
+  expect(h.sent[0]?.args).toHaveProperty("password", undefined);
+  cleanup();
+  h.sent = [];
+
   const { user } = await openEli(
     { status: "invited", role: "owner" },
     { role: "hr", permissions: ["users.invite"] },
   );
   await press(user, "Re-send invite");
-  expect(h.sent).toMatchObject([{ name: "people:sendLink" }]);
+  expect(h.sent).toEqual([]);
+  await user.type(ownPassword() as HTMLElement, "mine");
+  await press(user, "Re-send invite");
+  expect(h.sent).toMatchObject([
+    { name: "people:sendLink", args: { password: "mine" } },
+  ]);
   expect(await screen.findByText("New invite emailed.")).toHaveRole("status");
   expect(screen.queryByRole("button", { name: "Deactivate" })).toBeNull();
+});
+
+const MANAGES = PERMISSION_LABELS["users.manage"];
+const deny = {
+  id: "rule",
+  permission: "users.manage",
+  effect: "deny",
+  reason: "Example",
+  expiresAt: null,
+};
+type User = Awaited<ReturnType<typeof openEli>>["user"];
+/** Up to the box for your own password. */
+const asks: Record<
+  string,
+  { button: string; name: string; why: string; start: () => Promise<User> }
+> = {
+  "an invite": {
+    button: "Send invite",
+    name: "people:invite",
+    why: "Needed because this role is the same as yours or higher.",
+    start: async () => {
+      const { user, as } = openInvite("owner");
+      await user.type(screen.getByLabelText(/^Name/), "Ana Ruiz");
+      await user.type(screen.getByLabelText(/^Email/), "ana@example.com");
+      await as("manager");
+      expect(ownPassword()).toBeNull();
+      await as("owner");
+      return user;
+    },
+  },
+  "a role": {
+    button: "Change role",
+    name: "people:setRole",
+    why: "Needed because this role can manage accounts.",
+    start: async () => {
+      const { user } = await openEli({});
+      const role = screen.getByLabelText("Role");
+      await user.selectOptions(role, "manager");
+      expect(ownPassword()).toBeNull();
+      await user.selectOptions(role, "hr");
+      return user;
+    },
+  },
+  "a permission": {
+    button: "Save override",
+    name: "people:setOverride",
+    why: "Needed because this permission is about other people's accounts.",
+    start: async () => {
+      const { user } = await openEli({});
+      const permission = screen.getByLabelText(/^Permission/);
+      await user.type(screen.getByLabelText(/^Reason/), "Covering");
+      await user.selectOptions(permission, "wages.read");
+      expect(ownPassword()).toBeNull();
+      await user.selectOptions(permission, "users.manage");
+      await user.selectOptions(screen.getByLabelText(/^Effect/), "deny");
+      expect(ownPassword()).toBeNull();
+      await user.selectOptions(screen.getByLabelText(/^Effect/), "grant");
+      return user;
+    },
+  },
+  "removing a deny": {
+    button: "Remove",
+    name: "people:removeOverride",
+    why: "Needed because this permission is about other people's accounts.",
+    start: async () => {
+      const { user } = await openEli({ role: "hr", overrides: [deny] });
+      await press(user, `Remove “${MANAGES}”`);
+      expect(
+        screen.getByRole("heading", { name: `Remove “${MANAGES}”?` }),
+      ).toHaveFocus();
+      return user;
+    },
+  },
+};
+
+test.each(Object.entries(asks))(
+  "%s asks for your own password only when it is needed",
+  async (_, { button, name, why, start }) => {
+    const user = await start();
+    expect(ownPassword()).toHaveAccessibleDescription(why);
+    await press(user, button);
+    expect(h.sent).toEqual([]);
+    expect(ownPassword()).toHaveFocus();
+    expect(ownPassword()).toHaveAccessibleDescription(/Enter your password\./);
+
+    h.says[name] = { password: "wrong" };
+    await user.type(ownPassword() as HTMLElement, "not-mine{Enter}");
+    expect(h.sent).toMatchObject([{ name, args: { password: "not-mine" } }]);
+    expect(ownPassword()).toHaveFocus();
+    expect(ownPassword()).toHaveAccessibleDescription(
+      /That is not your password\. Nothing was changed\./,
+    );
+
+    h.says[name] = { password: "limited", retryAt: Date.now() + 600_000 };
+    await press(user, button);
+    expect(ownPassword()).toHaveAccessibleDescription(
+      /Too many password checks\. Try again in 10 minutes\./,
+    );
+    await user.clear(ownPassword() as HTMLElement);
+    expect(ownPassword()).toHaveAccessibleDescription(/Enter your password\./);
+    await user.type(ownPassword() as HTMLElement, "mine");
+    expect(ownPassword()).toHaveAccessibleDescription(why);
+    delete h.says[name];
+    await press(user, button);
+    expect(h.sent.at(-1)).toMatchObject({ name, args: { password: "mine" } });
+  },
+);
+
+test("a password that was taken is not kept for the next one", async () => {
+  const { as, send } = openInvite("owner");
+  await as("owner");
+  expect(await send()).toHaveProperty("password", "mine");
+  expect(ownPassword()).toBeNull();
+  await as("owner");
+  expect(ownPassword()).toHaveValue("");
+});
+
+test("a password typed for one role is not sent for a lower one", async () => {
+  const { user } = await openEli({});
+  const role = screen.getByLabelText("Role");
+  await user.selectOptions(role, "hr");
+  await user.type(ownPassword() as HTMLElement, "mine");
+  await user.selectOptions(role, "manager");
+  await press(user, "Change role");
+  expect(h.sent.at(-1)?.args).toHaveProperty("password", undefined);
+});
+
+test("with Sign out waiting, a role refused for its password was not saved", async () => {
+  const user = await asks["a role"]?.start();
+  if (!user) throw new Error("no role to change");
+  await user.type(ownPassword() as HTMLElement, "not-mine");
+  let answer = () => {};
+  h.says["people:setRole"] = { password: "wrong" };
+  h.answer = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  await press(user, "Change role");
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => answer());
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Your changes were not saved. Sign out anyway?",
+  );
+});
+
+test("a deny of accounts is removed after the question, another override at once", async () => {
+  const wages = { ...deny, id: "wages", permission: "wages.read" };
+  const { user, change } = await openEli({
+    role: "hr",
+    overrides: [deny, wages],
+  });
+  await press(user, `Remove “${PERMISSION_LABELS["wages.read"]}”`);
+  expect(h.sent).toMatchObject([{ args: { overrideId: "wages" } }]);
+
+  await press(user, `Remove “${MANAGES}”`);
+  await press(user, "Cancel");
+  expect(ownPassword()).toBeNull();
+  expect(
+    screen.getByRole("button", { name: `Remove “${MANAGES}”` }),
+  ).toHaveFocus();
+  expect(h.sent).toHaveLength(1);
+
+  await press(user, `Remove “${MANAGES}”`);
+  await user.type(ownPassword() as HTMLElement, "mine");
+  await press(user, "Remove");
+  expect(h.sent.at(-1)?.args).toEqual({
+    token: "t",
+    overrideId: "rule",
+    password: "mine",
+  });
+  change({ overrides: [] });
+  expect(ownPassword()).toBeNull();
 });
 
 test("each permission shows its own buttons for an owner's account", async () => {

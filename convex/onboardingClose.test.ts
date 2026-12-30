@@ -331,12 +331,16 @@ describe("after a refusal", () => {
   const secondOwner = async (): Promise<Signed> => {
     const email = "second-owner@example.com";
     const password = "a-long-enough-password";
-    const { userId, link } = await t.mutation(internal.people.prepareInvite, {
+    const invited = await t.mutation(internal.people.prepareInvite, {
       token: by.developer.token,
       email,
       name: "Second Owner",
       role: "owner",
+      // Every test account has this one.
+      password,
     });
+    if ("password" in invited) throw new Error("Not invited");
+    const { userId, link } = invited;
     const invite = new URL(link).searchParams.get("token") ?? "";
     await t.mutation(api.auth.setPassword, { token: invite, password });
     const { token } = await t.mutation(api.auth.login, { email, password });

@@ -82,6 +82,17 @@ async function person(t: T, role: Role, name: string = role): Promise<Who> {
   return { id, email, token: (await signIn(t, email)).token ?? "" };
 }
 
+/** An account whose invite is still open. */
+async function invited(t: T, role: Role): Promise<Who> {
+  const email = "invited@example.com";
+  const id = await t.mutation(internal.auth.createAdminUser, {
+    email,
+    role,
+    name: "Invited",
+  });
+  return { id, email, token: "" };
+}
+
 /** Gives, or takes away, single permissions. */
 const override = (
   t: T,
@@ -215,18 +226,18 @@ describe("who may", () => {
     expect(await calls.on(t, hr, target)).toEqual({ on: "now", email: "sent" });
   });
 
-  test("an invite can be sent again to any role, without your password", async () => {
+  test("an invite can be sent again to any role, with your password", async () => {
     const t = setup();
     const hr = await person(t, "hr");
     await override(t, hr, "deny", ["users.manage"]);
-    const email = "new-owner@example.com";
-    const args = { email, role: "owner" as const, name: "New Owner" };
-    const userId = await t.mutation(internal.auth.createAdminUser, args);
-    const sent = await t.action(api.people.sendLink, {
-      token: hr.token,
-      userId,
+    const owner = await invited(t, "owner");
+    await expect(calls.reset(t, hr, owner)).rejects.toThrow(
+      "Enter your password",
+    );
+    expect(await calls.reset(t, hr, owner, PASSWORD)).toEqual({
+      emailed: true,
+      email: "sent",
     });
-    expect(sent).toEqual({ emailed: true, email: "sent" });
   });
 
   test.each(names)("nobody: %s for your own account", async (name) => {
@@ -306,6 +317,215 @@ describe("your own password", () => {
     );
     expect(await calls.off(t, developer, owner)).toBeNull();
     expect(await statusOf(t, owner)).toBe("deactivated");
+  });
+});
+
+describe("your own password, to give somebody access", () => {
+  const invite = (t: T, by: Who, role: Role, password?: string) =>
+    t.action(api.people.invite, {
+      token: by.token,
+      email: "new@example.com",
+      name: "New Person",
+      role,
+      workType: "contractor",
+      password,
+    });
+  const setRole = (t: T, by: Who, to: Who, role: Role, password?: string) =>
+    t.mutation(api.people.setRole, {
+      token: by.token,
+      userId: to.id,
+      role,
+      password,
+    });
+  const save = (
+    t: T,
+    by: Who,
+    to: Who,
+    rule: {
+      permission: Permission;
+      effect: "grant" | "deny";
+      expiresAt?: number;
+    },
+    password?: string,
+  ) =>
+    t.mutation(api.people.setOverride, {
+      token: by.token,
+      userId: to.id,
+      reason: "Example",
+      ...rule,
+      password,
+    });
+  const remove = async (t: T, by: Who, of: Who, password?: string) => {
+    const row = await t.run((ctx) =>
+      ctx.db
+        .query("permissionOverrides")
+        .filter((q) => q.eq(q.field("userId"), of.id))
+        .first(),
+    );
+    if (!row) throw new Error("no override to remove");
+    return await t.mutation(api.people.removeOverride, {
+      token: by.token,
+      overrideId: row._id,
+      password,
+    });
+  };
+
+  type Act = (password?: string) => Promise<unknown>;
+  /** Each makes its people and gives back the change to try. */
+  const ways: Record<string, (t: T) => Promise<Act>> = {
+    "an invite for your own role": async (t) => {
+      const hr = await person(t, "hr");
+      return (password) => invite(t, hr, "hr", password);
+    },
+    "an invite for a lower role that manages accounts": async (t) => {
+      const owner = await person(t, "owner");
+      return (password) => invite(t, owner, "hr", password);
+    },
+    "an invite sent again to your own role": async (t) => {
+      const hr = await person(t, "hr");
+      const target = await invited(t, "hr");
+      return (password) => calls.reset(t, hr, target, password);
+    },
+    "an invite sent again to a higher role": async (t) => {
+      const hr = await person(t, "hr");
+      const target = await invited(t, "owner");
+      return (password) => calls.reset(t, hr, target, password);
+    },
+    "an invite sent again to a lower role that manages accounts": async (t) => {
+      const owner = await person(t, "owner");
+      const target = await invited(t, "hr");
+      return (password) => calls.reset(t, owner, target, password);
+    },
+    "a change to your own role": async (t) => {
+      const owner = await person(t, "owner");
+      const target = await person(t, "employee");
+      return (password) => setRole(t, owner, target, "owner", password);
+    },
+    "a change to a lower role that manages accounts": async (t) => {
+      const owner = await person(t, "owner");
+      const target = await person(t, "employee");
+      return (password) => setRole(t, owner, target, "hr", password);
+    },
+    "a grant of users.manage": async (t) => {
+      const hr = await person(t, "hr");
+      const target = await person(t, "employee");
+      const rule = { permission: "users.manage", effect: "grant" } as const;
+      return (password) => save(t, hr, target, rule, password);
+    },
+    "a grant of users.invite in place of a deny": async (t) => {
+      const hr = await person(t, "hr");
+      const target = await person(t, "employee");
+      await override(t, target, "deny", ["users.invite"]);
+      const rule = { permission: "users.invite", effect: "grant" } as const;
+      return (password) => save(t, hr, target, rule, password);
+    },
+    "removing a deny of users.manage": async (t) => {
+      const owner = await person(t, "owner");
+      const target = await person(t, "hr");
+      await override(t, target, "deny", ["users.manage"]);
+      return (password) => remove(t, owner, target, password);
+    },
+    "a deny of users.invite that ends sooner": async (t) => {
+      const owner = await person(t, "owner");
+      const target = await person(t, "hr");
+      await override(t, target, "deny", ["users.invite"]);
+      const rule = {
+        permission: "users.invite",
+        effect: "deny",
+        expiresAt: Date.now() + 24 * HOUR,
+      } as const;
+      return (password) => save(t, owner, target, rule, password);
+    },
+  };
+
+  /** All that such a change can write. */
+  const saved = (t: T) =>
+    t.run(async (ctx) => ({
+      accounts: await ctx.db.query("adminUsers").collect(),
+      links: await ctx.db.query("setupTokens").collect(),
+      overrides: await ctx.db.query("permissionOverrides").collect(),
+      log: await ctx.db.query("auditLog").collect(),
+    }));
+
+  describe.each(Object.entries(ways))("%s", (_name, start) => {
+    test("a wrong one is counted, and after 5 the right one is refused too", async () => {
+      const t = setup();
+      const act = await start(t);
+      const before = await saved(t);
+      for (let i = 0; i < 5; i++) {
+        expect(await act("wrong password")).toEqual({ password: "wrong" });
+      }
+      expect(await act(PASSWORD)).toEqual({
+        password: "limited",
+        retryAt: expect.any(Number),
+      });
+      expect(await saved(t)).toEqual(before);
+      expect(sdkSendMock).not.toHaveBeenCalled();
+    });
+
+    test("a missing one is refused in words, and the right one works", async () => {
+      const t = setup();
+      const act = await start(t);
+      const before = await saved(t);
+      await expect(act()).rejects.toThrow("Enter your password to do this.");
+      expect(await saved(t)).toEqual(before);
+
+      expect((await act(PASSWORD)) ?? {}).not.toHaveProperty("password");
+      const after = await saved(t);
+      expect(after.log.length).toBeGreaterThan(before.log.length);
+      expect(JSON.stringify(after)).not.toContain(PASSWORD);
+    });
+  });
+
+  test("one limit counts the tries of every way", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const target = await person(t, "employee");
+    const rule = { permission: "users.manage", effect: "grant" } as const;
+    const wrong = "wrong password";
+    await invite(t, owner, "owner", wrong);
+    await setRole(t, owner, target, "owner", wrong);
+    await save(t, owner, target, rule, wrong);
+    await calls.off(t, owner, await person(t, "owner", "other"), wrong);
+    await invite(t, owner, "hr", wrong);
+    expect(await setRole(t, owner, target, "owner", PASSWORD)).toMatchObject({
+      password: "limited",
+    });
+  });
+
+  test("lower roles and other permissions ask nothing", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const target = await person(t, "employee");
+    await invite(t, owner, "manager");
+    await calls.reset(t, owner, await invited(t, "employee"));
+    await setRole(t, owner, target, "manager");
+    await save(t, owner, target, { permission: "wages.read", effect: "grant" });
+    await remove(t, owner, target);
+    await save(t, owner, target, {
+      permission: "users.manage",
+      effect: "deny",
+      expiresAt: Date.now() + HOUR,
+    });
+    // Longer, not sooner.
+    await save(t, owner, target, {
+      permission: "users.manage",
+      effect: "deny",
+    });
+    const roles = (await saved(t)).accounts.map((a) => a.role);
+    expect(roles).toEqual(["owner", "manager", "manager", "employee"]);
+    expect((await saved(t)).overrides).toMatchObject([
+      { permission: "users.manage", effect: "deny" },
+    ]);
+  });
+
+  test("taking a grant of users.manage away asks nothing", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const target = await person(t, "employee");
+    await override(t, target, "grant", ["users.manage"]);
+    expect(await remove(t, owner, target)).toBeNull();
+    expect((await saved(t)).overrides).toEqual([]);
   });
 });
 

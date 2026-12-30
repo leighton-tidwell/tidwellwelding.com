@@ -11,11 +11,20 @@ How somebody else's account gets a new password, and how it is turned off and on
 | Turn an account off (Deactivate)      | `users.manage`                    | `people:setActive`, `active: false` |
 | Turn an account on again (Reactivate) | `users.manage`                    | `accounts:turnOn`                   |
 
-The permission is all it takes. The other account's role doesn't matter, and neither does `ADMIN_OWNER_ID`. Nobody can do any of these to their own account. The rule is in `convex/lib/accountRules.ts`, and the server and the page both use it.
+The permission is all it takes, besides your own password in the cases below. The other account's role doesn't matter, and neither does `ADMIN_OWNER_ID`. Nobody can do any of these to their own account. The rule is in `convex/lib/accountRules.ts`, and the server and the page both use it.
 
-A reset, off and on ask for your own password when the other account has the same role as you or a higher one. Each try counts in the same limits as in other places that ask for the password again. A new invite never asks.
+Changing a role and saving a deny are different from a reset, off and on: they still need a higher role than the other person's (a developer: anyone else), and `ADMIN_OWNER_ID` still protects one account there.
 
-Changing a role and saving a deny are different: they still need a higher role than the other person's (a developer: anyone else), and `ADMIN_OWNER_ID` still protects one account there.
+## When it asks for your own password
+
+| Change                                                                   | It asks when                                                          |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| A reset, off or on                                                       | The other account has the same role as you or a higher one            |
+| A new invite, an invite sent again, or a role change                     | The role is the same as yours or higher, or is HR, owner or developer |
+| Saving a grant                                                           | It is for `users.invite` or `users.manage`                            |
+| Removing a deny, or saving one that ends sooner than the one it replaces | It is for `users.invite` or `users.manage`                            |
+
+Everything else on a person's page asks nothing. The check is `ownPasswordRefusal` in `convex/accounts.ts`, and it comes after every other refusal. Each try counts in the same limits as in other places that ask for the password again. A wrong password, or one past the limit, changes and sends nothing: the function answers `{password: "wrong"}` or `{password: "limited", retryAt}`, and the page says so at the box. Without a password the server refuses in words, so a page that was opened before it had the box says to reload.
 
 ## What each one does
 
