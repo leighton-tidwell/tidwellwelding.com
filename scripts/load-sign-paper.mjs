@@ -87,7 +87,8 @@ export async function run({ ask, print, load = loadSignPaper }) {
   return answer === "accepted" ? 0 : 1;
 }
 
-if (import.meta.main) {
+/** Starts a script by hand: `run` gets the questions and says the exit code. */
+export async function start(run) {
   const reason = whyNotStart({
     env: process.env,
     args: [...process.execArgv, ...process.argv.slice(2)],
@@ -96,15 +97,17 @@ if (import.meta.main) {
   process.exitCode = 1;
   if (reason) {
     console.log(`Stopped: ${reason} Nothing was sent.`);
-  } else {
-    const terminal = openTerminal(process.stdin, process.stdout);
-    try {
-      process.exitCode = await run({ ask: terminal.ask, print: console.log });
-    } catch {
-      // Only a question can end up here, so the call wasn't made yet.
-      console.log("\nStopped. Nothing was sent.");
-    } finally {
-      terminal.close();
-    }
+    return;
+  }
+  const terminal = openTerminal(process.stdin, process.stdout);
+  try {
+    process.exitCode = await run({ ask: terminal.ask, print: console.log });
+  } catch {
+    // Only a question can end up here, so the call wasn't made yet.
+    console.log("\nStopped. Nothing was sent.");
+  } finally {
+    terminal.close();
   }
 }
+
+if (import.meta.main) await start(run);
