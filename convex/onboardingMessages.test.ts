@@ -411,6 +411,8 @@ describe("the list", () => {
       messageId: message?._id,
       kind: "broken",
       text: TEXT,
+      textRemoved: false,
+      mayRemoveText: false,
       at: message?.at,
       userId: worker.id,
       name: "employee",
@@ -644,6 +646,158 @@ describe("marking one handled", () => {
         ARGS_REFUSED,
       );
     }
+  });
+});
+
+describe("removing the text", () => {
+  beforeEach(() => vi.stubEnv("ADMIN_OWNER_ID", owner.id));
+
+  const remove = (token: string, messageId: MessageId) =>
+    t.mutation(api.onboardingMessages.removeText, { token, messageId });
+
+  test("takes out the text and nothing else, once, with one audit row", async () => {
+    const id = await give();
+    const one = await put(id, 1, { kind: "wontSign", text: TEXT });
+    await put(id, 2, { text: "Another" });
+    const before = await stored();
+    expect(await remove(owner.token, one)).toBeNull();
+    const after = await stored();
+    const { text: _, ...rest } = before.messages[0] ?? {};
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.messages).toEqual([
+      { ...rest, textRemovedAt: expect.any(Number) },
+      before.messages[1],
+    ]);
+    expect(after.audit.slice(before.audit.length)).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        at: expect.any(Number),
+        actorId: owner.id,
+        action: "onboarding.messageTextRemoved",
+        targetId: worker.id,
+        after: {
+          messageId: one,
+          kind: "wontSign",
+          assignmentId: id,
+          taskId: before.assignments[0]?.taskId,
+          versionId: before.assignments[0]?.versionId,
+        },
+      },
+    ]);
+    expect(JSON.stringify(after)).not.toContain(TEXT);
+
+    expect(await remove(owner.token, one)).toBeNull();
+    expect(await stored()).toEqual(after);
+  });
+
+  test("works for a handled one, which stays handled", async () => {
+    const at = { handledAt: 5, handledBy: hr.id };
+    const messageId = await put(await give(), 1, { text: TEXT, ...at });
+    await remove(owner.token, messageId);
+    const [message] = (await stored()).messages;
+    expect(message).toMatchObject(at);
+    expect(message).not.toHaveProperty("text");
+  });
+
+  test("a message without a text stays as it is", async () => {
+    const messageId = await put(await give(), 1);
+    const before = await stored();
+    expect(await remove(owner.token, messageId)).toBeNull();
+    expect(await stored()).toEqual(before);
+  });
+
+  test("everybody else is refused, and so is the owner's account once it isn't one", async () => {
+    const messageId = await put(await give(), 1, { text: TEXT });
+    const others = [worker, hr, developer, await person(t, "manager")];
+    for (const { token } of others) {
+      await refused(() => remove(token, messageId), NO_ACCESS);
+    }
+    // Another owner.
+    await t.run((ctx) => ctx.db.patch(developer.id, { role: "owner" }));
+    await refused(() => remove(developer.token, messageId), NO_ACCESS);
+    await t.run((ctx) => ctx.db.patch(owner.id, { role: "developer" }));
+    await refused(() => remove(owner.token, messageId), NO_ACCESS);
+  });
+
+  test("without the setting nobody can", async () => {
+    vi.stubEnv("ADMIN_OWNER_ID", undefined);
+    const messageId = await put(await give(), 1, { text: TEXT });
+    for (const { token } of [owner, developer, hr]) {
+      await refused(() => remove(token, messageId), NO_ACCESS);
+    }
+  });
+
+  test("one that is gone is refused, and so are a signed-out person and another field", async () => {
+    const id = await give();
+    const [gone, messageId] = [
+      await put(id, 1),
+      await put(id, 2, { text: TEXT }),
+    ];
+    await t.run((ctx) => ctx.db.delete(gone));
+    await refused(() => remove(owner.token, gone), NO_ACCESS);
+    await refused(
+      () =>
+        t.mutation(api.onboardingMessages.removeText, {
+          token: owner.token,
+          messageId,
+          ...{ text: "Something else" },
+        }),
+      ARGS_REFUSED,
+    );
+    await t.mutation(api.auth.logout, { token: owner.token });
+    await expect(remove(owner.token, messageId)).rejects.toThrow();
+    expect((await stored()).messages).toMatchObject([{ text: TEXT }]);
+  });
+
+  test("the list says who may, and that the text was removed", async () => {
+    const id = await give();
+    const messageId = await put(id, 1, { text: TEXT });
+    await put(id, 2);
+    const hints = async (token: string) =>
+      (await list(token)).messages.map((row) => [
+        row.text,
+        row.textRemoved,
+        row.mayRemoveText,
+      ]);
+    const none = [null, false, false];
+    expect(await hints(owner.token)).toEqual([[TEXT, false, true], none]);
+    for (const { token } of [hr, developer]) {
+      expect(await hints(token)).toEqual([[TEXT, false, false], none]);
+    }
+    await remove(owner.token, messageId);
+    for (const { token } of [owner, hr, developer]) {
+      expect(await hints(token)).toEqual([[null, true, false], none]);
+    }
+  });
+
+  test("an I don't want to sign still counts, and only the owner closes the task", async () => {
+    const id = await give();
+    await send(id, "wontSign", TEXT);
+    const [messageId] = await listed(owner.token);
+    if (!messageId) throw new Error("No message");
+    await remove(owner.token, messageId);
+    expect(await listed(hr.token)).toEqual([messageId]);
+    await refused(
+      () =>
+        t.mutation(api.onboarding.closeTask, {
+          token: hr.token,
+          assignmentId: id,
+          reason: "Given by mistake",
+        }),
+      "Only the owner can close this one, because they said they don't want to sign it.",
+    );
+  });
+
+  test("one without a text is saved beside one that lost its text", async () => {
+    const id = await give();
+    await send(id, "broken", TEXT);
+    const [messageId] = await listed(owner.token);
+    if (!messageId) throw new Error("No message");
+    await remove(owner.token, messageId);
+    await send(id, "broken");
+    await send(id, "broken");
+    expect((await stored()).messages).toHaveLength(2);
   });
 });
 

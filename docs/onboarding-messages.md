@@ -1,6 +1,6 @@
 # Messages about a required task
 
-Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled. Only the server part is in: no screen sends or shows one yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled, and the owner can remove its text. Only the server part is in: no screen sends or shows one yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## Sending one
 
@@ -8,19 +8,28 @@ Somebody can tell HR that a task of theirs is broken, ask a question about it, o
 
 - `kind` is `broken`, `question` or `wontSign` ("I don't want to sign"). `wontSign` is only for a document to acknowledge or sign, not for a video or the W-9.
 - The text is optional, except for a question. It is trimmed, plain text and at most 500 characters. A longer one is refused, never cut.
-- Text with a number that looks like a Social Security, tax or card number is refused, by the same check as the reason for closing a task. So is one with exactly nine digits in a row, but not a longer number, such as a phone number (`refusePrivateNumbersAndNineDigits`). The error doesn't repeat the number.
+- Text with a number that looks like a Social Security, tax or card number is refused, by the same check as the reason for closing a task. The groups of the number can have spaces, dashes, dots, slashes or underscores between them, and the digits can be of any script. Nine digits in other groups are refused too, except four and five with a space between them, which are two job numbers here. Dates, years, hours, prices, phone numbers and ZIP+4 codes pass. A number with commas or colons between its groups isn't found. So is one with exactly nine digits in a row, but not a longer number, such as a phone number (`refusePrivateNumbersAndNineDigits`). The error doesn't repeat the number.
 - A person can send 10 of each kind an hour, in all their sessions together. The same kind and text for the same task, while the first isn't handled, saves nothing and gives no error.
 - At most 3 of one kind about one task can wait to be handled. Another one is refused until somebody marks one of them handled. The other kinds and the person's other tasks have their own 3, so the first "I don't want to sign" about a task is never refused for this.
 
-A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. Marking it handled is the only change to a message, and no function deletes one.
+A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. Only two things change a message: marking it handled, and the owner removing its text. No function deletes one.
 
 ## What HR sees
 
 `onboardingMessages.list` and `onboardingMessages.markHandled` need `onboarding.manage`. The caller sees messages from people below them, a developer from anyone else, and an owner from everybody else, also other owners and developers. Nobody sees or handles their own.
 
 - The list has every message that isn't handled: `wontSign` first, then the oldest first. It gives at most 200 of the ones the caller may see, and `more` says there are others.
-- Each has the person and their name, the kind, the text, when it was sent, and the task: its ids, its kind, the title of the version the person got, and its state now. A screen shows the text as plain text only. A message stays in the list when its task ends.
+- Each has the person and their name, the kind, the text, whether the owner removed it (`textRemoved`), whether the caller may remove it (`mayRemoveText`), when it was sent, and the task: its ids, its kind, the title of the version the person got, and its state now. A screen shows the text as plain text only. A message stays in the list when its task ends.
 - `markHandled` means that somebody dealt with it. It changes only that message, and there is no undo. Doing it twice is no error for the same person; anybody else is told that someone already dealt with it. A message the caller may not see gets the same refusal as one that isn't there.
+
+## Removing the text
+
+`onboardingMessages.removeText` takes the text out of a message, for one that holds something it shouldn't. Only the owner account in `ADMIN_OWNER_ID` can, for as long as its role is Owner: the account that decides about a refusal (`mayDecideRefusal`). Another owner, a developer and HR can't, and without that setting nobody can.
+
+- It works for every message, also a handled one. Only the text goes. The person, the kind, the times, who handled it and the task stay, it isn't marked handled, and an "I don't want to sign" keeps counting.
+- `textRemovedAt` on the row says when. A screen shows "The owner removed this text." in its place.
+- It can't be undone. A second time, or for a message without a text, it changes nothing.
+- A backup or export of the database made before then can still hold the text.
 
 ## After "I don't want to sign"
 
@@ -34,4 +43,4 @@ For each open task, `onboarding.mine` gives `sent`: every kind the person sent, 
 
 ## Audit
 
-`auditLog` gets `onboarding.messageSent` and `onboarding.messageHandled`, with the person who sent it, the kind and the ids of the message, assignment, task and version. It never holds the text.
+`auditLog` gets `onboarding.messageSent`, `onboarding.messageHandled` and `onboarding.messageTextRemoved`, with the person who sent it, the kind and the ids of the message, assignment, task and version. It never holds the text.

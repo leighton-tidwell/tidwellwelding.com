@@ -89,6 +89,130 @@ test.each([
   expect(() => refusePrivateNumbers(text)).not.toThrow();
 });
 
+test.each([
+  "123.45.6789",
+  "123/45/6789",
+  "123_45_6789",
+  "123\\45\\6789",
+  "123\u00b745\u00b76789",
+  "123 / 45 / 6789",
+  "123. 45. 6789",
+  "123 .45 .6789",
+  "123.45 6789",
+  "123.45-6789",
+  "123 456 789",
+  "123-456-789",
+  "123.456.789",
+  "12 3456789",
+  "12.3456789",
+  "12/3456789",
+  "1 2 3 4 5 6 7 8 9",
+  "1-2-3-4-5-6-7-8-9",
+  "1.2.3.4.5.6.7.8.9",
+  "12 34 56 789",
+  "1234-56789",
+  "1234.56789",
+  "2026 1 2 3 4 5 6 7 8 9",
+  "2026-12-24 123.45.6789",
+  "12/24/2026 123 456 789",
+  "4111.1111.1111.1111",
+  "4111/1111/1111/1111",
+  "4111_1111_1111_1111",
+  "4111. 1111. 1111. 1111",
+  "3782.822463.10005",
+  "4000.0000.0004.2012 12.26",
+  // Arabic, Persian, Devanagari and Bengali digits.
+  "\u0661\u0662\u0663-\u0664\u0665-\u0666\u0667\u0668\u0669",
+  "\u06f1\u06f2\u06f3 \u06f4\u06f5 \u06f6\u06f7\u06f8\u06f9",
+  "\u0967\u0968-\u0969\u096a\u096b\u096c\u096d\u096e\u096f",
+  `\u09ea${"\u09e7".repeat(15)}`,
+])("refuses %s too, alone and inside a sentence", (number) => {
+  for (const text of [number, `Theirs is ${number}, on file`, `(${number})`]) {
+    expect(hasPrivateNumber(text), text).toBe(true);
+  }
+});
+
+test("dates, years, prices, hours, phone and job numbers still pass, and the same dots and slashes don't hide a number", () => {
+  const passes = [
+    "12.24.2026",
+    "2026.12.24",
+    "2026/12/24",
+    "24/12/26",
+    "12/10/2026 - 12/16/2026",
+    "Shift 2 12.10.2026 - 12.16.2026",
+    "Order 81722 12/24/2026",
+    "PO 716757046 12.24.2026",
+    "2026-12-24 1234567",
+    "555.010.1234",
+    "555/010-1234",
+    "1.555.010.1234",
+    "555.010.1234 555.010.1235",
+    "+48 512 345 678",
+    "12345.6789",
+    "12345/6789",
+    "12345 6789",
+    "$1250.00",
+    "$1,250.00",
+    "1234567.89",
+    "Paid 125.00 12.50",
+    "Paid 125.00 2026-12-24",
+    "Paid 125.00 in 2026",
+    "Paid 125.00 2026",
+    "1250.00 1250.00 1250.00",
+    "2023/2024",
+    "Shift 2 2023 2024",
+    "2023 2024 5",
+    "Done in 2024. 81700 is the job",
+    "Order 26_1042",
+    "2161 81700",
+    "Hours 7.5 8.25 8 7.75",
+    "8.00 7.50 8.25",
+    "\u0662\u0660\u0662\u0666/\u0661\u0662/\u0662\u0664",
+  ];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+  const refused = ["123.45.6789", "123/45/6789", "12.3456789", "123 456 789"];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+});
+
+test("no two dates, prices, phone numbers or ZIP codes with dots or slashes are taken for a private number", () => {
+  const all: string[] = [];
+  for (let i = 10; i < 29; i++) {
+    all.push(`2026.12.${i}`, `12/${i}/2026`, `12.${i}.26`, `555.010.12${i}`);
+    all.push(`12345.67${i}`, `${i}5.00`, `12${i}.50`, `20${i}`);
+  }
+  const taken = all
+    .flatMap((one) =>
+      all.flatMap((other) => [`${one} ${other}`, `${one}, ${other}`]),
+    )
+    .filter(hasPrivateNumber);
+  expect(taken).toEqual([]);
+  // Beside a private number, none of them hides it.
+  const hiding = all.filter((one) => !hasPrivateNumber(`${one}, 123.45.6789`));
+  expect(hiding).toEqual([]);
+});
+
+test("the longest message is checked in no time, whatever is in it", () => {
+  const from = performance.now();
+  for (const part of [
+    "1 ",
+    "1.",
+    "1/",
+    "2020.",
+    "2020-1-1.",
+    "12.34 ",
+    "4111 ",
+    ". ",
+    "1. ",
+    "\u0661 ",
+    "\u0661",
+  ]) {
+    hasPrivateNumber(`${part.repeat(500)}`.slice(0, 499).concat("x"));
+    hasPrivateNumber(`${part.repeat(500)}`.slice(0, 499).concat("1"));
+  }
+  expect(hasPrivateNumber(`${"1. ".repeat(160)}x 123.45.6789`)).toBe(true);
+  expect(performance.now() - from).toBeLessThan(1000);
+});
+
 test("a long text is checked in no time", () => {
   const blank = " ".repeat(300_000);
   const from = performance.now();

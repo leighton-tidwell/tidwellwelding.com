@@ -11,7 +11,7 @@ import type { Reason } from "./reason";
  * proposal that has been sent, adding, changing or deleting a resource,
  * making, renaming, retiring, bringing back, replacing, finishing or closing an
  * onboarding task, giving it a new version or giving it to a person, sending or
- * handling a message about one, opening a signed copy, and changing what new
+ * handling a message about one or removing its text, opening a signed copy, and changing what new
  * proposals start with (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.

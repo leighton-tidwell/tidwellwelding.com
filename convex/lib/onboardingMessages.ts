@@ -13,12 +13,13 @@ import {
   taskKindValidator,
 } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
+import { mayDecideRefusal } from "./onboardingClose";
 import { outranks } from "./permissions";
 import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 
 /**
- * What people tell HR about their onboarding tasks: sending it, who sees it and
- * marking it handled. The public functions are in ../onboardingMessages.ts.
+ * What people tell HR about their onboarding tasks: sending it, who sees it,
+ * marking it handled and removing its text. The public functions are in ../onboardingMessages.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -56,7 +57,10 @@ function requireText(
 function audit(
   ctx: MutationCtx,
   access: Access,
-  action: "onboarding.messageSent" | "onboarding.messageHandled",
+  action:
+    | "onboarding.messageSent"
+    | "onboarding.messageHandled"
+    | "onboarding.messageTextRemoved",
   messageId: Id<"onboardingMessages">,
   kind: MessageKind,
   { _id, userId, taskId, versionId }: Assignment,
@@ -105,7 +109,10 @@ export async function sendMessage(
     )
     .collect();
   const waiting = before.filter(({ handledAt }) => handledAt === undefined);
-  if (waiting.some((message) => message.text === said)) return;
+  // One without its text may have said something else.
+  const same = (message: Message) =>
+    message.text === said && message.textRemovedAt === undefined;
+  if (waiting.some(same)) return;
   if (waiting.length >= MAX_WAITING) {
     throw new ConvexError(
       `You already have ${MAX_WAITING} messages of this kind waiting about this task. You can send another once someone has dealt with one.`,
@@ -148,6 +155,10 @@ export const messageRowValidator = v.object({
   messageId: v.id("onboardingMessages"),
   kind: messageKindValidator,
   text: v.union(v.string(), v.null()),
+  /** There was a text, and the owner removed it. */
+  textRemoved: v.boolean(),
+  /** Whether the caller may remove the text. No when there is none. */
+  mayRemoveText: v.boolean(),
   at: v.number(),
   userId: v.id("adminUsers"),
   name: v.string(),
@@ -161,7 +172,12 @@ export const messageRowValidator = v.object({
   state: assignmentStateValidator,
 });
 
-async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
+async function rowOf(
+  ctx: Ctx,
+  access: Access,
+  message: Message,
+  sender: Doc<"adminUsers">,
+) {
   const assignment = await assignmentOf(ctx, message);
   const version = await ctx.db.get(assignment.versionId);
   if (!version) throw new Error(`No version for assignment ${assignment._id}`);
@@ -169,6 +185,8 @@ async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
     messageId: message._id,
     kind: message.kind,
     text: message.text ?? null,
+    textRemoved: message.textRemovedAt !== undefined,
+    mayRemoveText: message.text !== undefined && mayDecideRefusal(access),
     at: message.at,
     userId: sender._id,
     name: shownName(sender),
@@ -209,7 +227,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
     messages: await Promise.all(
       seen
         .slice(0, MAX_SHOWN)
-        .map(([message, sender]) => rowOf(ctx, message, sender)),
+        .map(([message, sender]) => rowOf(ctx, access, message, sender)),
     ),
     more: seen.length > MAX_SHOWN,
   };
@@ -239,6 +257,29 @@ export async function handleMessage(
     ctx,
     access,
     "onboarding.messageHandled",
+    messageId,
+    message.kind,
+    await assignmentOf(ctx, message),
+  );
+}
+
+/** Takes the text out of a message, also a handled one, and nothing else. Only
+ * for the account that decides about a refusal. Without a text, or a second
+ * time, it does nothing. */
+export async function removeMessageText(
+  ctx: MutationCtx,
+  access: Access,
+  messageId: Id<"onboardingMessages">,
+): Promise<void> {
+  requirePermission(access, "onboarding.manage");
+  const message = mayDecideRefusal(access) && (await ctx.db.get(messageId));
+  if (!message) throw new ConvexError("You do not have access to that.");
+  if (message.text === undefined) return;
+  await ctx.db.patch(messageId, { text: undefined, textRemovedAt: Date.now() });
+  await audit(
+    ctx,
+    access,
+    "onboarding.messageTextRemoved",
     messageId,
     message.kind,
     await assignmentOf(ctx, message),
