@@ -755,9 +755,9 @@ export default defineSchema({
     reason: signLoadReason,
   }),
 
-  // A paper's file that may no longer be loaded, given, opened to sign or
-  // signed, in any version, for good. At most one row for each SHA-256. Rows are
-  // only ever added, by convex/paperWithdrawing.ts.
+  // A paper's file that may no longer be loaded, looked at, published, given,
+  // opened to sign or signed, in any version, for good. At most one row for each
+  // SHA-256. Rows are only ever added, by convex/paperWithdrawing.ts.
   signWithdrawals: defineTable({
     sha256: v.string(),
     /** The version it was asked for with. None for a paper that was only loaded. */

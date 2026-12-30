@@ -48,22 +48,23 @@ that is missing or isn't the one saved is refused with "The document's file has
 changed. Tell the office." A withdrawn file is refused with "This document was
 withdrawn, so it can't be opened or signed. Tell the office."
 
-## The consent wording it was approved with
-
-The `signVersions` row has the version and the SHA-256 of the consent wording in the
-sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
-of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
-or signed: "This document has to be approved again before it can be opened or signed.
-Tell the office." There is no way yet to approve a published document again.
-
-What was signed before stays. Signing again still gives the time of the first
-signature, and the signed copy opens as before.
-
 One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
 signed, and none is loaded, so none can be published.
+
+## The consent wording it was approved with
+
+The `signVersions` row has the version and the SHA-256 of the consent wording in the
+sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
+of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
+or signed. Opening and signing answer "This document has to be approved again before
+it can be opened or signed. Tell the office." Giving says that it can't be given right
+now. There is no way yet to approve a published document again.
+
+What was signed before stays. Signing again still gives the time of the first
+signature, and the signed copy opens as before.
 
 ## Signing: what it takes and gives
 

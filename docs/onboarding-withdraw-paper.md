@@ -1,8 +1,8 @@
 # Withdrawing a paper
 
 `node scripts/withdraw-sign-paper.mjs` withdraws one paper on the live site. From then
-on nobody can load, give, open to sign or sign its file. What the site checks and
-saves is in `docs/onboarding-papers.md`.
+on nobody can load, look at, publish, give, open to sign or sign its file. What the
+site checks and saves is in `docs/onboarding-papers.md`.
 
 ## Before you start
 
