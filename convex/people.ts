@@ -1,5 +1,4 @@
 import { ConvexError, v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
 import { EMAIL, SITE_URL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -21,14 +20,17 @@ import { esc, isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
+  isAdminOwnerId,
   isInTeam,
   requireAccess,
   requireSession,
+  requireSessionEvenLocked,
   roleOf,
   statusOf,
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
+import { emailSdk } from "./lib/email";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import {
@@ -44,6 +46,7 @@ import {
   roleValidator,
 } from "./lib/permissions";
 import { FROM, resend } from "./quotes";
+import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
@@ -297,7 +300,7 @@ async function requireSubordinate(
 export const me = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
     return {
       id: access.user._id,
@@ -307,7 +310,20 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+      /** Whether open tasks lock the console for them. Nothing does yet. */
+      locked: false as boolean,
     };
+  },
+});
+
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
   },
 });
 
@@ -401,6 +417,10 @@ type Link = {
   purpose: "invite" | "reset";
 };
 
+/** The only roles that can be invited or given with no work type stored. */
+const mayLackWorkType = (role: Role) =>
+  role === "owner" || role === "developer";
+
 export const prepareInvite = internalMutation({
   args: inviteArgs,
   handler: async (ctx, { token, ...args }): Promise<Link> => {
@@ -414,6 +434,13 @@ export const prepareInvite = internalMutation({
     if (args.role !== "employee") {
       const refusal = roleChangeRefusal(actor, null, args.role);
       if (refusal) throw new ConvexError(refusal);
+    }
+    // Optional in the arguments, so a page opened before the form had this
+    // choice gets this message and not a validation error.
+    if (!args.workType && !mayLackWorkType(args.role)) {
+      throw new ConvexError(
+        "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page.",
+      );
     }
     const existing = await ctx.db
       .query("adminUsers")
@@ -483,16 +510,14 @@ function setupLink(secret: string): string {
   return `${base}/admin/set-password?token=${secret}`;
 }
 
-/** Email the link. Returns false when email is not configured, so the caller
+/** Email the link. Returns false when `emailSdk` gives no client, so the caller
  * can say so instead of claiming it went out. */
 async function sendLinkEmail(
   ctx: Parameters<typeof resend.sendEmailManually>[0],
   link: Link,
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY is unset. Skipping the account email.");
-    return false;
-  }
+  const sdk = emailSdk("the account email");
+  if (!sdk) return false;
   const subject =
     link.purpose === "invite"
       ? "Set up your TSWS admin account"
@@ -510,7 +535,6 @@ async function sendLinkEmail(
     process.env.RESEND_TEST_MODE !== "false"
       ? "delivered@resend.dev"
       : link.email;
-  const sdk = new ResendSdk(process.env.RESEND_API_KEY);
   await resend.sendEmailManually(
     ctx,
     { from: FROM, to, subject },
@@ -556,6 +580,9 @@ export const setActive = mutation({
   handler: async (ctx, { token, userId, active }) => {
     const actor = await requireAccess(ctx, token, "users.manage");
     const target = await requireSubordinate(ctx, actor, userId);
+    if (!active && isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account can't be deactivated here.");
+    }
     const before = statusOf(target);
     const after = active
       ? target.passwordSetAt
@@ -635,6 +662,8 @@ export const updateMyProfile = mutation({
         ? user.phone
         : requirePhone(args.phone, user.phone),
     );
+    if (name === user.name && phone === user.phone) return;
+    await limitProfileSave(ctx, user._id);
     if (name !== user.name) {
       await ctx.db.patch(user._id, { name });
       await audit(ctx, actor, "user.name", user._id, user.name, name);
@@ -654,8 +683,17 @@ export const setRole = mutation({
     const before = roleOf(target);
     const refusal = roleChangeRefusal(actor, before, role);
     if (refusal) throw new ConvexError(refusal);
+    if (isAdminOwnerId(target._id)) {
+      throw new ConvexError("This account's role can't be changed here.");
+    }
     if (before === role) return;
-    await ctx.db.patch(userId, { role });
+    if (!target.workType && !mayLackWorkType(role)) {
+      const workType = "contractor";
+      await ctx.db.patch(userId, { role, workType });
+      await audit(ctx, actor, "user.workType", userId, null, workType);
+    } else {
+      await ctx.db.patch(userId, { role });
+    }
     await revokeSessions(ctx, userId);
     // A grant that the old or the new role may not hold does nothing while
     // that role lasts, so it must not start to work at a later role change.
@@ -750,8 +788,13 @@ export const setOverride = mutation({
     ).filter((o) => o.permission === rule.permission);
     for (const o of existing) {
       await assertCanUndo(ctx, actor, roleOf(target), o);
-      await ctx.db.delete(o._id);
     }
+    if (rule.effect === "deny" && isAdminOwnerId(target._id)) {
+      throw new ConvexError(
+        "This account's permissions can't be taken away here.",
+      );
+    }
+    for (const o of existing) await ctx.db.delete(o._id);
     const after = { ...rule, reason, grantedBy: actor.user._id };
     await ctx.db.insert("permissionOverrides", {
       userId,

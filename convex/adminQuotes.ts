@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { type MutationCtx, mutation, query } from "./_generated/server";
 import { phoneLine } from "./emailTemplates";
 import { requireAccess } from "./lib/access";
 import {
@@ -23,6 +22,7 @@ import { insertJob, requireJobScope, titleFromRequest } from "./lib/jobs";
 import { putAway, putAwayValidator } from "./lib/putAway";
 import { usableQuantity } from "./lib/quantity";
 import { estimateValidator, readEstimate } from "./lib/requestEstimate";
+import { type MutationCtx, mutation, query } from "./lib/server";
 import { insertShopQuote } from "./lib/shopQuotes";
 import { readLaborRate } from "./settings";
 

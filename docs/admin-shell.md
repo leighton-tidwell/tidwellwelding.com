@@ -174,8 +174,12 @@ The structure:
   or phone, so the server's logs leave out what follows the `?`
   (`wrangler.jsonc`), the browser leaves it out of the `Referer` header those
   logs keep (`next.config.ts`), and signing out takes it off the tab's address. A link to a section the
-  account can't open shows its opening screen instead, and says so. Parts its
-  screen does not use, such as a filter it does not have, go from the address.
+  account can't open shows its opening screen instead, and says so. The profile
+  is in no section (`SECTION_OF` has it as "profile", which is not a section):
+  `mayOpen` lets everyone signed in open it, and it lights nothing in the nav.
+  Your required tasks (`screen=tasks`) opens for everybody and is in no section. Parts of a
+  link that its screen does not use, such as a filter it does not have, go from
+  the address.
   A quote request's status is free text, so that list waits for its requests and
   then drops a status that no request has, except "new"; a customer with no
   record in the list goes the same way. The
@@ -193,7 +197,8 @@ The structure:
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
-  its list (`RecordGone`). The two look the same on purpose. The link from a
+  its list (`RecordGone`). The two look the same on purpose. A required task
+  says "This task isn't on your list." instead, for both. The link from a
   record back to its list has the filters the list was left with, also when it
   is copied or opened in a new tab.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
@@ -208,11 +213,11 @@ The structure:
   a photo was taken. A captions file has to start with `WEBVTT`; only the
   browser checks that. Deleting is the only question that asks for typing.
 - **Unsaved edits** (`unsaved-changes.ts`). Job, quote, invoice, packing slip,
-  customer, contact and settings forms, a status picked but not updated, the time
+  customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
-  override forms ask before the nav, Back, Sign out or closing
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor,
+  work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   If somebody else approves the week first, an open correction closes and the page
@@ -239,9 +244,9 @@ The structure:
   who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
-  it. Sending an invite or a sign-in link is not counted. The Time screen
-  has its own words for a punch, and says only "Adding your location." while a
-  location is added. With no connection a change waits only in the open page.
+  it. Sending an invite or a reset link is not counted. The Time screen has its
+  own words for a punch, and says only "Adding your location." while a location
+  is added. With no connection a change waits only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again for
   someone who may. A quote, proposal, invoice or packing slip says it too when
@@ -261,14 +266,37 @@ The structure:
   lose it. Until it is saved the punch card's buttons do nothing but keep the
   focus, and after two seconds the card says it is not saved yet and to keep
   the page open. Changing screens does not ask: the punch carries on, and a
-  notice says so if it fails. Once a clock in or out is saved, Sign out still
+  notice says so if it fails, or the question does if Sign out waits for it.
+  Once a clock in or out is saved, Sign out still
   asks while its location is being added. Closing the tab asks only once that
   location is being sent, not while the phone is still finding it. Both are
   forgotten when somebody else signs in on the tab.
+- **Signing out while something is being saved** (`signOutSafely` in
+  `unsaved-changes.ts`). Sign out asks, and finishes by itself once everything
+  is saved: a punch with its location, forms, uploads, and every step of a
+  button that saves the form first, such as Make invoice or Download PDF. A
+  button pressed with nothing unsaved does not make it ask. "Sign out anyway"
+  ("Leave anyway" for a form or an upload) does not wait, but asks again if
+  something else would be lost too. Staying, Escape or closing the question
+  cancels it. Nothing else starts meanwhile. If something fails, nothing
+  finishes by itself any more, and the question says what: a time clock change
+  not saved, a time saved without its location, changes not saved, only some of
+  them saved, or all of them saved but the next step not finished. Text typed
+  while something else was being saved counts as not saved too, also when the
+  page takes it away itself, such as a price that was billed meanwhile: such
+  code calls `editsLost`. An invite or a
+  PDF is a Convex action, which is not sent again after a lost connection, so
+  then it says that the page can't tell if everything was saved; only a refusal
+  from the server is a clear no. With no form or button still saving when they
+  press Sign out, unsaved text is asked about as usual. A new action whose
+  failure Sign out should tell goes through `trackAction`, and a button that
+  does more after a save through `useWork` or `trackSave`. The wait is
+  forgotten when that person is signed out.
 - **Questions and notices are in the page** (`ask.tsx`), not the browser's own
   prompts, which a person can mute. An answer gives the focus back to the
   button that asked. A question goes away once its reason has, such as a save
-  that finished, and none is left for the next person to sign in. A notice
+  that finished (Sign out then finishes too), and none is left for the next
+  person to sign in. A notice
   stays until it is read, in general words if somebody else may read it. Only
   closing or reloading the tab uses the browser's, because a page can't draw
   that one.
@@ -294,7 +322,7 @@ The structure:
   before that, no copy of the token is left on the device, and the session runs
   out within 12 hours.
 - **Buttons that save or create** for customers, jobs, quotes, invoices,
-  packing slips, resources, timesheet changes (approve, reopen, close shift, add, fix and
+  packing slips, resources, the profile, timesheet changes (approve, reopen, close shift, add, fix and
   remove hours) and the job page's crew run through `useWork` (`use-work.ts`):
   a double click does the work once, and a failure shows as text beside the
   button. While it runs the button is `ariaBusy`, not `disabled`, so it keeps
@@ -417,6 +445,15 @@ The structure:
   in milestones added from now on, on any proposal; milestones already there
   keep theirs. A History card under them lists the newest changes: who, when,
   which terms boxes changed, and the days to pay from and to.
+- **Profile** (`profile.tsx`), for everyone signed in, also with no section to
+  open, in the account menu and not among the sections. People change their own
+  name and phone there, and read their email, role, job title, supervisor and
+  hire date, or "Not set". It asks the server only for
+  `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
+  says whose details it wants. A save sends only the boxes that changed; the
+  same phone number with other punctuation is no change. A refused name or
+  phone names its box (`field`) and shows under it. Any other refusal, such as
+  too many changes in an hour, shows above Save changes. What was typed stays.
 - **Dates.** Every date box in the console is a `DateField`
   (`src/app/admin/date-field.tsx`). The rules for what a date may be live
   in `convex/lib/dates.ts`, written with zod and run again by the server
@@ -446,16 +483,16 @@ The structure:
 
 ## Pieces
 
-| File                             | What                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.      |
-| `src/app/admin/admin.css`        | Every console style, built only on those tokens. It re-skins the shared `ds` components inside the console only. |
-| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                             |
-| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                |
-| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                  |
-| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states. |
-| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                             |
-| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                      |
+| File                             | What                                                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/admin/tokens.css`       | Design tokens: type scale, 4px spacing, radii, motion, and light and dark colors. Every token is `--adm-*`.                                                                                   |
+| `src/app/admin/admin.css`        | Every console style, built on those tokens, except a few fixed colors, such as those of videos and the required-video player. It re-skins the shared `ds` components inside the console only. |
+| `src/app/admin/layout.tsx`       | Loads the console's faces (Geist, Geist Mono, Geist Serif) from the `geist` package.                                                                                                          |
+| `src/app/admin/nav.ts`           | The one list of sections. The sidebar and the phone drawer both render from it, without Settings.                                                                                             |
+| `src/app/admin/account-menu.tsx` | The account button, and the menu card it opens.                                                                                                                                               |
+| `src/app/admin/shell.tsx`        | `AdminShell`, `PageHeader`, `TitleBlock`, `StatStrip`, `Money`, `Stamp`, `StatusMark` and the in-between states.                                                                              |
+| `src/app/admin/charts.tsx`       | `ChartCard`, `Headline`, `BarRows` and the other parts of a chart. No chart library.                                                                                                          |
+| `src/app/admin/figures.ts`       | `splitMoney` and `formatDay`, the rules behind the figures.                                                                                                                                   |
 
 Everything is scoped under the `.adm` class. The public site's tokens and
 components in `globals.css` are not touched, so a console change cannot leak
@@ -472,10 +509,11 @@ onto the marketing pages.
   two sections, all of the sidebar scrolls.
 - **Account menu:** the initials on a phone, and the whole foot of the sidebar on
   a desktop, are one button (`account-menu.tsx`). It opens a card with the
-  person's name and role, Settings for those who hold `settings.shop`, and Sign
-  out. This is the only way to Settings and to Sign out, so the button is there
-  for everyone signed in. Someone with no name on file is "No name yet", with a
-  figure in place of the initials. On Settings the button has the accent bar.
+  person's name and role, Profile, Settings for those who hold `settings.shop`,
+  and Sign out. This is the only way to all three, so the button is there
+  for everyone signed in. The focus starts on the page they are on, or else on
+  Profile. Someone with no name on file is "No name yet", with a figure in place
+  of the initials. On Profile and Settings the button has the accent bar.
 - **One at a time:** on a phone, opening the drawer closes the account menu and the
   other way around. Escape, a press beside it, the same button or picking
   something closes either, and the page behind is inert while one is open. On a
@@ -493,10 +531,11 @@ it is open. The current section has
 1. In `nav.ts`, set the section's `ready: true` and list every permission it
    needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
    section only when the viewer holds all of them. Hiding is a convenience:
-   the server checks every call through `requireAccess` regardless. Add the
+   the server checks every call itself regardless. Add the
    role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
-   gives them an address, and list any one-record view in `RECORDS`. Then, in
+   gives them an address, and list any one-record view in `RECORDS`. A view
+   mapped to `null` is in no section and opens for everybody signed in. Then, in
    `admin-console.tsx`, add the screen and give the section its landing view in
    `HOME_OF`.
 3. Build the screen from these pieces:
@@ -508,7 +547,8 @@ it is open. The current section has
    - `admin-list` / `admin-row` ledgers, with amounts in `Money`.
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry. Put
-     `ScreenBoundary` around a part that should fail by itself.
+     `ScreenBoundary` around a part that should fail by itself, with `quiet`
+     when it should just go away.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 
@@ -524,6 +564,9 @@ If an override hides that section, it opens on the first one in nav order.
 An account with no open section gets an empty state that describes the
 account, not the reader: the console's copy names the business's state and
 never says "you".
+
+Someone with open required tasks has a card over that first screen, or over the
+empty state, that leads to Your required tasks.
 
 ## Rules the styles keep
 
@@ -548,5 +591,6 @@ never says "you".
 `make screenshot` takes `SCHEME=dark` and `CLICK="Quote requests|/Jesse Ward/"`
 (links or buttons to press, in order, by accessible name; `/.../` is a regex).
 A console view can also be opened by its own address:
-`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `make screenshot` reuses
-one signed-in session, so a batch of shots does not trip the login rate limit.
+`make screenshot ADMIN=1 URL="/admin?screen=quotes"`. `CLICK="/^Account/"` opens
+the account menu. `make screenshot` reuses one signed-in session, so a batch of
+shots does not trip the login rate limit.

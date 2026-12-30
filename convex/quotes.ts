@@ -1,6 +1,4 @@
-import { Resend } from "@convex-dev/resend";
 import { ConvexError, type ObjectType, v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
 import { components, internal } from "./_generated/api";
 import {
   type ActionCtx,
@@ -22,6 +20,7 @@ import {
   MAX_PHOTO_NAMES,
 } from "./fieldLimits";
 import { buildCallbackIcs } from "./ics";
+import { emailSdk, ResendLog } from "./lib/email";
 import { assertSessionId, limitQuoteSubmit } from "./rateLimits";
 import { verifyTurnstile } from "./turnstile";
 import {
@@ -37,7 +36,7 @@ export const FROM = "TSWS Website <quotes@tidwellwelding.com>";
 
 // Test mode stays on until RESEND_TEST_MODE is explicitly set to "false", so
 // nothing real sends before the domain and API key are configured.
-export const resend: Resend = new Resend(components.resend, {
+export const resend: ResendLog = new ResendLog(components.resend, {
   testMode: process.env.RESEND_TEST_MODE !== "false",
 });
 
@@ -539,16 +538,13 @@ async function runSubmit(
   if (fileLinks.length) payload.files = fileLinks;
   if (competitorLink) payload.competitorFile = competitorLink;
 
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY is unset. Skipping quote emails.");
-    return { ok: true, requestId };
-  }
+  const sdk = emailSdk("quote emails");
+  if (!sdk) return { ok: true, requestId };
 
   // Manual sends (not the component's batch queue) so the callback slot can
   // ride along as an .ics invite. Test mode redirects to Resend's sink
   // address until RESEND_TEST_MODE=false.
   const testMode = process.env.RESEND_TEST_MODE !== "false";
-  const sdk = new ResendSdk(process.env.RESEND_API_KEY);
   const ics = buildCallbackIcs({
     requestId,
     slot: payload.slot,

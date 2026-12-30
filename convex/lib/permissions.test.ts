@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   assignableRoles,
   effectivePermissions,
+  neverGranted,
   outranks,
   overrideRefusal,
   type Permission,
@@ -53,6 +54,23 @@ describe("role map", () => {
     expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
   });
 
+  test("HR, owner and developer open everyone's signed documents; anybody can get that or lose it", () => {
+    const holds = (role: Role) =>
+      ROLE_PERMISSIONS[role].includes("signedpapers.read");
+    expect(ROLES.filter(holds)).toEqual(["hr", "owner", "developer"]);
+    for (const role of [...ROLES, null]) {
+      for (const effect of ["grant", "deny"] as const) {
+        const refusal = overrideRefusal(
+          actor("developer"),
+          role,
+          "signedpapers.read",
+          effect,
+        );
+        expect(refusal, `${effect} ${role}`).toBeNull();
+      }
+    }
+  });
+
   test("a manager sees their team's time and jobs, no wages or people admin", () => {
     const m = ROLE_PERMISSIONS.manager;
     expect(m).toEqual(
@@ -73,6 +91,57 @@ describe("role map", () => {
       "jobs.read.assigned",
       "time.own",
     ]);
+  });
+
+  test("only the owner sees tax forms, and every other default is as listed", () => {
+    const employee = ["time.own", "jobs.read.assigned"];
+    const manager = [
+      ...employee,
+      "time.read.team",
+      "time.approve.team",
+      "jobs.read.team",
+      "jobs.assign",
+      "businesses.read",
+    ];
+    const hr = [
+      ...manager.filter((p) => p !== "jobs.assign"),
+      "users.read",
+      "users.invite",
+      "users.manage",
+      "roles.assign",
+      "overrides.manage",
+      "supervision.manage",
+      "wages.read",
+      "wages.write",
+      "time.read.all",
+      "time.edit.all",
+      "jobs.read.all",
+      "resources.manage",
+      "onboarding.manage",
+      "signedpapers.read",
+    ];
+    const ownerAndDeveloper = [
+      ...hr,
+      "jobs.assign",
+      "jobs.write",
+      "businesses.write",
+      "quotes.inbox",
+      "financials.read",
+      "financials.write",
+      "settings.shop",
+    ];
+    const expected: Record<Role, string[]> = {
+      employee,
+      manager,
+      hr,
+      owner: [...ownerAndDeveloper, "taxforms.read"],
+      developer: [...ownerAndDeveloper, "system.developer"],
+    };
+    for (const role of ROLES) {
+      expect([...ROLE_PERMISSIONS[role]].sort(), role).toEqual(
+        expected[role].sort(),
+      );
+    }
   });
 });
 
@@ -131,6 +200,28 @@ describe("effectivePermissions", () => {
     expect(set.has("system.developer")).toBe(false);
   });
 
+  test("a grant never lets anyone but the owner see tax forms", () => {
+    const granted = (role: Role) =>
+      effectivePermissions(
+        role,
+        [{ permission: "taxforms.read", effect: "grant" }],
+        NOW,
+      ).has("taxforms.read");
+    expect(ROLES.filter(granted)).toEqual(["owner"]);
+  });
+
+  test("a deny takes tax forms from the owner, also beside a grant", () => {
+    const owner = (...effects: ("grant" | "deny")[]) =>
+      effectivePermissions(
+        "owner",
+        effects.map((effect) => ({ permission: "taxforms.read", effect })),
+        NOW,
+      ).has("taxforms.read");
+    expect(owner()).toBe(true);
+    expect(owner("deny")).toBe(false);
+    expect(owner("deny", "grant")).toBe(false);
+  });
+
   test("a grant never lets a worker change recorded time", () => {
     const granted = (role: "employee" | "manager") =>
       effectivePermissions(
@@ -168,6 +259,24 @@ describe("overrideRefusal", () => {
   test("system.developer is refused even from a developer", () => {
     expect(
       overrideRefusal(actor("developer"), "owner", "system.developer", "grant"),
+    ).toContain("never granted");
+  });
+
+  test("nobody can grant tax forms, whatever role the account has", () => {
+    for (const role of [...ROLES, null]) {
+      expect(neverGranted(role, "taxforms.read"), `${role}`).toBe(true);
+      // A developer may act on every role, so rank isn't what refuses it.
+      expect(
+        overrideRefusal(
+          actor("developer", ["taxforms.read"]),
+          role,
+          "taxforms.read",
+          "grant",
+        ),
+      ).toContain("never granted");
+    }
+    expect(
+      overrideRefusal(actor("owner"), "hr", "taxforms.read", "grant"),
     ).toContain("never granted");
   });
 

@@ -31,6 +31,8 @@ describe("a link to a screen", () => {
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
     { name: "settings" },
+    { name: "profile" },
+    { name: "task", id: "a1" as Id<"onboardingAssignments"> },
     {
       name: "resources",
       q: "clock in & out",

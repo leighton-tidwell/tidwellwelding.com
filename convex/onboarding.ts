@@ -10,17 +10,28 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
+  canBeGiven,
   ownTasks,
   ownTaskValidator,
+  personTasks,
+  personTaskValidator,
+  requireTasksOf,
 } from "./lib/onboardingAssign";
-import { requireTask, requireTitle } from "./lib/onboardingCatalog";
+import {
+  requireNotFromResource,
+  requireTask,
+  requireTitle,
+} from "./lib/onboardingCatalog";
+import { closeAssignment } from "./lib/onboardingClose";
 import { openShiftOf } from "./timeClock";
 
 /**
  * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, and the caller's own tasks. Nothing here takes or returns
- * where a file is kept, its size or its fingerprint. Tasks and versions are made
- * in lib/onboardingCatalog.ts, and no public function makes one yet.
+ * tasks to a person, closing one of theirs, and the lists of one person's tasks.
+ * Nothing here takes or returns where a file is kept, its size or its
+ * fingerprint. Tasks and versions are made in lib/onboardingCatalog.ts: a
+ * video's when it is saved in Resources, and no public function makes one for a
+ * document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -89,7 +100,7 @@ export const tasks = query({
 
 /** Only the name on the managers' list: versions and assignments stay as they
  * are. A document is signed under its title, so that one changes only with a
- * new version. */
+ * new version. A video in Resources is renamed there. */
 export const renameTask = mutation({
   args: {
     token: v.string(),
@@ -105,6 +116,7 @@ export const renameTask = mutation({
         "A document's title changes only when a new version is published.",
       );
     }
+    requireNotFromResource(task);
     const after = requireTitle(title);
     if (after === task.title) return null;
     await ctx.db.patch(taskId, { title: after, updatedAt: Date.now() });
@@ -132,6 +144,9 @@ async function setActive(
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
+  if (!active && task.kind === "taxform") {
+    throw new ConvexError("The W-9 can't be removed.");
+  }
   await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
   await writeAudit(ctx, {
     actorId: access.user._id,
@@ -143,7 +158,7 @@ async function setActive(
   return null;
 }
 
-/** Whoever has the task open still has to do it. */
+/** Whoever has the task open still has to do it. Never the W-9. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -177,6 +192,25 @@ export const mine = query({
   },
 });
 
+/** The tasks of one person, ended ones too, in the order they were given, for
+ * whoever may give them tasks. */
+export const forPerson = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  returns: v.object({
+    /** False once deactivated. The list can still be read. */
+    canGive: v.boolean(),
+    tasks: v.array(personTaskValidator),
+  }),
+  handler: async (ctx, { token, userId }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    const person = await requireTasksOf(ctx, access, userId);
+    return {
+      canGive: canBeGiven(person),
+      tasks: await personTasks(ctx, access, person),
+    };
+  },
+});
+
 /** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
  * ones they already had open. */
 export const assign = mutation({
@@ -189,5 +223,21 @@ export const assign = mutation({
   handler: async (ctx, { token, userId, taskIds }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     return { given: await assignTasks(ctx, access, userId, taskIds) };
+  },
+});
+
+/** Takes a task of any kind off the list of somebody below the caller, for good.
+ * That person sees who closed it and when, never the reason. */
+export const closeTask = mutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, assignmentId, reason }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await closeAssignment(ctx, access, assignmentId, reason);
+    return null;
   },
 });

@@ -1,7 +1,8 @@
-import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
-import { ConvexError, v } from "convex/values";
-import { components } from "./_generated/api";
+import { DAY, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
+import { ConvexError, type Infer, v } from "convex/values";
+import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { statusOf } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { NO_ROLE_MESSAGE, roleValidator } from "./lib/permissions";
 import {
@@ -16,27 +17,55 @@ import {
 const passwordLimiter = new RateLimiter(components.rateLimiter, {
   // 10 attempts per 15 minutes per email address.
   adminLogin: { kind: "fixed window", rate: 10, period: 15 * MINUTE },
-  // 5 per 15 minutes per account, for someone already signed in.
+  // 5 per 15 minutes per account, for all of its sign-in links together.
+  signInLink: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
+  // Emails with such a link, for all accounts that aren't owners together: 12
+  // a day, from midnight to midnight UTC.
+  signInLinkEmail: { kind: "fixed window", rate: 12, period: DAY, start: 0 },
+  // For someone already signed in, per account: 5 wrong passwords per 15
+  // minutes, and 20 checks per 15 minutes, right or wrong.
   passwordRecheck: { kind: "fixed window", rate: 5, period: 15 * MINUTE },
+  passwordRecheckTotal: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
 });
 
 /** Counts one try at signing in. Call it before looking at the password. Anyone
  * can use these up for any email, so someone already signed in is counted by
- * countPasswordRecheck instead. */
+ * recheckPassword instead. */
 export async function countPasswordTry(ctx: MutationCtx, email: string) {
   return await passwordLimiter.limit(ctx, "adminLogin", { key: email });
 }
 
-/** Counts one try by a signed-in person who gives their password again. Call it
- * before looking at the password, with the account their session belongs to,
- * never anything the browser sent. Every call that asks for the password again
- * shares this limit, so that no second one gives extra guesses. The caller must
- * return its failures: throwing undoes the count, which makes guesses free. */
-export async function countPasswordRecheck(
+type PasswordRecheck =
+  | { result: "right" | "wrong" }
+  /** Not compared and not counted. `retryAt` is when to try again. */
+  | { result: "limited"; retryAt: number };
+
+/** Checks and counts the password a signed-in person gives again. `user` is the
+ * account their session belongs to, never anything the browser sent. Every call
+ * that asks for the password again uses this, so that all share both limits. A
+ * right password uses one of the 20, none of the 5, and clears neither count.
+ *
+ * It never throws for a wrong password or a limit. The caller must return those
+ * too, not throw: throwing undoes the count. */
+export async function recheckPassword(
   ctx: MutationCtx,
-  userId: Id<"adminUsers">,
-) {
-  return await passwordLimiter.limit(ctx, "passwordRecheck", { key: userId });
+  user: Doc<"adminUsers">,
+  password: string,
+): Promise<PasswordRecheck> {
+  const key = { key: user._id };
+  // `check` only reads a limit; `limit` uses one up.
+  const reached = [
+    await passwordLimiter.check(ctx, "passwordRecheck", key),
+    await passwordLimiter.check(ctx, "passwordRecheckTotal", key),
+  ].filter((limit) => !limit.ok);
+  if (reached.length > 0) {
+    const wait = Math.max(...reached.map(({ retryAfter }) => retryAfter));
+    return { result: "limited", retryAt: Date.now() + wait };
+  }
+  await passwordLimiter.limit(ctx, "passwordRecheckTotal", key);
+  if (await isCurrentPassword(user, password)) return { result: "right" };
+  await passwordLimiter.limit(ctx, "passwordRecheck", key);
+  return { result: "wrong" };
 }
 
 export const SETUP_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
@@ -47,10 +76,10 @@ function toHex(bytes: Uint8Array): string {
     .join("");
 }
 
-export async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string | ArrayBuffer): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(input),
+    typeof input === "string" ? new TextEncoder().encode(input) : input,
   );
   return toHex(new Uint8Array(digest));
 }
@@ -60,6 +89,10 @@ export function randomHex(byteLength: number): string {
   globalThis.crypto.getRandomValues(bytes);
   return toHex(bytes);
 }
+
+/** The same lengths as in the console (convex/people.ts). */
+const MAX_NAME = 100;
+export const MAX_EMAIL = 200;
 
 /**
  * Create an account by hand, from the CLI or the local seed. Internal only —
@@ -77,6 +110,14 @@ export const createAdminUser = internalMutation({
     supervisorId: v.optional(v.id("adminUsers")),
   },
   handler: async (ctx, { email, role = "owner", ...profile }) => {
+    if (email.length > MAX_EMAIL) {
+      throw new ConvexError(
+        `Keep the email under ${MAX_EMAIL + 1} characters.`,
+      );
+    }
+    if (profile.name && profile.name.length > MAX_NAME) {
+      throw new ConvexError(`Keep the name under ${MAX_NAME + 1} characters.`);
+    }
     const existing = await ctx.db
       .query("adminUsers")
       .withIndex("by_email", (q) => q.eq("email", email))
@@ -165,6 +206,8 @@ export const sessionsWithoutHash = internalQuery({
   },
 });
 
+/** Ends every sign-in and every sign-in link of an account. With the links goes
+ * the wait before the next one can be asked for. */
 export async function revokeSessions(
   ctx: MutationCtx,
   userId: Id<"adminUsers">,
@@ -174,7 +217,83 @@ export async function revokeSessions(
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .collect();
   for (const s of sessions) await ctx.db.delete(s._id);
+  for (const l of await linksOf(ctx, userId)) await ctx.db.delete(l._id);
 }
+
+/** How long one request holds the account's place while its email is sent. */
+export const LINK_CLAIM_MS = 2 * MINUTE;
+
+export async function linksOf(ctx: QueryCtx, userId: Id<"adminUsers">) {
+  return await ctx.db
+    .query("signInLinks")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+}
+
+/** Only an active account with a password gets a sign-in link. */
+export function mayHaveLink(user: Doc<"adminUsers">): boolean {
+  return (
+    statusOf(user) === "active" &&
+    user.passwordHash !== undefined &&
+    user.passwordSetAt !== undefined
+  );
+}
+
+/** Whether this code is from a link of this account that is still good. */
+async function isLinkOf(
+  ctx: QueryCtx,
+  user: Doc<"adminUsers">,
+  code: string,
+): Promise<boolean> {
+  // The form of every code that signInLink:send makes.
+  if (!/^[0-9a-f]{64}$/.test(code)) return false;
+  const tokenHash = await sha256Hex(code);
+  const link = await ctx.db
+    .query("signInLinks")
+    .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+    .unique();
+  return link?.userId === user._id && link.expiresAt > Date.now();
+}
+
+/**
+ * Ask for a sign-in link by email. The answer is null for every email, and it
+ * never waits for the email: `signInLink.send` makes the code and sends it.
+ *
+ * The new row holds the account's place, so requests at the same moment send
+ * one email. A request that gets none writes nothing.
+ */
+export const requestSignInLink = mutation({
+  args: { email: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { email }) => {
+    const user = await ctx.db
+      .query("adminUsers")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+    if (!user || !mayHaveLink(user)) return null;
+
+    const now = Date.now();
+    const links = await linksOf(ctx, user._id);
+    if (links.some((link) => link.nextEmailAt > now)) return null;
+    // Last, so that a request refused above takes no place. Owners are outside
+    // this count.
+    if (user.role !== "owner") {
+      const place = await passwordLimiter.limit(ctx, "signInLinkEmail");
+      if (!place.ok) return null;
+    }
+
+    for (const link of links) {
+      if (link.expiresAt <= now) await ctx.db.delete(link._id);
+    }
+    const linkId = await ctx.db.insert("signInLinks", {
+      userId: user._id,
+      expiresAt: now + LINK_CLAIM_MS,
+      nextEmailAt: now + LINK_CLAIM_MS,
+    });
+    await ctx.scheduler.runAfter(0, internal.signInLink.send, { linkId });
+    return null;
+  },
+});
 
 /**
  * Wipe the password itself, not just the marker: the old password must stop
@@ -352,6 +471,9 @@ export const setPassword = mutation({
   },
 });
 
+const LINK_LIMITED =
+  "Too many sign-in attempts. Wait 15 minutes, then try again here or from the same link.";
+
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 /** Length-independent equality so a wrong hash cannot be found byte by byte. */
@@ -366,9 +488,10 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Whether this is the account's password now. It counts nothing: call
- * countPasswordTry first, or countPasswordRecheck for someone signed in. */
-export async function isCurrentPassword(
+/** Whether this is the account's password now. It counts nothing: count the try
+ * first, as login does. For someone signed in, use recheckPassword, which counts
+ * too. */
+async function isCurrentPassword(
   user: Doc<"adminUsers">,
   password: string,
 ): Promise<boolean> {
@@ -380,6 +503,15 @@ export async function isCurrentPassword(
   return constantTimeEquals(await derivePasswordHash(password, salt), hash);
 }
 
+const loginAnswer = v.object({
+  ok: v.boolean(),
+  token: v.optional(v.string()),
+  expiresAt: v.optional(v.number()),
+  error: v.optional(v.string()),
+  /** Which tries are used up: those of the email, or those of its links. */
+  limited: v.optional(v.union(v.literal("email"), v.literal("link"))),
+});
+
 /**
  * Password login. Failure is a RETURNED value, not a thrown error: a Convex
  * mutation that throws rolls back every write it made, including the rate
@@ -389,32 +521,47 @@ export async function isCurrentPassword(
  * Every failure mode — unknown email, no password set yet, or a wrong password
  * — returns the same message, so the endpoint is not an account-existence
  * oracle.
+ *
+ * `link` is the code from a sign-in link. A good one for this account counts
+ * the try on its own; with any other the try counts as if there were none.
  */
 export const login = mutation({
-  args: { email: v.string(), password: v.string() },
-  returns: v.object({
-    ok: v.boolean(),
-    token: v.optional(v.string()),
-    expiresAt: v.optional(v.number()),
-    error: v.optional(v.string()),
-  }),
-  handler: async (ctx, { email, password }) => {
-    // Throttle before touching credentials, so brute force is capped no matter
-    // how cheap the guess is.
-    const limit = await countPasswordTry(ctx, email);
-    if (!limit.ok) {
-      return {
-        ok: false,
-        error: "Too many sign-in attempts. Try again later.",
-      };
-    }
-
-    const deny = { ok: false, error: "Email or password is incorrect." };
-
+  args: {
+    email: v.string(),
+    password: v.string(),
+    link: v.optional(v.string()),
+  },
+  returns: loginAnswer,
+  handler: async (
+    ctx,
+    { email, password, link },
+  ): Promise<Infer<typeof loginAnswer>> => {
     const user = await ctx.db
       .query("adminUsers")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
+
+    // Throttle before touching credentials, so brute force is capped no matter
+    // how cheap the guess is.
+    if (user && link !== undefined && (await isLinkOf(ctx, user, link))) {
+      const key = { key: user._id };
+      const limit = await passwordLimiter.limit(ctx, "signInLink", key);
+      if (!limit.ok) {
+        return { ok: false, limited: "link", error: LINK_LIMITED };
+      }
+    } else {
+      const limit = await countPasswordTry(ctx, email);
+      if (!limit.ok) {
+        return {
+          ok: false,
+          limited: "email",
+          error: "Too many sign-in attempts. Try again later.",
+        };
+      }
+    }
+
+    const deny = { ok: false, error: "Email or password is incorrect." };
+
     if (!user || user.status === "deactivated") return deny;
     if (!(await isCurrentPassword(user, password))) return deny;
     // Checked only after the password, so it reveals nothing to a guesser.

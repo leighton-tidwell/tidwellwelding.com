@@ -1,12 +1,6 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
-import {
   type Access,
   permissionsFor,
   requireAccess,
@@ -16,6 +10,7 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
+import { saveResourceTask } from "./lib/onboardingCatalog";
 import { ROLE_LABELS, roleValidator } from "./lib/permissions";
 import {
   fileRefusal,
@@ -27,6 +22,7 @@ import {
   SHAREABLE_ROLES,
   webAddress,
 } from "./lib/resources";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 
 /**
  * Resources: how-to videos, PDFs and links. Whoever holds `resources.manage`
@@ -232,9 +228,10 @@ export const fileFor = query({
   args: { token: v.string(), id: v.string(), part: fileValidator },
   handler: async (ctx, { token, id, part }) => {
     const access = await requireSession(ctx, token).catch(() => null);
+    if (!access) return null;
     const resourceId = ctx.db.normalizeId("resources", id);
     const resource = resourceId && (await ctx.db.get(resourceId));
-    if (!access || !resource || !canSee(access, resource)) return null;
+    if (!resource || !canSee(access, resource)) return null;
     const what = part === "file" ? fileOf(resource.kind) : part;
     const key = resource[part];
     if (!what || !key) return null;
@@ -500,6 +497,7 @@ export const create = mutation({
       recordId: id,
       after: { kind, ...forAudit(fields) },
     });
+    await saveResourceTask(ctx, user._id, id);
     return id;
   },
 });
@@ -538,6 +536,7 @@ export const update = mutation({
       before: forAudit(old),
       after: forAudit(fields),
     });
+    await saveResourceTask(ctx, user._id, id);
     return null;
   },
 });
