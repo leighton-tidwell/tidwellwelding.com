@@ -23,13 +23,7 @@ export const GROWS_ONLY = "Rows in this table are only ever added";
  * is told of none, so `exportArgs()` only says "any". */
 export const declaredArgs = Symbol.for("declaredArgs");
 
-type Write = (...given: unknown[]) => Promise<unknown>;
-type Writer = { [name in "patch" | "replace" | "delete"]?: Write } & {
-  table?: (name: string) => Writer;
-};
-type Reader = GenericDatabaseReader<DataModel>;
-/** A query's database has none of the writer's. */
-type Ctx = { db?: Reader & Writer };
+type Ctx = { db?: Db };
 type Definition = {
   args?: PropertyValidators | GenericValidator;
   handler: (ctx: Ctx, args: unknown) => unknown;
@@ -53,26 +47,54 @@ function isPlain(value: unknown): boolean {
 }
 
 /** Convex's IDs are at most 37 characters long. */
-const LONGEST_ID = 64;
+export const LONGEST_ID = 64;
 
 type Lookup = { normalizeId: (table: never, id: string) => unknown };
-/** The same reader, but an ID counts only if the lookup gives back the exact
- * text that was sent. A text too long to be an ID isn't looked up. */
-function shortOnly<Reader extends Lookup>(reader: Reader): Reader {
-  const normalizeId = (table: never, id: string) =>
-    id.length <= LONGEST_ID && reader.normalizeId(table, id) === id ? id : null;
-  return { ...reader, normalizeId };
+type Write = (...given: unknown[]) => Promise<unknown>;
+type Writer = { [name in "patch" | "replace" | "delete"]?: Write } & {
+  table?: (name: string) => Writer;
+};
+/** A query's database has none of the writer's. */
+type Db = GenericDatabaseReader<DataModel> & Writer;
+
+/** The same reader with its lookup of IDs changed, also for the system tables.
+ * A reader is a plain object, so everything else in the copy is the original. */
+function withLookup(
+  db: Db,
+  change: (lookup: Lookup["normalizeId"]) => Lookup["normalizeId"],
+): Db {
+  const changed = <Reader extends Lookup>(reader: Reader): Reader => ({
+    ...reader,
+    normalizeId: change(reader.normalizeId),
+  });
+  return { ...changed(db), system: changed(db.system) };
 }
+
+/** The database that a function gets: a text too long to be an ID isn't looked
+ * up. The answer is null, as for an ID that was never there. */
+const shortOnly = (db: Db) =>
+  withLookup(
+    db,
+    (lookup) => (table, id) =>
+      id.length <= LONGEST_ID ? lookup(table, id) : null,
+  );
+
+/** For arguments: an ID counts only if the lookup gives back the exact text
+ * that was sent. */
+const exactOnly = (db: Db) =>
+  withLookup(
+    db,
+    (lookup) => (table, id) => (lookup(table, id) === id ? id : null),
+  );
 
 function fits(args: GenericValidator, given: unknown[], { db }: Ctx): boolean {
   try {
-    const ids = db && { ...shortOnly(db), system: shortOnly(db.system) };
     // An action has no database, so there an ID is only checked to be text.
     return (
       given.length === 1 &&
       isPlainObject(given[0]) &&
       isPlain(given[0]) &&
-      validate(args, given[0], ids ? { db: ids } : {})
+      validate(args, given[0], db ? { db: exactOnly(db) } : {})
     );
   } catch {
     return false;
@@ -82,7 +104,7 @@ function fits(args: GenericValidator, given: unknown[], { db }: Ctx): boolean {
 /** Makes the writer refuse to change or remove a row of a table that only
  * grows. Every text it is given counts, a table's name and an ID alike, so it
  * doesn't matter in which of Convex's forms it is called. */
-function onlyAdds<W extends Writer>(writer: W, db: Reader): W {
+function onlyAdds<W extends Writer>(writer: W, db: Db): W {
   const refused = (given: unknown) =>
     typeof given === "string" &&
     GROW_ONLY.some((table) => given === table || db.normalizeId(table, given));
@@ -97,27 +119,31 @@ function onlyAdds<W extends Writer>(writer: W, db: Reader): W {
   return writer;
 }
 
-/** What the handler gets: the same, but its database only adds to the tables
- * in ./growOnly.ts. */
-function guarded({ db, ...ctx }: Ctx): Ctx {
-  if (!db) return ctx;
+/** The same database, but it only adds to the tables in ./growOnly.ts. */
+function guarded(db: Db): Db {
   const writer = onlyAdds({ ...db }, db);
   // Convex's types don't have `db.table(name)` yet, but it is there.
   const { table } = db;
   if (table) writer.table = (name) => onlyAdds(table(name), db);
-  return { ...ctx, db: writer };
+  return writer;
 }
 
-/** The same builder, with one strict check of the arguments in front. */
+/** The same builder, with one strict check of the arguments in front. The
+ * database that the function gets has the limit on IDs, and only adds to the
+ * tables that keep a record. */
 function checked<Builder>(build: Builder): Builder {
   const register = build as (definition: Definition) => object;
   const make = ({ args: declared, handler, ...rest }: Definition) => {
     if (!declared) throw new Error("A function has to declare its args");
     const args = asObjectValidator(declared) as GenericValidator;
     // It takes all that was sent: a request can hold more than one argument.
-    const check = (ctx: Ctx, ...given: unknown[]) => {
+    const check = (sent: Ctx, ...given: unknown[]) => {
+      // `guarded` goes first: it has to know a row by any text that Convex takes
+      // for its ID, however long.
+      const db = sent.db && shortOnly(guarded(sent.db));
+      const ctx = db ? { ...sent, db } : sent;
       if (!fits(args, given, ctx)) throw new ConvexError(ARGS_REFUSED);
-      return handler(guarded(ctx), given[0]);
+      return handler(ctx, given[0]);
     };
     return Object.assign(register({ ...rest, handler: check }), {
       [declaredArgs]: args,

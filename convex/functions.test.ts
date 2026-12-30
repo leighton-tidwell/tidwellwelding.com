@@ -20,11 +20,10 @@ const STILL_TO_CHANGE = [
   "onboardingVideos",
   "people",
   "quotes",
-  "resources",
   "sessions",
   "timeClock",
 ];
-const HOW_MANY = 10;
+const HOW_MANY = 9;
 const onTheList = STILL_TO_CHANGE.map((name) => `./${name}.ts`);
 
 type Modules = Record<string, Record<string, unknown>>;
@@ -65,6 +64,23 @@ test("every function is made by lib/server, but for the files still to change", 
   expect(onTheList).toHaveLength(HOW_MANY);
 });
 
+test("a file with a function lib/server didn't make looks up no ID itself", () => {
+  // Only the database that lib/server gives limits an ID's length. A helper in
+  // another file isn't followed: don't hand it an ID as text from such a file.
+  const sources = import.meta.glob<string>("./**/*.{ts,tsx}", {
+    eager: true,
+    import: "default",
+    query: "?raw",
+  });
+  const looksUp = (file: string) => {
+    const source = sources[file];
+    if (source === undefined) throw new Error(`No source for ${file}`);
+    return source.includes("normalizeId");
+  };
+  expect(looksUp("./jobs.ts")).toBe(true);
+  expect(unchecked(modules).filter(looksUp)).toEqual([]);
+});
+
 test("a function made any other way is found, public or internal", () => {
   const definition = { args: { a: v.string() }, handler: () => null };
   const made = query(definition);
@@ -91,14 +107,14 @@ test("finding no functions at all is a failure", () => {
  * it can hand its `ctx` to: how often, and in which table. These files get the
  * database as Convex gives it, so nothing refuses at run time there. */
 const CHANGES: Record<string, Record<string, [number, string]>> = {
+  "./accountEmails.ts": { "patch(tokenId": [1, "setupTokens"] },
   "./auth.ts": {
     "delete(l._id": [1, "signInLinks"],
     "delete(link._id": [1, "signInLinks"],
     "delete(s._id": [1, "adminSessions"],
     "delete(session._id": [1, "adminSessions"],
-    "patch(row._id": [2, "setupTokens"],
-    "patch(row.userId": [1, "adminUsers"],
-    "patch(userId": [1, "adminUsers"],
+    "patch(row._id": [1, "setupTokens"],
+    "patch(user._id": [3, "adminUsers"],
   },
   "./chat.ts": { "patch(threadId": [1, "chatThreads"] },
   "./estimate.ts": { "delete(row._id": [1, "estimateDrafts"] },
@@ -129,7 +145,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
     "delete(overrideId": [1, "permissionOverrides"],
     "delete(row._id": [1, "permissionOverrides"],
     "patch(user._id": [3, "adminUsers"],
-    "patch(userId": [5, "adminUsers"],
+    "patch(userId": [6, "adminUsers"],
   },
   "./quotes.ts": { "delete(row._id": [1, "failedQuotes"] },
   "./resources.ts": {
