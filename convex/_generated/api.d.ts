@@ -87,6 +87,7 @@ import type * as proposalMath from "../proposalMath.js";
 import type * as proposalPages from "../proposalPages.js";
 import type * as quotes from "../quotes.js";
 import type * as rateLimits from "../rateLimits.js";
+import type * as resourceTasks from "../resourceTasks.js";
 import type * as resources from "../resources.js";
 import type * as sessions from "../sessions.js";
 import type * as settings from "../settings.js";
@@ -188,6 +189,7 @@ declare const fullApi: ApiFromModules<{
   proposalPages: typeof proposalPages;
   quotes: typeof quotes;
   rateLimits: typeof rateLimits;
+  resourceTasks: typeof resourceTasks;
   resources: typeof resources;
   sessions: typeof sessions;
   settings: typeof settings;
