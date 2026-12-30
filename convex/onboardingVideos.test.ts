@@ -82,6 +82,7 @@ async function assign(
       order: 0,
       assignedBy: giver,
       assignedAt: NOW,
+      startedAt: kind === "video" ? NOW : undefined,
       state: "open",
       ...extra,
     });
