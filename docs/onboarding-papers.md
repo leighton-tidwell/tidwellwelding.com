@@ -1,10 +1,11 @@
 # Opening and signing a paper
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
-have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. No
-screen calls them yet, and nothing publishes a document yet, so nobody has one to open
-or sign. All three work for a person who is locked. Both ways of opening work while
-signing is off; signing doesn't.
+have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, but
+nothing opens that page yet. Nothing publishes a document yet either, so nobody has one
+to open or sign. All three work for a person who is locked. Both ways of opening work
+while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -18,8 +19,9 @@ signing is off; signing doesn't.
 ## Opening: what it takes and gives
 
 It takes the session token and the assignment's ID. It gives the title, received
-or agreed, the statement, the edition's label, how many pages, the file's SHA-256,
-and `file`: the PDF itself, as bytes. It never gives a link or says where the file
+or agreed, the statement, the edition's label and date, how many pages, the file's
+SHA-256, when the server released it (`releasedAt`, the same time as in the `signOpens`
+row), and `file`: the PDF itself, as bytes. It never gives a link or says where the file
 is stored, so a screen has to show the bytes it gets.
 
 ## Opening: what it checks
@@ -83,8 +85,14 @@ Most refusals say what the person can do. When a text other than the typed name 
 fit the page, it names that text and says to tell the office. That is also what
 somebody gets whose account has a name over 100 characters or an email over 200, from
 before those limits. Every error that isn't one of our own sentences becomes
-"Something went wrong. Open this paper again to see whether it was signed.", because
-it can come after the signature was saved.
+"Something went wrong. Open this document again to see whether it was signed.",
+because it can come after the signature was saved. `papers.sign` then logs the step and
+the kind of error, never the error's own words. Convex keeps its own log of an error
+inside `prepare` or `recordSignature`, and that one has the message.
+
+`signing.isOn` says whether signing is on, for the caller's own open task of the kind
+`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
+switch itself.
 
 ## Where the files are
 

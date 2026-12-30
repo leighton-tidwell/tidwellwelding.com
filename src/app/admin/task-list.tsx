@@ -99,8 +99,7 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
         <LoadingState rows={5} />
       ) : tasks.length === 0 ? (
         <EmptyState title="No tasks yet">
-          Videos show here once they are saved in Resources. One that was
-          already there shows after its next save.
+          A new video shows here once it is saved in Resources.
         </EmptyState>
       ) : (
         <div className="adm-stack ob-task-groups">

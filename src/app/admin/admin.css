@@ -3155,7 +3155,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-tasks div.admin-row:hover {
+  .ob-tasks div.admin-row:hover,
+  li.ob-row:hover {
     background: none;
   }
 }
@@ -3169,6 +3170,10 @@
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
+}
+
+.admin-card > .ob-progress {
+  margin-bottom: var(--adm-space-4);
 }
 
 /* One block for each task. The words over it say the same. */
@@ -3197,6 +3202,12 @@
   row-gap: 2px;
   padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
+}
+
+/* Only to read: no arrow, nothing to press. */
+li.ob-row {
+  padding-right: var(--adm-space-4);
+  cursor: default;
 }
 
 li + li > .ob-row {
@@ -3253,6 +3264,206 @@ li + li > .ob-row {
 .adm .ob-row--now .ob-row__start > .tsws-btn--primary {
   position: static;
   transform: none;
+}
+
+/* ---- reading and signing a paper ---- */
+
+/* The step, and over its name the button back to the one before. */
+.ob-step {
+  display: grid;
+  gap: var(--adm-space-2);
+  justify-items: start;
+}
+
+.ob-step + .adm-split {
+  margin-top: var(--adm-space-5);
+}
+
+/* What comes first on a phone is the document, so the step stands apart. */
+@media (max-width: 639.98px) {
+  .ob-first {
+    gap: var(--adm-space-5);
+  }
+}
+
+.ob-message + p {
+  margin-top: var(--adm-space-4);
+}
+
+.adm .ob-step__name {
+  margin: 0;
+  font-family: var(--adm-serif);
+  font-size: 1.5rem;
+  font-weight: var(--adm-weight);
+  line-height: var(--adm-leading-tight);
+  color: var(--adm-ink);
+}
+
+.ob-step__count {
+  display: block;
+  margin-bottom: var(--adm-space-1);
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-small);
+  line-height: var(--adm-leading);
+  color: var(--adm-ink-2);
+}
+
+.ob-paper,
+.ob-ended,
+.ob-form,
+.ob-facts > div {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-ended {
+  justify-items: start;
+}
+
+.ob-ended > :is(.ob-paper, .ob-buttons, .ob-message) {
+  width: 100%;
+  max-width: 576px;
+}
+
+.ob-paper p,
+.ob-message p,
+.ob-legal,
+.ob-prefer-paper,
+.ob-act,
+.ob-facts,
+.ob-facts :is(dd, p) {
+  margin: 0;
+}
+
+.ob-paper__what,
+.ob-message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ob-paper__title,
+.ob-message__title {
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.ob-paper__title ~ p,
+.ob-message__title ~ p {
+  color: var(--adm-ink-2);
+}
+
+/* Always there, so a message in it is read out. Empty, it takes no room. */
+.ob-paper > [role="status"]:empty {
+  position: absolute;
+}
+
+/* Side by side, or under each other when the words are large. */
+.ob-paper__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-2);
+}
+
+.ob-paper__buttons > * {
+  flex: 1 1 auto;
+}
+
+/* Legal words, set apart as they are. Each sentence has its own line. */
+.ob-legal {
+  padding: var(--adm-space-4);
+  border: 1px dashed var(--adm-control-edge);
+  border-radius: var(--adm-radius-panel);
+  white-space: pre-line;
+}
+
+.ob-prefer-paper {
+  padding-top: var(--adm-space-3);
+  color: var(--adm-ink-2);
+}
+
+/* What the tick beside the statement says: agreeing stands out more than
+ * having received it. */
+.ob-act {
+  justify-self: start;
+}
+
+.ob-act--agreed {
+  background: var(--adm-select);
+  color: var(--adm-on-select);
+}
+
+.ob-facts {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ob-facts > div {
+  gap: var(--adm-space-1);
+}
+
+.ob-facts dt {
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+/* The name, on its line. */
+.ob-sign {
+  display: block;
+  padding-bottom: var(--adm-space-1);
+  border-bottom: 1px solid var(--adm-ink);
+  font-family: var(--adm-serif);
+  font-size: 1.75rem;
+  line-height: calc(36 / 28);
+}
+
+.ob-show {
+  align-self: start;
+}
+
+/* Never by color alone: it has an icon and a heading. */
+.ob-message {
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-sunken);
+  border: var(--adm-hairline) solid var(--adm-rule);
+  border-radius: var(--adm-radius-panel);
+  scroll-margin-top: 160px;
+}
+
+.ob-message__icon {
+  margin-top: 2px;
+}
+
+.ob-message--good {
+  background: var(--adm-ok-tint);
+}
+
+.ob-message--problem {
+  background: var(--adm-danger-tint);
+}
+
+/* The one button of a step: as wide as the page on a phone. */
+.ob-buttons {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+@media (min-width: 640px) {
+  .ob-buttons {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .ob-prefer-paper {
+    padding-top: 0;
+  }
+
+  .ob-facts > div {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: var(--adm-space-3);
+  }
 }
 
 .adm .ob-row__start > a::before {
