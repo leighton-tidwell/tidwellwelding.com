@@ -280,18 +280,23 @@ describe("signVersions and signOpens", () => {
       "../signing.ts",
     ]);
     expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
-    // The file itself: only the two cleanups there remove one or list them all.
+    // The file itself: only the two cleanups there remove one or list them all,
+    // and the job that loads a paper removes the one it just stored.
     // Others add, read and link to files, and say that an ID is a file's.
     const other =
       /\bstorage\b(?!\s*\.\s*(get|getUrl|store|generateUploadUrl)\()(?!["'`])|\[\s*["'`]storage["'`]/;
-    expect(backendWith(other)).toEqual(["../uploads.ts"]);
+    const removers = ["../paperLoading.ts", "../uploads.ts"];
+    expect(backendWith(other)).toEqual(removers);
     // The rest of the site's code too, and with nothing taken out as a comment.
     const removes =
       /\bstorage\b\s*(\?\.|\.)\s*delete\b|\bstorage\s*(\?\.)?\s*\[|\bdelete\b[^;]*=[^;]*\bstorage\b|\[\s*["'`]storage["'`]/;
     const removing = Object.keys(sources).filter((file) =>
       removes.test(sources[file] ?? ""),
     );
-    expect(removing).toEqual(["../uploads.ts"]);
+    expect(removing).toEqual(removers);
+    expect(sources["../paperLoading.ts"]?.match(/.*\bdelete\b.*/g)).toEqual([
+      "    await ctx.storage.delete(storageId);",
+    ]);
     const named =
       /(?<!(v\.id\(|Id<|normalizeId\(|\bsystem\.get\()\s*)["'`]_storage["'`]/;
     expect(backendWith(named)).toEqual(["../uploads.ts"]);
