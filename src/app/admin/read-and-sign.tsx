@@ -54,7 +54,7 @@ export function ReadAndSign({
   const signed = signedAt !== null || task.state === "done";
   return (
     <>
-      <OfflineLine />
+      <OfflineLine form={open && !signed} />
       {open && !signed ? (
         <Steps
           token={token}

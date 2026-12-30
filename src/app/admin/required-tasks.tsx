@@ -133,7 +133,12 @@ function watchConnection(onChange: () => void) {
 
 /** Says so while there is no connection. Always drawn, so that a screen reader
  * hears it change. */
-export function OfflineLine() {
+export function OfflineLine({
+  form = false,
+}: {
+  /** The page has something to fill in, and it is kept. */
+  form?: boolean;
+}) {
   const online = useSyncExternalStore(
     watchConnection,
     () => navigator.onLine,
@@ -142,6 +147,7 @@ export function OfflineLine() {
   return (
     <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
       {online ? null : "You're offline."}
+      {!online && form && " What you typed stays here."}
     </p>
   );
 }

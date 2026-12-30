@@ -1234,6 +1234,22 @@ test("new wording while it is being signed: a yes counts, a no waits", async () 
   expect(step()).toHaveAccessibleName("Signed");
 });
 
+test("without a connection it says that what they typed is kept, until it is signed", async () => {
+  const { rerender } = render(page());
+  await userEvent.click(consentTick());
+  await press("Continue");
+  await userEvent.type(nameBox(), "Dana");
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("offline")));
+  expect(
+    screen.getByText("You're offline. What you typed stays here."),
+  ).toHaveRole("status");
+  expect(nameBox()).toHaveValue("Dana");
+
+  rerender(page(SIGNED));
+  expect(screen.getByText("You're offline.")).toHaveRole("status");
+});
+
 test("nothing typed goes into the browser's storage", async () => {
   const store = vi.spyOn(Storage.prototype, "setItem");
   render(page());
