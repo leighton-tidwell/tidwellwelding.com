@@ -2,8 +2,8 @@
 
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action } from "./_generated/server";
 import { LOGO_BYTES } from "./invoiceLogo";
+import { action } from "./lib/server";
 import { renderPackingSlipPdf } from "./packingSlipPdf";
 
 /** Same flow as invoicePdfAction: render it and hand it back, store nothing. */

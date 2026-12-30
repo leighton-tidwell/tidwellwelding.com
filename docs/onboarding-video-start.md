@@ -12,7 +12,7 @@ A video in Resources gets a new version each time its name, video, captions or c
 - **From the first start on**, it stays on that version: the same name, video, captions and cover. A newer version changes nothing for them, also after they finish.
 - **A task that was watched before there was a start time** counts as started, also when nothing was watched yet but the player was opened. It stays on the version it has. `isStarted` (`convex/lib/onboardingAssign.ts`) is the only place that decides this.
 
-A document, and a video that isn't in Resources, keep the version they were given with. `onboarding.start` refuses both.
+A document, the W-9 and a video that isn't in Resources keep the version they were given with. `onboarding.start` refuses them.
 
 ## `onboarding.start`
 
@@ -46,6 +46,6 @@ The length that counts is the one in the `ready` row of the version's own video,
 - Versions with the same video have the same length. A new video has its own row, so somebody who stays on an older version keeps the length of the video they watch.
 - A video is finished by the place the player reports, as far as the server's clock allows that place. What a player has to do is in [Required onboarding](admin-rbac-jobs.md#required-onboarding), under "Watching a video".
 
-## The person's own list
+## The lists of a person's tasks
 
-`onboarding.mine` shows the name and length of the version that counts: the newest one for an open video in Resources that isn't started, and their own for everything else. While the server has no length, it shows the one a browser gave. It never says whether the files are read, or why not.
+`onboarding.mine` shows the name and length of the version that counts: the newest one for an open video in Resources that isn't started, and their own for everything else. `onboarding.forPerson`, somebody else's view of the list, has the same names and no length. While the server has no length, `onboarding.mine` shows the one a browser gave. Neither says whether the files are read, or why not.

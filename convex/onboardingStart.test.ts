@@ -580,6 +580,20 @@ describe("before and after the start", () => {
       expect(said).not.toContain(String(secret));
     }
   });
+
+  test("whoever gives the tasks sees the same title as the person", async () => {
+    const { id, version } = await newVideo();
+    await give(version);
+    await give(version, { order: 2, startedAt: 1 });
+    await update(id);
+    const { tasks } = await t.query(api.onboarding.forPerson, {
+      token: hr.token,
+      userId: worker.id,
+    });
+    const titles = ["Clocking in and out", "Clocking in"];
+    expect(tasks.map(({ title }) => title)).toEqual(titles);
+    expect((await mine()).map(({ title }) => title)).toEqual(titles);
+  });
 });
 
 test("a version is as long as its own video, for whoever started it", async () => {
@@ -590,7 +604,7 @@ test("a version is as long as its own video, for whoever started it", async () =
   const starts = async (who: Person) => {
     const assignmentId = await give(version, { userId: who.id });
     await start(assignmentId, who);
-    return () => play(assignmentId, who);
+    return { assignmentId, play: () => play(assignmentId, who) };
   };
   const first = await starts(worker);
   const renamed = await rename(id, "Clocking in, renamed");
@@ -599,9 +613,25 @@ test("a version is as long as its own video, for whoever started it", async () =
   await readAll(await update(id), long(45_000));
   const third = await starts(await person(t, "manager"));
 
-  expect(await first()).toMatchObject({ lengthMs: 30_000 });
-  expect(await second()).toMatchObject({ lengthMs: 30_000 });
-  expect(await third()).toMatchObject({ lengthMs: 45_000 });
+  expect(await second.play()).toMatchObject({ lengthMs: 30_000 });
+  expect(await third.play()).toMatchObject({ lengthMs: 45_000 });
+
+  // The first ends at the end of their own video, not of the newest one.
+  const { play: number, lengthMs } = await first.play();
+  expect(lengthMs).toBe(30_000);
+  const theirs = { token: worker.token, assignmentId: first.assignmentId };
+  expect(await t.query(api.onboardingVideos.get, theirs)).toMatchObject({
+    lengthMs: 30_000,
+  });
+  later(30_000);
+  expect(
+    await t.mutation(api.onboardingVideos.report, {
+      ...theirs,
+      play: number,
+      report: 1,
+      positionMs: 30_000,
+    }),
+  ).toMatchObject({ finished: true, lengthMs: 30_000 });
 });
 
 test("the table of files takes only the known reasons", async () => {

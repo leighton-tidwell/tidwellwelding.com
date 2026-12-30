@@ -7,6 +7,7 @@ import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { isEmail, SIGN_IN_LINK_SUBJECT } from "../../../convex/emailTemplates";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
@@ -17,6 +18,7 @@ import { shopWeekStart } from "../../../convex/lib/timesheet";
 import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
+import { unbroken } from "./figures";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import { filtersOf, isList, SECTION_OF, type View } from "./links";
@@ -36,7 +38,10 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
+import { RequiredTask } from "./required-task";
+import { RequiredTasks, RequiredTasksCard } from "./required-tasks";
 import {
   EditResource,
   NewResource,
@@ -44,9 +49,17 @@ import {
   ResourcePage,
 } from "./resources";
 import ShopSettings from "./settings";
-import { AdminShell, type Back, EmptyState, monogram } from "./shell";
+import {
+  AdminShell,
+  type Back,
+  Email,
+  EmptyState,
+  monogram,
+  PageHeader,
+} from "./shell";
 import { QuoteEditor, QuoteList } from "./shop-quotes";
 import { nameTab, useKeepTabName } from "./tab-name";
+import { TaskList } from "./task-list";
 import TimeClock from "./time-clock";
 import { endSession, signOutSafely, startSession } from "./unsaved-changes";
 import { useAdminSession } from "./use-admin-session";
@@ -58,6 +71,7 @@ import {
   useScreens,
   withList,
 } from "./use-screens";
+import { useSignInLink } from "./use-sign-in-link";
 import "./tokens.css";
 import "./admin.css";
 
@@ -65,6 +79,7 @@ export default function AdminConsole() {
   useKeepTabName();
   const { token, ready, signIn, signOut } = useAdminSession();
   const logout = useMutation(api.auth.logout);
+  const link = useSignInLink(ready, token !== null);
   // Whether the console was on screen before the sign-in form.
   const [left, setLeft] = useState(false);
   useForgetBetweenPeople(ready, token !== null);
@@ -94,7 +109,10 @@ export default function AdminConsole() {
         />
       ) : (
         <LoginScreen
-          afterConsole={left}
+          // A link opened in this tab starts the form again.
+          key={link.later}
+          focusHeading={left || link.later > 0}
+          link={link.code}
           onSignedIn={(next) => {
             startSession();
             signIn(next);
@@ -108,47 +126,114 @@ export default function AdminConsole() {
 
 /* ---------------------------------------------------------------- login --- */
 
+const askedAt = unbroken(
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }),
+);
+
+/** How long the form waits for an answer when it asks for a link. Convex holds a
+ * request until there is a connection, so without one it never fails. */
+const ASK_WAIT_MS = 10_000;
+
+/** What the form says under its fields, one thing at a time. A new `id` makes a
+ * screen reader read it again, also when the words are the same. */
+type Message =
+  { id: number; alert: string } | { id: number; email: string; at: number };
+
 function LoginScreen({
-  afterConsole,
+  focusHeading,
+  link,
   onSignedIn,
 }: {
-  /** The button that had the focus went with the console, so the heading takes
-   * it and says where the person is now. */
-  afterConsole: boolean;
+  /** After the console, or after a link opened in this tab. What had the focus
+   * is gone, so the heading takes it and says where the person is now. */
+  focusHeading: boolean;
+  /** The code from an emailed sign-in link. */
+  link?: string;
   onSignedIn: (token: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (afterConsole) heading.current?.focus();
-  }, [afterConsole]);
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   const login = useMutation(api.auth.login);
+  const requestLink = useMutation(api.auth.requestSignInLink);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [emailError, setEmailError] = useState("");
+  const [message, setMessage] = useState<Message | null>(null);
+  const [busy, setBusy] = useState<"signing" | "asking" | null>(null);
+  // Whether a link by email is offered: only once the email's tries are used up.
+  const [offer, setOffer] = useState(false);
+  const asked = message && "email" in message ? message : null;
 
   // After Sign out the tab would still name the last record that was open.
   useEffect(() => {
     nameTab("Admin");
   }, []);
 
+  const alertWith = (alert: string) =>
+    setMessage((last) => ({ id: (last?.id ?? 0) + 1, alert }));
+
   const submit = async () => {
     if (busy) return;
-    setBusy(true);
-    setError("");
+    setBusy("signing");
+    setEmailError("");
+    if (!asked) setMessage(null);
     try {
-      const result = await login({ email: email.trim(), password });
+      const result = await login({ email: email.trim(), password, link });
+      setOffer(result.limited === "email");
       if (result.ok && result.token) {
         onSignedIn(result.token);
+      } else if (result.limited === "email") {
+        alertWith(
+          link
+            ? "Too many sign-in attempts. The link you opened doesn’t work for this email address. Check the address, or ask for a new link."
+            : "Too many sign-in attempts. Try again later, or ask for a link by email.",
+        );
       } else {
         // The server's message is deliberately vague about which field was
         // wrong; the rate-limit case is the one place it says more.
-        setError(result.error ?? "That email and password did not match.");
+        alertWith(result.error ?? "That email and password did not match.");
       }
     } catch {
-      setError("Could not reach the server. Check your connection.");
+      alertWith("Could not reach the server. Check your connection.");
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const ask = async () => {
+    if (busy) return;
+    const to = email.trim();
+    if (!isEmail(to)) {
+      setEmailError(
+        to
+          ? "Enter a valid email address."
+          : "Enter your email address, then ask for a link.",
+      );
+      document.getElementById("sign-in-email")?.focus();
+      return;
+    }
+    setBusy("asking");
+    try {
+      // A request that is still waiting goes out later. Asking again as well is
+      // fine: the server doesn't send a second email for it.
+      await Promise.race([
+        requestLink({ email: to }),
+        new Promise((_, reject) => setTimeout(reject, ASK_WAIT_MS)),
+      ]);
+      // The server says the same for every address, so this does too.
+      setMessage((last) => ({
+        id: (last?.id ?? 0) + 1,
+        email: to,
+        at: Date.now(),
+      }));
+    } catch {
+      alertWith(
+        "Could not reach the server. Check your connection, then ask again.",
+      );
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -171,15 +256,22 @@ function LoginScreen({
           Shop admin
         </h1>
         <p className="admin-gate__sub">
-          Sign in to quotes, invoices and slips.
+          {link
+            ? "You opened your sign-in link. Sign in with the email address we sent it to, and your password."
+            : "Sign in to quotes, invoices and slips."}
         </p>
 
         <div className="admin-gate__fields">
           <Input
+            id="sign-in-email"
             label="Email"
             type="email"
             value={email}
-            onChange={setEmail}
+            error={emailError}
+            onChange={(next) => {
+              setEmail(next);
+              setEmailError("");
+            }}
             autoComplete="username"
           />
           <Input
@@ -189,19 +281,70 @@ function LoginScreen({
             onChange={setPassword}
             autoComplete="current-password"
           />
-          <Button type="submit" block ariaBusy={busy}>
-            {busy ? "Checking…" : "Sign in"}
+          <Button type="submit" block ariaBusy={busy === "signing"}>
+            {busy === "signing" ? "Checking…" : "Sign in"}
           </Button>
           {/* Always here, so a screen reader hears the words change. */}
           <span role="status" className="admin-sr-only">
-            {busy ? "Checking…" : ""}
+            {busy ? (busy === "signing" ? "Checking…" : "Asking…") : ""}
           </span>
         </div>
 
-        {error ? (
-          <p className="admin-gate__error" role="alert">
-            {error}
+        {message && "alert" in message ? (
+          <p className="admin-gate__error" role="alert" key={message.id}>
+            {message.alert}
           </p>
+        ) : null}
+        {/* Always here too, for the same reason. */}
+        <div role="status">
+          {asked ? (
+            <div className="admin-gate__more" key={asked.id}>
+              <div className="admin-origin admin-gate__answer">
+                <p className="admin-note">
+                  <strong>Check your email</strong>
+                </p>
+                <p className="admin-note">
+                  If{" "}
+                  <strong>
+                    <Email address={asked.email} />
+                  </strong>{" "}
+                  can sign in here, look for “{SIGN_IN_LINK_SUBJECT}”. It can
+                  take a few minutes.
+                </p>
+                <p className="admin-note">
+                  Not there? Look in spam, and for an earlier one. Each link
+                  works for 12 hours.
+                </p>
+                <p className="admin-note">
+                  You asked at {askedAt.format(asked.at)}. Still nothing after
+                  10 minutes? Ask again.
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {offer ? (
+          <div className="admin-gate__more">
+            {asked ? null : (
+              <p className="admin-note" id="link-offer">
+                {link ? "A new link" : "The link"} opens this form with a few
+                more tries. You still need your password.
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              block
+              ariaBusy={busy === "asking"}
+              ariaDescribedBy={asked ? undefined : "link-offer"}
+              onClick={() => void ask()}
+            >
+              {busy === "asking"
+                ? "Asking…"
+                : asked
+                  ? "Ask again"
+                  : "Email me a link"}
+            </Button>
+          </div>
         ) : null}
       </form>
     </div>
@@ -240,11 +383,15 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
+  if (view.name === "task-list" && !can("onboarding.manage")) return false;
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
   }
-  return sections.some((s) => s.id === SECTION_OF[view.name]);
+  // Anyone signed in: it reads and changes only their own details.
+  if (view.name === "profile") return true;
+  const section = SECTION_OF[view.name];
+  return section === null || sections.some((s) => s.id === section);
 }
 
 /** The view as this account sees it, without what it can't open inside it:
@@ -307,8 +454,14 @@ function Screens({
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
   const refused = picked !== null && !mayOpen(picked, sections, can);
-  const asked = picked && !refused ? picked : opening && HOME_OF[opening];
+  const first = opening && HOME_OF[opening];
+  const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
+  const closesTasks = me.role === "owner" || me.role === "developer";
+  // One person opens inside Time, which stays the first screen. In People they
+  // get their own page in place of the list, and that isn't.
+  const onFirst =
+    view?.name === first?.name && !(view?.name === "people" && view.id);
 
   // The screen shown instead of one that is not for them, until they leave it.
   const [instead, setInstead] = useState<View | null>(null);
@@ -367,7 +520,7 @@ function Screens({
     <AdminShell
       workspace={NAME}
       sections={sections}
-      current={view ? SECTION_OF[view.name] : undefined}
+      current={(view && SECTION_OF[view.name]) ?? undefined}
       homes={HOME_OF}
       person={{ name: me.name, role: ROLE_LABELS[me.role] }}
       onNavigate={(to) => go(asSeen(to, can))}
@@ -397,10 +550,36 @@ function Screens({
         </p>
       }
     >
+      {onFirst && (
+        <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
+      )}
+      {view?.name === "tasks" && (
+        <RequiredTasks
+          token={token}
+          closesTasks={closesTasks}
+          onOpen={(id) => go({ name: "task", id })}
+        />
+      )}
+      {view?.name === "task" && (
+        <RequiredTask
+          token={token}
+          id={view.id}
+          closesTasks={closesTasks}
+          back={{
+            label: "Your required tasks",
+            to: { name: "tasks" },
+            onOpen: () => go({ name: "tasks" }),
+          }}
+          onOpen={go}
+        />
+      )}
       {view === null && (
-        <EmptyState title="No sections are open to this account yet">
-          An owner or HR can change what this account sees under People.
-        </EmptyState>
+        <>
+          <PageHeader title="Admin" />
+          <EmptyState title="No sections are open to this account yet">
+            An owner or HR can change what this account sees under People.
+          </EmptyState>
+        </>
       )}
       {view?.name === "overview" && (
         <Overview token={token} readsJobs={can("jobs.read.all")} onOpen={go} />
@@ -463,8 +642,16 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
+          onOpenTasks={
+            can("onboarding.manage")
+              ? () => go({ name: "task-list" })
+              : undefined
+          }
           {...filtered("people")}
         />
+      )}
+      {view?.name === "task-list" && (
+        <TaskList token={token} back={{ ...back("people"), label: "People" }} />
       )}
       {view?.name === "time" && (
         <TimeClock
@@ -596,6 +783,7 @@ function Screens({
         />
       )}
       {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (
         <ResourceList

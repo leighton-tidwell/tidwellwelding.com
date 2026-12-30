@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../../convex/_generated/api";
+import { LINK_HOURS } from "../../../../convex/lib/accountLinks";
 import { monogram } from "../monogram";
 import SetPasswordForm from "./set-password-form";
 import "../tokens.css";
@@ -19,9 +20,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Landing page for the one-time invite or reset link. The token in the URL is
- * single-use: setPassword burns it, and a user who already has a password is
- * refused even with a pristine token. A replacement link is sent from the
- * People screen, or minted from the Convex CLI (auth:issuePasswordReset).
+ * single-use, and works only for the password the account had when it was made.
+ * A replacement link is sent from the People screen, or minted from the Convex
+ * CLI (auth:issuePasswordReset, or auth:restoreAccount for an account that is
+ * off).
  *
  * The token is checked here, on the server, so a spent link renders as spent in
  * the first HTML the browser receives. Checking it in the client meant the form
@@ -29,9 +31,10 @@ export const dynamic = "force-dynamic";
  *
  * Every failure used to render one "this link is used up" screen. That hid a
  * real outage: a Worker built against the wrong Convex deployment made a valid
- * token look spent, with no exception to find in `wrangler tail`. So each
- * reason now gets its own screen, and a backend we cannot reach says exactly
- * that — and logs the underlying error — instead of blaming the link.
+ * token look spent, with no exception to find in `wrangler tail`. So an
+ * expired link, a cut-off one and a backend we cannot reach each get their own
+ * screen, and the last names the step and the kind of error instead of blaming
+ * the link. A used, replaced or unknown link shares one screen.
  */
 
 function Gate({
@@ -64,10 +67,20 @@ function Gate({
 
 const SIGN_IN = { href: "/admin", label: "Go to sign in" };
 
+function UnknownLink() {
+  return (
+    <Gate title="We don't recognize that link" action={SIGN_IN}>
+      This address does not match any setup link we issued. It may have been
+      copied incompletely — check the whole link from your email, or ask for a
+      fresh one.
+    </Gate>
+  );
+}
+
 export default async function SetPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string | string[] }>;
 }) {
   const { token } = await searchParams;
 
@@ -83,16 +96,21 @@ export default async function SetPasswordPage({
     );
   }
 
+  // Our links hold exactly one token.
+  if (typeof token !== "string") return <UnknownLink />;
+
   let result: FunctionReturnType<typeof api.auth.checkSetupToken>;
+  const address = process.env.NEXT_PUBLIC_CONVEX_URL;
+  let failed = address ? "address invalid" : "address missing";
   try {
-    const convex = new ConvexHttpClient(
-      process.env.NEXT_PUBLIC_CONVEX_URL as string,
-    );
+    const convex = new ConvexHttpClient(address as string);
+    failed = "query failed";
     result = await convex.query(api.auth.checkSetupToken, { token });
   } catch (error) {
     // The one case that is not about the link. Log it loudly: this is the only
     // trace of a misconfigured deployment that will reach `wrangler tail`.
-    console.error("[set-password] checkSetupToken failed", error);
+    const kind = error instanceof Error ? error.name : typeof error;
+    console.error("[set-password] checkSetupToken failed", failed, kind);
     return (
       <Gate
         title="We can't reach the backend right now"
@@ -112,11 +130,15 @@ export default async function SetPasswordPage({
     return <SetPasswordForm token={token} />;
   }
 
-  if (result.state === "spent") {
+  // A whole link that is unknown gets the same answer as a used one. A cut-off
+  // link gets its own.
+  const whole = /^[0-9a-f]{64}$/.test(token);
+  if (result.state === "spent" || (result.state === "unknown" && whole)) {
     return (
-      <Gate title="This link is used up" action={SIGN_IN}>
-        A setup link works exactly once, and this one has already been used. If
-        that was you, sign in below — otherwise ask for a fresh link.
+      <Gate title="This link can't be used anymore" action={SIGN_IN}>
+        Each link works only once, and a newer link can replace an older one. If
+        you already chose a password, sign in below. Otherwise ask for a new
+        link.
       </Gate>
     );
   }
@@ -124,26 +146,12 @@ export default async function SetPasswordPage({
   if (result.state === "expired") {
     return (
       <Gate title="This link has expired" action={SIGN_IN}>
-        Setup links are good for 72 hours. This one timed out before it was
-        used, so it needs replacing — ask for a fresh link.
+        A link to reset a password works for {LINK_HOURS.reset} hours, and one
+        to set up an account for {LINK_HOURS.invite} hours. This one has run
+        out. Ask for a new link.
       </Gate>
     );
   }
 
-  if (result.state === "already_set") {
-    return (
-      <Gate title="Your password is already set" action={SIGN_IN}>
-        This account has a password, so a setup link cannot change it. Sign in
-        below, or ask for a reset if you no longer know it.
-      </Gate>
-    );
-  }
-
-  return (
-    <Gate title="We don't recognize that link" action={SIGN_IN}>
-      This address does not match any setup link we issued. It may have been
-      copied incompletely — check the whole link from your email, or ask for a
-      fresh one.
-    </Gate>
-  );
+  return <UnknownLink />;
 }

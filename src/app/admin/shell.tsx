@@ -39,7 +39,7 @@ const MovedContext = createContext(false);
  * same sidebar slides in as a drawer from a menu button in the top bar, so
  * the phone holds as many sections as the desktop does. Rendering it once
  * keeps every section a single control for assistive tech and for the e2e
- * suite. Settings and Sign out are in the account menu, at any width.
+ * suite. Profile, Settings and Sign out are in the account menu, at any width.
  */
 export function AdminShell({
   workspace,
@@ -59,8 +59,9 @@ export function AdminShell({
   sections: readonly Section[];
   /** Where each section's item lands. */
   homes: Partial<Record<SectionId, View>>;
-  /** The lit section; none when no section is open to the viewer. */
-  current: SectionId | undefined;
+  /** The lit section, or the profile, which lights none; undefined on a screen
+   * in no section, or when no section is open to the viewer. */
+  current: SectionId | "profile" | undefined;
   /** Who is signed in. */
   person: Person;
   onNavigate: (to: View) => void;
@@ -237,7 +238,11 @@ export function AdminShell({
               ? homes.settings
               : undefined
           }
-          current={current === "settings" ? current : undefined}
+          current={
+            current === "profile" || current === "settings"
+              ? current
+              : undefined
+          }
           open={panel === "account"}
           button={accountButton}
           onToggle={() =>
@@ -517,10 +522,10 @@ export function ErrorState({
  * A query that throws (a dropped connection, an expired session) used to take
  * the whole console down to a blank page. This keeps the nav on screen and
  * offers a retry instead. Around `what` is only a part of a screen, it keeps
- * the rest of the screen too.
+ * the rest of the screen too. A `quiet` part just goes away.
  */
 export class ScreenBoundary extends Component<
-  { what?: string; children: ReactNode },
+  { what?: string; quiet?: boolean; children: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -535,6 +540,7 @@ export class ScreenBoundary extends Component<
 
   render() {
     if (this.state.failed) {
+      if (this.props.quiet) return null;
       return (
         <ErrorState
           title={`${this.props.what ?? "This screen"} didn't load`}

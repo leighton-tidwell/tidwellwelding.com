@@ -1,7 +1,15 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { api } from "./_generated/api";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
@@ -39,6 +47,17 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. The limiter's first one-hour window
+ * starts at a random moment in the last hour, so with a running clock it can
+ * end between two calls and give all of them back. */
+async function stopClock(t: ReturnType<typeof setup>) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  // On a stopped clock, convex-test's own time still moves 1 ms after two calls.
+  // Make those two here, before anything is counted.
+  for (let i = 0; i < 2; i++) await t.run(async () => {});
 }
 
 const baseArgs = (sessionId = SESSION) => ({
@@ -1130,11 +1149,22 @@ describe("email sending (Resend component and SDK mocked)", () => {
     expect(sendEmailManuallyMock).not.toHaveBeenCalled();
     expect(sdkSendMock).not.toHaveBeenCalled();
   });
+
+  test("a local backend without the fake's address keeps the quote and sends nothing", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    const t = setup();
+    await markSessionVerified(t);
+    const res = await t.action(api.quotes.submitQuote, baseArgs());
+    expect(res.ok).toBe(true);
+    expect(sdkSendMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("rate limiting", () => {
   test("6th submission from one session hits the per-session limit with the in-voice error", async () => {
     const t = setup();
+    await stopClock(t);
     await markSessionVerified(t);
     for (let i = 0; i < 5; i++) {
       const res = await t.action(api.quotes.submitQuote, baseArgs());

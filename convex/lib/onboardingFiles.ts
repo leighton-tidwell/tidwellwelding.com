@@ -28,9 +28,10 @@ const lengthIn = (video: Row | null) => {
   return Number.isSafeInteger(lengthMs) && lengthMs > 0 ? lengthMs : null;
 };
 
-/** The length the server read from a version's own video, or null while that
- * file isn't ready. Never `onboardingVersions.seconds`, which a browser made
- * up. Versions with the same video have the same length. */
+/** The length the server read from a version's own video, or null while its row
+ * isn't ready or misses its etag, size or a valid length. Never
+ * `onboardingVersions.seconds`, which a browser made up. Versions with the same
+ * video have the same length. */
 export const lengthOf = async (
   ctx: Ctx,
   { file }: Pick<Version, "file">,

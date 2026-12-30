@@ -25,6 +25,7 @@ import { useWork } from "./use-work";
 
 afterEach(() => {
   cleanup();
+  startSession();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -42,7 +43,12 @@ function pendingSave() {
 }
 
 const answer = (
-  name: "Keep editing" | "Leave without saving" | "Leave anyway" | "Stay here",
+  name:
+    | "Keep editing"
+    | "Leave without saving"
+    | "Leave anyway"
+    | "Stay here"
+    | "Sign out anyway",
 ) => fireEvent.click(screen.getByRole("button", { name }));
 
 test("a double click does the work once, and a failed try can be repeated", async () => {
@@ -388,6 +394,175 @@ test("Sign out asks about a punch and then about edits, and leaves after both", 
   expect(leave).toHaveBeenCalledTimes(1);
   saved();
   await punch;
+});
+
+/** A form with something typed in it, and its save on its way. */
+function formBeingSaved() {
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  const { save, end } = pendingSave();
+  act(() => void form.result.current.sendEdits(save));
+  return { ...form, end };
+}
+
+test("Sign out waits for every save, and one that failed stops it for good", async () => {
+  render(<Questions />);
+  const leave = vi.fn();
+  const [one, two] = [formBeingSaved(), formBeingSaved()];
+  act(() => signOutSafely(leave));
+  await one.end(true);
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Your changes are still being sent/,
+  );
+  await two.end(true);
+  expect(leave).toHaveBeenCalledTimes(1);
+
+  const [bad, good] = [formBeingSaved(), formBeingSaved()];
+  act(() => signOutSafely(leave));
+  await bad.end(false);
+  await good.end(true);
+  // Even when what failed is saved after all.
+  await act(() => bad.result.current.sendEdits(async () => {}));
+  expect(hasUnsaved()).toBe(false);
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
+  expect(leave).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+});
+
+test("a punch that fails after they agreed to leave it is told before they go", async () => {
+  render(<Questions />);
+  const form = renderHook(() => useUnsavedChanges());
+  act(() => form.result.current.markEdited());
+  let fail = (_: Error) => {};
+  const punch = trackPunch(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  await act(async () => {
+    fail(new Error("offline"));
+    await punch.catch(() => {});
+  });
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Your time clock change was not saved/,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).not.toHaveBeenCalled();
+  answer("Leave without saving");
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("Sign out asks about text that the save did not have", async () => {
+  render(<Questions />);
+  const leave = vi.fn();
+  const form = formBeingSaved();
+  act(() => signOutSafely(leave));
+  act(() => form.result.current.markEdited());
+  await form.end(true);
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    "Some of your changes were not saved. Sign out anyway?",
+  );
+  expect(screen.getByRole("button", { name: "Stay signed in" })).toHaveFocus();
+  answer("Sign out anyway");
+  expect(leave).toHaveBeenCalledTimes(1);
+});
+
+test("Sign out does not finish over text that went with its form", async () => {
+  render(<Questions />);
+  const leave = vi.fn();
+  const saving = formBeingSaved();
+  const other = renderHook(() => useUnsavedChanges());
+  act(() => other.result.current.markEdited());
+  act(() => signOutSafely(leave));
+  other.unmount();
+  await saving.end(true);
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+    /^Some of your changes were not saved/,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
+});
+
+test("no save starts while Sign out waits, nor as it finishes", async () => {
+  render(<Questions />);
+  const other = renderHook(() => useWork());
+  const work = vi.fn(async () => {});
+  const start = () => other.result.current.run(work, "Not saved.");
+  const form = formBeingSaved();
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  await act(async () => expect(await start()).toBe(false));
+  expect(other.result.current.error).toBe("Not saved.");
+
+  await act(async () => {
+    void form.end(true);
+    // At every turn a click or a timer could get.
+    for (let turn = 0; turn < 50 && !leave.mock.calls.length; turn++) {
+      void start();
+      await Promise.resolve();
+    }
+  });
+  expect(leave).toHaveBeenCalledTimes(1);
+  expect(work).not.toHaveBeenCalled();
+});
+
+test("a step that has to ask first does not run while Sign out waits", async () => {
+  render(<Questions />);
+  const form = formBeingSaved();
+  const [signOut, openInvoice, stay] = [vi.fn(), vi.fn(), vi.fn()];
+  act(() => signOutSafely(signOut));
+  act(() => form.result.current.markEdited());
+  act(() => leaveSafely(openInvoice, { stay }));
+  expect(stay).toHaveBeenCalledTimes(1);
+  await form.end(true);
+  answer("Sign out anyway");
+  expect(signOut).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(openInvoice).not.toHaveBeenCalled();
+});
+
+test("Sign out names the worst of several failures, and asks once", async () => {
+  render(<Questions />);
+  const button = renderHook(() => useWork());
+  const status = renderHook(() => useUnsavedChanges());
+  const page = renderHook(() => useUnsavedChanges());
+  act(() => page.result.current.markEdited());
+  const [form, first, second] = [
+    formBeingSaved(),
+    pendingSave(),
+    pendingSave(),
+  ];
+  act(
+    () =>
+      void button.result.current.run(async () => {
+        // A step in a step, as a new status with its reason is.
+        await status.result.current.sendEdits(async () => {
+          await page.result.current.sendEdits(first.save);
+          if (!(await second.save())) throw new Error("offline");
+        });
+      }, "Not done."),
+  );
+  const leave = vi.fn();
+  act(() => signOutSafely(leave));
+  // Its save goes on, and can still fail.
+  form.unmount();
+  await first.end(true);
+  for (const { end } of [second, form]) {
+    await end(false);
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      /^Some of your changes were not saved/,
+    );
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+  expect(leave).toHaveBeenCalledTimes(1);
 });
 
 test("the focus goes back to the button after two questions in a row", async () => {

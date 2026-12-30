@@ -4,12 +4,13 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
-import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { isEmail } from "../../../convex/emailTemplates";
+import { LINK_HOURS } from "../../../convex/lib/accountLinks";
 import { dayOf, dayProblem, dayTimeToInstant } from "../../../convex/lib/dates";
 import { unnamed } from "../../../convex/lib/names";
+import type { WorkType } from "../../../convex/lib/onboarding";
 import {
   assignableRoles,
   NO_ROLE_LABEL,
@@ -18,15 +19,17 @@ import {
   PERMISSION_LABELS,
   type Permission,
   ROLE_LABELS,
+  ROLES,
   type Role,
 } from "../../../convex/lib/permissions";
+import { AccountActions, EMAIL_SAID } from "./account-actions";
 import DateField, { useDateGate } from "./date-field";
-import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
 import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
+import { PersonTasks } from "./person-tasks";
 import {
   type Back,
   Dotted,
@@ -38,7 +41,9 @@ import {
   StatusMark,
   TitleBlock,
 } from "./shell";
-import { sameForm, useUnsavedChanges } from "./unsaved-changes";
+import { sameForm, trackAction, useUnsavedChanges } from "./unsaved-changes";
+import { useRun } from "./use-run";
+import { WORK_TYPE_LABELS, WorkTypeChoice } from "./work-type";
 
 /**
  * People: invite, re-send, deactivate, role, supervisor and overrides. The
@@ -51,69 +56,8 @@ import { sameForm, useUnsavedChanges } from "./unsaved-changes";
  */
 
 export type Me = NonNullable<FunctionReturnType<typeof api.people.me>>;
-type Person = FunctionReturnType<typeof api.people.list>[number];
+export type Person = FunctionReturnType<typeof api.people.list>[number];
 type Actor = { role: Role; permissions: Set<Permission> };
-
-/** Runs an async call, one at a time, keeping what came of it for display.
- * True when it worked. A second press lands before React has drawn the button
- * as busy, so a ref is what stops it. */
-function useRun() {
-  const running = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [note, setNote] = useState("");
-  const run = async <T,>(
-    fn: () => Promise<T>,
-    done: string | ((result: T) => string),
-    doing = "Saving…",
-    failed?: string,
-  ) => {
-    if (running.current) return false;
-    running.current = true;
-    setBusy(true);
-    setError("");
-    setNote(doing);
-    try {
-      const result = await fn();
-      setNote(typeof done === "string" ? done : done(result));
-      return true;
-    } catch (err) {
-      setNote("");
-      setError(failureText(err, failed));
-      return false;
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  };
-  const feedback = (
-    <>
-      {error ? (
-        <p className="admin-gate__error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {/* Always here, so a screen reader hears what appears in it. */}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
-        {note}
-      </p>
-    </>
-  );
-  return {
-    run,
-    busy,
-    error,
-    note,
-    feedback,
-    clear: () => {
-      setNote("");
-      setError("");
-    },
-  };
-}
-
-const emailed = (r: { emailed: boolean }, what: string) =>
-  r.emailed ? `${what} emailed.` : `${what} created, but email is not set up.`;
 
 /** Their name, or their role until one is added. The email always stands beside
  * or under it, so two unnamed people can be told apart. */
@@ -135,18 +79,6 @@ const personFacts = (person: Person): Omit<Facts, "row"> => ({
 const boxError = (gate: { attempt: number }, problem: string | null) =>
   gate.attempt > 0 ? (problem ?? undefined) : undefined;
 
-/** "Dec 21, 2026, 3:04 PM", in the shop's time zone like every other date. */
-function formatMoment(ms: number): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: SHOP_TIME_ZONE,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(ms);
-}
-
 export default function People({
   token,
   me,
@@ -154,6 +86,7 @@ export default function People({
   onOpen,
   back,
   onGone,
+  onOpenTasks,
   ...filtering
 }: FilterProps & {
   token: string;
@@ -166,6 +99,8 @@ export default function People({
   back: Back;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
+  /** Undefined for someone who may not manage the tasks. */
+  onOpenTasks?: () => void;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
@@ -205,6 +140,17 @@ export default function People({
         people?.length === 0
           ? "Everyone with an account on this console."
           : undefined
+      }
+      aside={
+        onOpenTasks && (
+          <ScreenLink
+            className="tsws-btn tsws-btn--secondary tsws-btn--md"
+            to={{ name: "task-list" }}
+            onOpen={onOpenTasks}
+          >
+            Tasks and documents
+          </ScreenLink>
+        )
       }
       stats={
         people?.length ? (
@@ -300,7 +246,12 @@ const NO_INVITE = {
   title: "",
   role: "employee",
   supervisorId: "",
+  workType: "contractor",
 };
+
+/** Everyone else always gets a work type in the invite. */
+const mayLeaveOutWorkType = (role: string) =>
+  role === "owner" || role === "developer";
 
 function InviteCard({
   token,
@@ -312,7 +263,13 @@ function InviteCard({
   people: Person[];
 }) {
   const invite = useAction(api.people.invite);
-  const { run, busy, feedback, clear } = useRun();
+  const { run, busy, error, note, feedback, clear } = useRun();
+  // The panel is taller than a laptop's window, and what came of the invite is
+  // said at its end.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (note || error) said.current?.scrollIntoView({ block: "nearest" });
+  }, [note, error]);
   const gate = useDateGate();
   const [form, setForm] = useState(NO_INVITE);
   const { markEdited, sendEdits } = useUnsavedChanges({
@@ -330,6 +287,7 @@ function InviteCard({
   const emailProblem = isEmail(form.email.trim())
     ? null
     : "Enter a valid email address.";
+  const optional = mayLeaveOutWorkType(form.role);
 
   const send = async (event: SubmitEvent) => {
     event.preventDefault();
@@ -339,20 +297,26 @@ function InviteCard({
       { id: "invite-email", problem: emailProblem },
     ]);
     if (!ready) return;
-    const { supervisorId, title, ...who } = form;
+    const { supervisorId, title, workType, ...who } = form;
     const sent = await sendEdits(() =>
       run(
         () =>
-          invite({
-            token,
-            ...who,
-            title: title || undefined,
-            role: form.role as Role,
-            supervisorId: (supervisorId || undefined) as
-              | Id<"adminUsers">
-              | undefined,
-          }),
-        (r) => emailed(r, "Invite"),
+          trackAction(() =>
+            invite({
+              token,
+              ...who,
+              title: title || undefined,
+              role: form.role as Role,
+              supervisorId: (supervisorId || undefined) as
+                | Id<"adminUsers">
+                | undefined,
+              ...(workType ? { workType: workType as WorkType } : {}),
+            }),
+          ),
+        ({ email }) =>
+          email === "refused"
+            ? "Account added, but the email didn't go out. Open their page to send the invite again."
+            : EMAIL_SAID[email]("Invite"),
         "Sending…",
       ),
     );
@@ -364,7 +328,7 @@ function InviteCard({
 
   return (
     <form
-      className="admin-card adm-split__side"
+      className="admin-card adm-split__side adm-split__side--in-page"
       aria-labelledby="invite-person"
       noValidate
       onSubmit={send}
@@ -373,7 +337,8 @@ function InviteCard({
         Invite someone
       </h2>
       <p className="admin-note admin-card__lede">
-        They get an email with a link to set their password. It lasts 72 hours.
+        They get an email with a link to set their password. It lasts{" "}
+        {LINK_HOURS.invite} hours.
       </p>
       <div className="admin-grid-2">
         <Input
@@ -398,7 +363,12 @@ function InviteCard({
           label="Role"
           options={roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
           value={form.role}
-          onChange={set("role")}
+          onChange={(role) => {
+            if (mayLeaveOutWorkType(role) !== optional) {
+              set("workType")(optional ? NO_INVITE.workType : "");
+            }
+            set("role")(role);
+          }}
         />
         <Select
           label="Supervisor"
@@ -407,12 +377,37 @@ function InviteCard({
           onChange={set("supervisorId")}
         />
       </div>
+      <WorkTypeChoice
+        id="invite-work-type"
+        legend={<span className="tsws-field__label">Work type</span>}
+        hint={
+          optional
+            ? "You can leave this empty for an owner or developer."
+            : "This starts as Contractor. Change it if they are on payroll."
+        }
+        value={form.workType as WorkType | ""}
+        onChange={set("workType")}
+      />
+      {optional && form.workType ? (
+        <Button
+          variant="quiet"
+          onClick={() => {
+            set("workType")("");
+            // This button goes away with the choice.
+            document.getElementById("invite-work-type")?.focus();
+          }}
+        >
+          Clear choice
+        </Button>
+      ) : null}
       <div className="admin-actions">
         <Button type="submit" block ariaBusy={busy}>
           <Icon name="plus" /> Send invite
         </Button>
       </div>
-      {feedback}
+      <div ref={said} className="adm-said">
+        {feedback}
+      </div>
     </form>
   );
 }
@@ -579,6 +574,69 @@ function PickAndSave({
   );
 }
 
+/** Never on your own page: the server refuses that too. */
+function WorkTypeCard({ token, person }: { token: string; person: Person }) {
+  const setWorkType = useMutation(api.people.setWorkType);
+  const { run, busy, feedback, clear } = useRun();
+  const gate = useDateGate();
+  // Null follows what is stored, so somebody else's change shows here too,
+  // and a choice not saved yet outlasts it.
+  const [picked, setPicked] = useState<WorkType | null>(null);
+  const { markEdited, sendEdits } = useUnsavedChanges({
+    same: picked === null || picked === person.workType,
+  });
+  const next = picked ?? person.workType;
+  const problem = next ? null : "Choose Contractor or On payroll.";
+  return (
+    <form
+      className="admin-card"
+      aria-labelledby="person-work-type"
+      noValidate
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy || !gate.ready([{ id: "work-type", problem }]) || !next) {
+          return;
+        }
+        const saved = await sendEdits(() =>
+          run(
+            () => setWorkType({ token, userId: person.id, workType: next }),
+            "Work type saved.",
+            undefined,
+            "The work type was not changed. Try again.",
+          ),
+        );
+        // Unless the other one was picked meanwhile.
+        const stored = saved ? next : person.workType;
+        setPicked((now) => (now === stored ? null : now));
+      }}
+    >
+      <WorkTypeChoice
+        id="work-type"
+        legend={
+          <h2 className="admin-card__title" id="person-work-type">
+            Work type
+          </h2>
+        }
+        hint={`This records how they work for the shop and decides which documents they can be given. It doesn't change their role, access or pay.${person.workType ? "" : " It isn't set yet."}`}
+        error={boxError(gate, problem)}
+        value={next ?? ""}
+        onChange={(to) => {
+          if (!busy) clear();
+          markEdited();
+          // Back on what is stored, there is nothing of yours to keep.
+          setPicked(to === person.workType && !busy ? null : to);
+        }}
+      />
+      <div className="admin-actions">
+        <Button type="submit" variant="secondary" ariaBusy={busy}>
+          Save work type
+        </Button>
+      </div>
+      {feedback}
+    </form>
+  );
+}
+
 const ROLE_CHANGED = "Role changed. They have been signed out.";
 
 function PersonDetail({
@@ -596,27 +654,27 @@ function PersonDetail({
   people: Person[];
   back: Back;
 }) {
-  const sendLink = useAction(api.people.sendLink);
-  const setActive = useMutation(api.people.setActive);
   const setRole = useMutation(api.people.setRole);
   const setSupervisor = useMutation(api.people.setSupervisor);
   const removeOverride = useMutation(api.people.removeOverride);
-  const { run, busy, feedback } = useRun();
   const removal = useRun();
   const overridesHeading = useRef<HTMLHeadingElement>(null);
 
   const can = (p: Permission) => actor.permissions.has(p);
   const below = person.id !== me.id && outranks(actor.role, person.role);
-  const roles = assignableRoles(actor);
+  // The role they have is listed even when this viewer can't assign it: a
+  // select without it would show another one as theirs.
+  const assignable = assignableRoles(actor);
+  const roles = ROLES.filter(
+    (r) => assignable.includes(r) || r === person.role,
+  );
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canRename = can("users.manage") && (below || person.id === me.id);
+  const canSeeTasks =
+    can("onboarding.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
-  const canSendLink =
-    below &&
-    person.status !== "deactivated" &&
-    can(person.status === "invited" ? "users.invite" : "users.manage");
-  const canDeactivate = below && can("users.manage");
+  const canSetWorkType = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
 
   // Given your own rank, they are no longer below you, so the choice that said
@@ -629,13 +687,6 @@ function PersonDetail({
     }
   }, [outOfReach]);
 
-  const linkNote =
-    person.status === "invited"
-      ? person.linkExpiresAt
-        ? `Invite link live until ${formatMoment(person.linkExpiresAt)}.`
-        : "Invite link expired or used. Send a new one."
-      : `Account ${person.status}.`;
-
   return (
     <>
       <PageHeader back={back} title={displayName(person)} meta={person.title} />
@@ -646,6 +697,7 @@ function PersonDetail({
 
       <TitleBlock
         label="Account particulars"
+        className="adm-tb--thirds"
         cells={[
           {
             label: "Email",
@@ -654,6 +706,12 @@ function PersonDetail({
           },
           { label: "Role", value: <RoleTag role={person.role} /> },
           { label: "Status", value: <StatusMark status={person.status} /> },
+          {
+            label: "Work type",
+            value: person.workType
+              ? WORK_TYPE_LABELS[person.workType]
+              : "Not set",
+          },
           {
             label: "Supervisor",
             value: supervisor
@@ -667,6 +725,9 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
+          {canSeeTasks ? (
+            <PersonTasks token={token} person={person} me={me} />
+          ) : null}
           {canRename ? <NameCard token={token} person={person} /> : null}
           {canChangeRole || canSupervise ? (
             <section className="admin-card" aria-labelledby="person-access">
@@ -711,6 +772,10 @@ function PersonDetail({
                 ) : null}
               </div>
             </section>
+          ) : null}
+
+          {canSetWorkType ? (
+            <WorkTypeCard token={token} person={person} />
           ) : null}
 
           <section className="admin-card" aria-labelledby="person-overrides">
@@ -776,67 +841,13 @@ function PersonDetail({
           </section>
         </div>
 
-        <aside
-          className="adm-split__side admin-card"
-          aria-label="Account actions"
-        >
-          <h2 className="admin-card__title">Account</h2>
-          <p className="admin-note admin-card__lede">{linkNote}</p>
-          {canSendLink || canDeactivate ? (
-            <div className="admin-actions admin-actions--stack">
-              {canSendLink ? (
-                <Button
-                  variant="secondary"
-                  block
-                  ariaBusy={busy}
-                  onClick={() =>
-                    run(
-                      () => sendLink({ token, userId: person.id }),
-                      (r) =>
-                        emailed(
-                          r,
-                          person.status === "invited"
-                            ? "New invite"
-                            : "Reset link",
-                        ),
-                      "Sending…",
-                    )
-                  }
-                >
-                  <Icon name="mail" />{" "}
-                  {person.status === "invited"
-                    ? "Re-send invite"
-                    : "Send reset"}
-                </Button>
-              ) : null}
-              {canDeactivate ? (
-                <Button
-                  variant="secondary"
-                  block
-                  ariaBusy={busy}
-                  onClick={() =>
-                    run(
-                      () =>
-                        setActive({
-                          token,
-                          userId: person.id,
-                          active: person.status === "deactivated",
-                        }),
-                      person.status === "deactivated"
-                        ? "Account reactivated."
-                        : "Account deactivated.",
-                    )
-                  }
-                >
-                  {person.status === "deactivated"
-                    ? "Reactivate"
-                    : "Deactivate"}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {feedback}
-        </aside>
+        <AccountActions
+          token={token}
+          actor={{ id: me.id, ...actor }}
+          person={person}
+          name={displayName(person)}
+          canChangeRole={canChangeRole}
+        />
       </div>
     </>
   );

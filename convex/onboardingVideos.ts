@@ -43,8 +43,8 @@ function limitOf(watch: Watch, now: number): number {
   );
 }
 
-/** Where to resume. More than the length can have been kept from before it was
- * measured. */
+/** Where to resume. More than the length can have been kept from a time when it
+ * wasn't known. */
 const resumeAt = (watch: Watch | null, lengthMs: number | null) =>
   Math.min(watch?.furthestMs ?? 0, lengthMs ?? Infinity);
 
