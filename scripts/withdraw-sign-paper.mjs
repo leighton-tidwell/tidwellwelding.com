@@ -38,6 +38,7 @@ export async function run({ ask, print, withdraw = withdrawSignPaper }) {
     await ask("Version ID, or leave empty if it was never published: ")
   ).trim();
   const typedName = (await ask("Your name: ")).trim();
+  if (!typedName) return stop("your name is missing.");
   print(WARNING);
   const sure = await ask('Type "withdraw" to go on: ');
   if (sure.trim() !== "withdraw") return stop('you didn\'t type "withdraw".');

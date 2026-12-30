@@ -101,6 +101,7 @@ describe("what it asks, sends and says", () => {
     [WHICH, "a".repeat(63)],
     [WHICH, "A".repeat(64)],
     [WHICH, ""],
+    ["Your name: ", " "],
     [SURE, ""],
     [SURE, "yes"],
     [SURE, "Withdraw"],

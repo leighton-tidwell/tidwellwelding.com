@@ -54,12 +54,14 @@ After two tries without a clear answer: stop, delete the key, and look at
    date, the reason and who decided.
 2. Give the owner the two numbers it shows: the open tasks with this file and the saved
    signatures on it. The owner decides what the people who signed get.
-3. Have the open tasks closed. Who can is in `docs/onboarding-papers.md`.
+3. Have the open tasks closed with `onboarding.closeTask`. No screen does it yet. Who
+   can is under "Closing somebody's task" in `docs/admin-rbac-jobs.md`.
 4. Take the paper off its list in `convex/lib/signPapers.ts` with the next change.
 
 ## After a restore, or with older code
 
 - After the database is restored, withdraw every paper in the private record again
-  before anybody signs.
+  before anybody signs. If the version in the record is gone, leave the version empty.
+  If the paper isn't known then, put it back on its list first.
 - Once a paper is published, code from before withdrawing goes live only with signing
   switched off.
