@@ -67,14 +67,16 @@ const codeOf = (stream: unknown) => {
   return new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
 };
 
-/** A comment, the start of a list, a text in <>, a name, a word, or anything else. */
+/** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
-  /%[^\r\n]*|<<|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
-/** Readers don't agree on these: a < that starts nothing, and a word with one of
- * the counted ones inside. Some take 0Q apart and run the Q. */
-const UNCLEAR = /^(?:<$|(?![/%<]|(?:q|Q|BI|ID)$).*(?:q|Q|BI|ID))/;
+  /%[^\r\n]*|<<|>>|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
+/** Readers don't agree on these: a sign that starts or ends nothing, and a word with
+ * one of the counted ones inside. Some take 0Q apart and run the Q. */
+const UNCLEAR = /^(?:[<>{}]$|(?![/%<]|(?:q|Q|BI|ID)$).*(?:q|Q|BI|ID))/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
 const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
+/** Everything that some reader could take for the end of a picture. */
+const MAYBE_PICTURE_END = /EI(?=[\0\t\n\f\r ()<>[\]{}/%]|$)/g;
 
 /** The first match from this place on, and where it ends. */
 function find(what: RegExp, code: string, from: number) {
@@ -89,6 +91,8 @@ function find(what: RegExp, code: string, from: number) {
 function keepsToItself(code: string): boolean {
   let open = 0;
   let texts = 0;
+  let pictures = 0;
+  const lists: string[] = []; // What ends each open list. Nothing runs in one.
   let inPicture = false; // From BI on. What is drawn starts after ID.
   for (let at = 0; at < code.length; ) {
     const { found, end } = find(texts > 0 ? IN_TEXT : PIECE, code, at);
@@ -98,6 +102,10 @@ function keepsToItself(code: string): boolean {
     if (found === ")" && texts > 0) texts -= 1;
     if (texts > 0) continue;
     if (UNCLEAR.test(found)) return false;
+    if (found === "[") lists.push("]");
+    if (found === "<<") lists.push(">>");
+    if (/^(?:]|>>)$/.test(found) && lists.pop() !== found) return false;
+    if (lists.length > 0 && /^(?:q|Q|BI|ID)$/.test(found)) return false;
     if (inPicture && /^(?:q|Q|BI)$/.test(found)) return false;
     if (found === "q") open += 1;
     if (found === "Q") open -= 1;
@@ -108,9 +116,11 @@ function keepsToItself(code: string): boolean {
       if (!inPicture || !picture.found) return false;
       at = picture.end;
       inPicture = false;
+      pictures += 1;
     }
   }
-  return texts === 0 && !inPicture;
+  if (texts > 0 || lists.length > 0 || inPicture) return false;
+  return pictures === 0 || code.match(MAYBE_PICTURE_END)?.length === pictures;
 }
 
 /** The letters that are small drawings, of every font in this part. */
