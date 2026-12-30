@@ -4,6 +4,7 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  type PDFObject,
   type PDFPage,
   PDFRawStream,
   PDFStream,
@@ -66,9 +67,12 @@ const codeOf = (stream: unknown) => {
   return new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
 };
 
-/** A comment, a text in <>, a name, a word, or anything else. */
+/** A comment, the start of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
-  /%[^\r\n]*|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
+  /%[^\r\n]*|<<|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
+/** Readers don't agree on these: a < that starts nothing, and a word with one of
+ * the counted ones inside. Some take 0Q apart and run the Q. */
+const UNCLEAR = /^(?:<$|(?![/%<]|(?:q|Q|BI|ID)$).*(?:q|Q|BI|ID))/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
 const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
 
@@ -80,10 +84,12 @@ function find(what: RegExp, code: string, from: number) {
 }
 
 /** Whether this code never closes, with Q, more than it opened itself, with q.
- * Only the real ones count: not a Q in a text, a name or a picture. */
+ * Only the real ones count: not a Q in a text, a name or a picture. Code that
+ * readers could follow in different ways isn't taken. */
 function keepsToItself(code: string): boolean {
   let open = 0;
   let texts = 0;
+  let inPicture = false; // From BI on. What is drawn starts after ID.
   for (let at = 0; at < code.length; ) {
     const { found, end } = find(texts > 0 ? IN_TEXT : PIECE, code, at);
     if (!found) return false; // A text that never ends.
@@ -91,16 +97,30 @@ function keepsToItself(code: string): boolean {
     if (found === "(") texts += 1;
     if (found === ")" && texts > 0) texts -= 1;
     if (texts > 0) continue;
+    if (UNCLEAR.test(found)) return false;
+    if (inPicture && /^(?:q|Q|BI)$/.test(found)) return false;
     if (found === "q") open += 1;
     if (found === "Q") open -= 1;
     if (open < 0) return false;
+    if (found === "BI") inPicture = true;
     if (found === "ID") {
       const picture = find(PICTURE_END, code, at);
-      if (!picture.found) return false;
+      if (!inPicture || !picture.found) return false;
       at = picture.end;
+      inPicture = false;
     }
   }
-  return texts === 0;
+  return texts === 0 && !inPicture;
+}
+
+/** The letters that are small drawings, of every font in this part. */
+function drawnLetters(part: PDFObject): PDFObject[] {
+  if (part instanceof PDFStream) return drawnLetters(part.dict);
+  if (part instanceof PDFArray) return part.asArray().flatMap(drawnLetters);
+  if (!(part instanceof PDFDict)) return [];
+  const letters = part.lookup(PDFName.of("CharProcs"));
+  const own = letters instanceof PDFDict ? letters.values() : [];
+  return [...own, ...part.values().flatMap(drawnLetters)];
 }
 
 /**
@@ -128,10 +148,12 @@ export async function addSampleBand(
     }
   };
   for (const [, part] of context.enumerateIndirectObjects()) {
-    if (!(part instanceof PDFStream)) continue;
-    if (part.dict.get(PDFName.of("Subtype")) === PDFName.of("Form")) {
-      check(codeOf(part));
+    for (const letter of drawnLetters(part)) {
+      check(codeOf(context.lookup(letter)));
     }
+    if (!(part instanceof PDFStream)) continue;
+    const isForm = part.dict.get(PDFName.of("Subtype")) === PDFName.of("Form");
+    if (isForm || part.dict.has(PDFName.of("PatternType"))) check(codeOf(part));
   }
 
   for (const page of pdf.getPages()) {

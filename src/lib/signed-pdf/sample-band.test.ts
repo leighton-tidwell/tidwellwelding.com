@@ -99,18 +99,27 @@ describe("the band of a sample", () => {
     }
   });
 
+  const PLACES = ["page", "form", "pattern", "letter"] as const;
+
   /** A page that draws this code, or a part of it that does. */
-  async function drawing(code: string, inForm: boolean) {
+  async function drawing(text: string, place: (typeof PLACES)[number]) {
+    const code = place === "page" ? text : text.replaceAll("|", "\n");
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const { context } = pdf;
     const { node } = pdf.addPage([612, 792]);
-    if (inForm) {
-      const box = { Subtype: "Form", BBox: [0, 0, 612, 792] };
-      const form = context.register(context.flateStream(code, box));
-      node.set(PDFName.of("Resources"), context.obj({ XObject: { F: form } }));
-    }
+    const add = (dict = {}) => context.register(context.flateStream(code, dict));
+    const box = { BBox: [0, 0, 612, 792] };
+    const lists = {
+      page: () => ({}),
+      form: () => ({ XObject: { F: add({ Subtype: "Form", ...box }) } }),
+      pattern: () => ({ Pattern: { F: add({ PatternType: 1, ...box }) } }),
+      letter: () => ({
+        Font: { F: { Subtype: "Type3", CharProcs: { a: add() } } },
+      }),
+    };
+    node.set(PDFName.of("Resources"), context.obj(lists[place]()));
     // Two parts, because a page can end a text or a drawing in the next one.
-    const parts = (inForm ? "q /F Do Q" : code).split("|");
+    const parts = (place === "page" ? code : "q Q").split("|");
     node.set(
       PDFName.of("Contents"),
       context.obj(parts.map((part) => context.register(context.stream(part)))),
@@ -131,12 +140,19 @@ describe("the band of a sample", () => {
     "BI /W 1 ID q EI Q",
     "(q never ends",
     "BI /W 1 ID q",
+    "QQ",
+    "fQ",
+    "0Q",
+    "< q > Tj Q",
+    "ID Q EI",
+    "BI q /W 1 ID x EI Q",
+    "BI /W 1 0ID ( EI Q ) Tj",
+    "q BI /W 1 Q",
   ])(
     "a page that closes more than it opened, or can't be followed, is refused: %s",
     async (code) => {
-      for (const inForm of [false, true]) {
-        const text = inForm ? code.replaceAll("|", "\n") : code;
-        await expect(drawing(text, inForm)).rejects.toThrow(
+      for (const place of PLACES) {
+        await expect(drawing(code, place), place).rejects.toThrow(
           "A page closes more than it opened",
         );
       }
@@ -151,9 +167,8 @@ describe("the band of a sample", () => {
     "<</Q /Q>> <51> Tj",
     "BI /W 1 ID Q EIQ EI q Q",
   ])("a Q that closes nothing else is fine: %s", async (code) => {
-    for (const inForm of [false, true]) {
-      const text = inForm ? code.replaceAll("|", "\n") : code;
-      const [page] = (await readPdf(await drawing(text, inForm))).getPages();
+    for (const place of PLACES) {
+      const [page] = (await readPdf(await drawing(code, place))).getPages();
       if (!page) throw new Error("no page");
       expect(bandText(page)).toEqual([SAMPLE_TEXT]);
     }

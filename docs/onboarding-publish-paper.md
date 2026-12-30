@@ -38,8 +38,9 @@ document can be published for now, and an archived one counts.
 
 Anything else is an error with a sentence: no permission, a box that isn't ticked, a
 paper that can't be shown, a stored file that is gone or changed, and too many tries.
-Everything but `published` saves no document. When no answer comes, look at the list
-of tasks before trying again.
+The one exception is a paper whose sample can't be made: that error has no sentence of
+ours (`docs/onboarding-look-at-paper.md`). Everything but `published` saves no
+document. When no answer comes, look at the list of tasks before trying again.
 
 ## What it checks
 
