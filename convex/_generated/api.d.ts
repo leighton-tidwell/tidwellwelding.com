@@ -102,6 +102,7 @@ import type * as signedCopies from "../signedCopies.js";
 import type * as signedCopyOpens from "../signedCopyOpens.js";
 import type * as signedCopyPdf from "../signedCopyPdf.js";
 import type * as signing from "../signing.js";
+import type * as signingAccount from "../signingAccount.js";
 import type * as timeClock from "../timeClock.js";
 import type * as turnstile from "../turnstile.js";
 import type * as uploadRules from "../uploadRules.js";
@@ -209,6 +210,7 @@ declare const fullApi: ApiFromModules<{
   signedCopyOpens: typeof signedCopyOpens;
   signedCopyPdf: typeof signedCopyPdf;
   signing: typeof signing;
+  signingAccount: typeof signingAccount;
   timeClock: typeof timeClock;
   turnstile: typeof turnstile;
   uploadRules: typeof uploadRules;
