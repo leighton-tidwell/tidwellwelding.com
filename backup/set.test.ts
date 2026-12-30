@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -17,7 +18,7 @@ import {
   generateX25519Identity,
   identityToRecipient,
 } from "age-encryption";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { readExport, sha256 } from "./contents.mts";
 import {
   fingerprint,
@@ -44,6 +45,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   chmodSync(dir, 0o700);
   rmSync(dir, { recursive: true });
 });
@@ -100,9 +102,56 @@ test("a set that is there already is never touched", async () => {
   await readSet(folder);
 });
 
+test.each([
+  ["madeAt", `${NOW.toISOString()}\nOK: not damaged`],
+  ["madeAt", "January 3, 2027"],
+  ["key", "1234 abcd 5678 ef90\nOK: not damaged"],
+])("a set with another text as its %s is refused", async (name, text) => {
+  const { folder } = await make();
+  const file = path.join(folder, "complete.json");
+  const complete = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...complete, [name]: text }));
+  await expect(readSet(folder)).rejects.toThrow("missing or damaged");
+});
+
 test("a set that was never finished isn't a backup", async () => {
   const { folder } = await make();
   rmSync(path.join(folder, "complete.json"));
+  await expect(readSet(folder)).rejects.toThrow("NOT COMPLETE");
+});
+
+/** Runs `work` when the writing of file number `at` of a set should end. */
+async function atSync(at: number, work: () => void) {
+  const handle = await open(dir);
+  const files = Object.getPrototypeOf(handle) as typeof handle;
+  await handle.close();
+  let count = 0;
+  vi.spyOn(files, "sync").mockImplementation(async () => {
+    count += 1;
+    if (count === at) work();
+  });
+}
+
+test.each([1, 2, 3])(
+  "when file %i can't be written to the end, there is no backup",
+  async (at) => {
+    await atSync(at, () => {
+      throw new Error("disk full");
+    });
+    await expect(make()).rejects.toThrow("NOT FINISHED");
+    const folder = path.join(dir, readdirSync(dir)[0]!);
+    expect(readdirSync(folder)).not.toContain("complete.json");
+    await expect(readSet(folder)).rejects.toThrow("NOT COMPLETE");
+  },
+);
+
+test("a locked file that changes before the end makes no backup", async () => {
+  await atSync(3, () => {
+    const folder = path.join(dir, readdirSync(dir)[0]!);
+    writeFileSync(path.join(folder, "export.zip.age"), "changed");
+  });
+  await expect(make()).rejects.toThrow("NOT FINISHED");
+  const folder = path.join(dir, readdirSync(dir)[0]!);
   await expect(readSet(folder)).rejects.toThrow("NOT COMPLETE");
 });
 

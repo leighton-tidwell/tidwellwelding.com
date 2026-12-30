@@ -3,7 +3,14 @@
  * is in it, and `complete.json`, which is written last. A folder without
  * `complete.json` isn't a backup. Nothing here changes or removes a set.
  */
-import { mkdir, open, readFile, realpath, stat } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  stat,
+} from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Contents, readExport, sha256 } from "./contents.mts";
@@ -13,6 +20,7 @@ import { attempt, Stop } from "./stop.mts";
 const EXPORT = "export.zip.age";
 const LIST = "list.json.age";
 const COMPLETE = "complete.json";
+const UNFINISHED = "complete.json.part";
 
 type Size = { size: number; sha256: string };
 export type List = {
@@ -77,7 +85,7 @@ export async function checkPlace(place: string): Promise<string> {
   }
 }
 
-/** Checks the export, locks it, writes the set and reads it back. */
+/** Checks the export, locks it, writes the set and reads it back before it counts. */
 export async function writeSet(
   place: string,
   zip: Buffer,
@@ -112,10 +120,13 @@ export async function writeSet(
     async () => {
       await writeAndCompare(path.join(folder, EXPORT), lockedZip);
       await writeAndCompare(path.join(folder, LIST), lockedList);
-      await writeAndCompare(path.join(folder, COMPLETE), last);
+      await writeAndCompare(path.join(folder, UNFINISHED), last);
+      await readLocked(folder, complete);
+      // Nothing may follow this: with that name, the set counts as a backup.
+      await rename(path.join(folder, UNFINISHED), path.join(folder, COMPLETE));
     },
   );
-  return { folder, sha256: (await readSet(folder)).sha256, list };
+  return { folder, sha256: sha256(last), list };
 }
 
 async function writeAndCompare(name: string, file: Buffer): Promise<void> {
@@ -127,6 +138,18 @@ async function writeAndCompare(name: string, file: Buffer): Promise<void> {
     await handle.close();
   }
   if (!file.equals(await readFile(name))) throw new Error("not the same");
+}
+
+/** Both locked files, if they are as `complete` says. */
+async function readLocked(folder: string, complete: Complete) {
+  const read = async (name: typeof EXPORT | typeof LIST) => {
+    const file = await readFile(path.join(folder, name));
+    if (!isDeepStrictEqual(complete.files[name], sizeOf(file))) {
+      throw new Error("another size or SHA-256");
+    }
+    return file;
+  };
+  return { zip: await read(EXPORT), list: await read(LIST) };
 }
 
 /** Reads a set and checks both locked files. This needs no secret key. */
@@ -148,15 +171,15 @@ export async function readSet(
     async () => {
       const complete: Complete = JSON.parse(last.toString("utf8"));
       if (complete.format !== 1) throw new Error("another format");
-      const read = async (name: typeof EXPORT | typeof LIST) => {
-        const file = await readFile(path.join(folder, name));
-        if (!isDeepStrictEqual(complete.files[name], sizeOf(file))) {
-          throw new Error("another size or SHA-256");
-        }
-        return file;
-      };
-      const [zip, list] = [await read(EXPORT), await read(LIST)];
-      return { sha256: sha256(last), complete, zip, list };
+      // Both are shown as they are, so they may hold nothing else.
+      if (
+        new Date(complete.madeAt).toISOString() !== complete.madeAt ||
+        !/^([0-9a-f]{4} ){3}[0-9a-f]{4}$/.test(complete.key)
+      ) {
+        throw new Error("another date or key");
+      }
+      const locked = await readLocked(folder, complete);
+      return { sha256: sha256(last), complete, ...locked };
     },
   );
 }
