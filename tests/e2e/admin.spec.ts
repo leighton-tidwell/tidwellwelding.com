@@ -2038,6 +2038,92 @@ test.describe("resources", () => {
   });
 });
 
+test.describe("a person's required tasks", () => {
+  test("HR opens a person and sees an open and an ended one", async ({
+    page,
+    context,
+  }) => {
+    const hr = await addStaff(context, "hr");
+    const name = uniqueName("Eli Example");
+    convexRun("auth:createAdminUser", {
+      email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
+      role: "employee",
+      name,
+    });
+    // No screen gives tasks yet, so two are put in the server's own answer.
+    const open = {
+      assignmentId: "open",
+      taskId: "open",
+      kind: "video",
+      title: "How do I clock in and out?",
+      state: "open",
+      givenAt: Date.UTC(2026, 11, 1, 18),
+      givenBy: "Hana Example",
+      closedAt: null,
+      closedBy: null,
+      misfit: null,
+      edition: null,
+    };
+    const ended = {
+      ...open,
+      assignmentId: "ended",
+      title: "Shop tour",
+      state: "done",
+      closedAt: Date.UTC(2026, 11, 2, 14, 10),
+    };
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        socket.send(
+          String(message).replace(
+            '"canGive":true,"tasks":[]',
+            `"canGive":true,"tasks":${JSON.stringify([ended, open])}`,
+          ),
+        );
+      });
+    });
+
+    await page.goto(ADMIN_URL);
+    await page.getByLabel("Email").fill(hr.email);
+    await page.getByLabel("Password").fill(hr.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    await page.getByRole("link", { name }).click();
+
+    const card = page.getByRole("region", { name: "Required tasks" });
+    await expect(card.getByText("1 of 2 closed.")).toBeVisible();
+    await expect(card.getByRole("listitem")).toHaveText([
+      /How do I clock in and out\?.*Given Dec 1, 2026 by Hana Example.*To do/,
+      /Shop tour.*Finished Dec 2, 2026, 8:10\sAM.*Done, watched here/,
+    ]);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations).toEqual([]);
+  });
+});
+
+test.describe("inviting someone", () => {
+  test("sends the invite, lists the person and empties the form", async ({
+    page,
+  }) => {
+    await signIn(page);
+    const invited = uniqueName("Invited");
+    await page.getByRole("link", { name: "People", exact: true }).click();
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill(invited);
+    await page
+      .getByRole("textbox", { name: "Email", exact: true })
+      .fill(`${invited.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
+    await page
+      .getByRole("combobox", { name: "Role", exact: true })
+      .selectOption({ label: "Employee" });
+    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(
+      page.getByRole("link", { name: new RegExp(invited) }),
+    ).toBeVisible({ timeout: 15_000 });
+    // The list shows them before the email is on its way.
+    await expect(name).toHaveValue("", { timeout: 15_000 });
+  });
+});
+
 test.describe("time clock", () => {
   // The site's Permissions-Policy header names geolocation. If it ever stopped
   // allowing this origin, punches would still work but lose their place.
@@ -2083,23 +2169,12 @@ test.describe("time clock", () => {
     await signIn(page);
     // Its own person and job: CI's stack has no demo staff.
     const worker = uniqueName("Welder");
-    await page.getByRole("link", { name: "People", exact: true }).click();
-    await page.getByRole("textbox", { name: "Name", exact: true }).fill(worker);
-    await page
-      .getByRole("textbox", { name: "Email", exact: true })
-      .fill(`${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`);
-    await page
-      .getByRole("combobox", { name: "Role", exact: true })
-      .selectOption({ label: "Employee" });
-    await page.getByRole("button", { name: "Send invite" }).click();
-    await expect(
-      page.getByRole("link", { name: new RegExp(worker) }),
-    ).toBeVisible({ timeout: 15_000 });
-    // The list shows them before the email is on its way, and leaving the form
-    // that early asks first.
-    await expect(
-      page.getByRole("textbox", { name: "Name", exact: true }),
-    ).toHaveValue("", { timeout: 15_000 });
+    const email = `${worker.replace(" ", "-").toLowerCase()}@tidwellwelding.test`;
+    convexRun("auth:createAdminUser", {
+      email,
+      role: "employee",
+      name: worker,
+    });
     const title = uniqueName("Stair");
     await page.getByRole("link", { name: "Jobs", exact: true }).click();
     await startCompanyJob(page, uniqueName("Hours"), title);
