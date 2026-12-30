@@ -87,7 +87,10 @@ export function ReadAndSign({
                 )}
                 <BackLink back={back} />
               </div>
-              <p>On a shared computer, sign out when you are done.</p>
+              <p>
+                On a shared computer, close your copy, delete any download and
+                sign out when you are done.
+              </p>
             </>
           ) : (
             <>

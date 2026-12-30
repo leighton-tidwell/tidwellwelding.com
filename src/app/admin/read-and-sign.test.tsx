@@ -1328,7 +1328,9 @@ test("a signed paper offers its copy, and asks for it only on a press", async ()
   expect(copyCard()).toBeVisible();
   expect(server.copy).not.toHaveBeenCalled();
   expect(
-    screen.getByText("On a shared computer, sign out when you are done."),
+    screen.getByText(
+      "On a shared computer, close your copy, delete any download and sign out when you are done.",
+    ),
   ).toBeVisible();
 
   await press("Open");
