@@ -3,8 +3,20 @@
 import { useQuery } from "convex/react";
 import type { ComponentType } from "react";
 import { api } from "../../../convex/_generated/api";
+import type { View } from "./links";
 import { lineOf, State, type Task } from "./required-tasks";
 import { type Back, LoadingState, PageHeader } from "./shell";
+
+export type TaskPageProps = {
+  token: string;
+  task: Task;
+  /** To the list. */
+  back: Back;
+  /** The first other task they can do here now. */
+  next: View | null;
+  /** Goes to another screen. */
+  onOpen: (view: View) => void;
+};
 
 /** What a kind of task opens, under its title. It stays on screen when its task
  * gets done, so it shows its own end. */

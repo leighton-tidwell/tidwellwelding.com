@@ -132,6 +132,21 @@ function watchConnection(onChange: () => void) {
   };
 }
 
+/** Says so while there is no connection. Always drawn, so that a screen reader
+ * hears it change. */
+export function OfflineLine() {
+  const online = useSyncExternalStore(
+    watchConnection,
+    () => navigator.onLine,
+    () => true,
+  );
+  return (
+    <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
+      {online ? null : "You're offline."}
+    </p>
+  );
+}
+
 /** What someone else closed while the list was on screen, for a screen reader.
  * The list itself changes in place. */
 function useJustClosed(tasks: Task[] | undefined): Task[] {
@@ -205,11 +220,6 @@ export function RequiredTasks({
 }) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
   const justClosed = useJustClosed(tasks);
-  const online = useSyncExternalStore(
-    watchConnection,
-    () => navigator.onLine,
-    () => true,
-  );
   const round = currentRound(tasks ?? []);
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
@@ -217,9 +227,7 @@ export function RequiredTasks({
 
   return (
     <>
-      <p className={online ? "admin-sr-only" : "adm-archived"} role="status">
-        {online ? null : "You're offline."}
-      </p>
+      <OfflineLine />
       <PageHeader
         title="Your required tasks"
         meta={left > 0 && "The admin is open. Please finish these soon."}

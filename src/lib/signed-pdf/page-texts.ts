@@ -55,7 +55,8 @@ const MONTHS =
   );
 const HOUR = 60 * 60 * 1000;
 
-const dayText = (day: Date) =>
+/** A day as the page prints it, the same in every time zone. */
+export const dayText = (day: Date) =>
   `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}, ${day.getUTCFullYear()}`;
 
 function clock(ms: number, zone: string): string {
