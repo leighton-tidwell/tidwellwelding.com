@@ -12,7 +12,10 @@ const IN_64 = 0xffffffff;
 /** Every file in it by name. Any damage is an error, never fewer files. */
 export function readZip(zip: Buffer): Map<string, Buffer> {
   const end = zip.lastIndexOf(signature(END));
-  if (end < 0) throw new Error("not a whole ZIP");
+  // The last field is the length of a comment, and the comment ends the ZIP.
+  if (end < 0 || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) {
+    throw new Error("not a whole ZIP");
+  }
   let count = zip.readUInt16LE(end + 10);
   let at = zip.readUInt32LE(end + 16);
   if (end >= 20 && zip.readUInt32LE(end - 20) === LOCATOR_64) {
@@ -104,10 +107,23 @@ export function writeZip(files: Map<string, Buffer>): Buffer {
     at += local.reduce((sum, part) => sum + part.length, 0);
   }
   const list = Buffer.concat(entries);
+  // The ZIP64 end, which Convex writes too: the older one counts to 65,535.
+  const end64 = Buffer.alloc(52);
+  end64.writeBigUInt64LE(BigInt(44), 0); // The bytes after this field.
+  end64.writeUInt16LE(45, 8); // Version 4.5 knows ZIP64.
+  end64.writeUInt16LE(45, 10);
+  end64.writeBigUInt64LE(BigInt(files.size), 20);
+  end64.writeBigUInt64LE(BigInt(files.size), 28);
+  end64.writeBigUInt64LE(BigInt(list.length), 36);
+  end64.writeBigUInt64LE(BigInt(at), 44);
+  const locator = Buffer.alloc(16);
+  locator.writeBigUInt64LE(BigInt(at + list.length), 4);
+  locator.writeUInt32LE(1, 12); // One disk.
   const end = Buffer.alloc(18);
-  end.writeUInt16LE(files.size, 4);
-  end.writeUInt16LE(files.size, 6);
+  end.writeUInt16LE(Math.min(files.size, 0xffff), 4);
+  end.writeUInt16LE(Math.min(files.size, 0xffff), 6);
   end.writeUInt32LE(list.length, 8);
   end.writeUInt32LE(at, 12);
-  return Buffer.concat([...parts, list, signature(END), end]);
+  const ends = [signature(END_64), end64, signature(LOCATOR_64), locator];
+  return Buffer.concat([...parts, list, ...ends, signature(END), end]);
 }

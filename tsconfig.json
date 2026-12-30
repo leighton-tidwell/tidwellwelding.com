@@ -7,6 +7,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
+    // Node runs backup/*.mts as they are, and needs the full file names.
     "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "module": "esnext",

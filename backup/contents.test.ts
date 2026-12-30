@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { readExport, sameSha256, sha256 } from "./contents.mts";
 import { exportEntries, PDF, zipOf } from "./made-up.ts";
-import { readZip } from "./zip.mts";
+import { readZip, writeZip } from "./zip.mts";
 
 /** What Convex 1.52.0 exported from an empty local database. */
 const EMPTY_EXPORT = `
@@ -76,12 +76,25 @@ test.each([
 
 test("refuses a ZIP that is cut off or damaged anywhere in a file", () => {
   const zip = zipOf(exportEntries());
-  for (const length of [0, 10, zip.length - 30]) {
+  for (const length of [
+    0,
+    10,
+    zip.length - 30,
+    zip.length - 2,
+    zip.length - 1,
+  ]) {
     expect(() => readZip(zip.subarray(0, length))).toThrow();
   }
+  expect(() => readZip(Buffer.concat([zip, Buffer.alloc(1)]))).toThrow();
   const damaged = Buffer.from(zip);
   damaged[45]! ^= 1; // In the packed bytes of README.md.
   expect(() => readZip(damaged)).toThrow();
+});
+
+test("a ZIP may hold more files than the older count of 65,535", () => {
+  const names = Array.from({ length: 65_536 }, (_, i) => `_storage/${i}`);
+  const files = new Map(names.map((name) => [name, Buffer.alloc(0)]));
+  expect([...readZip(writeZip(files)).keys()]).toEqual(names);
 });
 
 test("a stored SHA-256 counts only as hex or base64 of the same bytes", () => {
