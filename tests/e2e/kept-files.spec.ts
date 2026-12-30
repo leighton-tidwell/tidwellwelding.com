@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { testPaper } from "../../convex/testPaper.setup";
+import { testPaper, testWords } from "../../convex/testPaper.setup";
 import { loadSignPaper } from "../../scripts/lib/load-sign-paper.mjs";
 import { convexRun, isLocalBackend, localRows } from "./convex-run";
 
@@ -37,11 +37,16 @@ test(
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const path = testInfo.outputPath("paper.pdf");
     await writeFile(path, bytes);
+    const wordsPath = testInfo.outputPath("words.json");
+    await writeFile(wordsPath, JSON.stringify(testWords("one")));
     const answer = await loadSignPaper({
       site: process.env.CONVEX_SELF_HOSTED_URL ?? "",
       key: process.env.CONVEX_SELF_HOSTED_ADMIN_KEY ?? "",
       path,
+      wordsPath,
       sha256,
+      // The same in every run, or a paper that is there already is refused.
+      yesOn: "2026-12-01",
       typedName: "Test",
       storeLostFileAgain: false,
     });

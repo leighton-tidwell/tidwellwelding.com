@@ -70,6 +70,10 @@ export async function run({ ask, print, load = loadSignPaper }) {
   if (path.basename(file) !== `${sha256}.pdf`) {
     return stop("the file must be named after its SHA-256, with .pdf.");
   }
+  const yesOn = (await ask("Day of the owner's yes (YYYY-MM-DD): ")).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(yesOn)) {
+    return stop("that isn't a day like 2027-01-02.");
+  }
   const typedName = (await ask("Your name: ")).trim();
   if (!typedName) return stop("your name is missing.");
   const lost = await ask(
@@ -81,7 +85,9 @@ export async function run({ ask, print, load = loadSignPaper }) {
   if (!isKeyFor(LIVE_URL, key)) return stop("that isn't a key of this site.");
 
   const answer = await load({
-    ...{ site: LIVE_URL, key, path: file, sha256, typedName },
+    ...{ site: LIVE_URL, key, path: file, sha256, yesOn, typedName },
+    // Next to the paper, with the same name.
+    wordsPath: `${file.slice(0, -".pdf".length)}.json`,
     storeLostFileAgain: lost.trim() === "yes",
   });
   print(ANSWERS[answer]);

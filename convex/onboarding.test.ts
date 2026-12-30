@@ -630,11 +630,16 @@ describe("a document that took another's place", () => {
       // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
+      // The words of a paper that is loaded, on its draft.
+      "./lib/paperWords.ts audience: v.string()",
+      './lib/signPapers.ts audience: v.literal("contractor")',
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
+      // The words of the test papers. Convex doesn't deploy that file.
+      './testPaper.setup.ts audience: "contractor" as const',
     ]);
 
     // Replacing a whole row clears what it doesn't name, so nothing does that.

@@ -108,24 +108,28 @@ added, at most one for each signature, and only the job below adds them.
 
 `signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
 SHA-256, the size, the pages, the designated owner (the owner account whose id is in
-`ADMIN_OWNER_ID`) and when. `signLoads` is for each try at loading one: when, the
-name typed at the command line, the SHA-256, accepted or refused, and one fixed
-reason. No function gives a draft or its storage ID to a browser. Which papers may be
-loaded is in `convex/lib/signPapers.ts`, by SHA-256: one list for the live site,
-empty so far, and one of test papers for a local backend.
+`ADMIN_OWNER_ID`), when, the paper's words and the day of the owner's yes. The words
+are the title, the edition and its date, the act (received or agreed), the statement
+and the audience. `signLoads` is for each try at loading one: when, the name typed at
+the command line, the SHA-256, accepted or refused, and one fixed reason. No function
+gives a draft or its storage ID to a browser. Which papers may be loaded is in
+`convex/lib/signPapers.ts`, by the SHA-256 of the file and one over the words: one list
+for the live site, empty so far, and one of test papers for a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
 code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
-cleaned file, its SHA-256, the name of who is at the command line and, for a lost file
-only, `storeLostFileAgain`.
+cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
+command line and, for a lost file only, `storeLostFileAgain`.
 
 - It checks the site, the form of the name (not who it is), the owner account in
   `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
   it reads it back, compares it again and counts the pages. If that fails, it deletes
   the file it just stored.
+- It checks that a signature page can print the words, and compares their SHA-256 with
+  the list (`convex/lib/paperWords.ts`). The day of the yes can't be after today.
 - A paper that is already there is accepted without storing it twice, if its draft
-  and its file are still right.
+  and its file are still right, with the same words and the same day.
 - If storage no longer has a draft's file, the try is refused. With
   `storeLostFileAgain: true` the file is stored again and the draft gets the new
   storage ID.

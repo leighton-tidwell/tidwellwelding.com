@@ -18,14 +18,13 @@ import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
 import {
+  signAct,
   signInvitedBy,
   signLoadReason,
+  signPaperWords,
   signWithdrawReason,
 } from "./lib/signPapers";
 import { signCopyProblem } from "./signedCopies";
-
-/** Whether a signer says they received a document, or that they agree to it. */
-const signAct = v.union(v.literal("received"), v.literal("agreed"));
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
 const pinnedFile = v.object({
@@ -704,7 +703,7 @@ export default defineSchema({
     .index("by_wrong_file", ["wrongFileAt"]),
 
   // A paper that was loaded and isn't published, at most one row for each
-  // SHA-256. Its bytes, size, pages and owner never change. Only
+  // SHA-256. Only the file's storage ID can change. Only
   // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
   // every file named here.
   signDrafts: defineTable({
@@ -716,6 +715,10 @@ export default defineSchema({
      * in ADMIN_OWNER_ID. */
     ownerId: v.id("adminUsers"),
     loadedAt: v.number(),
+    /** What was approved with the file. A draft without them can't be published. */
+    words: v.optional(signPaperWords),
+    /** The day of the owner's yes to this file and these words, "YYYY-MM-DD". */
+    yesOn: v.optional(v.string()),
   })
     .index("by_storage", ["storageId"])
     .index("by_sha256", ["sha256"]),

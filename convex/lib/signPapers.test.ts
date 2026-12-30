@@ -1,7 +1,8 @@
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, test } from "vitest";
 import { sha256Hex } from "../auth";
-import { BIGGEST, testPaper } from "../testPaper.setup";
+import { BIGGEST, testPaper, testWords } from "../testPaper.setup";
+import { wordsSha256 } from "./paperWords";
 import {
   areSoundLists,
   isSha256,
@@ -19,9 +20,14 @@ const paper = (change: Partial<SignPaper> = {}): SignPaper => ({
   cleaned: print("b"),
   bytes: 1,
   pages: 1,
+  words: print("e"),
   ...change,
 });
-const other = paper({ original: print("c"), cleaned: print("d") });
+const other = paper({
+  original: print("c"),
+  cleaned: print("d"),
+  words: print("f"),
+});
 
 describe("a list of papers", () => {
   test("is sound when empty, with one paper and with two", () => {
@@ -41,9 +47,10 @@ describe("a list of papers", () => {
     ["with a space before it", ` ${"a".repeat(63)}`],
     ["with a line break after it", `${"a".repeat(64)}\n`],
     ["base64, as storage may give it", `${"a".repeat(43)}=`],
-  ])("a SHA-256 that is %s is refused in either place", (_, bad) => {
+  ])("a SHA-256 that is %s is refused in all three places", (_, bad) => {
     expect(isSha256(bad)).toBe(false);
-    for (const entry of [paper({ original: bad }), paper({ cleaned: bad })]) {
+    for (const place of ["original", "cleaned", "words"]) {
+      const entry = paper({ [place]: bad });
       expect(areSoundLists([entry], [])).toBe(false);
       expect(areSoundLists([], [entry])).toBe(false);
     }
@@ -55,12 +62,16 @@ describe("a list of papers", () => {
     ["the same cleaned file", { ...other, cleaned: paper().cleaned }],
     ["an original that is a cleaned file", { ...other, original: print("b") }],
     ["a cleaned file that is an original", { ...other, cleaned: print("a") }],
-  ])("no two entries may share a SHA-256: %s", (_, second) => {
-    expect(areSoundLists([paper(), second], [])).toBe(false);
-    expect(areSoundLists([], [paper(), second])).toBe(false);
-    // Nor one entry in each list.
-    expect(areSoundLists([paper()], [second])).toBe(false);
-  });
+    ["the same words", { ...other, words: paper().words }],
+  ])(
+    "no two entries may share a SHA-256, of a file or of words: %s",
+    (_, second) => {
+      expect(areSoundLists([paper(), second], [])).toBe(false);
+      expect(areSoundLists([], [paper(), second])).toBe(false);
+      // Nor one entry in each list.
+      expect(areSoundLists([paper()], [second])).toBe(false);
+    },
+  );
 
   test("a cleaned file is never its own original", () => {
     const same = paper({ original: print("b") });
@@ -93,7 +104,7 @@ describe("the lists as they are", () => {
     expect(areSoundLists([...REAL_PAPERS, paper()], TEST_PAPERS)).toBe(true);
   });
 
-  test("each test paper is a file `testPaper` makes", async () => {
+  test("each test paper is a file `testPaper` makes, with the words of `testWords`", async () => {
     const made = [
       ["one", 2],
       ["two", 3],
@@ -112,6 +123,7 @@ describe("the lists as they are", () => {
           cleaned: await sha256Hex(file.buffer),
           bytes: file.byteLength,
           pages: pdf.getPageCount(),
+          words: await wordsSha256(testWords(name)),
         };
       }),
     );

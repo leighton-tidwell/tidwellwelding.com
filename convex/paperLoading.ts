@@ -8,6 +8,12 @@ import {
   isWithdrawn,
   papersHere,
 } from "./lib/paperJobs";
+import {
+  areWords,
+  isPastDay,
+  sentPaperWords,
+  wordsSha256,
+} from "./lib/paperWords";
 import { internalMutation, type MutationCtx } from "./lib/server";
 import {
   areSoundLists,
@@ -48,13 +54,15 @@ async function problemWith(
 type Sent = {
   file: ArrayBuffer;
   sha256: string;
+  words?: Infer<typeof sentPaperWords>;
+  yesOn?: string;
   storeLostFileAgain?: boolean;
 };
 
 /** Checks everything, then stores the file and saves its draft. */
 async function load(
   ctx: MutationCtx,
-  { file, sha256, storeLostFileAgain }: Sent,
+  { file, sha256, words, yesOn, storeLostFileAgain }: Sent,
   isNamed: boolean,
 ): Promise<Reason> {
   const list = papersHere();
@@ -67,6 +75,9 @@ async function load(
   const paper = list.find(({ cleaned }) => cleaned === sha256);
   if (!paper) return "not on the list";
   if (await isWithdrawn(ctx, { sha256 })) return "withdrawn";
+  if (!yesOn || !isPastDay(yesOn)) return "bad day";
+  if (!words || !areWords(words)) return "bad words";
+  if ((await wordsSha256(words)) !== paper.words) return "other words";
   // No paper on a sound list is over the limit.
   if (file.byteLength !== paper.bytes) return "wrong size";
   if ((await sha256Hex(file)) !== paper.cleaned) return "wrong file";
@@ -80,7 +91,10 @@ async function load(
     const isSame =
       draft.ownerId === ownerId &&
       bytes === paper.bytes &&
-      pages === paper.pages;
+      pages === paper.pages &&
+      draft.yesOn === yesOn &&
+      draft.words !== undefined &&
+      (await wordsSha256(draft.words)) === paper.words;
     if (!isSame) return "other draft";
     // A file is lost only when storage doesn't know its ID. One that can't be
     // read ends the whole run with an error.
@@ -110,6 +124,8 @@ async function load(
     pages: paper.pages,
     ownerId,
     loadedAt: Date.now(),
+    words,
+    yesOn,
   });
   return "stored";
 }
@@ -127,6 +143,11 @@ export const loadPaper = internalMutation({
     sha256: v.string(),
     /** Who is at the command line, as typed. */
     typedName: v.string(),
+    /** What was approved with the file: its title, edition, date, act, statement
+     * and audience. Refused when left out. */
+    words: v.optional(sentPaperWords),
+    /** The day of the owner's yes, "YYYY-MM-DD". Refused when left out. */
+    yesOn: v.optional(v.string()),
     /** Only for a draft whose file storage no longer has. Off if left out. */
     storeLostFileAgain: v.optional(v.boolean()),
   },
