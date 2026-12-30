@@ -6,7 +6,6 @@ import type { Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { finishAssignment } from "./lib/onboarding";
 import { assignVersion } from "./lib/onboardingAssign";
-import { makeTask } from "./lib/onboardingCatalog";
 import { argsOf, person, setup } from "./testing.setup";
 
 type Registered = {
@@ -63,15 +62,24 @@ async function twoPeople() {
     const access = await requireSession(ctx, owner.token);
     const given: Id<"onboardingAssignments">[][] = [[], []];
     for (const title of ["Example A", "Example B", "Example C"]) {
-      const taskId = await makeTask(ctx, access, {
+      const taskId = await ctx.db.insert("onboardingTasks", {
         kind: "acknowledge",
         title,
         audience: "both",
-        files: {
-          bucket: "signing",
-          file: { key: title, sha256: "a".repeat(64), bytes: 1 },
-        },
+        active: true,
+        createdBy: owner.id,
+        updatedAt: 1,
       });
+      const currentVersion = await ctx.db.insert("onboardingVersions", {
+        taskId,
+        number: 1,
+        title,
+        bucket: "signing",
+        file: { key: title, sha256: "a".repeat(64), bytes: 1 },
+        createdBy: owner.id,
+        createdAt: 1,
+      });
+      await ctx.db.patch(taskId, { currentVersion });
       for (const [i, { id }] of [dated, plain].entries()) {
         given[i]?.push((await assignVersion(ctx, access, id, taskId))._id);
       }

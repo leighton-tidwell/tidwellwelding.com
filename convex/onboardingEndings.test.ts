@@ -210,8 +210,10 @@ function canBe(checker: Checker, type: Type | undefined, text: string) {
  * Whether a call is a write that can end somebody's task: a `patch` with a
  * field that only an ended one has or changes, a `replace`, or an `insert` of
  * one that isn't open. It goes by type and not by name, so an id or a value the
- * types say nothing about counts too. Not found, so for the reviewer to see: a
- * field that a type or a cast leaves out, and `patch` itself kept in a variable.
+ * types say nothing about counts too. So does an `insert` that doesn't name its
+ * table. Not found, so for the reviewer to see: a field that a type or a cast
+ * leaves out, `patch` itself kept in a variable or in brackets, arguments given
+ * as a list (`...args`), and a `delete`.
  */
 function endsOne(checker: Checker, node: Node): boolean {
   if (!isCallExpression(node) || !isWrite(node)) return false;
@@ -220,6 +222,8 @@ function endsOne(checker: Checker, node: Node): boolean {
   const { arguments: given } = node;
   const [first, second] = given;
   const last = given.at(-1);
+  // `table(name).insert(value)`
+  if (how === "insert" && given.length === 1) return true;
   if (!first || !last || first === last) return false;
   const all = (type: Type): readonly Type[] =>
     type.isUnionType() ? type.getTypes().flatMap(all) : [type];
@@ -395,6 +399,7 @@ const { state: _state, ...rest } = row;
     'ctx.db.insert("onboardingAssignments", { ...rest, state: row.state })',
     'ctx.db.insert("onboardingAssignments", { ...rest, state: "open" })',
     'ctx.db.insert("onboardingAssignments", untyped)',
+    'ctx.db.table("onboardingAssignments").insert({ ...rest, state: "done" })',
   ];
   const fields =
     'userId: row.userId, taskId: row.taskId, versionId: row.versionId, kind: row.kind, order: 1, assignedBy: row.userId, assignedAt: 1, state: "open"';
