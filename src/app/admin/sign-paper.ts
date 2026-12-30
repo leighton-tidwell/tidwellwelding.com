@@ -86,7 +86,7 @@ const KNOWN: Record<string, Refusal> = {
   },
   "Give your password again.": {
     at: "password",
-    title: "It has been more than 10 minutes. Type your password again.",
+    title: "Please type your password again.",
   },
   "Open the document first.": { at: "paper", title: NOT_OPENED },
   "The statement has changed. Read it again.": { at: "paper", title: CHANGED },
@@ -112,8 +112,10 @@ const KNOWN: Record<string, Refusal> = {
   },
 };
 
-const UNKNOWN =
-  "Something went wrong. Open this document again to see whether it was signed.";
+const LOOK_AGAIN = "Open this document again to see whether it was signed.";
+const UNKNOWN = `Something went wrong. ${LOOK_AGAIN}`;
+/** In some of the server's reasons. */
+const NOTHING_SIGNED = " Nothing was signed.";
 const NOT_OPEN = "That task is not open for you.";
 
 /** For the server's sentences that mean something else once the task itself was
@@ -140,7 +142,7 @@ function afterReading(reason: string, notSigned: boolean): Refusal | undefined {
 /** `reason` is the server's sentence, or "" when no answer came. `notSigned`:
  * the task was read again after it, and isn't signed. Without that, or when an
  * earlier unclear try can still be running, nothing here says that nothing was
- * recorded. */
+ * recorded or signed. */
 export function refusalFor(
   reason: string,
   { notSigned, wasUnclear }: { notSigned: boolean; wasUnclear: boolean },
@@ -160,6 +162,14 @@ export function refusalFor(
       ? { at: "name", title: reason }
       : { at: "here", title: NOT_SIGNED, help: reason });
   if (notSigned && !wasUnclear) return refusal;
+  if (reason.includes(NOTHING_SIGNED)) {
+    return {
+      at: "here",
+      title: reason.replace(NOTHING_SIGNED, ""),
+      help: LOOK_AGAIN,
+      toList: true,
+    };
+  }
   if (refusal.title === NOT_SIGNED) {
     return { at: refusal.at, title: refusal.help ?? "" };
   }
