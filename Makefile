@@ -35,18 +35,25 @@ install: ## Install dependencies from the lockfile, plus the e2e browser
 # Whatever touches a local setup first checks that this folder owns it. The check
 # is written out in each command, joined with &&: a prerequisite would run once
 # and miss what `up` changed, and a variable could be blanked on the command line.
+# The pushes run inside test-wording.mjs, which puts the TEST WORDING into
+# consent.ts and takes it out again. `exec`, so that make waits for that.
+# These use the local backend, so they run without a deploy key: the Convex CLI
+# would follow it to that key's deployment. The rule drops one from the shell,
+# and `env` in each command one that is typed after `make`, which beats the rule.
+up dev seed e2e: export CONVEX_DEPLOY_KEY :=
+up dev seed e2e: export CONVEX_DEPLOYMENT_TOKEN :=
 up: ## Start Convex and the API fakes in Docker, then push the functions
 	node scripts/check-stack-owner.mjs --start && docker compose up -d --wait
-	node scripts/check-stack-owner.mjs --port && pnpm exec convex deploy -y --codegen disable --typecheck disable
-	node scripts/check-stack-owner.mjs --port && pnpm exec convex env set --force --from-file local/convex.env
+	node scripts/check-stack-owner.mjs --port && exec env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= node scripts/test-wording.mjs pnpm exec convex deploy -y --codegen disable --typecheck disable
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= pnpm exec convex env set --force --from-file local/convex.env
 	@# Per worktree, so it can't live in local/convex.env: invite links point here.
-	node scripts/check-stack-owner.mjs --port && pnpm exec convex env set ADMIN_SITE_URL http://localhost:$(WEB_PORT)
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= pnpm exec convex env set ADMIN_SITE_URL http://localhost:$(WEB_PORT)
 
 dev: up ## Run the whole stack with hot reload (prints the web URL)
 	@mkdir -p .logs
-	node scripts/check-stack-owner.mjs --port || exit 1; trap 'kill 0' EXIT; \
+	node scripts/check-stack-owner.mjs --port && exec env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= node scripts/test-wording.mjs $(SHELL) -c 'trap "kill 0" EXIT; \
 	  pnpm exec convex dev --typecheck disable > .logs/convex-dev.log 2>&1 & \
-	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log
+	  pnpm exec next dev --port $(WEB_PORT) 2>&1 | tee .logs/next.log'
 
 down: ## Stop the local stack; data is kept
 	@# Still no record after the check means there is nothing here to stop.
@@ -62,9 +69,9 @@ claim: ## Take over a local setup whose data is really yours: make claim STACK=t
 	@STACK='$(if $(filter command,$(origin STACK)),$(value STACK))' node scripts/check-stack-owner.mjs --claim
 
 seed: ## Load the owner account and demo data covering every admin state
-	node scripts/check-stack-owner.mjs --port && node local/seed.mjs
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= node local/seed.mjs
 
-seed-preview: ## Seed a PR preview's Convex backend (CI): make seed-preview PR=12
+seed-preview: ## Seed a PR preview's Convex backend (previews are paused, docs/previews.md): make seed-preview PR=12
 	@test -n "$(PR)" || { echo "usage: make seed-preview PR=<number>"; exit 1; }
 	env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT SEED_PREVIEW_NAME=pr-$(PR) node local/seed.mjs
 
@@ -87,7 +94,7 @@ test: ## Unit and integration tests (Vitest)
 	pnpm exec vitest run
 
 e2e: up ## End-to-end tests (Playwright) against the local stack
-	node scripts/check-stack-owner.mjs --port && pnpm exec playwright test
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= pnpm exec playwright test
 
 e2e-remote: ## E2E against a deployed site, minus @live specs: make e2e-remote URL=https://...
 	$(REMOTE) pnpm exec playwright test --grep-invert @live

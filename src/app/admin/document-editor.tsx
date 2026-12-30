@@ -73,7 +73,14 @@ import { isDrafted, NO_DRAFT } from "./reason-form";
 import { RecordHistory } from "./record-history";
 import { newLineId } from "./removed-lines";
 import { type Back, Dotted, Email, Money, TitleBlock } from "./shell";
-import { changedSince, sameForm, useUnsavedChanges } from "./unsaved-changes";
+import {
+  changedSince,
+  editsLost,
+  sameForm,
+  trackAction,
+  trackSave,
+  useUnsavedChanges,
+} from "./unsaved-changes";
 import { useClashes, useStaleEdits, without } from "./use-boxes";
 import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
@@ -322,6 +329,14 @@ export default function DocumentEditor({
   const [picked, setPicked] = useState<DocumentStatus | null>(null);
   // What was saved at the time, to tell when somebody else changes it.
   const [pickedFrom, setPickedFrom] = useState(status.value);
+  // The page took a pick away that no save has. Told before `pick` finds that
+  // nothing is unsaved any more.
+  const [pickLost, setPickLost] = useState(false);
+  useLayoutEffect(() => {
+    if (!pickLost) return;
+    setPickLost(false);
+    editsLost();
+  }, [pickLost]);
   const pick = useUnsavedChanges({ same: picked === null });
   const askWhy = useAskWhy();
   const [news, setNews] = useState(NO_NEWS);
@@ -345,6 +360,7 @@ export default function DocumentEditor({
   if (frozen && picked !== null) {
     setPicked(null);
     if (picked !== status.value) {
+      setPickLost(true);
       setLost(
         `${archived ? `This ${noun} was archived first. ` : ""}The status you picked was not updated.`,
       );
@@ -411,6 +427,7 @@ export default function DocumentEditor({
   // A change to the form can take the picked one off the list.
   if (!busy && picked !== null && !labelOf(picked)) {
     setPicked(null);
+    setPickLost(true);
     setNews({
       text: status.dropped ?? "",
       about: status.value,
@@ -514,6 +531,7 @@ export default function DocumentEditor({
     setTyped((now) => ({ ...now, lines: undefined }));
     for (const extra of extras) extra.discard();
     setPriceLost(true);
+    editsLost();
   });
 
   // The status while the price was typed. This page can turn to Accepted by
@@ -1120,11 +1138,13 @@ export default function DocumentEditor({
                       setError("");
                       return ready();
                     }}
-                    generate={async () => {
-                      // Save first so the PDF can never disagree with the screen.
-                      if (!saved && !closed) await saveForm();
-                      return await generate();
-                    }}
+                    generate={() =>
+                      trackSave(async () => {
+                        // Save first so the PDF can never disagree with the screen.
+                        if (!saved && !closed) await saveForm();
+                        return await trackAction(generate);
+                      })
+                    }
                     filename={`${doc.number}.pdf`}
                     notes={clashes.join() + (partNews ?? "")}
                   />

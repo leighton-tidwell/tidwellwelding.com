@@ -1,30 +1,39 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { lengthOf, watchOf } from "../onboardingVideos";
 import { type Access, roleOf, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { shownName } from "./names";
 import {
   assignmentStateValidator,
   documentFits,
+  type MessageKind,
   type Misfit,
+  messageKindValidator,
   misfitValidator,
+  NOT_OPEN,
+  ownOpenAssignment,
   taskKindValidator,
+  workTypeOf,
 } from "./onboarding";
 import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
+import { filesStateOf, lengthOf } from "./onboardingFiles";
 import { outranks } from "./permissions";
+import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
- * Giving a person onboarding tasks, what the list of somebody's tasks shows,
- * and whether anybody started a file or has a task open. Nothing here returns a
- * reason, a refusal, a sign that there is one, or where a file is kept. The
- * public functions are in ../onboarding.ts.
+ * Giving a person onboarding tasks, starting a video, what the two lists of
+ * somebody's tasks show, and whether anybody started a file or has a task open.
+ * Nothing here returns a reason, a refusal, a sign that there is one, or
+ * anything about a file but whether it was started. Only the error of a refused
+ * start tells whether the files are still waiting or one failed. The public
+ * functions are in ../onboarding.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
 type Person = Doc<"adminUsers">;
 type Assignment = Doc<"onboardingAssignments">;
+type Version = Doc<"onboardingVersions">;
 
 const MAX_AT_ONCE = 50;
 
@@ -36,7 +45,7 @@ export const maySeeTasksOf = (access: Access, person: Person): boolean =>
 
 /** The person, or the same refusal for no permission, somebody the caller may
  * not see and nobody at all, so that it tells nothing about who exists. */
-async function requireTasksOf(
+export async function requireTasksOf(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
@@ -49,13 +58,16 @@ async function requireTasksOf(
   return person;
 }
 
+export const canBeGiven = (person: Person): boolean =>
+  statusOf(person) !== "deactivated";
+
 async function requireMayGive(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
   const person = await requireTasksOf(ctx, access, personId);
-  if (statusOf(person) === "deactivated") {
+  if (!canBeGiven(person)) {
     throw new ConvexError("This account is off. Tasks can't be added.");
   }
   return person;
@@ -72,6 +84,13 @@ async function assignmentsOf(
     .collect();
   return rows.sort((a, b) => a.order - b.order);
 }
+
+/** How far they got in a video, or null before they first played it. */
+export const watchOf = (ctx: Ctx, assignmentId: Id<"onboardingAssignments">) =>
+  ctx.db
+    .query("onboardingWatches")
+    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignmentId))
+    .unique();
 
 /** Whether the person has started it. A video from before `startedAt` has only
  * the row that `onboardingVideos.start` makes. */
@@ -130,10 +149,11 @@ export const isRequired = ({
 }: Pick<Assignment, "required">): boolean => required !== false;
 
 /** In any version. */
-async function isOpenFor(
+async function hasOne(
   ctx: Ctx,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
+  state: "open" | "done",
 ): Promise<boolean> {
   const rows = await ctx.db
     .query("onboardingAssignments")
@@ -141,7 +161,7 @@ async function isOpenFor(
       q.eq("userId", personId).eq("taskId", taskId),
     )
     .collect();
-  return rows.some((row) => row.state === "open");
+  return rows.some((row) => row.state === state);
 }
 
 function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
@@ -169,15 +189,27 @@ export async function assignVersion(
   if (task.kind === "video") {
     throw new ConvexError("Videos can't be given yet. Untick them.");
   }
-  if (await isOpenFor(ctx, personId, taskId)) {
+  if (await hasOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
+  }
+  const isW9 = task.kind === "taxform";
+  if (isW9 && (await hasOne(ctx, personId, taskId, "done"))) {
+    throw new ConvexError(
+      `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
+    );
   }
   if (!(await isInUse(ctx, task))) {
     throw new ConvexError(`${task.title} is no longer in use. Untick it.`);
   }
+  if (isW9) {
+    await requireW9CanBeSigned(
+      ctx,
+      "Nothing was added. The W-9 can't be given right now. Untick it to add the rest, or tell the owner.",
+    );
+  }
   const versionId = task.currentVersion;
   if (!versionId) throw new Error(`No current version for task ${taskId}`);
-  const fit = await documentFits(ctx, versionId, person.workType);
+  const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
 
   const last = (await assignmentsOf(ctx, personId)).at(-1);
@@ -204,7 +236,8 @@ export async function assignVersion(
 
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
- * nothing twice. One that has ended is given again. Returns how many are new. */
+ * nothing twice. One that has ended is given again, except a signed W-9.
+ * Returns how many are new. */
 export async function assignTasks(
   ctx: MutationCtx,
   access: Access,
@@ -223,17 +256,67 @@ export async function assignTasks(
   let given = 0;
   for (const taskId of taskIds) {
     await requireTask(ctx, taskId);
-    if (await isOpenFor(ctx, personId, taskId)) continue;
+    if (await hasOne(ctx, personId, taskId, "open")) continue;
     await assignVersion(ctx, access, personId, taskId);
     given += 1;
   }
   return given;
 }
 
-export const ownTaskValidator = v.object({
+/** The version of now, also of a retired task. */
+async function currentVersionOf(ctx: Ctx, taskId: Id<"onboardingTasks">) {
+  const { currentVersion } = await requireTask(ctx, taskId);
+  const version = currentVersion && (await ctx.db.get(currentVersion));
+  if (!version) throw new Error(`No current version for task ${taskId}`);
+  return version;
+}
+
+/** Starts the caller's own open task of a video in Resources, and returns the
+ * version they do. Their first start fixes it: the task's current one, once the
+ * server has read all its files. A later start changes and checks nothing. It
+ * never asks for the files to be read. */
+export async function startVideo(
+  ctx: MutationCtx,
+  token: string,
+  assignmentId: Id<"onboardingAssignments">,
+): Promise<Id<"onboardingVersions">> {
+  const { access, assignment } = await ownOpenAssignment(
+    ctx,
+    token,
+    assignmentId,
+    "video",
+  );
+  const { taskId } = assignment;
+  const { resourceId } = await requireTask(ctx, taskId);
+  if (!resourceId) throw new ConvexError(NOT_OPEN);
+  if (await isStarted(ctx, assignment)) return assignment.versionId;
+
+  const version = await currentVersionOf(ctx, taskId);
+  const files = await filesStateOf(ctx, version);
+  if (files !== "ready") {
+    throw new ConvexError(
+      files === "failed"
+        ? "This video can't be started yet. Tell HR."
+        : "This video was just updated. Try again in a minute.",
+    );
+  }
+  const versionId = version._id;
+  await ctx.db.patch(assignmentId, { versionId, startedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: access.user._id,
+    action: "onboarding.started",
+    targetId: assignment.userId,
+    after: { assignmentId, taskId, versionId },
+  });
+  return versionId;
+}
+
+/** What both lists show of an assignment. */
+const sharedFields = {
   assignmentId: v.id("onboardingAssignments"),
   kind: taskKindValidator,
-  /** Of the version they were given: a later rename doesn't change it. */
+  /** Of the version they do: a later rename doesn't change it. An open video of
+   * a resource they haven't started has the title of the newest version. */
   title: v.string(),
   state: assignmentStateValidator,
   givenAt: v.number(),
@@ -242,12 +325,34 @@ export const ownTaskValidator = v.object({
   closedBy: v.union(v.string(), v.null()),
   /** Why an open document doesn't fit the person's work type of now. */
   misfit: v.union(misfitValidator, v.null()),
+};
+
+export const ownTaskValidator = v.object({
+  ...sharedFields,
   /** For showing only: it can be the length a browser gave. */
   seconds: v.union(v.number(), v.null()),
   /** Of an open video that was started and has a measured length. */
   secondsLeft: v.union(v.number(), v.null()),
   /** Always `null` until somebody can be asked to sign again. */
   askedAgain: v.null(),
+  /** What the person told HR about an open task, one for each kind: the newest
+   * that isn't handled, or else the newest. */
+  sent: v.array(
+    v.object({
+      kind: messageKindValidator,
+      at: v.number(),
+      handled: v.boolean(),
+    }),
+  ),
+});
+
+export const personTaskValidator = v.object({
+  ...sharedFields,
+  taskId: v.id("onboardingTasks"),
+  /** The label on a document. Always `null` until signing gives it. */
+  edition: v.null(),
+  /** `null` on the caller's own page. */
+  givenBy: v.union(v.string(), v.null()),
 });
 
 async function nameOf(
@@ -258,22 +363,38 @@ async function nameOf(
   return user && shownName(user);
 }
 
-async function versionOf(ctx: Ctx, { _id, versionId }: Assignment) {
+/** The version to show: the assignment's own, or for an open video of a resource
+ * that isn't started the one a start would take. */
+async function versionOf(ctx: Ctx, assignment: Assignment): Promise<Version> {
+  const { _id, taskId, versionId, kind, state } = assignment;
+  if (
+    kind === "video" &&
+    state === "open" &&
+    (await requireTask(ctx, taskId)).resourceId &&
+    !(await isStarted(ctx, assignment))
+  ) {
+    return currentVersionOf(ctx, taskId);
+  }
   const version = await ctx.db.get(versionId);
   if (!version) throw new Error(`No version for assignment ${_id}`);
   return version;
 }
 
-async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
+async function shownOf(
+  ctx: Ctx,
+  person: Person,
+  assignment: Assignment,
+  { title }: Version,
+) {
   const { _id, versionId, kind, state, finishedAt, ended } = assignment;
   const fit =
     kind !== "video" && state === "open"
-      ? await documentFits(ctx, versionId, person.workType)
+      ? await documentFits(ctx, versionId, workTypeOf(person))
       : null;
   return {
     assignmentId: _id,
     kind,
-    title: (await versionOf(ctx, assignment)).title,
+    title,
     state,
     givenAt: assignment.assignedAt,
     closedAt: finishedAt ?? ended?.at ?? null,
@@ -283,12 +404,11 @@ async function shownOf(ctx: Ctx, person: Person, assignment: Assignment) {
 }
 
 /** Not rounded. */
-async function secondsOf(ctx: Ctx, assignment: Assignment) {
+async function secondsOf(ctx: Ctx, assignment: Assignment, version: Version) {
   if (assignment.kind !== "video") return { seconds: null, secondsLeft: null };
-  const lengthMs = await lengthOf(ctx, assignment.versionId);
+  const lengthMs = await lengthOf(ctx, version);
   if (lengthMs === null) {
-    const { seconds } = await versionOf(ctx, assignment);
-    return { seconds: seconds ?? null, secondsLeft: null };
+    return { seconds: version.seconds ?? null, secondsLeft: null };
   }
   const watch =
     assignment.state === "open" ? await watchOf(ctx, assignment._id) : null;
@@ -298,13 +418,47 @@ async function secondsOf(ctx: Ctx, assignment: Assignment) {
   };
 }
 
+/** Never the text, or who handled it. */
+async function sentOf(ctx: Ctx, assignment: Assignment) {
+  if (assignment.state !== "open") return [];
+  const rows = await ctx.db
+    .query("onboardingMessages")
+    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignment._id))
+    .collect();
+  // Oldest first within a kind, so a later one takes the place of an earlier.
+  const shown = new Map<MessageKind, { at: number; handled: boolean }>();
+  for (const { kind, at, handledAt } of rows) {
+    const handled = handledAt !== undefined;
+    if (handled && shown.get(kind)?.handled === false) continue;
+    shown.set(kind, { at, handled });
+  }
+  return [...shown].map(([kind, message]) => ({ kind, ...message }));
+}
+
 export async function ownTasks(ctx: Ctx, person: Person) {
   const rows = await assignmentsOf(ctx, person._id);
   return Promise.all(
+    rows.map(async (row) => {
+      const version = await versionOf(ctx, row);
+      return {
+        ...(await shownOf(ctx, person, row, version)),
+        ...(await secondsOf(ctx, row, version)),
+        askedAgain: null,
+        sent: await sentOf(ctx, row),
+      };
+    }),
+  );
+}
+
+export async function personTasks(ctx: Ctx, access: Access, person: Person) {
+  const isOwn = person._id === access.user._id;
+  const rows = await assignmentsOf(ctx, person._id);
+  return Promise.all(
     rows.map(async (row) => ({
-      ...(await shownOf(ctx, person, row)),
-      ...(await secondsOf(ctx, row)),
-      askedAgain: null,
+      ...(await shownOf(ctx, person, row, await versionOf(ctx, row))),
+      taskId: row.taskId,
+      edition: null,
+      givenBy: isOwn ? null : await nameOf(ctx, row.assignedBy),
     })),
   );
 }

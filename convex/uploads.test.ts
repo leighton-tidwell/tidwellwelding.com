@@ -83,3 +83,58 @@ test("the daily run looks back a week, and a full run looks at every file", asyn
   await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
   expect(await stored()).toEqual([pdf]);
 });
+
+test("a paper and a finished file stay, however old, and an abandoned upload goes", async () => {
+  const paper = await store();
+  const finished = await store();
+  await store();
+  await t.run(async (ctx) => {
+    const createdBy = await ctx.db.insert("adminUsers", {
+      email: "owner@example.com",
+      role: "owner",
+      createdAt: Date.now(),
+    });
+    const by = { createdBy, title: "Example paper" };
+    const taskId = await ctx.db.insert("onboardingTasks", {
+      ...{ ...by, kind: "sign", active: true, updatedAt: Date.now() },
+    });
+    const versionId = await ctx.db.insert("onboardingVersions", {
+      ...{ ...by, taskId, number: 1, bucket: "signing" },
+      file: { key: paper, sha256: "a".repeat(64), bytes: 1 },
+      createdAt: Date.now(),
+    });
+    const user = { userId: createdBy, versionId };
+    const assignmentId = await ctx.db.insert("onboardingAssignments", {
+      ...{ ...user, taskId, kind: "sign", order: 0, state: "open" },
+      ...{ assignedBy: createdBy, assignedAt: Date.now() },
+    });
+    const sessionId = await ctx.db.insert("adminSessions", {
+      ...{ userId: createdBy, tokenHash: "b".repeat(64) },
+      ...{ createdAt: Date.now(), expiresAt: Date.now() + HOUR },
+    });
+    const recordId = await ctx.db.insert("signRecords", {
+      ...{ ...user, assignmentId, sessionId, schemaVersion: 1 },
+      ...{ signedAt: Date.now(), releasedAt: Date.now() },
+      ...{ passwordCheckedAt: Date.now(), passwordSetAt: Date.now() },
+      ...{ sessionStartedAt: Date.now(), passwordSetFrom: null },
+      ...{ accountEmail: "owner@example.com", typedName: "Wanda Example" },
+      ...{ sha256: "a".repeat(64), act: "received", statement: "Received." },
+      ...{ consentVersion: "v1", consentWording: "TEST", linkSent: null },
+      ...{ earlierPasswordOnRecord: false, nameDiffers: true },
+      nameChanged: false,
+    });
+    await ctx.db.insert("signFiles", {
+      ...{ recordId, storageId: finished, sha256: "c".repeat(64), bytes: 1 },
+      madeAt: Date.now(),
+    });
+  });
+  // Still fresh, so only its row protects each of them here.
+  const storageIds = [paper, finished];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toHaveLength(3);
+  vi.setSystemTime(Date.now() + 7 * 24 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toEqual([paper, finished]);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([paper, finished]);
+});

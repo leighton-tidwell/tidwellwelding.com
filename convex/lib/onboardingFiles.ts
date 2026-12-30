@@ -1,5 +1,5 @@
 import type { Doc } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 /** Reading the files of a video task's version is asked for here, and only
  * here. `saveResourceTask` calls it once for each version it makes, in the same
@@ -8,3 +8,50 @@ export async function askToReadFiles(
   _ctx: MutationCtx,
   _version: Doc<"onboardingVersions">,
 ): Promise<void> {}
+
+type Ctx = Pick<QueryCtx, "db">;
+type Row = Doc<"onboardingFiles">;
+type Version = Doc<"onboardingVersions">;
+
+const rowOf = (ctx: Ctx, key: string) =>
+  ctx.db
+    .query("onboardingFiles")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .unique();
+
+const isRead = (row: Row | null) =>
+  Boolean(row?.state === "ready" && row.etag && row.size);
+
+/** Anything but a whole number above 0 is no length. */
+const lengthIn = (video: Row | null) => {
+  const lengthMs = isRead(video) ? (video?.lengthMs ?? 0) : 0;
+  return Number.isSafeInteger(lengthMs) && lengthMs > 0 ? lengthMs : null;
+};
+
+/** The length the server read from a version's own video, or null while its row
+ * isn't ready or misses its etag, size or a valid length. Never
+ * `onboardingVersions.seconds`, which a browser made up. Versions with the same
+ * video have the same length. */
+export const lengthOf = async (
+  ctx: Ctx,
+  { file }: Pick<Version, "file">,
+): Promise<number | null> => lengthIn(await rowOf(ctx, file.key));
+
+/**
+ * Whether the server has read every file of a video's version: the video, and
+ * the captions and cover when it has them. The only check on that, so ask it
+ * wherever it matters whether a video can be started. "failed" when any of them
+ * failed, and "waiting" for anything else that isn't ready, with no row too.
+ */
+export async function filesStateOf(
+  ctx: Ctx,
+  { file, captions, cover }: Version,
+): Promise<Row["state"]> {
+  const video = await rowOf(ctx, file.key);
+  const rows = [video];
+  for (const part of [captions, cover]) {
+    if (part) rows.push(await rowOf(ctx, part.key));
+  }
+  if (rows.some((row) => row?.state === "failed")) return "failed";
+  return rows.every(isRead) && lengthIn(video) ? "ready" : "waiting";
+}

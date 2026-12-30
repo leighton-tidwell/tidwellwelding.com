@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { person, setup } from "../testing.setup";
+import { person, setup, type T } from "../testing.setup";
 import * as signing from "./signing";
+import * as signSwitches from "./signSwitches";
 
 const { saveConsent, signerEvidence, signingIsOn } = signing;
 
@@ -25,6 +26,16 @@ afterEach(() => {
 function later(): number {
   vi.setSystemTime(Date.now() + MINUTE);
   return Date.now();
+}
+
+/** Sends somebody a link, by somebody who isn't asked for their password. */
+async function prepareLink(
+  t: T,
+  args: { token: string; userId: Id<"adminUsers"> },
+) {
+  const link = await t.mutation(internal.people.prepareLink, args);
+  if (!("link" in link)) throw new Error("no link");
+  return link;
 }
 
 /** The owner, and Wanda, whom the owner invited (twice if asked) and gave a
@@ -74,15 +85,20 @@ async function start(inviteAgain = false) {
   }
 
   const invitedAt = later();
-  const invite = { email: EMAIL, name: NAME, role: "employee" as const };
+  const invite = {
+    email: EMAIL,
+    name: NAME,
+    role: "employee" as const,
+    workType: "contractor" as const,
+  };
   const { userId: id, link } = await t.mutation(internal.people.prepareInvite, {
     token: owner.token,
     ...invite,
   });
   const again = { token: owner.token, userId: id };
-  const used = inviteAgain
-    ? await t.mutation(internal.people.prepareLink, again)
-    : { link };
+  // The next link to her may only go out after a while.
+  if (inviteAgain) vi.setSystemTime(Date.now() + 15 * MINUTE);
+  const used = inviteAgain ? await prepareLink(t, again) : { link };
   const joined = await join(tokenIn(used.link));
   const assignedAt = later();
   /** As if her first password were older than the audit log. */
@@ -119,11 +135,46 @@ describe("signingIsOn", () => {
   });
 });
 
-/** Every file that could be backend code, but no tests. */
-const sources = import.meta.glob<string>(
-  ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../**/*.test.{ts,tsx}"],
-  { query: "?raw", import: "default", eager: true },
+/** Every file that could be backend code or the site's, but no tests. The
+ * file's own name says whether it is one, not its folder's. */
+const sources = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(
+      [
+        "../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+        "../../src/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+      ],
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
+    ),
+  ).filter(([file]) => !/\.test\.tsx?$/.test(file)),
 );
+/** The code that can run in the backend: its own, and src/lib, which it imports.
+ * Without comments, which may use any word. A text that holds a comment's first
+ * characters, such as "image/*", starts none. */
+const backend = Object.fromEntries(
+  Object.entries(sources)
+    .filter(
+      ([file]) =>
+        !/^\.\.\/(\.\.\/src\/(?!lib\/)|_generated\/)|\.setup\.ts$/.test(file),
+    )
+    .map(([file, text]) => [
+      file,
+      text.replace(
+        /("(?:\\.|[^"\\\n])*")|\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g,
+        (_, string = "") => string,
+      ),
+    ]),
+);
+const backendWith = (form: RegExp) =>
+  Object.keys(backend)
+    .filter((file) => form.test(backend[file] ?? ""))
+    .sort();
 const filesNaming = (word: string) =>
   Object.keys(sources)
     .filter((file) => sources[file]?.includes(word))
@@ -132,29 +183,49 @@ const filesNaming = (word: string) =>
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
-    const allowed = ["../schema.ts", "./signing.ts"];
+    const allowed = ["../schema.ts", "./signSwitches.ts"];
     expect(filesNaming("signSettings")).toEqual(allowed);
     // A replace with a pattern is one on text.
     const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
     for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
       expect(form).toMatch(write);
     }
-    // The one write there, only once, adds a consent wording.
-    const add = 'ctx.db.insert("signConsents", ';
-    expect(sources["./signing.ts"]?.replace(add, "")).not.toMatch(write);
+    // The two writes there, once each, add a consent wording and a signature.
+    const rest = sources["./signing.ts"]
+      ?.replace('ctx.db.insert("signConsents", ', "")
+      .replace('ctx.db.insert("signRecords", ', "");
+    expect(rest).not.toMatch(write);
+    expect(sources["./signSwitches.ts"]).not.toMatch(write);
   });
 
   test("the helpers are not public functions", () => {
     // Only these: one that gave out the switch's row would let other code
     // write it.
     expect(Object.keys(signing).sort()).toEqual([
+      "FILE_CHANGED",
       "passwordCheckedAt",
+      "prepareSignature",
+      "requireOnPages",
+      "requireOpened",
+      "requirePaper",
+      "requireReadyToSign",
+      "requireSignedCopy",
       "requireTypedName",
       "saveConsent",
+      "saveSignature",
       "signerEvidence",
       "signingIsOn",
     ]);
-    for (const [name, exported] of Object.entries(signing)) {
+    expect(Object.keys(signSwitches).sort()).toEqual([
+      "requireW9CanBeSigned",
+      "signingIsOn",
+      "w9CanBeSigned",
+      "w9IsOn",
+    ]);
+    for (const [name, exported] of Object.entries({
+      ...signing,
+      ...signSwitches,
+    })) {
       expect(exported, name).not.toHaveProperty("isPublic");
       expect(exported, name).not.toHaveProperty("isInternal");
     }
@@ -162,10 +233,183 @@ describe("nothing can turn signing on", () => {
 });
 
 describe("signVersions and signOpens", () => {
-  test("no code writes them", () => {
-    const allowed = ["../schema.ts"];
-    expect(filesNaming("signVersions")).toEqual(allowed);
-    expect(filesNaming("signOpens")).toEqual(allowed);
+  test("only `open` in papers.ts adds an opening, and nothing else writes them", () => {
+    // "no backend code writes the switch" holds that signing.ts adds only
+    // consent wording and signatures.
+    const allowed = ["../schema.ts", "./signing.ts"];
+    // signedCopies.ts reads one. What it writes is held below.
+    expect(filesNaming("signVersions")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "./signing.ts",
+    ]);
+    const opening = ["../papers.ts", ...allowed];
+    expect(filesNaming("signOpens")).toEqual(opening);
+    const papers = sources["../papers.ts"] ?? "";
+    expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
+      '.insert("signOpens", {',
+    ]);
+  });
+
+  test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
+    // What signedCopies.ts writes is held by the test after this one.
+    expect(filesNaming("signFiles")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../uploads.ts",
+    ]);
+    const [, keep] =
+      sources["../signedCopies.ts"]?.split("const keep = ") ?? [];
+    // Up to its own end, so a function after it doesn't count as `keep`.
+    expect(keep?.split("\n});")[0]).toContain('insert("signFiles", ');
+    const keeping = Object.keys(sources).filter((file) =>
+      /\bsignedCopies\b\W+keep\b/.test(sources[file] ?? ""),
+    );
+    expect(keeping).toEqual(["../signedCopyPdf.ts"]);
+    // Another file could take `keep` out of the module first, so the files that
+    // name the module are held too.
+    expect(filesNaming("signedCopies")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signedCopyOpens.ts",
+      "../signedCopyPdf.ts",
+      "../signing.ts",
+    ]);
+    expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
+    // The file itself: only the two cleanups there remove one or list them all.
+    // Others add, read and link to files, and say that an ID is a file's.
+    const other =
+      /\bstorage\b(?!\s*\.\s*(get|getUrl|store|generateUploadUrl)\()(?!["'`])|\[\s*["'`]storage["'`]/;
+    expect(backendWith(other)).toEqual(["../uploads.ts"]);
+    // The rest of the site's code too, and with nothing taken out as a comment.
+    const removes =
+      /\bstorage\b\s*(\?\.|\.)\s*delete\b|\bstorage\s*(\?\.)?\s*\[|\bdelete\b[^;]*=[^;]*\bstorage\b|\[\s*["'`]storage["'`]/;
+    const removing = Object.keys(sources).filter((file) =>
+      removes.test(sources[file] ?? ""),
+    );
+    expect(removing).toEqual(["../uploads.ts"]);
+    const named =
+      /(?<!(v\.id\(|Id<|normalizeId\(|\bsystem\.get\()\s*)["'`]_storage["'`]/;
+    expect(backendWith(named)).toEqual(["../uploads.ts"]);
+    expect(sources["../uploads.ts"]?.match(/\bdelete\b\W/g)).toHaveLength(2);
+  });
+
+  test("the job for the lasting copy adds only its own row and the finished file's, changes only its own, and removes nothing", () => {
+    const naming = [
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signedCopyOpens.ts",
+      "../signedCopyPdf.ts",
+    ];
+    expect(filesNaming("signCopyJobs")).toEqual(naming);
+    const write = /\b(insert|patch|replace|delete)\b|db\[|Object\.values/;
+    let rest = sources["../signedCopies.ts"] ?? "";
+    for (const [form, times] of [
+      ['ctx.db.insert("signCopyJobs", ', 1],
+      ['ctx.db.insert("signFiles", ', 1],
+      ["ctx.db.patch(jobId, ", 4],
+    ] as const) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(times + 1);
+      rest = parts.join("");
+    }
+    expect(rest).not.toMatch(write);
+    expect(sources["../signedCopyPdf.ts"]).not.toMatch(write);
+    // `jobId` has to be a job's ID, never a signature's under that name. It is a
+    // function's own argument, which Convex checks against the validator in the
+    // first line, or the ID of a row just added or read from that table. Every
+    // line that names it is here.
+    const jobIds = sources["../signedCopies.ts"]?.match(/.*\bjobId\b.*/g);
+    expect(jobIds?.map((line) => line.trim())).toEqual([
+      'const job = { jobId: v.id("signCopyJobs") };',
+      'const jobId = await ctx.db.insert("signCopyJobs", row);',
+      "jobId,",
+      "handler: async (ctx, { jobId, tries }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, {",
+      "jobId,",
+      "await ctx.scheduler.runAfter(0, internal.signedCopyPdf.make, { jobId });",
+      "handler: async (ctx, { jobId }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "handler: async (ctx, { jobId, ...file }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, { doneAt: madeAt, problem: undefined });",
+      "handler: async (ctx, { jobId, problem }) => {",
+      "const row = await ctx.db.get(jobId);",
+      "if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });",
+      "const jobId = row._id;",
+      "await ctx.db.patch(jobId, { wrongFileAt });",
+      "jobId: _id,",
+    ]);
+    // A helper elsewhere could do it for them, with the ID of the signature they
+    // hold. So these are all the files the two import and the functions they call.
+    const uses = (file: string) => [
+      ...[
+        ...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g),
+      ].map(([, , path]) => path),
+      ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
+    ];
+    expect(uses("../signedCopies.ts")).toEqual([
+      "convex/values",
+      "./_generated/api",
+      "./_generated/dataModel",
+      "./lib/server",
+      "internal",
+      "internal.signedCopies.start",
+      "internal.signedCopies.start",
+      "internal.signedCopyPdf.make",
+      "internal.signedCopies.start",
+    ]);
+    expect(uses("../signedCopyPdf.ts")).toEqual([
+      "convex/values",
+      "../src/lib/signed-pdf/finish-signed-pdf",
+      "../src/lib/signed-pdf/page-texts",
+      "./_generated/api",
+      "./_generated/dataModel",
+      "./lib/server",
+      "./signedCopies",
+      "internal",
+      "internal.signedCopies.load",
+      "internal.signedCopies.keep",
+      "internal.signedCopies.note",
+    ]);
+    // Only the mutation that saves a signature adds a job.
+    const queueing = ["../signedCopies.ts", "../signing.ts"];
+    expect(filesNaming("queueCopy")).toEqual(queueing);
+    expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
+  });
+
+  test("no backend code takes an ID of any table, and the job calls no public function", () => {
+    const general =
+      /\b(TableNames|GenericId|TableNamesInDataModel|keyof\s+DataModel)\b|\bas\s+(any|never|Id)\b|\bany\b(?=\s*[>[\]{,;)=|])/;
+    // It hands a document to react-pdf.
+    expect(backendWith(general)).toEqual(["../pdfLayout.tsx"]);
+    // Bytes for the browser's crypto, and a customer just read by its own ID.
+    expect(backendWith(/\bas\s+unknown\b/)).toEqual(["../auth.ts"]);
+    expect(backendWith(/\bas\s+Doc\b/)).toEqual(["./customers.ts"]);
+    // An estimate, and what a row in the audit log was before and after.
+    const anything = ["../estimate.ts", "../quotes.ts", "../schema.ts"];
+    expect(backendWith(/\bv\s*\.\s*any\b/)).toEqual(anything);
+    for (const file of ["../signedCopies.ts", "../signedCopyPdf.ts"]) {
+      expect(backend[file], file).not.toMatch(/\b(api|anyApi)\b(?!")/);
+    }
+  });
+
+  test("a job holds no name, nothing typed, no file's ID and no error's text", () => {
+    const { fields } = schema.tables.signCopyJobs.validator;
+    expect(Object.keys(fields).sort()).toEqual([
+      "doneAt",
+      "problem",
+      "queuedAt",
+      "recordId",
+      "startedAt",
+      "tries",
+      "wrongFileAt",
+    ]);
+    const kinds = fields.problem.members.map(({ kind }) => kind);
+    expect(new Set(kinds)).toEqual(new Set(["literal"]));
   });
 
   test("they hold these fields only: no token, its hash, key or fingerprint", () => {
@@ -188,6 +432,194 @@ describe("signVersions and signOpens", () => {
     expect(signOpens.validator.fields.sessionId.tableName).toBe(
       "adminSessions",
     );
+  });
+});
+
+describe("signRecords and signCorrections", () => {
+  // An ID is all it takes to change a row, so naming the table isn't the only
+  // way in. An ID of a signature comes from one of these tables, the field that
+  // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
+  // ../signing.ts and ../signedCopies.ts only some. "no backend code writes the
+  // switch" holds that ./signing.ts only adds, and "the job for the lasting copy
+  // adds ..." that ../signedCopies.ts changes no signature. Whatever calls
+  // saveSignature has to be added here, and must not change a row either: that
+  // convex/signing.ts doesn't is held by "no code changes or removes a check" in
+  // its own test.
+  test("no code can get a row's ID to change or remove it", () => {
+    const allowed = ["../schema.ts", "./signing.ts"];
+    for (const name of ["signCorrections", "oldRecordId"]) {
+      expect(filesNaming(name), name).toEqual(allowed);
+    }
+    // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
+    const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
+    for (const name of ["saveSignature", "releaseId"]) {
+      expect(filesNaming(name), name).toEqual(withCaller);
+    }
+    expect(filesNaming("signRecords")).toEqual([
+      "../schema.ts",
+      "../signedCopies.ts",
+      "../signing.ts",
+      "./signing.ts",
+    ]);
+    expect(sources["../schema.ts"]).not.toMatch(/\bctx\b/);
+
+    // The fields that hold the ID of a row that may only be added. The files
+    // that name them, or their table, are the ones above, and ../uploads.ts for
+    // signFiles (see below).
+    const fields = Object.entries(schema.tables).flatMap(
+      ([table, { validator }]) =>
+        [...JSON.stringify(validator).matchAll(/"tableName":"(sign\w+)"/g)].map(
+          ([, to]) => `${table} to ${to}`,
+        ),
+    );
+    expect(fields.sort()).toEqual([
+      "signChecks to signOpens",
+      "signCopyJobs to signRecords",
+      "signCorrections to signRecords",
+      "signFiles to signRecords",
+      "signRecords to signRecords",
+    ]);
+
+    // The cleanup reads signFiles, but never the ID of a signature in it.
+    expect(sources["../uploads.ts"]).not.toMatch(
+      /recordId|db\.delete|db\[|Object\.values/,
+    );
+
+    // A loop over every table would name none of them.
+    const path = /\/schema(\.js|\.ts)?["'`]/;
+    const importing = Object.keys(sources).filter((file) =>
+      path.test(sources[file] ?? ""),
+    );
+    expect(importing.sort()).toEqual([
+      "../_generated/dataModel.d.ts",
+      "../testing.setup.ts",
+    ]);
+  });
+
+  test("only one internal function can sign, and only papers.ts calls it", () => {
+    expect(sources["./signing.ts"]).toContain("await requireReadyToSign(");
+    expect(filesNaming("requireReadyToSign")).toEqual(["./signing.ts"]);
+    const saving = ["../signing.ts", "./signing.ts"];
+    expect(filesNaming("saveSignature(")).toEqual(saving);
+    expect(sources["../signing.ts"]?.match(/saveSignature\(/g)).toHaveLength(1);
+    const papers = sources["../papers.ts"];
+    expect(filesNaming("recordSignature")).toEqual([
+      "../papers.ts",
+      "../signing.ts",
+    ]);
+    expect(papers).toContain("internal.signing.recordSignature,");
+    const calls = backend["../papers.ts"]?.match(/recordSignature/g);
+    expect(calls).toHaveLength(1);
+    // The checks before it, and the texts, are the ones it uses itself.
+    for (const name of ["prepareSignature", "requireOnPages"]) {
+      expect(filesNaming(name), name).toEqual(["../papers.ts", "./signing.ts"]);
+    }
+    // One more of the last: `requireSignedCopy`, held by the test after this one.
+    for (const [name, times] of [
+      ["requireAll", 2],
+      ["forRecord", 2],
+      ["ownRecord", 3],
+    ] as const) {
+      const calls = new RegExp(`await ${name}\\(`, "g");
+      expect(sources["./signing.ts"]?.match(calls), name).toHaveLength(times);
+    }
+    // The test backend knows no second spelling of an ID, so only this holds
+    // that another one is refused.
+    expect(sources["./signing.ts"]).toContain(
+      "if (!assignmentId || assignmentId !== asked.assignmentId) {",
+    );
+    expect(sources["../signing.ts"]?.match(/recordSignature/g)).toHaveLength(1);
+    // Only the ID in its answer.
+    expect(sources["../signing.ts"]?.match(/signRecords/g)).toHaveLength(1);
+    expect(sources["../signing.ts"]).toContain(
+      'recordId: v.id("signRecords"),',
+    );
+  });
+
+  test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it", () => {
+    const own = "../signedCopyOpens.ts";
+    for (const name of ["requireSignedCopy", "finishedFile", "saveFileFound"]) {
+      const from =
+        name === "requireSignedCopy" ? "./signing.ts" : "../signedCopies.ts";
+      expect(filesNaming(name).sort(), name).toEqual([own, from].sort());
+    }
+    expect(sources[own]?.match(/await requireSignedCopy\(/g)).toHaveLength(2);
+    expect(sources[own]?.match(/await saveFileFound\(/g)).toHaveLength(1);
+    expect(sources[own]?.match(/await writeAudit\(/g)).toHaveLength(1);
+    for (const file of [own, "./storedFile.ts"]) {
+      expect(sources[file], file).not.toMatch(
+        /\b(insert|patch|replace|delete)\b(?!\(\/)|db\[|Object\.values|console/,
+      );
+    }
+    expect(filesNaming("signedCopyOpens")).toEqual([
+      "../_generated/api.d.ts",
+      "../papers.ts",
+    ]);
+    expect(sources["../papers.ts"]?.match(/signedCopyOpens\.\w+/g)).toEqual([
+      "signedCopyOpens.locate",
+      "signedCopyOpens.releaseCopy",
+    ]);
+    // The test backend knows no second spelling of an ID, so only this holds
+    // that another one is refused.
+    expect(sources["./signing.ts"]).toContain(
+      "assignmentId === asked ? await ctx.db.get(assignmentId) : null;",
+    );
+  });
+
+  test("a signature holds a session's ID, and no field for a token, a hash of one or a consent's ID", () => {
+    const { signRecords, signCorrections } = schema.tables;
+    expect(Object.keys(signRecords.validator.fields).sort()).toEqual([
+      "accountEmail",
+      "accountName",
+      "act",
+      "assignmentId",
+      "consentVersion",
+      "consentWording",
+      "earlierName",
+      "earlierPasswordOnRecord",
+      "layoutVersion",
+      "linkSent",
+      "nameChanged",
+      "nameDiffers",
+      "passwordCheckedAt",
+      "passwordSetAt",
+      "passwordSetFrom",
+      "reason",
+      "releasedAt",
+      "replaces",
+      "schemaVersion",
+      "sessionId",
+      "sessionStartedAt",
+      "sha256",
+      "signedAt",
+      "statement",
+      "textsSha256",
+      "typedName",
+      "userId",
+      "versionId",
+    ]);
+    expect(signRecords.validator.fields.sessionId.tableName).toBe(
+      "adminSessions",
+    );
+    expect(Object.keys(signCorrections.validator.fields).sort()).toEqual([
+      "askedAt",
+      "askedBy",
+      "assignmentId",
+      "oldRecordId",
+      "reason",
+    ]);
+  });
+
+  test("a version and a signature say received or agreed, and nothing else", () => {
+    const { signVersions, signRecords } = schema.tables;
+    for (const { validator } of [signVersions, signRecords]) {
+      const { act } = validator.fields;
+      expect(act.kind).toBe("union");
+      expect(act.members.map((member) => member.value)).toEqual([
+        "received",
+        "agreed",
+      ]);
+    }
   });
 });
 
@@ -273,6 +705,16 @@ describe("saveConsent", () => {
       saveConsent(ctx, "test-1", WORDING, "0".repeat(64)),
     );
     expect(await rows(t)).toEqual([first]);
+
+    // Exactly as given: spaces at the edges, how an accent is stored, and a
+    // version that differs only by a space.
+    const wording = ` ${WORDING.normalize("NFD")}\n`;
+    await t.run((ctx) => saveConsent(ctx, "test-1 ", wording));
+    // Also from `shasum -a 256`.
+    const sha256 =
+      "c106c444abed2fe1cd5b5a5599cdcd2792bddf4c83905b2f7986bda2156d2df5";
+    const other = { ...first, version: "test-1 ", wording, sha256 };
+    expect(await rows(t)).toEqual([first, other]);
   });
 
   test("the same version and wording again gives the first row and adds none", async () => {
@@ -300,7 +742,7 @@ describe("saveConsent", () => {
     // Caught inside, so that anything it wrote before would be kept.
     await t.run(async (ctx) => {
       await expect(saveConsent(ctx, "test-1", other)).rejects.toThrow(
-        "Consent version test-1 already has other wording",
+        "the consent wording isn't the one saved for its version",
       );
     });
     expect(await rows(t)).toEqual([first]);
@@ -319,11 +761,15 @@ describe("saveConsent", () => {
     expect(await rows(t)).toEqual([]);
   });
 
-  test("no code changes or removes a saved wording, and nothing saves one yet", () => {
+  test("no code changes or removes a saved wording, and only a signature saves one", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
     const allowed = ["../schema.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
     expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
+    expect(sources["./signing.ts"]?.match(/saveConsent\(/g)).toHaveLength(2);
+    // The only way to its row's ID. "no code can get a row's ID to change or
+    // remove it" holds that no other row has one.
+    expect(filesNaming("currentConsentId")).toEqual(["./signing.ts"]);
   });
 });
 
@@ -489,9 +935,10 @@ describe("signerEvidence: the password and its link", () => {
   test("a reset someone sent, and not a link from after it", async () => {
     const { t, id, join, evidence } = await start();
     const hr = await person(t, "hr");
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
     const at = later();
     const args = { token: hr.token, userId: id };
-    const { link } = await t.mutation(internal.people.prepareLink, args);
+    const { link } = await prepareLink(t, args);
     const { passwordSetAt } = await join(tokenIn(link));
     await t.run(async (ctx) => {
       const tooLate = { action: "user.reset.send", targetId: id, at: later() };
@@ -517,7 +964,7 @@ describe("signerEvidence: the password and its link", () => {
     // Someone else's reset, which is not hers.
     const { id: userId } = await person(t, "hr");
     const theirs = { token: owner.token, userId };
-    await t.mutation(internal.people.prepareLink, theirs);
+    await prepareLink(t, theirs);
     const by = "command line";
     let at = later();
     const reset = { userId: id };
@@ -548,25 +995,45 @@ describe("signerEvidence: the password and its link", () => {
     { first: "left a row", forget: false },
     { first: "left no row", forget: true },
   ])(
-    "a reset, off and on, then an invite: the first password $first",
+    "a reset, then off and on: the first password $first",
     async ({ forget }) => {
       const { t, id, join, forgetFirstPassword, evidence } = await start();
       if (forget) await forgetFirstPassword();
       const hr = await person(t, "hr");
       const args = { token: hr.token, userId: id };
-      await t.mutation(internal.people.prepareLink, args);
+      vi.setSystemTime(Date.now() + 15 * MINUTE);
+      await prepareLink(t, args);
       await t.mutation(api.people.setActive, { ...args, active: false });
-      await t.mutation(api.people.setActive, { ...args, active: true });
       const at = later();
-      const { link } = await t.mutation(internal.people.prepareLink, args);
-      await join(tokenIn(link));
+      const on = await t.mutation(internal.accounts.prepareTurnOn, args);
+      if (!("link" in on)) throw new Error("no link");
+      await join(tokenIn(on.link.link));
       expect(await evidence()).toMatchObject({
-        passwordSetFrom: "invite",
+        passwordSetFrom: "reset",
         earlierPasswordOnRecord: true,
         linkSent: { by: hr.id, at },
       });
     },
   );
+
+  test("the link that was used, also when a newer one was sent", async () => {
+    const { t, id, join, evidence } = await start();
+    const args = { token: (await person(t, "hr")).token, userId: id };
+    const developer = await person(t, "developer");
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
+    const at = later();
+    const first = await prepareLink(t, {
+      ...args,
+      token: developer.token,
+    });
+    vi.setSystemTime(Date.now() + 15 * MINUTE);
+    await prepareLink(t, args);
+    await join(tokenIn(first.link));
+    expect(await evidence()).toMatchObject({
+      passwordSetFrom: "reset",
+      linkSent: { by: developer.id, at },
+    });
+  });
 
   test("not known when only an older password left a row", async () => {
     const { t, id, passwordSetAt, evidence } = await start();
@@ -583,6 +1050,195 @@ describe("signerEvidence: the password and its link", () => {
     });
     const unknown = { passwordSetFrom: null, linkSent: null };
     expect(await evidence()).toMatchObject({ passwordSetAt, ...unknown });
+  });
+});
+
+describe("signerEvidence: only the audit rows it needs", () => {
+  type Row = Omit<Doc<"auditLog">, "_id" | "_creationTime" | "targetId">;
+
+  const T = Date.UTC(2027, 2, 15, 12);
+  const others = (at: number): Row[] =>
+    Array.from({ length: 30 }, () => ({ action: "user.workType", at }));
+
+  /** What it finds, and how many rows it reads, for an account with a password
+   * from T, a task from T + 10, these rows, and others at T. */
+  async function withRows(rows: (by: Id<"adminUsers">) => Row[]) {
+    const t = setup();
+    const { id: by } = await person(t, "owner");
+    const { id } = await person(t, "employee");
+    return await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("auditLog").collect()) {
+        await ctx.db.delete(row._id);
+      }
+      for (const row of [...others(T), ...rows(by), ...others(T)]) {
+        await ctx.db.insert("auditLog", { ...row, targetId: id });
+      }
+      const session = await ctx.db
+        .query("adminSessions")
+        .withIndex("by_user", (q) => q.eq("userId", id))
+        .unique();
+      if (!session) throw new Error("the session is missing");
+      const signer = { _id: id, name: NAME, passwordSetAt: T };
+      const task = { userId: id, assignedAt: T + 10 };
+      const read = async () =>
+        (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      const before = await read();
+      const found = await signerEvidence(ctx, signer, session, task, NAME);
+      return { by, found, read: (await read()) - before };
+    });
+  }
+
+  const needed = (by: Id<"adminUsers">): Row[] => [
+    { action: "user.invite", actorId: by, at: T - 50 },
+    { action: "user.password.set", after: { purpose: "invite" }, at: T - 40 },
+    { action: "user.reset.send", actorId: by, at: T - 30 },
+    { action: "user.invite.send", actorId: by, at: T - 20 },
+    { action: "user.password.set", after: { purpose: "reset" }, at: T },
+    { action: "user.name", before: "Wanda First", at: T + 10 },
+  ];
+  const evidenceOf = (by: Id<"adminUsers">) => ({
+    passwordSetFrom: "reset",
+    earlierPasswordOnRecord: true,
+    linkSent: { by, at: T - 20 },
+    nameChanged: true,
+    earlierName: "Wanda First",
+  });
+
+  test("many other rows before, between and after change nothing, and none is read", async () => {
+    const alone = await withRows(needed);
+    expect(alone.found).toMatchObject(evidenceOf(alone.by));
+
+    const crowded = await withRows((by) =>
+      needed(by).flatMap((row) => [
+        ...others(row.at - 1),
+        ...others(row.at),
+        row,
+        ...others(row.at),
+        ...others(row.at + 1),
+      ]),
+    );
+    expect(crowded.found).toMatchObject(evidenceOf(crowded.by));
+    expect(crowded.read).toBe(alone.read);
+    // The two passwords, the three kinds of link and the rename.
+    expect(alone.read).toBe(6);
+  });
+
+  test("many of the same kind: only the first or the newest is read", async () => {
+    const many = (row: Row, step: number) =>
+      Array.from({ length: 100 }, (_, i) => ({
+        ...row,
+        at: row.at + step * i,
+      }));
+    const { by, found, read } = await withRows((actorId) => [
+      ...many({ action: "user.invite", at: T - 900 }, 1),
+      ...many({ action: "user.reset.send", actorId, at: T - 700 }, 1),
+      ...many({ action: "user.invite.send", at: T - 500 }, 1),
+      ...needed(actorId),
+      ...many({ action: "user.name", before: "Wanda Before", at: T + 9 }, -1),
+      ...many({ action: "user.name", before: "Wanda Later", at: T + 11 }, 1),
+      ...many({ action: "user.password.set", at: T + 1 }, 1),
+      ...many({ action: "user.reset.send", at: T + 1 }, 1),
+    ]);
+    expect(found).toMatchObject(evidenceOf(by));
+    expect(read).toBe(6);
+  });
+
+  // The test tool doesn't count a row that a filter skips.
+  test("no filter hides rows that were read", () => {
+    const source = sources["./signing.ts"] ?? "";
+    // The one in `passwordCheckedAt`.
+    expect(source.match(/\.filter\(\(q\)/g)).toHaveLength(1);
+    expect(source).not.toMatch(/\.collect\(/);
+  });
+
+  test.each([
+    ["user.invite", "user.invite.send"],
+    ["user.invite.send", "user.reset.send"],
+    ["user.reset.send", "user.invite"],
+  ])(
+    "links at the same moment: the one added last, %s and %s",
+    async (one, other) => {
+      for (const [first, last] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const { by, found, read } = await withRows((actorId) => [
+          { action: first, at: T },
+          { action: last, actorId, at: T },
+        ]);
+        expect(found.linkSent, `${last} last`).toEqual({ by, at: T });
+        expect(read).toBe(2);
+      }
+    },
+  );
+
+  test("a link that doesn't say who sent it: the row of when it was sent, not a newer one", async () => {
+    const { by, found, read } = await withRows((actorId) => [
+      { action: "user.reset.send", at: T - 30 },
+      { action: "user.reset.send", actorId, at: T - 20 },
+      { action: "user.reset.send", at: T - 10 },
+      {
+        action: "user.password.set",
+        after: { purpose: "reset", link: { id: "old", sentAt: T - 20 } },
+        at: T,
+      },
+    ]);
+    expect(found.linkSent).toEqual({ by, at: T - 20 });
+    // The password's row, the two resets that say there was an earlier one, and
+    // the reset that was used.
+    expect(read).toBe(4);
+  });
+
+  test("rows of one kind at the same moment: the first, and of links the last", async () => {
+    const { by, found, read } = await withRows((actorId) => [
+      { action: "user.reset.send", at: T },
+      { action: "user.reset.send", actorId, at: T },
+      { action: "user.password.set", after: { purpose: "reset" }, at: T },
+      { action: "user.password.set", after: { purpose: "invite" }, at: T },
+      { action: "user.name", before: "Wanda First", at: T + 10 },
+      { action: "user.name", before: "Wanda Second", at: T + 10 },
+    ]);
+    expect(found).toMatchObject({
+      passwordSetFrom: "reset",
+      // Neither the password nor the reset is from before.
+      earlierPasswordOnRecord: false,
+      linkSent: { by, at: T },
+      earlierName: "Wanda First",
+    });
+    expect(read).toBe(3);
+  });
+
+  describe("resets from the command line", () => {
+    const resets = (length: number): Row[] =>
+      Array.from({ length }, (_, i) => ({
+        action: "user.reset.send",
+        at: T - 2000 + i,
+      }));
+
+    test("are skipped until one that a person sent", async () => {
+      const none = await withRows(() => resets(1000));
+      expect(none.found.earlierPasswordOnRecord).toBe(false);
+      // All of them, and the newest once more as the link.
+      expect(none.read).toBe(1001);
+      const one = await withRows((actorId) => [
+        ...resets(1000),
+        ...resets(100).map((row) => ({ ...row, actorId, at: T - 1 })),
+      ]);
+      expect(one.found.earlierPasswordOnRecord).toBe(true);
+      expect(one.read).toBe(1002);
+    });
+
+    test("too many are refused, never taken as no earlier password", async () => {
+      await expect(withRows(() => resets(1001))).rejects.toThrow(
+        "This account has had too many password resets to sign here.",
+      );
+      // An earlier password already says it.
+      const { found } = await withRows(() => [
+        { action: "user.password.set", at: T - 3000 },
+        ...resets(1001),
+      ]);
+      expect(found.earlierPasswordOnRecord).toBe(true);
+    });
   });
 });
 

@@ -1,10 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, requireSessionEvenLocked } from "./access";
+import { type Access, requireSessionEvenLocked, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
+import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
  * Required onboarding: the rules for who a document is for, which one took its
@@ -21,6 +22,8 @@ export const taskKindValidator = v.union(
   v.literal("video"),
   v.literal("acknowledge"),
   v.literal("sign"),
+  /** The one W-9 task. `makeW9Task` (onboardingCatalog.ts) makes it. */
+  v.literal("taxform"),
 );
 export type TaskKind = typeof taskKindValidator.type;
 
@@ -42,6 +45,14 @@ export const assignmentStateValidator = v.union(
   v.literal("waived"),
 );
 
+/** What somebody can tell HR about a task of theirs. */
+export const messageKindValidator = v.union(
+  v.literal("broken"),
+  v.literal("question"),
+  v.literal("wontSign"),
+);
+export type MessageKind = typeof messageKindValidator.type;
+
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
 /** The assignment's own version: nothing was given or signed before it was
@@ -51,8 +62,9 @@ type Version = Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
 const MAX_WITNESS_NAME = 200;
 
 /** One answer for a task that is someone else's, ended, of another kind or not
- * there, so that nobody can find out which tasks exist. */
-const NOT_OPEN = "That task is not open for you.";
+ * there, so that nobody can find out which tasks exist. Starting a video that
+ * isn't in Resources gets it too. */
+export const NOT_OPEN = "That task is not open for you.";
 
 /** A real day on the shop's calendar, from the one the assigned version was
  * made on up to today. */
@@ -157,6 +169,9 @@ export function endAssignment(
   if (assignment.kind === "video" && state !== "waived") {
     throw new ConvexError("A video can only be watched or waived.");
   }
+  if (assignment.kind === "taxform" && state !== "waived") {
+    throw new ConvexError("A W-9 can only be signed here or waived.");
+  }
   if (ending.state === "paper") {
     const signedOn = requirePossibleDay(
       ending.signedOn,
@@ -192,10 +207,22 @@ export const misfitValidator = v.union(
 export type Misfit = typeof misfitValidator.type;
 
 /**
+ * The work type that decides which documents fit somebody: the stored one, or
+ * `contractor` when none is stored. An owner or developer without one has none
+ * here either. Nothing saves or shows this answer. Which other server code may
+ * read the stored one is in workTypeReads.test.ts.
+ */
+export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
+  if (person.workType) return person.workType;
+  const role = roleOf(person);
+  return role === "owner" || role === "developer" ? undefined : "contractor";
+}
+
+/**
  * Whether a version is for somebody of this work type. The only check on who a
- * document is for, so ask it each time one is given, opened or signed, with the
- * work type the person has at that moment. While that isn't set, only a
- * document for both fits. A video always does.
+ * document is for, so ask it each time one is given, opened or signed, with
+ * what `workTypeOf` says of the person at that moment. When that is nothing,
+ * only a document for both fits. A video always does.
  */
 export async function documentFits(
   ctx: Pick<QueryCtx, "db">,
@@ -236,28 +263,29 @@ async function requireOwnOpen(
   ctx: Pick<QueryCtx, "db">,
   access: Access,
   assignmentId: Id<"onboardingAssignments">,
-  kind: TaskKind,
+  kind?: TaskKind,
 ): Promise<Assignment> {
   const assignment = await ctx.db.get(assignmentId);
   if (
     !assignment ||
     assignment.userId !== access.user._id ||
     assignment.state !== "open" ||
-    assignment.kind !== kind
+    (kind && assignment.kind !== kind)
   ) {
     throw new ConvexError(NOT_OPEN);
   }
   return assignment;
 }
 
-/** The caller's own open assignment of this kind, or an error. The same error
- * for one that is someone else's, finished, or never there. Works while
- * locked. For a document, call `documentFits` too: this doesn't. */
+/** The caller's own open assignment of this kind (without one: of any kind), or
+ * an error. The same error for one that is someone else's, finished, or never
+ * there. Works while locked. For a document, call `documentFits` too: this
+ * doesn't. */
 export async function ownOpenAssignment(
   ctx: Pick<QueryCtx, "db">,
   token: string,
   assignmentId: Id<"onboardingAssignments">,
-  kind: TaskKind,
+  kind?: TaskKind,
 ): Promise<{
   access: Access;
   assignment: Assignment;
@@ -270,9 +298,10 @@ export async function ownOpenAssignment(
   return { access, assignment, version };
 }
 
-/** Checks again that it is the caller's, open and of this kind, then marks it
- * done with server time and writes the audit row. It does not check any proof:
- * call it last, in the same mutation that checked and stored the proof. */
+/** Checks again that it is the caller's, open and of this kind, and for a W-9
+ * that W-9s can be signed now. Then it marks it done with server time and
+ * writes the audit row. It does not check any proof: call it last, in the same
+ * mutation that checked and stored the proof. */
 export async function finishAssignment(
   ctx: MutationCtx,
   access: Access,
@@ -281,6 +310,7 @@ export async function finishAssignment(
 ): Promise<void> {
   // Read again: the one passed in may be from before it ended.
   const current = await requireOwnOpen(ctx, access, assignment._id, kind);
+  if (kind === "taxform") await requireW9CanBeSigned(ctx);
   await ctx.db.patch(
     current._id,
     endAssignment(current, { state: "done" }, Date.now()),

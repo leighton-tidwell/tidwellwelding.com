@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!convex/_generated", "!public"]
+    "includes": ["**", "!convex/_generated"]
   },
   "formatter": { "indentStyle": "space" },
   "linter": {
@@ -16,6 +16,17 @@
         // role="list" restores list semantics that Safari/VoiceOver drops
         // when a list is styled with list-style: none.
         "noRedundantRoles": "off"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "resend": "Use convex/lib/email.ts: it keeps local email away from the real service.",
+              "@convex-dev/resend": "Use convex/lib/email.ts: it keeps local email away from the real service."
+            }
+          }
+        }
       }
     },
     "domains": {
@@ -25,6 +36,11 @@
     }
   },
   "overrides": [
+    {
+      // The one place that makes the email client, so it has to import Resend.
+      "includes": ["convex/lib/email.ts"],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    },
     {
       // In tests a wrong `!` throws at the assertion, which is the failure we want.
       "includes": ["**/*.test.ts", "**/*.test.tsx", "tests/**"],

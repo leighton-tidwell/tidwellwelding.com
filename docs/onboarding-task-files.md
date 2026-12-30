@@ -27,4 +27,4 @@ A PDF or a link has no task, so it is deleted as before.
 
 ## A task whose video is gone
 
-It is retired, whatever its own row says: `onboarding.tasks` lists it as not in use, and it can't be given. `isInUse` (`convex/lib/onboardingCatalog.ts`) decides this, so use it and not the task's `active`. `onboarding.unretireTask` refuses it: "How do I clock in? can't be brought back. Its video was deleted in Resources."
+It is retired, whatever its own row says: `onboarding.tasks` and `onboarding.usualLists` say it is not in use, and it can't be given. `isInUse` (`convex/lib/onboardingCatalog.ts`) decides this, so use it and not the task's `active`. `onboarding.unretireTask` refuses it: "How do I clock in? can't be brought back. Its video was deleted in Resources."

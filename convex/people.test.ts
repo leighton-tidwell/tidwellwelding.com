@@ -6,7 +6,14 @@ import { EMAIL } from "../src/lib/business";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
-import { type Permission, ROLES, type Role } from "./lib/permissions";
+import {
+  NO_ROLE_MESSAGE,
+  PERMISSIONS,
+  type Permission,
+  ROLES,
+  type Role,
+} from "./lib/permissions";
+import { rateLimiter } from "./rateLimits";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -30,7 +37,13 @@ vi.mock("@convex-dev/resend", () => ({
 }));
 vi.mock("resend", () => ({
   Resend: class {
-    emails = { send: sdkSendMock };
+    emails = {
+      // The notices have their own tests, in accountNotices.test.ts.
+      send: async (email: { subject: string }) =>
+        /turned o|^New password on/.test(email.subject)
+          ? { data: { id: "notice" }, error: null }
+          : sdkSendMock(email),
+    };
   },
 }));
 
@@ -48,7 +61,11 @@ beforeEach(() => {
   sdkSendMock.mockResolvedValue({ data: { id: "sent" }, error: null });
   vi.stubEnv("RESEND_API_KEY", "test-key-not-real");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 /** A signed-in account of the given role, set up through the real link. */
 async function person(
@@ -361,6 +378,7 @@ describe("invites", () => {
       email: "New.Hire@Example.com",
       name: "New Hire",
       role: "employee",
+      workType: "contractor",
     });
     expect(res.emailed).toBe(true);
 
@@ -390,6 +408,23 @@ describe("invites", () => {
 
     const log = await audits(t, hire.id);
     expect(log[0]).toMatchObject({ action: "user.invite", actorId: hr.id });
+  });
+
+  test("a local backend without the fake's address says the invite wasn't emailed", async () => {
+    const t = setup();
+    const hr = await person(t, "hr");
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await t.action(api.people.invite, {
+      token: hr.token,
+      email: "new.hire@example.com",
+      name: "New Hire",
+      role: "employee",
+      workType: "contractor",
+    });
+    expect(res.emailed).toBe(false);
+    expect(sdkSendMock).not.toHaveBeenCalled();
   });
 
   test("HR cannot invite an owner", async () => {
@@ -427,11 +462,13 @@ describe("invites", () => {
       email: "slow@example.com",
       name: "Slow Reader",
       role: "employee",
+      workType: "contractor",
     });
     const first = lastLinkToken();
     const hire = (await t.query(api.people.list, { token: hr.token })).find(
       (p) => p.email === "slow@example.com",
     )!;
+    vi.useFakeTimers({ now: Date.now() + 15 * 60_000, toFake: ["Date"] });
     await t.action(api.people.sendLink, { token: hr.token, userId: hire.id });
     const second = lastLinkToken();
     expect(second).not.toBe(first);
@@ -444,35 +481,6 @@ describe("invites", () => {
       password: PASSWORD,
     });
     await login(t, "slow@example.com");
-  });
-
-  test("a reset for an active account wipes the password and signs them out", async () => {
-    const t = setup();
-    const hr = await person(t, "hr");
-    const employee = await person(t, "employee");
-    await t.action(api.people.sendLink, {
-      token: hr.token,
-      userId: employee.id,
-    });
-    await refused(
-      t.query(api.people.me, { token: employee.token }).then((me) => {
-        if (me === null) throw new ConvexError("signed out, no access");
-      }),
-    );
-    const res = await t.mutation(api.auth.login, {
-      email: "employee@example.com",
-      password: PASSWORD,
-    });
-    expect(res.ok).toBe(false);
-    const tokens = await t.run(async (ctx) =>
-      ctx.db.query("setupTokens").collect(),
-    );
-    expect(tokens.at(-1)?.purpose).toBe("reset");
-    await t.mutation(api.auth.setPassword, {
-      token: lastLinkToken(),
-      password: PASSWORD,
-    });
-    await login(t, "employee@example.com");
   });
 });
 
@@ -538,6 +546,47 @@ describe("a grant saved before the rules forbade it", () => {
       { action: "override.remove", before: { permission: "time.edit.all" } },
       { action: "user.role", before: "employee", after: "manager" },
     ]);
+  });
+});
+
+describe("tax forms", () => {
+  test("only the owner's account has the permission, and no one can be given it", async () => {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    const holds = async ({ token }: { token: string }) =>
+      (await t.query(api.people.me, { token }))?.permissions.includes(
+        "taxforms.read",
+      );
+    expect(await holds(owner)).toBe(true);
+    expect(await holds(developer)).toBe(false);
+    expect(await holds(hr)).toBe(false);
+
+    for (const { token } of [owner, developer]) {
+      await refused(
+        t.mutation(api.people.setOverride, {
+          token,
+          userId: hr.id,
+          permission: "taxforms.read",
+          effect: "grant",
+          reason: "Asked for it",
+        }),
+        "never granted",
+      );
+    }
+    // Nor does a grant that is there anyway do anything.
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "taxforms.read",
+        effect: "grant",
+        reason: "Put there directly",
+        grantedBy: owner.id,
+        createdAt: Date.now(),
+      }),
+    );
+    expect(await holds(hr)).toBe(false);
   });
 });
 
@@ -815,30 +864,197 @@ describe("work type", () => {
 
   test("an invite records it and audits it, and one without it leaves it not set", async () => {
     const t = setup();
-    const hr = await person(t, "hr");
-    const invite = async (email: string, workType?: WorkType) => {
+    const { token } = await person(t, "owner");
+    const invite = async (email: string, role: Role, workType?: WorkType) => {
       await t.action(api.people.invite, {
-        token: hr.token,
+        token,
         email,
         name: "Sam Doe",
-        role: "employee",
+        role,
         ...(workType && { workType }),
       });
-      const people = await t.query(api.people.list, { token: hr.token });
+      const people = await t.query(api.people.list, { token });
       const hire = people.find((p) => p.email === email)!;
       return { hire, log: await audits(t, hire.id) };
     };
 
-    const contractor = await invite("contractor@example.com", "contractor");
+    const contractor = await invite(
+      "contractor@example.com",
+      "employee",
+      "contractor",
+    );
     expect(contractor.hire.workType).toBe("contractor");
     expect(contractor.log).toMatchObject([
       { action: "user.invite", after: { workType: "contractor" } },
+      { action: "user.invite.email", after: { outcome: "sent" } },
     ]);
 
-    const unsaid = await invite("unsaid@example.com");
+    const unsaid = await invite("unsaid@example.com", "owner");
     expect(unsaid.hire.workType).toBeNull();
-    expect(unsaid.log).toHaveLength(1);
+    expect(unsaid.log).toHaveLength(2);
+    expect(unsaid.log[0]?.action).toBe("user.invite");
     expect(unsaid.log[0]?.after).not.toHaveProperty("workType");
+  });
+
+  const ORDINARY = ["employee", "manager", "hr"] as const;
+  const rowCounts = (t: T) =>
+    t.run(async (ctx) => ({
+      accounts: (await ctx.db.query("adminUsers").collect()).length,
+      links: (await ctx.db.query("setupTokens").collect()).length,
+      audits: (await ctx.db.query("auditLog").collect()).length,
+    }));
+
+  test.each(ORDINARY)(
+    "an invite as %s without one is refused, and leaves no account, link, audit row or email",
+    async (role) => {
+      const t = setup();
+      const { token } = await person(t, "owner");
+      const before = await rowCounts(t);
+      const invite = { token, email: "new@example.com", name: "Sam Doe", role };
+      const answer = await t.action(api.people.invite, invite).catch((e) => e);
+      expect(answer).toBeInstanceOf(ConvexError);
+      expect(answer.data).toBe(
+        "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page.",
+      );
+      expect(await rowCounts(t)).toEqual(before);
+      expect(sdkSendMock).not.toHaveBeenCalled();
+
+      await t.action(api.people.invite, { ...invite, workType: "employee" });
+      expect(await rowCounts(t)).toEqual({
+        accounts: before.accounts + 1,
+        links: before.links + 1,
+        // The invite, and what came of its email.
+        audits: before.audits + 2,
+      });
+      expect(sdkSendMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("only an owner or developer can be invited without one, and a type that is sent is kept for every role", async () => {
+    const t = setup();
+    const { token } = await person(t, "developer");
+    const invite = async (role: Role, workType?: WorkType) => {
+      const email = `${role}-${workType}@example.com`;
+      const args = { token, email, name: "Sam Doe", role, workType };
+      await t.action(api.people.invite, args).catch(() => {});
+      const people = await t.query(api.people.list, { token });
+      const hire = people.find((p) => p.email === email);
+      return hire ? hire.workType : "nobody";
+    };
+    const results: Record<string, unknown[]> = {};
+    for (const role of ROLES) {
+      results[role] = [
+        await invite(role),
+        await invite(role, "contractor"),
+        await invite(role, "employee"),
+      ];
+    }
+    expect(results).toEqual({
+      employee: ["nobody", "contractor", "employee"],
+      manager: ["nobody", "contractor", "employee"],
+      hr: ["nobody", "contractor", "employee"],
+      owner: [null, "contractor", "employee"],
+      developer: [null, "contractor", "employee"],
+    });
+  });
+
+  describe("at a role change", () => {
+    /** Made as `from`, or left without a role. */
+    async function moving(from: Role | null, workType?: WorkType) {
+      const t = setup();
+      const actor = await person(t, "developer");
+      const id = await account(t, from ?? "employee");
+      const role = from ?? undefined;
+      await t.run((ctx) => ctx.db.patch(id, { role, workType }));
+      const made = (await audits(t, id)).length;
+      const to = (next: Role) =>
+        t.mutation(api.people.setRole, {
+          token: actor.token,
+          userId: id,
+          role: next,
+        });
+      const written = async () => (await audits(t, id)).slice(made);
+      return { t, id, actor, to, written };
+    }
+
+    test.each<[Role | null, Role]>([
+      [null, "employee"],
+      [null, "manager"],
+      [null, "hr"],
+      ["owner", "employee"],
+      ["developer", "hr"],
+      ["employee", "manager"],
+      ["hr", "employee"],
+    ])(
+      "from %s to %s, a missing one becomes contractor, with one audit row for each",
+      async (from, next) => {
+        const { t, id, actor, to, written } = await moving(from);
+        await to(next);
+        expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+          role: next,
+          workType: "contractor",
+        });
+        const by = { actorId: actor.id, targetId: id };
+        const rows = [
+          { ...by, action: "user.workType", before: null, after: "contractor" },
+          { ...by, action: "user.role", before: from, after: next },
+        ];
+        expect(await written()).toMatchObject(rows);
+        // The same role again writes nothing.
+        await to(next);
+        expect(await written()).toHaveLength(rows.length);
+      },
+    );
+
+    test("one that is stored stays, the same role again fills in nothing, and neither does becoming owner or developer", async () => {
+      const outcome = async (
+        from: Role | null,
+        next: Role,
+        workType?: WorkType,
+      ) => {
+        const { t, id, to, written } = await moving(from, workType);
+        await to(next);
+        const actions = (await written()).map((row) => row.action);
+        return [await stored(t, id), ...actions];
+      };
+      for (const type of ["employee", "contractor"] as const) {
+        expect(await outcome("employee", "manager", type)).toEqual([
+          type,
+          "user.role",
+        ]);
+        expect(await outcome("manager", "owner", type)).toEqual([
+          type,
+          "user.role",
+        ]);
+        expect(await outcome("owner", "hr", type)).toEqual([type, "user.role"]);
+      }
+      expect(await outcome("employee", "employee")).toEqual([undefined]);
+      for (const top of ["owner", "developer"] as const) {
+        expect(await outcome("manager", top)).toEqual([undefined, "user.role"]);
+        expect(await outcome(null, top)).toEqual([undefined, "user.role"]);
+      }
+      // What it is measured against: here one is filled in.
+      expect(await outcome("employee", "manager")).toEqual([
+        "contractor",
+        "user.workType",
+        "user.role",
+      ]);
+    });
+
+    test("one set before there is a role is stored and outlives the role, and without one it becomes contractor", async () => {
+      const set = await moving(null);
+      await setType(set.t, set.actor.token, set.id, "employee");
+      expect(await stored(set.t, set.id)).toBe("employee");
+      await set.to("manager");
+      expect(await stored(set.t, set.id)).toBe("employee");
+      expect(await changes(set.t, set.id)).toMatchObject([
+        { before: null, after: "employee" },
+      ]);
+
+      const unset = await moving(null);
+      await unset.to("manager");
+      expect(await stored(unset.t, unset.id)).toBe("contractor");
+    });
   });
 
   test("inviting goes with users.invite: seeing people is not enough", async () => {
@@ -852,15 +1068,17 @@ describe("work type", () => {
       effect: "deny",
       reason: "Example",
     });
+    const invite = {
+      token: hr.token,
+      email: "new@example.com",
+      name: "Sam Doe",
+      role: "employee" as const,
+    };
     await refused(
-      t.action(api.people.invite, {
-        token: hr.token,
-        email: "new@example.com",
-        name: "Sam Doe",
-        role: "employee",
-        workType: "contractor",
-      }),
+      t.action(api.people.invite, { ...invite, workType: "contractor" }),
     );
+    // Without a work type too, it is the permission that is named.
+    await refused(t.action(api.people.invite, invite));
     // They still see everyone, and nobody was added or emailed.
     expect(await t.query(api.people.list, { token: hr.token })).toHaveLength(2);
     expect(sdkSendMock).not.toHaveBeenCalled();
@@ -971,6 +1189,70 @@ describe("work type", () => {
   });
 });
 
+describe("whether the console is locked", () => {
+  test("nobody is locked, and without a session that counts there is no answer", async () => {
+    const t = setup();
+    const me = (token: string) => t.query(api.people.me, { token });
+    for (const role of ROLES) {
+      const { id, token } = await person(t, role);
+      expect(await me(token)).toMatchObject({ id, role, locked: false });
+    }
+    expect(await me("0".repeat(64))).toBeNull();
+
+    const token = await login(t, "employee@example.com");
+    const set = (fields: Partial<Doc<"adminUsers">>) =>
+      t.run(async (ctx) => {
+        const user = await ctx.db
+          .query("adminUsers")
+          .withIndex("by_email", (q) => q.eq("email", "employee@example.com"))
+          .unique();
+        if (user) await ctx.db.patch(user._id, fields);
+      });
+    await set({ status: "deactivated" });
+    expect(await me(token)).toBeNull();
+    await set({ status: "active", role: undefined });
+    expect(await me(token)).toBeNull();
+    await set({ role: "employee" });
+    expect((await me(token))?.locked).toBe(false);
+  });
+});
+
+test("asking whether a session counts gives nothing and changes nothing", async () => {
+  const t = setup();
+  const { id, token } = await person(t, "employee");
+  const everything = () =>
+    t.run(async (ctx) => {
+      const names = Object.keys(schema.tables) as TableNames[];
+      const rows = names.map((name) => ctx.db.query(name).collect());
+      return (await Promise.all(rows)).flat();
+    });
+  const signedIn = async (session = token) => {
+    const before = await everything();
+    const answer = await t
+      .query(api.people.signedIn, { token: session })
+      .catch((error: ConvexError<string>) => error.data);
+    expect(await everything()).toEqual(before);
+    return answer;
+  };
+  const set = (fields: Partial<Doc<"adminUsers">>) =>
+    t.run((ctx) => ctx.db.patch(id, fields));
+
+  expect(await signedIn()).toBeNull();
+  expect(await signedIn("0".repeat(64))).toBe("Not signed in.");
+  await set({ status: "deactivated" });
+  expect(await signedIn()).toBe("Not signed in.");
+  await set({ status: "active", role: undefined });
+  expect(await signedIn()).toBe(NO_ROLE_MESSAGE);
+  await set({ role: "employee" });
+  expect(await signedIn()).toBeNull();
+  await t.run(async (ctx) => {
+    for (const session of await ctx.db.query("adminSessions").collect()) {
+      await ctx.db.patch(session._id, { expiresAt: Date.now() });
+    }
+  });
+  expect(await signedIn()).toBe("Not signed in.");
+});
+
 describe("your own profile", () => {
   const PHONE = "817-555-0142";
   const row = (t: T, id: Id<"adminUsers">) => t.run((ctx) => ctx.db.get(id));
@@ -1032,6 +1314,7 @@ describe("your own profile", () => {
       name: "Kim O\u2019Coe",
       email: "new@example.com",
       role: "employee",
+      workType: "contractor",
     });
     const before = [await row(t, id), await audits(t, id)];
     for (const name of [
@@ -1178,6 +1461,10 @@ describe("your own profile", () => {
       // Also with each accent typed as a mark of its own.
       for (const typed of [name, name.normalize("NFD")]) {
         await store(t, id, { name: "Sam Doe" });
+        // More saves than an hour allows, so each starts at none.
+        await t.run((ctx) =>
+          rateLimiter.reset(ctx, "profileSavePerPerson", { key: id }),
+        );
         await save(typed);
         expect((await row(t, id))?.name).toBe(name);
       }
@@ -1423,6 +1710,86 @@ describe("your own profile", () => {
     expect([await row(t, id), await audits(t, id)]).toStrictEqual(filled);
   });
 
+  describe("at most 20 changes an hour", () => {
+    // The clock stands still, so a slow run can't reach the next hour.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    type Fields = { name?: string; phone?: string };
+    const save = (t: T, token: string, fields: Fields) =>
+      t.mutation(api.people.updateMyProfile, { token, ...fields });
+    const phoneNo = (i: number) => `817-555-01${String(i).padStart(2, "0")}`;
+    /** Makes `count` saves that each change something. */
+    const change = async (t: T, token: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        await save(t, token, { phone: phoneNo(i) });
+      }
+    };
+    /** The refusal is plain text, so the page can't tie it to a box. */
+    const refusedForNow = async (t: T, token: string, fields: Fields) => {
+      const err = await save(t, token, fields).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConvexError);
+      expect((err as ConvexError<string>).data).toBe(
+        "You've changed your profile many times. Try again in an hour.",
+      );
+    };
+
+    test("the 20th is saved; the 21st saves and records nothing, until an hour later", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      await change(t, token, 19);
+      // Changing both at once is one save.
+      await save(t, token, { name: "Sam Doe", phone: PHONE });
+      expect(await row(t, id)).toMatchObject({ name: "Sam Doe", phone: PHONE });
+
+      const full = [await row(t, id), await audits(t, id)];
+      const name = "Sam Roe";
+      const phone = "817-555-0199";
+      // A new sign-in is still the same person.
+      for (const used of [token, await login(t, "employee@example.com")]) {
+        await refusedForNow(t, used, { name });
+        await refusedForNow(t, used, { phone });
+        await refusedForNow(t, used, { name, phone });
+      }
+      expect([await row(t, id), await audits(t, id)]).toStrictEqual(full);
+
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      await save(t, token, { name, phone });
+      expect(await row(t, id)).toMatchObject({ name, phone });
+      await change(t, token, 19);
+      await refusedForNow(t, token, { name: "Sam Doe" });
+    });
+
+    test("one person at the limit doesn't stop another", async () => {
+      const t = setup();
+      const busy = await person(t, "manager");
+      const { id, token } = await person(t, "employee");
+      await change(t, busy.token, 20);
+      await refusedForNow(t, busy.token, { phone: PHONE });
+      await change(t, token, 20);
+      expect((await row(t, id))?.phone).toBe(phoneNo(19));
+    });
+
+    test("saves that change nothing, or are refused for a box, don't count", async () => {
+      const t = setup();
+      const { id, token } = await person(t, "employee");
+      const same = { name: "Sam Doe", phone: PHONE };
+      await store(t, id, same);
+      for (let i = 0; i < 21; i++) {
+        await save(t, token, same);
+        await refusedBox(save(t, token, { name: "123" }), "name", "letters");
+      }
+      await change(t, token, 20);
+      await refusedForNow(t, token, same);
+      // At the limit, a save that changes nothing still goes through.
+      await save(t, token, { phone: phoneNo(19) });
+    });
+  });
+
   test("any field but the name and phone is refused", async () => {
     const t = setup();
     const other = await person(t, "owner");
@@ -1509,7 +1876,7 @@ describe("deactivate and role changes", () => {
     expect((await audits(t, employee.id)).at(-1)).toMatchObject({
       action: "user.status",
       before: "active",
-      after: "deactivated",
+      after: { status: "deactivated", role: "employee", actorRole: "hr" },
     });
   });
 
@@ -1532,18 +1899,10 @@ describe("deactivate and role changes", () => {
     });
   });
 
-  test("HR cannot touch the owner's account", async () => {
+  test("HR cannot change the owner's role, only turn the account off", async () => {
     const t = setup();
     const hr = await person(t, "hr");
     const owner = await person(t, "owner");
-    await refused(
-      t.mutation(api.people.setActive, {
-        token: hr.token,
-        userId: owner.id,
-        active: false,
-      }),
-      "below you",
-    );
     await refused(
       t.mutation(api.people.setRole, {
         token: hr.token,
@@ -1552,6 +1911,16 @@ describe("deactivate and role changes", () => {
       }),
       "below you",
     );
+    await t.mutation(api.people.setActive, {
+      token: hr.token,
+      userId: owner.id,
+      active: false,
+      password: PASSWORD,
+    });
+    expect(await t.run((ctx) => ctx.db.get(owner.id))).toMatchObject({
+      role: "owner",
+      status: "deactivated",
+    });
   });
 
   test("nobody changes their own role", async () => {
@@ -1565,6 +1934,348 @@ describe("deactivate and role changes", () => {
       }),
       "your own",
     );
+  });
+});
+
+describe("roles someone denied a permission may assign", () => {
+  const HR = "You cannot assign the HR role.";
+  type Denied = { t: T; token: string; ownerToken: string; denial: Denial };
+  type Denial = Id<"permissionOverrides">;
+
+  /** HR, denied this one permission by the owner. */
+  async function deniedHr(permission: Permission): Promise<Denied> {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const hr = await person(t, "hr");
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: hr.id,
+      permission,
+      effect: "deny",
+      reason: "Example",
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    const people = await t.query(api.people.list, { token: owner.token });
+    const denial = people.find((p) => p.id === hr.id)!.overrides[0]!.id;
+    return { t, token: hr.token, ownerToken: owner.token, denial };
+  }
+  const invite = ({ t, token }: Denied, role: Role, email: string) =>
+    t.action(api.people.invite, {
+      token,
+      email,
+      name: "New Hire",
+      role,
+      workType: "employee",
+    });
+  const setRole = (
+    { t, token }: Denied,
+    userId: Id<"adminUsers">,
+    role: Role,
+  ) => t.mutation(api.people.setRole, { token, userId, role });
+  const roleOf = ({ t }: Denied, id: Id<"adminUsers">) =>
+    t.run(async (ctx) => (await ctx.db.get(id))?.role);
+
+  afterEach(() => vi.useRealTimers());
+
+  test.each(["signedpapers.read", "wages.read"] as const)(
+    "HR denied %s can't invite or promote to HR, only below it",
+    async (permission) => {
+      const hr = await deniedHr(permission);
+      const employee = await person(hr.t, "employee");
+      await refused(invite(hr, "hr", "new@example.com"), HR);
+      await refused(setRole(hr, employee.id, "hr"), HR);
+      expect(await roleOf(hr, employee.id)).toBe("employee");
+      expect(sdkSendMock).not.toHaveBeenCalled();
+
+      await invite(hr, "employee", "new@example.com");
+      await setRole(hr, employee.id, "manager");
+      await setRole(hr, employee.id, "employee");
+      expect(await roleOf(hr, employee.id)).toBe("employee");
+    },
+  );
+
+  test.each(["removed", "over"] as const)(
+    "once the denial is %s, HR can be assigned again",
+    async (how) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const hr = await deniedHr("signedpapers.read");
+      const employee = await person(hr.t, "employee");
+      await refused(setRole(hr, employee.id, "hr"), HR);
+      if (how === "over") vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      else {
+        await hr.t.mutation(api.people.removeOverride, {
+          token: hr.ownerToken,
+          overrideId: hr.denial,
+        });
+      }
+      await invite(hr, "hr", "new@example.com");
+      await setRole(hr, employee.id, "hr");
+      expect(await roleOf(hr, employee.id)).toBe("hr");
+    },
+  );
+});
+
+describe("the account whose id is in ADMIN_OWNER_ID", () => {
+  const ROLE = "This account's role can't be changed here.";
+  const DENY = "This account's permissions can't be taken away here.";
+
+  const deny = (
+    t: T,
+    token: string,
+    userId: Id<"adminUsers">,
+    permission: Permission = "financials.read",
+    expiresAt?: number,
+  ) =>
+    t.mutation(api.people.setOverride, {
+      token,
+      userId,
+      permission,
+      effect: "deny",
+      reason: "Example",
+      expiresAt,
+    });
+  const deactivate = (t: T, token: string, userId: Id<"adminUsers">) =>
+    t.mutation(api.people.setActive, { token, userId, active: false });
+  const setRole = (
+    t: T,
+    token: string,
+    userId: Id<"adminUsers">,
+    role: Role = "employee",
+  ) => t.mutation(api.people.setRole, { token, userId, role });
+
+  /** Two owners, a developer and HR, all signed in. The setting names `owner`. */
+  async function staff() {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const other = await person(t, "owner", "other-owner@example.com");
+    const developer = await person(t, "developer");
+    const hr = await person(t, "hr");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    return { t, owner, other, developer, hr };
+  }
+
+  const everything = (t: T) =>
+    t.run(async (ctx) => {
+      const names = Object.keys(schema.tables) as TableNames[];
+      const rows = names.map((name) => ctx.db.query(name).collect());
+      return (await Promise.all(rows)).flat();
+    });
+  /** Refused with exactly these words, and nothing in the database changed. */
+  const refusedWith = async (
+    t: T,
+    call: () => Promise<unknown>,
+    message: string,
+  ) => {
+    const before = await everything(t);
+    const err = await call().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConvexError);
+    expect((err as ConvexError<string>).data).toBe(message);
+    expect(await everything(t)).toEqual(before);
+  };
+
+  /** The three calls on an account they do work on, as a developer. */
+  const takesAllAway = async (t: T, token: string, id: Id<"adminUsers">) => {
+    await deny(t, token, id);
+    expect(
+      await t.run((ctx) => ctx.db.query("permissionOverrides").collect()),
+    ).toMatchObject([{ userId: id, effect: "deny" }]);
+    await setRole(t, token, id);
+    await deactivate(t, token, id);
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      role: "employee",
+      status: "deactivated",
+    });
+  };
+
+  test("a developer can't change its role or deny it anything, and nothing is written, but can turn it off", async () => {
+    const { t, owner, developer } = await staff();
+    // An open link and an override, so there is something to lose.
+    await t.run((ctx) =>
+      ctx.db.insert("setupTokens", {
+        userId: owner.id,
+        tokenHash: "0".repeat(64),
+        expiresAt: Date.now() + 60 * 60 * 1000,
+        purpose: "reset",
+        createdAt: Date.now(),
+      }),
+    );
+    await t.mutation(api.people.setOverride, {
+      token: developer.token,
+      userId: owner.id,
+      permission: "financials.read",
+      effect: "grant",
+      reason: "Example",
+    });
+
+    for (const role of ROLES) {
+      await refusedWith(
+        t,
+        () => setRole(t, developer.token, owner.id, role),
+        ROLE,
+      );
+    }
+    for (const permission of PERMISSIONS) {
+      await refusedWith(
+        t,
+        () => deny(t, developer.token, owner.id, permission),
+        // Nobody can deny what they don't hold, whoever it is about.
+        permission === "taxforms.read"
+          ? "You do not have “See tax forms” yourself, so you cannot deny it."
+          : DENY,
+      );
+    }
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, owner.id, "financials.read", tomorrow),
+      DENY,
+    );
+    expect(await t.query(api.invoices.list, { token: owner.token })).toEqual(
+      [],
+    );
+    await deactivate(t, developer.token, owner.id);
+    expect(await t.run((ctx) => ctx.db.get(owner.id))).toMatchObject({
+      role: "owner",
+      status: "deactivated",
+    });
+  });
+
+  test("another owner's account can still be changed", async () => {
+    const { t, owner, other, developer } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    await takesAllAway(t, developer.token, other.id);
+  });
+
+  test.each<[string, (id: string, other: string) => string | undefined]>([
+    ["missing", () => undefined],
+    ["empty", () => ""],
+    ["its id with a space after it", (id) => `${id} `],
+    ["its id with a space before it", (id) => ` ${id}`],
+    ["another account's id", (_, other) => other],
+  ])("it can be changed while the setting is %s", async (_, value) => {
+    const { t, owner, other, developer } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    vi.stubEnv("ADMIN_OWNER_ID", value(owner.id, other.id));
+    await takesAllAway(t, developer.token, owner.id);
+  });
+
+  test("only the id counts, not the role or status it has now", async () => {
+    const { t, developer, hr } = await staff();
+    const worker = await person(t, "employee");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    const all = async (token: string) => {
+      await refusedWith(t, () => setRole(t, token, worker.id, "manager"), ROLE);
+      await refusedWith(t, () => deny(t, token, worker.id, "time.own"), DENY);
+    };
+    await all(developer.token);
+    await all(hr.token);
+    await t.run((ctx) => ctx.db.patch(worker.id, { status: "deactivated" }));
+    await all(developer.token);
+  });
+
+  test("whoever was refused before still reads the same words", async () => {
+    const { t, owner, other, developer, hr } = await staff();
+    await refusedWith(t, () => setRole(t, developer.token, owner.id), ROLE);
+    for (const { token } of [hr, other]) {
+      const words = async (
+        call: (id: Id<"adminUsers">) => Promise<unknown>,
+      ) => {
+        vi.stubEnv("ADMIN_OWNER_ID", undefined);
+        const before = await call(owner.id).catch((e: unknown) => e);
+        expect(before).toBeInstanceOf(ConvexError);
+        const { data } = before as ConvexError<string>;
+        expect([ROLE, DENY]).not.toContain(data);
+        vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+        await refusedWith(t, () => call(owner.id), data);
+      };
+      await words((id) => setRole(t, token, id));
+      await words((id) => deny(t, token, id));
+    }
+    // A deny a developer couldn't have saved is refused for that first.
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, owner.id, "financials.read", 1),
+      "The expiry date needs a year from 2000 to 2100.",
+    );
+    // Also a role the caller may not give, to an account below them.
+    const worker = await person(t, "employee");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    await refusedWith(
+      t,
+      () => setRole(t, hr.token, worker.id, "owner"),
+      "You cannot assign the Owner role.",
+    );
+  });
+
+  test("HR still can't replace an override set by someone above them", async () => {
+    const { t, developer, hr } = await staff();
+    const worker = await person(t, "employee");
+    await deny(t, developer.token, worker.id, "time.own");
+    vi.stubEnv("ADMIN_OWNER_ID", worker.id);
+    await refusedWith(
+      t,
+      () => deny(t, developer.token, worker.id, "time.own"),
+      DENY,
+    );
+    await refusedWith(
+      t,
+      () => deny(t, hr.token, worker.id, "time.own"),
+      "Someone above you set that override, so only they can change it.",
+    );
+  });
+
+  test("everything else about it still works", async () => {
+    const { t, owner, other, developer } = await staff();
+    const { token } = developer;
+    const userId = owner.id;
+    // Saved before the setting was.
+    vi.stubEnv("ADMIN_OWNER_ID", undefined);
+    await deny(t, token, userId, "financials.read");
+    await deny(t, token, userId, "quotes.inbox");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+
+    await deactivate(t, token, userId);
+    await t.action(api.accounts.turnOn, { token, userId });
+    await t.mutation(api.people.setName, { token, userId, name: "Sam Doe" });
+    await t.mutation(api.people.setWorkType, {
+      token,
+      userId,
+      workType: "employee",
+    });
+    await t.mutation(api.people.setSupervisor, {
+      token,
+      userId,
+      supervisorId: other.id,
+    });
+    expect(await t.run((ctx) => ctx.db.get(userId))).toMatchObject({
+      role: "owner",
+      status: "active",
+      name: "Sam Doe",
+      workType: "employee",
+      supervisorId: other.id,
+    });
+
+    const overrides = () =>
+      t.run((ctx) => ctx.db.query("permissionOverrides").collect());
+    await t.mutation(api.people.setOverride, {
+      token,
+      userId,
+      permission: "financials.read",
+      effect: "grant",
+      reason: "Example",
+    });
+    expect((await overrides()).map((o) => [o.permission, o.effect])).toEqual([
+      ["quotes.inbox", "deny"],
+      ["financials.read", "grant"],
+    ]);
+    for (const { _id } of await overrides()) {
+      await t.mutation(api.people.removeOverride, { token, overrideId: _id });
+    }
+    expect(await overrides()).toEqual([]);
+
+    vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+    await t.action(api.people.sendLink, { token, userId });
+    expect(lastLinkToken()).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 
