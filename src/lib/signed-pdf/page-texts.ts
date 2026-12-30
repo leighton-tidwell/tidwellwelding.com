@@ -21,8 +21,8 @@ export const CONSENT_VERSION_MAX = 50;
 export const CONSENT_WORDING_MAX = 10_000;
 /** The most `requireTypedName` can let through, accents typed on their own. */
 export const TYPED_NAME_MAX = 400;
-/** No text is longer. An account made from the command line has no limit of its
- * own, so its name and email get this one. */
+/** No text is longer. The account's name and email get this one here; the server
+ * has already refused any over its own limits, which are much shorter. */
 export const TEXT_MAX = 100_000;
 
 /** Convex promises only that an ID is a string. Today's have 31 to 37 lower-case

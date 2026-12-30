@@ -121,7 +121,8 @@ test("a locked person gets their document with signing off, and the row holds th
   expect(details).toEqual({
     ...{ title: "Example paper", act: "received" },
     ...{ statement: "I received the example.", editionLabel: "1.0" },
-    ...{ pages: 3, sha256 },
+    ...{ editionDate: START, pages: 3, sha256 },
+    releasedAt: expect.any(Number),
   });
   expect(JSON.stringify(details)).not.toContain(storageId);
   for (const log of logs) expect(log).not.toHaveBeenCalled();
@@ -131,7 +132,7 @@ test("a locked person gets their document with signing off, and the row holds th
   expect(row).toEqual({
     ...{ _id: expect.any(String), _creationTime: expect.any(Number) },
     ...{ userId, assignmentId, versionId },
-    ...{ sessionId: session?._id, releasedAt: expect.any(Number) },
+    ...{ sessionId: session?._id, releasedAt: details.releasedAt },
   });
   // The test backend's clock runs a few milliseconds ahead.
   const late = (row?.releasedAt ?? 0) - (START + MINUTE);
@@ -181,7 +182,7 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
   ],
   [
     "another work type",
-    "This document isn't meant for your work type. HR or the owner can close this task.",
+    "This document isn't meant for your work type. The owner can close this task.",
     ({ t, taskId, userId }) =>
       t.run(async (ctx) => {
         await ctx.db.patch(taskId, { audience: "employee" });
@@ -421,7 +422,9 @@ test("only the quote form's files get a link, and only `open`, `openSigned` and 
   expect(linking.sort()).toEqual(["./adminQuotes.ts", "./quotes.ts"]);
   const papers = sources["./papers.ts"] ?? "";
   expect(papers).toContain("ctx.storage.get(storageId)");
-  expect(papers).not.toMatch(/console|storage\[/);
+  expect(papers).not.toMatch(/storage\[/);
+  // papersSign.test.ts holds what this one line logs.
+  expect(papers.match(/console\S*/g)).toEqual(["console.error("]);
   const made = await import("./papers");
   const open = Object.entries(made).filter(([, fn]) => "isPublic" in fn);
   expect(open.map(([name]) => name)).toEqual(["open", "sign", "openSigned"]);
