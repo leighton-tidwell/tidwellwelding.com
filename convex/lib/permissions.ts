@@ -45,11 +45,15 @@ export const PERMISSIONS = [
   "financials.write",
   "resources.manage",
   "onboarding.manage",
+  "signedpapers.read",
   "settings.shop",
   "taxforms.read",
   "system.developer",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
+
+/** Opens the signed copy of somebody else. */
+export const OTHERS_COPIES: Permission = "signedpapers.read";
 
 export const roleValidator = v.union(...ROLES.map((r) => v.literal(r)));
 export const permissionValidator = v.union(
@@ -87,6 +91,7 @@ const HR: Permission[] = [
   "businesses.read",
   "resources.manage",
   "onboarding.manage",
+  "signedpapers.read",
 ];
 
 const OWNER: Permission[] = PERMISSIONS.filter((p) => p !== "system.developer");
@@ -136,8 +141,10 @@ export type ArchiveKind = keyof typeof ARCHIVE_NEEDS;
 /** What each permission lets someone do, wherever one is shown. */
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "users.read": "See everyone's accounts",
-  "users.invite": "Invite people",
-  "users.manage": "Rename, reset and deactivate accounts, and set work type",
+  "users.invite":
+    "Invite people, and re-send anybody's invite, whatever their role",
+  "users.manage":
+    "Deactivate, reactivate and reset any other account, whatever its role, and rename and set work type for people below them (a reset also needs “Invite people”)",
   "roles.assign": "Change people's roles",
   "overrides.manage": "Give or remove single permissions",
   "supervision.manage": "Set who reports to whom",
@@ -161,6 +168,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
     "Create and edit quotes and invoices (editing also needs “See quotes and invoices”)",
   "resources.manage": "Add, edit and delete resources",
   "onboarding.manage": "Set and assign onboarding tasks",
+  "signedpapers.read": "Open everyone's signed documents",
   "settings.shop": "Change shop settings",
   "taxforms.read": "See tax forms",
   "system.developer": "Developer tools",
@@ -230,15 +238,21 @@ export function effectivePermissions(
 
 export type Actor = { role: Role; permissions: ReadonlySet<Permission> };
 
-/** Developers can act on anyone; everyone else only on people ranked below. */
+/** Developers can act on anyone; everyone else only on people ranked below.
+ * Links to an account and turning it off and on don't use this: see
+ * accountRules.ts. */
 export function outranks(actor: Role, target: Role | null): boolean {
   return actor === "developer" || roleRank(actor) > roleRank(target);
 }
 
 /**
- * The highest role this actor may hand out. Owner and developer can assign up
+ * The roles this actor may hand out. Owner and developer can assign up
  * to their own rank; anyone else holding roles.assign, by role or by override,
  * stops at HR and never above their own rank. Developer is developer-only.
+ *
+ * Never a role holding a permission this actor's own role gives but they were
+ * denied. One their role never gave doesn't count: a developer still assigns
+ * owner. Employee is always possible.
  */
 export function assignableRoles(actor: Actor): Role[] {
   if (!actor.permissions.has("roles.assign")) return [];
@@ -246,7 +260,15 @@ export function assignableRoles(actor: Actor): Role[] {
     actor.role === "owner" || actor.role === "developer"
       ? roleRank(actor.role)
       : Math.min(roleRank(actor.role), roleRank("hr"));
-  return ROLES.filter((r) => roleRank(r) <= top);
+  const denied = ROLE_PERMISSIONS[actor.role].filter(
+    (p) => !actor.permissions.has(p),
+  );
+  return ROLES.filter(
+    (r) =>
+      roleRank(r) <= top &&
+      (r === "employee" ||
+        !denied.some((p) => ROLE_PERMISSIONS[r].includes(p))),
+  );
 }
 
 /** Why an actor may not move `target` from `from` to `to`, or null if allowed. */

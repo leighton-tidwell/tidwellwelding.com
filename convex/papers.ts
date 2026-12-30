@@ -48,8 +48,12 @@ const paper = v.object({
   act: v.union(v.literal("received"), v.literal("agreed")),
   statement: v.string(),
   editionLabel: v.string(),
+  // In milliseconds. Its day in UTC is the date printed on the document.
+  editionDate: v.number(),
   pages: v.number(),
   sha256: v.string(),
+  // As saved for this release, so the screen shows what the signature page prints.
+  releasedAt: v.number(),
 });
 const paperWithFile = paper.extend({ file: v.bytes() });
 
@@ -68,6 +72,14 @@ const toSign = {
   statementSha256: v.string(),
 };
 const signed = v.object({ signedAt: v.number() });
+const signedCopy = v.union(
+  v.object({
+    state: v.literal("ready"),
+    fileName: v.string(),
+    file: v.bytes(),
+  }),
+  v.object({ state: v.literal("making") }),
+);
 const FIELD_NAMES = Object.keys(FIELDS) as FieldName[];
 const prepared = v.object({
   storageId: v.id("_storage"),
@@ -181,15 +193,25 @@ export const release = internalMutation({
     if (sha256 !== file.sha256 || bytes !== file.bytes) {
       throw new ConvexError(FILE_CHANGED);
     }
+    const releasedAt = Date.now();
     await ctx.db.insert("signOpens", {
       userId: assignment.userId,
       assignmentId,
       versionId: version._id,
       sessionId: session._id,
-      releasedAt: Date.now(),
+      releasedAt,
     });
-    const { act, statement, editionLabel, pages } = signVersion;
-    return { title, act, statement, editionLabel, pages, sha256 };
+    const { act, statement, editionLabel, editionDate, pages } = signVersion;
+    return {
+      title,
+      act,
+      statement,
+      editionLabel,
+      editionDate,
+      pages,
+      sha256,
+      releasedAt,
+    };
   },
 });
 
@@ -203,21 +225,27 @@ export const release = internalMutation({
  * nothing found here has to stay true.
  *
  * Only our own sentences get out. Any other error may come after the signature was
- * saved, so its sentence never says whether it was.
+ * saved, so its sentence never says whether it was. What this logs is that error's name
+ * and the step it came from, never its message, which could hold what was typed. Convex
+ * itself logs an error thrown inside a mutation in full.
  */
 export const sign = action({
   args: toSign,
   returns: signed,
   handler: async (ctx, browser): Promise<Infer<typeof signed>> => {
+    let step = "prepare";
     try {
       const ready = await ctx.runMutation(internal.papers.prepare, browser);
       if ("signedAt" in ready) return ready;
+      step = "read the file";
       const { storageId, texts } = ready;
       const { sha256, bytes } = await readStored(ctx, storageId);
       if (sha256 !== ready.sha256 || bytes !== ready.bytes) {
         throw new ConvexError(FILE_CHANGED);
       }
+      step = "check the page's texts";
       await requireOnPages(texts);
+      step = "save";
       const { signedAt } = await ctx.runMutation(
         internal.signing.recordSignature,
         {
@@ -231,10 +259,50 @@ export const sign = action({
       if (error instanceof ConvexError && typeof error.data === "string") {
         throw error;
       }
+      console.error(
+        "[papers.sign] failed at:",
+        step,
+        error instanceof Error ? error.constructor.name : typeof error,
+      );
       throw new ConvexError(
-        "Something went wrong. Open this paper again to see whether it was signed.",
+        "Something went wrong. Open this document again to see whether it was signed.",
       );
     }
+  },
+});
+
+/**
+ * Gives the finished copy of a signed document, as the file itself: to the person
+ * who signed it, and to anybody with `signedpapers.read`. Works while signing is off
+ * and after the document was archived, for a locked person only with their own. There
+ * is never a link to it, and nothing sent back says where it is stored.
+ *
+ * The file is read and compared with what was made each time. Who opened it is
+ * saved before the file leaves the server, so nobody has it without that line.
+ */
+export const openSigned = action({
+  args,
+  returns: signedCopy,
+  handler: async (ctx, asked): Promise<Infer<typeof signedCopy>> => {
+    const found = await ctx.runMutation(internal.signedCopyOpens.locate, asked);
+    if (found.state === "making") return { state: "making" };
+    const { storageId } = found;
+    const stored = storageId && (await ctx.storage.get(storageId));
+    const file = stored && (await stored.arrayBuffer());
+    const read = file && {
+      sha256: await sha256Hex(file),
+      bytes: file.byteLength,
+    };
+    const fileName = await ctx.runMutation(
+      internal.signedCopyOpens.releaseCopy,
+      { ...asked, read },
+    );
+    if (!file || !fileName) {
+      throw new ConvexError(
+        "The signed copy's file is missing or has changed. Tell the office.",
+      );
+    }
+    return { state: "ready", fileName, file };
   },
 });
 

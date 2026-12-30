@@ -1097,6 +1097,22 @@ describe("saveSignature", () => {
     expect(theirs).toBe(invented);
   });
 
+  test("a reset sent in the middle stops nothing until its link is used", async () => {
+    const s = await start();
+    const sent = await s.t.mutation(internal.people.prepareLink, {
+      token: s.hrToken,
+      userId: s.userId,
+    });
+    if (!("link" in sent)) throw new Error("no link");
+    expect(await s.ready()).toBeTruthy();
+    await s.t.mutation(api.auth.setPassword, {
+      token: new URL(sent.link).searchParams.get("token") ?? "",
+      password: "another-made-up-password",
+    });
+    expect(await thrown(s.sign())).toContain("Not signed in.");
+    expect(await s.records()).toEqual([]);
+  });
+
   test("renamed, signed, then renamed back: the record keeps both names", async () => {
     const s = await start();
     const rename = (name: string) =>
@@ -1124,10 +1140,12 @@ describe("saveSignature", () => {
     const first = await s.sign();
     const before = await s.records();
     expect(before).toMatchObject([{ earlierPasswordOnRecord: false }]);
-    const { link } = await s.t.mutation(internal.people.prepareLink, {
+    const sent = await s.t.mutation(internal.people.prepareLink, {
       token: s.hrToken,
       userId: s.userId,
     });
+    if (!("link" in sent)) throw new Error("no link");
+    const { link } = sent;
     vi.setSystemTime(Date.now() + MINUTE);
     const password = "another-made-up-password";
     await s.t.mutation(api.auth.setPassword, {

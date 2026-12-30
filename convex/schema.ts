@@ -166,10 +166,10 @@ export default defineSchema({
   }).index("by_createdAt", ["createdAt"]),
 
   // Shop settings, one row for each key. They live in the database, never in
-  // code, so the admin console can edit them without a deploy. `onboardingDay`
-  // is the exception: a job writes it. The labor rate is confidential: only
-  // settings.shop or financials.write can query it. The server also reads it to
-  // price a quote made from a request, and for the AI estimate.
+  // code, so the admin console can edit them without a deploy. The labor rate is
+  // confidential: only settings.shop or financials.write can query it. The
+  // server also reads it to price a quote made from a request, and for the AI
+  // estimate.
   shopSettings: defineTable({
     key: v.string(),
     numberValue: v.optional(v.number()),
@@ -180,8 +180,8 @@ export default defineSchema({
     /** Whether open onboarding tasks will lock the console. No row, or anything
      * but true, means off. Nothing reads or sets it yet. */
     onboardingLock: v.optional(v.boolean()),
-    /** Which day it is in Texas, as "YYYY-MM-DD" (convex/onboardingDay.ts).
-     * Nothing reads it yet. */
+    /** Nothing writes or reads this any more. It stays because a stored row may
+     * still have it, and Convex refuses a schema that doesn't fit its rows. */
     onboardingDay: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
@@ -222,13 +222,14 @@ export default defineSchema({
     phone: v.optional(v.string()),
     title: v.optional(v.string()),
     hiredAt: v.optional(v.number()),
-    // Missing means nobody has said yet. `workTypeOf` says what counts then.
+    // Missing means nobody has said yet. `workTypeOf` says what counts then. A
+    // role change to employee, manager or hr fills in contractor
+    // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
-    // When the current password was chosen. While it is set, the public
-    // set-password route refuses, even if a token were somehow replayed. A
-    // reset clears it.
+    // When the current password was chosen. A set-password link works only while
+    // this is what it was when the link was made (setupTokens.passwordSetAt).
     passwordSetAt: v.optional(v.number()),
     createdAt: v.number(),
   })
@@ -236,8 +237,8 @@ export default defineSchema({
     .index("by_supervisor", ["supervisorId"]),
 
   // One-time set-password links. Only the hash is stored, so reading the table
-  // does not yield a usable link. Burned by stamping usedAt; issuing a new one
-  // burns every older one for the same user.
+  // does not yield a usable link. Burned by stamping usedAt: using one burns
+  // every link of that person, and a new invite burns the older ones.
   setupTokens: defineTable({
     tokenHash: v.string(),
     userId: v.id("adminUsers"),
@@ -246,9 +247,17 @@ export default defineSchema({
     expiresAt: v.number(),
     usedAt: v.optional(v.number()),
     createdAt: v.number(),
+    // The account's passwordSetAt when a reset was made. Missing when it had no
+    // password then, on invites, and on links from before this was kept.
+    passwordSetAt: v.optional(v.number()),
+    // Missing on links from before this was kept.
+    sentBy: v.optional(v.union(v.id("adminUsers"), v.literal("command line"))),
+    // Its email surely never went out, so it counts toward no limit.
+    notSent: v.optional(v.boolean()),
   })
     .index("by_tokenHash", ["tokenHash"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_sender", ["sentBy", "createdAt"]),
 
   // Per-user exceptions on top of a role: one grant or deny of one permission.
   // Deny wins. Rules are in convex/lib/permissions.ts.
@@ -343,9 +352,11 @@ export default defineSchema({
   }),
 
   // --- Required onboarding -------------------------------------------------
-  // Two screens use these: a person's own list, and Tasks and documents. Tasks
-  // and versions are made in lib/onboardingCatalog.ts: saving a video in
-  // Resources makes them, and no public function makes one for a document yet.
+  // Four screens use these: a person's own list, the page of one task, a person's
+  // page in People, and Tasks and documents. Tasks and versions are made in
+  // lib/onboardingCatalog.ts: saving a video in Resources makes them,
+  // `resourceTasks.makeMissing` does for videos from before that, and no public
+  // function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people, and
   // convex/onboardingVideos.ts checks that a video was watched. No row here is
   // ever deleted, except in `fileReadTickets`. A database can still hold rows of
@@ -672,7 +683,14 @@ export default defineSchema({
     /** The newest answer since the last try began, also from an older try. */
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
-  }).index("by_done_started", ["doneAt", "startedAt"]),
+    /** When an opening first found the finished file gone or another one. Taken
+     * off again once an opening finds the right one. */
+    wrongFileAt: v.optional(v.number()),
+  })
+    .index("by_done_started", ["doneAt", "startedAt"])
+    .index("by_done_queued", ["doneAt", "queuedAt"])
+    .index("by_record", ["recordId"])
+    .index("by_wrong_file", ["wrongFileAt"]),
 
   // Somebody was asked to sign a document again, at most one row for each new
   // assignment. Rows are only ever added, and nothing adds one yet.

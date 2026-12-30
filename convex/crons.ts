@@ -21,12 +21,4 @@ crons.hourly(
   {},
 );
 
-// Midnight in Texas is 05:00 UTC in summer and 06:00 UTC in winter.
-crons.hourly(
-  "save which day it is",
-  { minuteUTC: 5 },
-  internal.onboardingDay.saveToday,
-  {},
-);
-
 export default crons;
