@@ -2064,6 +2064,44 @@ test.describe("inviting someone", () => {
   });
 });
 
+test("a long name and email address fit in the question about an account", async ({
+  page,
+}) => {
+  const name = `${"Longname".repeat(8)}${Date.now()}`;
+  const email = `${"long-address".repeat(4)}-${Date.now()}@tidwellwelding.test`;
+  const id = convexRun("auth:createAdminUser", {
+    email,
+    role: "employee",
+    name,
+  });
+  await signIn(page);
+  await page.goto(`${ADMIN_URL}?screen=people&id=${id}`);
+  const panel = page.getByRole("complementary", { name: "Account actions" });
+  const press = (button: string) =>
+    panel.getByRole("button", { name: button }).click();
+  await press("Deactivate");
+  await expect(
+    panel.getByRole("heading", { name: "Deactivate" }),
+  ).toBeFocused();
+  await press("Deactivate");
+  await press("Reactivate");
+  const question = panel.locator("form");
+  await expect(question).toContainText(email);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    // Nothing is cut off at the panel's edge, nor makes the page wider.
+    await expect
+      .poll(() =>
+        question.evaluate((form) =>
+          [...form.children, document.documentElement]
+            .filter((part) => part.scrollWidth > part.clientWidth)
+            .map((part) => part.tagName),
+        ),
+      )
+      .toEqual([]);
+  }
+});
+
 test.describe("time clock", () => {
   // The site's Permissions-Policy header names geolocation. If it ever stopped
   // allowing this origin, punches would still work but lose their place.

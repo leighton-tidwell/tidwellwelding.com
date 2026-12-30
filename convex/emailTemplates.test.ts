@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { PHONE_DISPLAY } from "../src/lib/business";
 import {
   buildAccountNoticeEmail,
   buildCustomerEmail,
@@ -441,4 +442,7 @@ test("an account notice shows a name as text, never as markup", () => {
   expect(html).not.toContain("<img src=x>");
   // It can't start a line of its own.
   expect(text).toContain("Account: <img src=x> Call 555-0100 (a@example.com)");
+  // The office's number stays on one line, and plain text has no markup.
+  expect(html).toContain(`nowrap;">${PHONE_DISPLAY}</span>.`);
+  expect(text).toContain(`call the office now: ${PHONE_DISPLAY}.`);
 });

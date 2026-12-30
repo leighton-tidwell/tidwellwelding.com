@@ -527,15 +527,21 @@ export function buildAccountNoticeEmail(notice: {
     `Account: ${headerSafe(notice.account, 320)}`,
     `When: ${notice.when}, Texas time`,
   ];
-  const call = `If this isn’t right, call the office now: ${PHONE_DISPLAY}.`;
+  const call = (phone: string) =>
+    `If this isn’t right, call the office now: ${phone}.`;
   const html = wrap(
     `<h2 style="font-size: 20px; margin: 0 0 14px; color: #000000;">${subject}</h2>` +
       p(`Hi ${esc(notice.to)},`) +
       p(what) +
-      p(facts.map(esc).join("<br>")) +
-      p(`<strong>${call}</strong>`),
+      // A long address breaks instead of running off a phone's screen.
+      p(
+        `<span style="word-break: break-word;">${facts.map(esc).join("<br>")}</span>`,
+      ) +
+      p(
+        `<strong>${call(`<span style="white-space: nowrap;">${PHONE_DISPLAY}</span>`)}</strong>`,
+      ),
   );
-  const text = [`Hi ${notice.to},`, what, facts.join("\n"), call]
+  const text = [`Hi ${notice.to},`, what, facts.join("\n"), call(PHONE_DISPLAY)]
     .join("\n\n")
     .replaceAll("’", "'");
   return { subject, html, text };

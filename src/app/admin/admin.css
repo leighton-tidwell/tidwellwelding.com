@@ -1767,6 +1767,7 @@
 }
 
 .admin-actions + .admin-note,
+.adm-account-ask + .admin-note,
 .admin-actions + .admin-live:not(:empty),
 .admin-grid-2 + .admin-note,
 .admin-totals + .admin-note {
@@ -3780,6 +3781,11 @@ html:has(.adm-side) {
 
 .adm-account-ask > .admin-card__title {
   margin-bottom: 0;
+}
+
+/* A long name or email address breaks instead of widening the page. */
+.adm-account-ask > :is(.admin-card__title, .admin-note) {
+  overflow-wrap: anywhere;
 }
 
 /* A form's boxes carry on into a second block, as far apart as within one. */

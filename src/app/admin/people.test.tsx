@@ -735,7 +735,7 @@ test("an invited person without a working link needs a new one", async () => {
 test("an open reset shows, and what works until it is used", async () => {
   const linkExpiresAt = Date.UTC(2026, 11, 30, 17);
   const keepsWorking =
-    /^Sending a reset doesn't sign anybody out\. Their old password keeps working until they use the link\./;
+    /^Sending a reset doesn't sign anybody out\. Their old password keeps working until they use the link\. To shut somebody out right away, deactivate the account\.$/;
   await openEli({ linkExpiresAt, hasPassword: true });
   expect(
     screen.getByText(
@@ -968,6 +968,7 @@ test.each([
       "We can't tell if that went through. Check this account before you try again.",
     );
     expect(ownPassword()).toHaveAccessibleDescription(rule);
+    expect(screen.getByRole("button", { name: button })).toHaveFocus();
     await press(user, "Cancel");
     expect(screen.queryByRole("alert")).toBeNull();
     h.answer = async () => {};

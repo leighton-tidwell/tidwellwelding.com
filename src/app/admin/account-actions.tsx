@@ -241,12 +241,9 @@ export function AccountActions({
             if (!busy) clear();
           }}
           onYes={async (password) => {
-            if (!(await start(question.doing, question.send, password))) {
-              return false;
-            }
+            if (!(await start(question.doing, question.send, password))) return;
             flushSync(() => setAsked(null));
             heading.current?.focus();
-            return true;
           }}
           onCancel={() => {
             if (busy) return;
@@ -333,7 +330,7 @@ function Question({
   passwordError: string;
   busy: boolean;
   onType: () => void;
-  onYes: (password?: string) => Promise<boolean>;
+  onYes: (password?: string) => Promise<void>;
   onCancel: () => void;
   children: ReactNode;
 }) {
@@ -342,11 +339,15 @@ function Question({
   const [password, setPassword] = useState("");
   const missing = asksPassword && !password ? "Enter your password." : null;
 
-  const submit = async (event: SubmitEvent) => {
+  // Any other failure leaves the focus where it was.
+  useEffect(() => {
+    if (passwordError) document.getElementById(PASSWORD_BOX)?.focus();
+  }, [passwordError]);
+
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (busy || !gate.ready([{ id: PASSWORD_BOX, problem: missing }])) return;
-    const done = await onYes(asksPassword ? password : undefined);
-    if (!done) document.getElementById(PASSWORD_BOX)?.focus();
+    onYes(asksPassword ? password : undefined);
   };
 
   return (
