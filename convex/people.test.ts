@@ -55,7 +55,10 @@ beforeEach(() => {
   sdkSendMock.mockResolvedValue({ data: { id: "sent" }, error: null });
   vi.stubEnv("RESEND_API_KEY", "test-key-not-real");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 /** A signed-in account of the given role, set up through the real link. */
 async function person(
@@ -398,6 +401,23 @@ describe("invites", () => {
 
     const log = await audits(t, hire.id);
     expect(log[0]).toMatchObject({ action: "user.invite", actorId: hr.id });
+  });
+
+  test("a local backend without the fake's address says the invite wasn't emailed", async () => {
+    const t = setup();
+    const hr = await person(t, "hr");
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await t.action(api.people.invite, {
+      token: hr.token,
+      email: "new.hire@example.com",
+      name: "New Hire",
+      role: "employee",
+      workType: "contractor",
+    });
+    expect(res.emailed).toBe(false);
+    expect(sdkSendMock).not.toHaveBeenCalled();
   });
 
   test("HR cannot invite an owner", async () => {
@@ -1931,6 +1951,84 @@ describe("deactivate and role changes", () => {
       "your own",
     );
   });
+});
+
+describe("roles someone denied a permission may assign", () => {
+  const HR = "You cannot assign the HR role.";
+  type Denied = { t: T; token: string; ownerToken: string; denial: Denial };
+  type Denial = Id<"permissionOverrides">;
+
+  /** HR, denied this one permission by the owner. */
+  async function deniedHr(permission: Permission): Promise<Denied> {
+    const t = setup();
+    const owner = await person(t, "owner");
+    const hr = await person(t, "hr");
+    await t.mutation(api.people.setOverride, {
+      token: owner.token,
+      userId: hr.id,
+      permission,
+      effect: "deny",
+      reason: "Example",
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    const people = await t.query(api.people.list, { token: owner.token });
+    const denial = people.find((p) => p.id === hr.id)!.overrides[0]!.id;
+    return { t, token: hr.token, ownerToken: owner.token, denial };
+  }
+  const invite = ({ t, token }: Denied, role: Role, email: string) =>
+    t.action(api.people.invite, {
+      token,
+      email,
+      name: "New Hire",
+      role,
+      workType: "employee",
+    });
+  const setRole = (
+    { t, token }: Denied,
+    userId: Id<"adminUsers">,
+    role: Role,
+  ) => t.mutation(api.people.setRole, { token, userId, role });
+  const roleOf = ({ t }: Denied, id: Id<"adminUsers">) =>
+    t.run(async (ctx) => (await ctx.db.get(id))?.role);
+
+  afterEach(() => vi.useRealTimers());
+
+  test.each(["signedpapers.read", "wages.read"] as const)(
+    "HR denied %s can't invite or promote to HR, only below it",
+    async (permission) => {
+      const hr = await deniedHr(permission);
+      const employee = await person(hr.t, "employee");
+      await refused(invite(hr, "hr", "new@example.com"), HR);
+      await refused(setRole(hr, employee.id, "hr"), HR);
+      expect(await roleOf(hr, employee.id)).toBe("employee");
+      expect(sdkSendMock).not.toHaveBeenCalled();
+
+      await invite(hr, "employee", "new@example.com");
+      await setRole(hr, employee.id, "manager");
+      await setRole(hr, employee.id, "employee");
+      expect(await roleOf(hr, employee.id)).toBe("employee");
+    },
+  );
+
+  test.each(["removed", "over"] as const)(
+    "once the denial is %s, HR can be assigned again",
+    async (how) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const hr = await deniedHr("signedpapers.read");
+      const employee = await person(hr.t, "employee");
+      await refused(setRole(hr, employee.id, "hr"), HR);
+      if (how === "over") vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      else {
+        await hr.t.mutation(api.people.removeOverride, {
+          token: hr.ownerToken,
+          overrideId: hr.denial,
+        });
+      }
+      await invite(hr, "hr", "new@example.com");
+      await setRole(hr, employee.id, "hr");
+      expect(await roleOf(hr, employee.id)).toBe("hr");
+    },
+  );
 });
 
 describe("the account whose id is in ADMIN_OWNER_ID", () => {
