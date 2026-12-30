@@ -27,6 +27,27 @@ export function isKeyFor(site, key) {
   );
 }
 
+/**
+ * One of the two jobs with papers, on the site it is handed. Each call is sent
+ * once. It gives the job's answer, or nothing for every error: an error's own
+ * words can hold what was sent.
+ */
+export function jobAt(site, key, name) {
+  if (!isKeyFor(site, key)) throw new Error("Unknown site, or not its key.");
+  const convex = new ConvexHttpClient(site, {
+    logger: false,
+    fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+  });
+  convex.setAdminAuth(key);
+  return async (args) => {
+    try {
+      return await convex.mutation(makeFunctionReference(name), args);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 /** The file, or zero bytes when it isn't exactly the one asked for. */
 async function readPaper(path, sha256) {
   let handle;
@@ -69,21 +90,8 @@ export async function loadSignPaper({
   typedName,
   storeLostFileAgain,
 }) {
-  if (!isKeyFor(site, key)) throw new Error("Unknown site, or not its key.");
+  const send = jobAt(site, key, "paperLoading:loadPaper");
   const file = await readPaper(path, sha256);
-  try {
-    const convex = new ConvexHttpClient(site, {
-      logger: false,
-      fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
-    });
-    convex.setAdminAuth(key);
-    const answer = await convex.mutation(
-      makeFunctionReference("paperLoading:loadPaper"),
-      { file, sha256, typedName, storeLostFileAgain },
-    );
-    if (answer === "accepted" || answer === "refused") return answer;
-  } catch {
-    // Falls through: an error's own words can hold what was sent.
-  }
-  return "unclear";
+  const answer = await send({ file, sha256, typedName, storeLostFileAgain });
+  return answer === "accepted" || answer === "refused" ? answer : "unclear";
 }
