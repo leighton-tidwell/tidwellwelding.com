@@ -122,6 +122,9 @@ export function CheckStep({
               });
               if (!answer.ok) throw new ConvexError(answer.error ?? "");
               passwordOk = true;
+              // When the page asks again, the box starts empty and hidden.
+              setPassword("");
+              setShown(false);
             }
             const statementSha256 = await sha256Hex(paper.statement);
             // The paper can close while the password is checked.
@@ -209,6 +212,8 @@ export function CheckStep({
               keepHint
               type={shown ? "text" : "password"}
               autoComplete="current-password"
+              spellCheck={false}
+              autoCapitalize="none"
               // Enter does nothing here: only the button signs.
               size="lg"
               value={password}
@@ -272,7 +277,8 @@ export function CheckStep({
         </Button>
       </div>
       <div role="status">
-        {slow && <p>Not saved yet. Keep this page open.</p>}
+        {/* It can be saved already, with only the answer missing. */}
+        {slow && <p>Waiting for confirmation. Keep this page open.</p>}
       </div>
     </>
   );

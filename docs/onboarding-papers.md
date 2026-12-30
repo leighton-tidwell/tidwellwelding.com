@@ -2,9 +2,9 @@
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
-screen that calls all three is in `docs/onboarding-read-and-sign.md`. Nothing publishes a
-document yet, so nobody has one to open or sign. All three work for a person who is
-locked. Both ways of opening work while signing is off; signing doesn't.
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
+Nothing publishes a document yet, so nobody has one to open or sign. All three work for a
+person who is locked. Both ways of opening work while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |

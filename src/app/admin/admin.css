@@ -3432,7 +3432,7 @@ li + li > .ob-row {
   background: var(--adm-danger-tint);
 }
 
-/* The one button of a step: as wide as the page on a phone. */
+/* The buttons of a step: as wide as the page on a phone. */
 .ob-buttons {
   display: grid;
   gap: var(--adm-space-2);

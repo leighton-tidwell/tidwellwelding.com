@@ -28,7 +28,6 @@ export const TASK_PAGES: Partial<
   Record<Task["kind"], ComponentType<TaskPageProps>>
 > = {
   sign: ReadAndSign,
-  acknowledge: ReadAndSign,
 };
 
 const isPaper = ({ kind }: Task) => kind === "sign" || kind === "acknowledge";
@@ -78,6 +77,7 @@ export function RequiredTask({
       <PageHeader title={task.title} back={back} />
       {Page ? (
         <Page
+          key={task.assignmentId}
           token={token}
           task={task}
           back={back}

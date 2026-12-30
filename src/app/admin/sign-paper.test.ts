@@ -38,6 +38,14 @@ test.each([
     "The name has a hidden character in it. Type it instead of pasting it.",
     "name",
   ],
+  [
+    "Type your name instead of pasting it, with one ordinary space between its parts and none before or after.",
+    "name",
+  ],
+  [
+    "The name has a character that can't be printed. Type it without that, or ask the office for paper.",
+    "name",
+  ],
   ["Something changed just now. Try again.", "here"],
 ])("the server still says %j, for the %s", (words, at) => {
   // Whole, as the server has it: a part of a sentence would match no refusal.
@@ -45,10 +53,11 @@ test.each([
   expect(refusalFor(words, READ).at).toBe(at);
 });
 
-test("after an unclear answer nothing says that nothing was recorded", () => {
-  const nothing = "Not signed. Nothing was recorded.";
+test("after an unclear answer nothing says that no signature was saved", () => {
+  const nothing = "Not signed. No signature was saved.";
   const off = "Signing here is off. Ask the office for paper.";
   const file = "The document's file has changed. Tell the office.";
+  expect(serverWords).toContain(JSON.stringify(file));
   expect(refusalFor(off, READ).help).toBe(nothing);
   expect(refusalFor(file, READ).title).toBe(nothing);
   for (const unsure of [STILL_RUNNING, NOT_READ]) {
@@ -61,6 +70,25 @@ test("after an unclear answer nothing says that nothing was recorded", () => {
       at: "here",
       title: "Something is wrong with this document. Please tell the office.",
     });
+  }
+});
+
+test("a reason that says nothing was signed says so only when that is sure", () => {
+  const reasons = [
+    ...serverWords.matchAll(/(["`])(This can't be signed here.*)\1,?$/gm),
+  ].map(([, , words = ""]) => words);
+  expect(reasons).toHaveLength(3);
+  for (const reason of reasons) {
+    expect(reason).toContain(" Nothing was signed. Tell the office.");
+    expect(refusalFor(reason, READ).help).toBe(reason);
+    for (const unsure of [STILL_RUNNING, NOT_READ]) {
+      expect(refusalFor(reason, unsure)).toEqual({
+        at: "here",
+        title: reason.replace(" Nothing was signed.", ""),
+        help: "Open this document again to see whether it was signed.",
+        toList: true,
+      });
+    }
   }
 });
 
@@ -92,6 +120,7 @@ test.each([
   ["", "Type your full name."],
   ["12 !", "Type your full name."],
   ["Sam\u200bExample", /hidden character/],
+  ["Sam\u{1D159}Example", /hidden character/],
   ["a".repeat(100), ""],
   ["a".repeat(101), /100 characters or fewer/],
   // Counted as people see them: each is two marks here, one on paper.

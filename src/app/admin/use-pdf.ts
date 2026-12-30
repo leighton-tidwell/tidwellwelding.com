@@ -30,9 +30,9 @@ function save(address: string, name: string) {
 
 /**
  * Opens a PDF in a new tab, or downloads it. Each press asks the server for the
- * file again. Its address works in this browser only, and ends with the next
- * press or when the page closes. `onSent` runs once the file is on its way to
- * the person, not when the tab was blocked or closed first. `get` gives null when
+ * file again. Its address works in this browser only, and ends when the next
+ * file comes or the page closes. `onSent` runs once the file is on its way to the
+ * person, not when the tab was blocked or closed first. `get` gives null when
  * there is no file yet, and says so on the page itself.
  */
 export function usePdf<T extends { file: ArrayBuffer; fileName?: string }>(

@@ -33,10 +33,10 @@ video: RequiredVideoTask,
   and takes the whole screen with it: pass it `"skip"` unless `task.state` is
   `"open"`.
 - It never opens for a task with a `misfit`. That shows the list's line and state.
-- When an open paper (`sign` or `acknowledge`) gets a `misfit` while its page is on
-  screen, the page goes, with all that was typed in it. Above the line it then says
-  "You can't sign this here now. You didn't sign it here, and what you typed wasn't
-  saved." When the task fits again, the page opens fresh.
+- When an open paper gets a `misfit` while its page is on screen, the page goes, with
+  all that was typed in it. Above the line it then says "You can't sign this here now.
+  You didn't sign it here, and what you typed wasn't saved." When the task fits again,
+  the page opens fresh.
 - A paper without its page has a button to the list under its state.
 - A kind without a line shows the task's line, its state and "This task can't be
   opened here yet. Need help? Ask the office."
