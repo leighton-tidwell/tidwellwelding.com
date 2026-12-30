@@ -3298,7 +3298,8 @@ li + li > .ob-row {
 
 .ob-paper,
 .ob-ended,
-.ob-form {
+.ob-form,
+.ob-facts > div {
   display: grid;
   gap: var(--adm-space-3);
 }
@@ -3316,7 +3317,9 @@ li + li > .ob-row {
 .ob-message p,
 .ob-legal,
 .ob-prefer-paper,
-.ob-act {
+.ob-act,
+.ob-facts,
+.ob-facts :is(dd, p) {
   margin: 0;
 }
 
@@ -3379,6 +3382,35 @@ li + li > .ob-row {
   color: var(--adm-on-select);
 }
 
+.ob-facts {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.ob-facts > div {
+  gap: var(--adm-space-1);
+}
+
+.ob-facts dt {
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+/* The name, on its line. */
+.ob-sign {
+  display: block;
+  padding-bottom: var(--adm-space-1);
+  border-bottom: 1px solid var(--adm-ink);
+  font-family: var(--adm-serif);
+  font-size: 1.75rem;
+  line-height: calc(36 / 28);
+}
+
+.ob-show {
+  align-self: start;
+}
+
 /* Never by color alone: it has an icon and a heading. */
 .ob-message {
   padding: var(--adm-space-3) var(--adm-space-4);
@@ -3414,6 +3446,11 @@ li + li > .ob-row {
 
   .ob-prefer-paper {
     padding-top: 0;
+  }
+
+  .ob-facts > div {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: var(--adm-space-3);
   }
 }
 

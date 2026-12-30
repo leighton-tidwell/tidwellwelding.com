@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { BackLink } from "./back-link";
+import { CheckStep, type Tries } from "./check-step";
 import { formatClock, formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import { NameStep, TickMissing } from "./name-step";
@@ -14,11 +15,12 @@ import { PdfButtons } from "./pdf-buttons";
 import type { TaskPageProps } from "./required-task";
 import { OfflineLine, State } from "./required-tasks";
 import { countOf, LoadingState } from "./shell";
-import { NOT_OPENED, NOT_SIGNED } from "./sign-paper";
+import { NOT_OPENED, NOT_SIGNED, type Refusal, tidyName } from "./sign-paper";
 import { SignedCopy } from "./signed-copy";
 import { signedNow } from "./signed-now";
 import { TaskNote, TaskNoteInPlace } from "./task-note";
 import { type PdfFault, usePdf } from "./use-pdf";
+import { buttonState, useWork } from "./use-work";
 
 /** The paper as the server sent it. */
 export type Sent = Omit<FunctionReturnType<typeof api.papers.open>, "file">;
@@ -170,16 +172,27 @@ function Steps({
   /** The statement they ticked, not just that they did. */
   const [ticked, setTicked] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [refusedName, setRefusedName] = useState("");
   /** Why they have to do something with the paper first. */
   const [note, setNote] = useState<PdfFault | null>(null);
+  /** The server's answer to Sign, which can come before `on` changes. */
+  const [paused, setPaused] = useState<PdfFault | null>(null);
   const [wasOn, setWasOn] = useState(on);
   /** They had the steps on screen. */
   const [begun, setBegun] = useState(false);
+  const [tries, setTries] = useState<Tries>({
+    passwordOk: false,
+    unclear: false,
+  });
+  const work = useWork();
   const tick = useRef<HTMLDivElement>(null);
   const paperCard = useRef<HTMLDivElement>(null);
   const pdf = usePdf(
     async () => {
       const { assignmentId } = task;
+      // The server counts a password only for the file it sent last. Also when
+      // no answer comes, it may have sent one.
+      setTries((now) => ({ ...now, passwordOk: false }));
       try {
         return await openPaper({ token, assignmentId });
       } catch (err) {
@@ -207,7 +220,10 @@ function Steps({
   };
   if (on !== wasOn) {
     setWasOn(on);
-    if (on && wasOn === false) setMoved(true);
+    if (on && wasOn === false) {
+      setPaused(null);
+      setMoved(true);
+    }
   }
   if (!begun && !loading && on !== false) setBegun(true);
   if (consent && agreedTo !== null && agreedTo !== consent.sha256) {
@@ -225,6 +241,25 @@ function Steps({
     pdf.dropFault();
     setNote(why);
   };
+  const stepBack = (to: Step) => {
+    if (!work.busy) goTo(to);
+  };
+  const onRefused = (refusal: Refusal) => {
+    if (refusal.at === "paused") return setPaused(refusal);
+    if (refusal.at === "consent") {
+      setAgreedTo(null);
+      setReworded(true);
+      return goTo(1);
+    }
+    if (refusal.at === "name") setRefusedName(refusal.title);
+    else {
+      setSent(null);
+      setTicked(null);
+      askForPaper(refusal);
+    }
+    goTo(2);
+  };
+
   const goOn = () => {
     if (agreedTo !== null) return goTo(2);
     setTickMissing(true);
@@ -233,7 +268,14 @@ function Steps({
 
   const card = (
     <div className="adm-split__side" ref={paperCard}>
-      <PaperCard title={task.title} sent={sent} pdf={pdf} note={note} />
+      <PaperCard
+        title={task.title}
+        sent={sent}
+        pdf={pdf}
+        note={note}
+        // A file sent now would make the password not count for this try.
+        wait={work.busy}
+      />
     </div>
   );
   if (loading) {
@@ -246,17 +288,21 @@ function Steps({
       </div>
     );
   }
-  if (on === false) {
+  // While they wait for an answer, or have an unclear one, that comes first.
+  const off = on === false && !work.busy && !tries.unclear;
+  if (paused || off) {
     const started = moved || agreedTo !== null;
+    const { title, help } = paused ?? {
+      title: "Signing here is paused.",
+      help: started ? NOT_SIGNED : undefined,
+    };
     // Where nothing was on screen before it, it leaves the focus alone.
     const Note = begun ? TaskNoteInPlace : TaskNote;
     return (
       <div className="adm-split ob-first">
         {card}
         <div className="adm-split__main ob-ended">
-          <Note title="Signing here is paused.">
-            {started && <p>{NOT_SIGNED}</p>}
-          </Note>
+          <Note title={title}>{help && <p>{help}</p>}</Note>
           <PreferPaper />
           <p>Pay you have earned doesn't depend on this.</p>
           <BackLink back={back} />
@@ -316,7 +362,8 @@ function Steps({
         <Button
           variant="quiet"
           iconLeft={<Icon name="arrow-left" />}
-          onClick={() => goTo(before)}
+          onClick={() => stepBack(before)}
+          {...buttonState("back", { doing: work.doing, working: work.busy })}
         >
           Step {before}
         </Button>
@@ -324,8 +371,26 @@ function Steps({
       <div className="adm-split">
         {card}
         <div className="adm-split__main">
-          {/* What they sign, their password and the button to sign come next. */}
-          {step === 2 && (
+          {step === 3 && sent && consent && !me ? (
+            <LoadingState rows={5} />
+          ) : step === 3 && sent && consent && me ? (
+            <CheckStep
+              token={token}
+              task={task}
+              paper={sent}
+              consent={consent}
+              name={tidyName(name)}
+              account={me}
+              back={back}
+              work={work}
+              wait={pdf.doing !== null}
+              tries={tries}
+              onTries={setTries}
+              onSigned={onSigned}
+              onRefused={onRefused}
+              onBack={() => stepBack(2)}
+            />
+          ) : (
             <NameStep
               paper={sent}
               ticked={ticked !== null}
@@ -334,7 +399,11 @@ function Steps({
                 if (checked) setNote(null);
               }}
               name={name}
-              onName={setName}
+              onName={(typed) => {
+                setName(typed);
+                setRefusedName("");
+              }}
+              refusedName={refusedName}
               onReview={() => goTo(3)}
               // Their profile is closed to them while they are locked.
               onProfile={
@@ -411,11 +480,13 @@ function PaperCard({
   sent,
   pdf,
   note,
+  wait,
 }: {
   title: string;
   sent: Sent | null;
   pdf: ReturnType<typeof usePdf>;
   note: PdfFault | null;
+  wait: boolean;
 }) {
   const fault = pdf.fault ?? note;
   return (
@@ -438,7 +509,7 @@ function PaperCard({
           {fault.help && <p>{fault.help}</p>}
         </TaskNote>
       )}
-      <PdfButtons pdf={pdf} />
+      <PdfButtons pdf={pdf} wait={wait} />
     </section>
   );
 }

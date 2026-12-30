@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Icon, Input } from "@/components/ds";
 import { ScreenLink } from "./links";
 import { ACTS, nameFault, tidyName } from "./sign-paper";
@@ -22,6 +22,7 @@ export function NameStep({
   onTick,
   name,
   onName,
+  refusedName,
   onReview,
   onNoPaper,
   onProfile,
@@ -32,6 +33,8 @@ export function NameStep({
   onTick: (ticked: boolean) => void;
   name: string;
   onName: (name: string) => void;
+  /** What the server said about this name, or "". */
+  refusedName: string;
   onReview: () => void;
   onNoPaper: () => void;
   /** Where they can correct their name, if they can. */
@@ -42,13 +45,17 @@ export function NameStep({
   const [hadPaper] = useState(paper !== null);
   const tick = useRef<HTMLDivElement>(null);
   const nameBox = useRef<HTMLDivElement>(null);
+  const refusedOnOpen = useRef(refusedName);
+  useEffect(() => {
+    if (refusedOnOpen.current) focusOn(nameBox.current);
+  }, []);
 
   const fault = nameFault(tidyName(name));
   const review = () => {
     if (!paper) return onNoPaper();
     setTried(true);
     if (!ticked) focusOn(tick.current);
-    else if (fault) focusOn(nameBox.current);
+    else if (fault || refusedName) focusOn(nameBox.current);
     else onReview();
   };
 
@@ -103,7 +110,7 @@ export function NameStep({
             size="lg"
             value={name}
             onChange={onName}
-            error={tried && fault}
+            error={refusedName || (tried && fault)}
           />
         </div>
       </div>

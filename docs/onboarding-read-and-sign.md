@@ -1,8 +1,7 @@
 # Reading and signing a paper
 
 `src/app/admin/read-and-sign.tsx` is the page for a paper to sign, or to sign for as
-received. So far it has the first two steps, the page a signed or closed paper ends on,
-and nothing opens it yet.
+received. Nothing opens it yet.
 
 ## The steps
 
@@ -12,7 +11,12 @@ and nothing opens it yet.
 2. **Read and add your name.** Once the file has come, it shows the statement with
    an empty box to tick, and a box for the name (`src/app/admin/name-step.tsx`). A
    document that changed clears the tick.
-3. **Check it, then sign.** Only its heading so far.
+3. **Check it, then sign.** It asks for the password and shows once more what gets
+   signed (`src/app/admin/check-step.tsx`): the document's title, edition and date,
+   what the person says, the name and email on their account, and the name they typed.
+   A name that differs from the one on the account is pointed out, not refused. The
+   name and email come from `people.me`, so a change to the account shows at once.
+   Until they are there, nothing can be signed.
 
 Step 2 has a link to the person's profile, to correct their name there. Someone who is
 locked can't open their profile, so they don't get the link. Going there clears the
@@ -40,6 +44,50 @@ counts it, so nothing calls it before a press (`src/app/admin/use-pdf.ts`).
   person ticked and typed. If the paper turns out to be signed by then, such as in
   another tab, the page shows "Signed".
 
+## Signing
+
+One press on the red button does two calls: `signing.confirmPassword`, then
+`papers.sign`. The second gets what was on the page: the tidy name, the file's and the
+statement's SHA-256, and the wording agreed to. While they run, no other press counts.
+Then the page shows "Signed" or "Received", with the time from the server.
+
+"Received" is for a paper that is only received. The task doesn't say so, the opened
+paper does. Someone who comes back later to a paper of the kind `sign` sees "Signed".
+
+- Signing and a press on Open or Download wait for each other. The server counts a
+  password only for the file it sent last, so after each such press the page asks for
+  the password again.
+- Signing out, leaving or closing the tab while the signature is on its way asks first.
+  Before that press nothing asks, since nothing is saved yet.
+
+After every error, the page first asks the server for the task again
+(`src/app/admin/signed-now.ts`), because this try or one in another tab may have signed
+it. If it is signed, the page shows "Signed". It asks with a request of its own: the
+answers the page already holds can be older than the signature.
+
+When it isn't signed, nothing typed is lost but a refused password. The table is in
+`sign-paper.ts`, and its test reads the server's files, so a reworded sentence there
+fails it.
+
+| The server says                           | The page                                         |
+| ----------------------------------------- | ------------------------------------------------ |
+| The password is wrong, or 10 minutes old  | Asks for it again                                |
+| Something about the name                  | Goes to step 2, at the name                      |
+| The document or its statement has changed | Goes to step 2. It has to be opened and ticked   |
+| The consent wording has changed           | Goes to step 1. It has to be ticked              |
+| Signing is off, or its wording is a draft | "Signing here is paused."                        |
+| The task isn't open                       | Says that the task was closed meanwhile          |
+| Something went wrong                      | "Not signed yet." It can be pressed again        |
+| Anything else                             | Shows the server's sentence above the red button |
+| No answer                                 | Says to press again: that never signs twice      |
+
+After "No answer" or "Something went wrong" the first try can still be running. From then
+on the page doesn't say "Nothing was recorded." or "Nothing is signed until you press the
+button below." It doesn't say so either when the task
+couldn't be read again. If the server then said "Something went wrong" or that the task
+isn't open, the page says to open the document again to see whether it was signed, with a
+button to the list.
+
 ## While signing is paused
 
 `signing.isOn` tells the page of a paper to sign whether signing is on, for the person's
@@ -49,6 +97,7 @@ own open task only. A paper to sign for as received doesn't ask.
   document still opens.
 - Turned off later: the same, with "Not signed. Nothing was recorded." once they have
   ticked something or gone on. Turned on again, they are back at their step.
+- While a signature is on its way, or its answer is unclear, that stays on screen.
 - A signed paper shows "Signed", whatever the switch says.
 
 ## Signed
