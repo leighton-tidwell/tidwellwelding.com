@@ -2,11 +2,17 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { useAsking, useKept } from "./ask-again";
 import { formatDay, formatEditionDay } from "./figures";
 import { Note } from "./note";
+import {
+  type Did,
+  News,
+  type NoteProps,
+  type PaperProps,
+} from "./paper-common";
 import { PaperDraft } from "./paper-draft";
 import { PaperFiles, useLook } from "./paper-files";
 import { WhoHasIt } from "./paper-holder";
@@ -24,19 +30,30 @@ export type Paper = NonNullable<
 >;
 
 type PageProps = { token: string; id: string; back: Back };
+type Doors = Pick<PaperProps, "onOpenPeople">;
+type Last = Did & { time: number };
 
 /** One document to sign. Before it is published it has no task, so its address holds
  * the SHA-256 of its file. */
-export function PaperPage(props: PageProps) {
-  return /^[0-9a-f]{64}$/.test(props.id) ? (
-    <PaperDraft key={props.id} {...props} />
+export function PaperPage({ token, id, back, ...doors }: PageProps & Doors) {
+  const [last, setLast] = useState<Last>();
+  const onDid = (did: Did) =>
+    setLast((before) => ({ ...did, time: (before?.time ?? 0) + 1 }));
+  return /^[0-9a-f]{64}$/.test(id) ? (
+    <PaperDraft key={id} token={token} id={id} back={back} />
   ) : (
-    <PublishedPaper {...props} />
+    <PublishedPaper {...{ token, id, back, last, onDid }} {...doors} />
   );
 }
 
 /** Where a published one stands and who has it. */
-function PublishedPaper({ token, id, back }: PageProps) {
+function PublishedPaper({
+  id,
+  back,
+  last,
+  ...rest
+}: PageProps & Omit<PaperProps, "paper"> & { last?: Last }) {
+  const { token } = rest;
   // Whether a copy has stopped depends on the time.
   const asking = useAsking();
   const paper = useKept(
@@ -46,6 +63,13 @@ function PublishedPaper({ token, id, back }: PageProps) {
   if (paper === null) return <RecordGone noun="document" back={back} />;
   const { title, editionLabel, editionDate, published } = paper;
   const { holder, active, withdrawnAt } = paper;
+  const props = { ...rest, paper };
+  const news = last?.taskId === paper.taskId ? last.says(paper) : null;
+  const notices = noticesOf(paper).filter((note) => note.title !== news?.title);
+  const files =
+    paper.sha256 && !holder && active && !withdrawnAt ? (
+      <PublishedFiles token={token} sha256={paper.sha256} title={title} />
+    ) : null;
   return (
     <>
       <PageHeader
@@ -62,11 +86,15 @@ function PublishedPaper({ token, id, back }: PageProps) {
         back={back}
       />
       <div className="adm-paper adm-stack">
-        <Notices paper={paper} />
-        <WhoHasIt token={token} paper={paper} />
-        {paper.sha256 && !holder && active && !withdrawnAt ? (
-          <PublishedFiles token={token} sha256={paper.sha256} title={title} />
-        ) : null}
+        {news ? <News key={last?.time} {...news} /> : null}
+        {notices.map((note) => (
+          <Note key={note.title} {...note} />
+        ))}
+
+        <WhoHasIt {...props} />
+
+        {files}
+
         <About paper={paper} />
       </div>
     </>
@@ -83,25 +111,24 @@ function PublishedFiles(props: {
   return <PaperFiles title={props.title} look={look} published />;
 }
 
+export const PUBLISHED = "Published. Nobody has it yet.";
+
 /** What holds for the document as a whole, over everything else. */
-function Notices({ paper }: { paper: Paper }) {
+export function noticesOf(paper: Paper): NoteProps[] {
   const { active, holder, withdrawnAt, runsSigning } = paper;
+  const notices: NoteProps[] = [];
   if (!holder && active && !withdrawnAt && runsSigning === "yes") {
-    return <Note icon="circle-check" title="Published. Nobody has it yet." />;
+    notices.push({ icon: "circle-check", title: PUBLISHED });
   }
-  return (
-    <>
-      {withdrawnAt ? (
-        <Note
-          icon="circle-slash-2"
-          title={`Withdrawn on ${formatDay(withdrawnAt)}`}
-        >
-          <p>{withdrawnWords(holder)}</p>
-        </Note>
-      ) : null}
-      {active ? null : <NotInUse paper={paper} />}
-    </>
-  );
+  if (withdrawnAt) {
+    notices.push({
+      icon: "circle-slash-2",
+      title: `Withdrawn on ${formatDay(withdrawnAt)}`,
+      children: <p>{withdrawnWords(holder)}</p>,
+    });
+  }
+  if (!active) notices.push(notInUse(paper));
+  return notices;
 }
 
 function withdrawnWords(holder: Paper["holder"]): string {
@@ -118,28 +145,32 @@ function withdrawnWords(holder: Paper["holder"]): string {
   }`;
 }
 
-function NotInUse({ paper }: { paper: Paper }) {
+function notInUse(paper: Paper): NoteProps {
   const { stopped, holder } = paper;
-  return (
-    <Note icon="info" title="No longer in use">
-      {stopped ? (
+  return {
+    icon: "info",
+    title: "No longer in use",
+    children: (
+      <>
+        {stopped ? (
+          <p>
+            Stopped by {nameIn(stopped)}, {formatDay(stopped.at)}.
+          </p>
+        ) : null}
         <p>
-          Stopped by {nameIn(stopped)}, {formatDay(stopped.at)}.
+          It can't be given to anyone new. Nothing was deleted.
+          {holder?.state === "signed"
+            ? " Signed copies stay and still open."
+            : null}
+          {holder && canSign(paper)
+            ? ` ${holder.name} can still sign it. To stop that, ${
+                holder.mayClose ? "close the task" : "ask the owner"
+              }.`
+            : null}
         </p>
-      ) : null}
-      <p>
-        It can't be given to anyone new. Nothing was deleted.
-        {holder?.state === "signed"
-          ? " Signed copies stay and still open."
-          : null}
-        {holder && canSign(paper)
-          ? ` ${holder.name} can still sign it. To stop that, ${
-              holder.mayClose ? "close the task" : "ask the owner"
-            }.`
-          : null}
-      </p>
-    </Note>
-  );
+      </>
+    ),
+  };
 }
 
 /** Who did something. The name goes with the account. */
