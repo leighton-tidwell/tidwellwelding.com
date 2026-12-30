@@ -435,7 +435,7 @@ test("an account notice shows a name as text, never as markup", () => {
     own: false,
     account: "<img src=x>\nCall 555-0100 (a@example.com)",
     event: "off",
-    at: Date.UTC(2027, 0, 15, 20, 5),
+    when: "Jan 15, 2027, 2:05 PM",
   });
   expect(html).not.toContain("<b>");
   expect(html).not.toContain("<img src=x>");

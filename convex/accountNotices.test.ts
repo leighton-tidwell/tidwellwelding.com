@@ -144,18 +144,36 @@ describe("who gets one", () => {
   });
 });
 
+test.each([
+  // The command line prints its link, so the email can't say it was emailed.
+  ["password", "Somebody used a link to set a new password for WHOSE."],
+  ["off", "Somebody turned WHOSE off. Nobody can sign in to it now."],
+  ["on", "Somebody turned WHOSE on again."],
+])(
+  "the email about %s greets its reader and says what happened to whose account",
+  async (event, says) => {
+    const { t, developer, hr } = await shop();
+    if (event === "on") await turn(t, developer, hr, false);
+    sendMock.mockClear();
+    if (event === "password") await newPassword(t, hr);
+    else await turn(t, developer, hr, event === "on");
+    expect(sent()).toHaveLength(3);
+    for (const { html, text, to } of sent()) {
+      const own = to === "hr@example.com";
+      const said = says.replace("WHOSE", own ? "your account" : "this account");
+      expect(text).toContain(`Hi ${to.split("@")[0]},\n\n${said}\n\n`);
+      expect(html).toContain(said);
+    }
+  },
+);
+
 test("it names the account, the time and the phone, and links to nothing", async () => {
   const { t, hr } = await shop();
   vi.setSystemTime(new Date("2027-01-15T20:05:00Z"));
   const secret = await newPassword(t, hr);
   expect(sent()).toHaveLength(3);
-  for (const { html, text, to } of sent()) {
-    const whose = to === "hr@example.com" ? "your account" : "this account";
+  for (const { html, text } of sent()) {
     for (const body of [html, text]) {
-      // The command line prints its link, so the email can't say it was emailed.
-      expect(body).toContain(
-        `Somebody used a link to set a new password for ${whose}.`,
-      );
       expect(body).toContain("hr (hr@example.com)");
       expect(body).toMatch(/Jan 15, 2027, 2:05\sPM, Texas time/);
       expect(body).toContain(PHONE_DISPLAY);
@@ -168,8 +186,15 @@ test("it names the account, the time and the phone, and links to nothing", async
 
 test("the change counts when none can be sent, and each is tried three times", async () => {
   const { t, developer, hr } = await shop();
-  sendMock.mockResolvedValue(REFUSED);
+  const from = Date.now();
+  const minutes: number[] = [];
+  sendMock.mockImplementation(async ({ to }: Notice) => {
+    const past = Math.round((Date.now() - from) / 60_000);
+    if (to === "hr@example.com") minutes.push(past);
+    return REFUSED;
+  });
   await turn(t, developer, hr, false);
+  expect(minutes).toEqual([0, 1, 11]);
   expect(await t.run((ctx) => ctx.db.get(hr.id))).toMatchObject({
     status: "deactivated",
   });
@@ -182,9 +207,12 @@ test("the change counts when none can be sent, and each is tried three times", a
   expect(readers()).toEqual(everybody.flatMap((to) => [to, to, to]));
 });
 
-test("only the one that failed is sent again", async () => {
+test.each([
+  ["was refused", async () => REFUSED],
+  ["got no answer", () => Promise.reject(new Error("no connection"))],
+])("only the one that %s is sent again", async (_what, answer) => {
   const { t, developer, hr } = await shop();
-  sendMock.mockResolvedValueOnce(REFUSED);
+  sendMock.mockImplementationOnce(answer);
   await turn(t, developer, hr, false);
   expect(readers()).toEqual([
     "developer@example.com",
