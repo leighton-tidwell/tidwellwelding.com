@@ -17,7 +17,13 @@ import {
 } from "./lib/onboardingCatalog";
 import { ARGS_REFUSED } from "./lib/server";
 import { w9CanBeSigned, w9IsOn } from "./lib/signSwitches";
-import { person, setup, type T } from "./testing.setup";
+import {
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 import { make as make9 } from "./w9Task";
 
 type TaskId = Id<"onboardingTasks">;
@@ -78,14 +84,18 @@ async function withBothOn(): Promise<TaskId> {
   return taskId;
 }
 const makePage = (title = "Page", kind: TaskKind = "sign") =>
-  t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, owner.token), {
+  t.run(async (ctx) => {
+    if (kind === "sign" || kind === "acknowledge") {
+      const document = { kind, title, audience: "both", files: PAGE } as const;
+      return saveDocument(ctx, owner.id, document);
+    }
+    return makeTask(ctx, await requireSession(ctx, owner.token), {
       kind,
       title,
-      audience: kind === "video" ? undefined : "both",
-      files: kind === "video" ? { ...PAGE, bucket: "resources" } : PAGE,
-    }),
-  );
+      audience: undefined,
+      files: { ...PAGE, bucket: "resources" },
+    });
+  });
 
 const use = (taskId: TaskId) =>
   t.mutation(api.onboarding.unretireTask, { token: owner.token, taskId });
@@ -477,10 +487,15 @@ describe.each(["video", "acknowledge", "sign"] as const)(
       await turn(to);
       const taskId = await makePage("Page", kind);
       await t.run(async (ctx) => {
+        const title = "Page 2";
+        if (kind !== "video") {
+          const version = { title, files: PAGE };
+          await saveDocumentVersion(ctx, owner.id, taskId, version);
+          return;
+        }
         const access = await requireSession(ctx, owner.token);
-        const files: TaskFiles =
-          kind === "video" ? { ...PAGE, bucket: "resources" } : PAGE;
-        await addVersion(ctx, access, taskId, { title: "Page 2", files });
+        const files: TaskFiles = { ...PAGE, bucket: "resources" };
+        await addVersion(ctx, access, taskId, { title, files });
       });
       await retire(taskId);
       expect((await stored()).tasks).toMatchObject([{ active: false }]);
