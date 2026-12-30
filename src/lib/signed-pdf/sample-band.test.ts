@@ -107,7 +107,8 @@ describe("the band of a sample", () => {
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const { context } = pdf;
     const { node } = pdf.addPage([612, 792]);
-    const add = (dict = {}) => context.register(context.flateStream(code, dict));
+    const add = (dict = {}) =>
+      context.register(context.flateStream(code, dict));
     const box = { BBox: [0, 0, 612, 792] };
     const lists = {
       page: () => ({}),
