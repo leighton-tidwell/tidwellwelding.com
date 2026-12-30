@@ -2,9 +2,9 @@
 
 Two optional fields in the database, for the due dates of tasks and for when a person finished their onboarding. Nothing sets, reads or shows them yet.
 
-| Field                         | What it will hold                                                                          | Missing means             |
-| ----------------------------- | ------------------------------------------------------------------------------------------ | ------------------------- |
-| `onboardingAssignments.dueOn` | The last day to do the task, as `YYYY-MM-DD` on the shop's calendar (Central time).        | The task has no due date. |
+| Field                         | What it will hold                                                                             | Missing means             |
+| ----------------------------- | --------------------------------------------------------------------------------------------- | ------------------------- |
+| `onboardingAssignments.dueOn` | The last day to do the task, as `YYYY-MM-DD` on the shop's calendar (Central time).           | The task has no due date. |
 | `adminUsers.onboardedAt`      | When the person first had no required task left, after having had one, by the server's clock. | It isn't marked.          |
 
 Tasks and accounts saved before the fields existed have neither. They work as before, and no stored row is changed for this.
