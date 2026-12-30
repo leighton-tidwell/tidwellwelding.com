@@ -29,7 +29,7 @@ When somebody leaves for good, lower their role too. That works while the accoun
 
 ## Links
 
-A reset works for 24 hours and an invite for 72. Each works once, and only as long as the account's password is the one it had when the link was made. A role change ends an open reset, but not an invite. Turning off the account that sent a reset ends it too. If that happens to an account that was just turned back on, it has no password and no link: its page says so, and somebody has to send another reset. A link of an account that is off gets the same answer as one that was never made.
+A reset works for 24 hours and an invite for 72. Each works once, and only as long as the account's password is the one it had when the link was made. A role change ends an open reset, but not an invite. Turning off the account that sent a reset ends it too, but not the invites that account sent. If that happens to an account that was just turned back on, it has no password and no link: its page says so, and somebody has to send another reset. A link of an account that is off gets the same answer as one that was never made.
 
 | Limit                                   | How many        |
 | --------------------------------------- | --------------- |
@@ -37,7 +37,19 @@ A reset works for 24 hours and an invite for 72. Each works once, and only as lo
 | Links to one person, whoever sends them | 5 in 24 hours   |
 | Links one sender sends, to all people   | 20 in 24 hours  |
 
-Invites count too. An email that surely didn't go out counts for nothing. Turning an account on doesn't wait for the 15 minutes, but its link counts in both daily limits. At a daily limit the account still turns on, and the page says that no link was sent and when one can be. The command line has no limit.
+Invites count too. An email that surely didn't go out counts for nothing. Turning an account on doesn't wait for the 15 minutes, but its link counts in both daily limits. At a daily limit the account still turns on, and the page says that no link was sent and when one can be. The command line has no limit, and its links don't count.
+
+`people:invite`, `people:sendLink` and `accounts:turnOn` answer with `email`, and each email's answer goes to `auditLog` as `user.invite.email` or `user.reset.email`, with `after.outcome` and the id of the link's row in `after.link`:
+
+| Answer    | What it means                                                 | The link                          |
+| --------- | ------------------------------------------------------------- | --------------------------------- |
+| `sent`    | Resend took the email, also in test mode (`RESEND_TEST_MODE`) | Works, and counts in the limits   |
+| `refused` | The email surely didn't go out                                | Is burned, and counts for nothing |
+| `unsure`  | Nobody can tell                                               | Works, and counts in the limits   |
+
+`accounts:turnOn` can also answer `limited`: a daily limit was reached, so no link was made.
+
+The row from before the email (`user.invite`, `user.invite.send` or `user.reset.send`) only says that a link was made. If no answer follows it, nobody knows whether the email went out. Links from the command line are printed, not emailed, so they get no answer.
 
 ## Notices
 

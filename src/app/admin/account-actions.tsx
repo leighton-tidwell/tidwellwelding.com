@@ -68,7 +68,7 @@ function linkNote({ status, hasPassword, linkExpiresAt }: Person): string {
   if (status === "invited") {
     return until
       ? `The invite link works until ${until}.`
-      : "Invite link expired or used. Send a new one.";
+      : "No invite link works right now. Send a new one.";
   }
   if (status === "active" && !hasPassword) {
     return until
@@ -146,7 +146,11 @@ export function AccountActions({
     (what: string): Send =>
     async (password) => {
       const sent = await trackAction(() => sendLink({ ...theirs, password }));
-      return "password" in sent ? sent : EMAIL_SAID[sent.email](what);
+      if ("password" in sent) return sent;
+      const said = EMAIL_SAID[sent.email](what);
+      // Shown like every other refusal.
+      if (sent.email === "refused") throw new ConvexError(said);
+      return said;
     };
   const reactivate: Send = async (password) => {
     const done = await trackAction(() => turnOn({ ...theirs, password }));
@@ -216,9 +220,9 @@ export function AccountActions({
       <p className="admin-note admin-card__lede">{linkNote(person)}</p>
       {shows.reset && person.hasPassword && open !== "off" ? (
         <p className="admin-note admin-card__lede">
-          A reset doesn't sign anybody out. Their old password keeps working
-          until they use the link. To shut somebody out right away, deactivate
-          the account.
+          Sending a reset doesn't sign anybody out. Their old password keeps
+          working until they use the link. To shut somebody out right away,
+          deactivate the account.
         </p>
       ) : null}
       {question ? (
