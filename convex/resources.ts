@@ -250,9 +250,6 @@ async function whereFile(
  * mutation. */
 export const openFile = mutation({ args: fileArgs, handler: whereFile });
 
-/** The same as a query, for a server from before `openFile`. */
-export const fileFor = query({ args: fileArgs, handler: whereFile });
-
 /** Makes room for a file. It is deleted in a day unless a resource takes it. */
 export const startUpload = mutation({
   args: {
@@ -283,8 +280,9 @@ export const startUpload = mutation({
 
 const uploadArgs = { token: v.string(), id: v.string() };
 
-/** Where to put an upload and how big it has to be, or null when this person
- * may not send it. For the server: no page is told `uploadId`. */
+/** Where to put an upload and how big it has to be, or null when none is waited
+ * for under this ID. Someone who may not manage resources is refused. For the
+ * server: no page is told `uploadId`. */
 async function whereUpload(
   ctx: QueryCtx,
   { token, id }: ObjectType<typeof uploadArgs>,
@@ -299,9 +297,6 @@ async function whereUpload(
 
 /** What the server asks for each request, as with `openFile`. */
 export const openUpload = mutation({ args: uploadArgs, handler: whereUpload });
-
-/** The same as a query, for a server from before `openUpload`. */
-export const uploadFor = query({ args: uploadArgs, handler: whereUpload });
 
 /** Keeps the id of the upload that the server began in the bucket, once. False
  * when the file has one already or is no longer waited for, or when the id is

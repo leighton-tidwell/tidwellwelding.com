@@ -313,7 +313,7 @@ async function requireSubordinate(
 export const me = query({
   args: {
     token: v.string(),
-    /** Not read. A page that sends another number asks anew. */
+    /** Not read. */
     asked: v.optional(v.number()),
   },
   handler: async (ctx, { token }) => {
