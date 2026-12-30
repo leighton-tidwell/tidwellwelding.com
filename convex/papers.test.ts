@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
@@ -19,15 +19,17 @@ const START = Date.UTC(2027, 2, 15, 16);
 const TEXT = "A made-up paper. é";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
-const CANT_SIGN = "This document can't be signed here.";
+const CANT_SIGN = "This document can't be signed here. Tell the office.";
 const TOO_MANY =
   "You have opened documents too many times. Try again in 15 minutes.";
+const TOO_MANY_TODAY =
+  "You have opened documents too many times. Try again later.";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
-  // The limiter's first window starts at a random moment in the last 15
-  // minutes. This makes it start now, so that it can't end during a test.
+  // Each limit's first window starts at a random moment in the last 15 minutes
+  // or 24 hours. This makes both start now, so none ends unless a test wants it.
   vi.spyOn(Math, "random").mockReturnValue(0);
 });
 afterEach(() => {
@@ -83,6 +85,16 @@ async function start() {
 }
 type Started = Awaited<ReturnType<typeof start>>;
 
+/** One more session for the employee. A session lasts 12 hours. */
+async function signIn(t: Started["t"]) {
+  const again = await t.mutation(api.auth.login, {
+    email: "employee@example.com",
+    password: "a-long-enough-password",
+  });
+  if (!again.ok || !again.token) throw new Error("not signed in");
+  return again.token;
+}
+
 test("a locked person gets their document with signing off, and the row holds this session", async () => {
   const { t, userId, token, open, opens, ...rest } = await start();
   const { assignmentId, versionId, bytes, sha256, storageId } = rest;
@@ -109,7 +121,8 @@ test("a locked person gets their document with signing off, and the row holds th
   expect(details).toEqual({
     ...{ title: "Example paper", act: "received" },
     ...{ statement: "I received the example.", editionLabel: "1.0" },
-    ...{ pages: 3, sha256 },
+    ...{ editionDate: START, pages: 3, sha256 },
+    releasedAt: expect.any(Number),
   });
   expect(JSON.stringify(details)).not.toContain(storageId);
   for (const log of logs) expect(log).not.toHaveBeenCalled();
@@ -119,7 +132,7 @@ test("a locked person gets their document with signing off, and the row holds th
   expect(row).toEqual({
     ...{ _id: expect.any(String), _creationTime: expect.any(Number) },
     ...{ userId, assignmentId, versionId },
-    ...{ sessionId: session?._id, releasedAt: expect.any(Number) },
+    ...{ sessionId: session?._id, releasedAt: details.releasedAt },
   });
   // The test backend's clock runs a few milliseconds ahead.
   const late = (row?.releasedAt ?? 0) - (START + MINUTE);
@@ -169,7 +182,7 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
   ],
   [
     "another work type",
-    "This document isn't meant for your work type. HR or the owner can close this task.",
+    "This document isn't meant for your work type. The owner can close this task.",
     ({ t, taskId, userId }) =>
       t.run(async (ctx) => {
         await ctx.db.patch(taskId, { audience: "employee" });
@@ -294,32 +307,141 @@ test("30 opens in 15 minutes for each person, and a refused task uses none", asy
   expect(mine).toHaveLength(31);
 });
 
+test.each([
+  ["shorter", TEXT.length - 1],
+  ["longer", TEXT.length + 100],
+  ["over 15 MiB", 15 * 1024 * 1024 + 1],
+  ["gone", null],
+])(
+  "a stored file that is %s is refused before it is read, and uses no open",
+  async (_, size) => {
+    const { t, token, assignmentId, storageId, ...rest } = await start();
+    const { open, opens, store, changeFile } = rest;
+    let sha256 = rest.sha256;
+    if (size === null) await t.run((ctx) => ctx.storage.delete(storageId));
+    else {
+      // Only its size is wrong.
+      const text = "a".repeat(size);
+      sha256 = await sha256Hex(await new Blob([text]).arrayBuffer());
+      await changeFile({ key: await store(text), sha256 });
+    }
+    const read = vi.spyOn(Blob.prototype, "arrayBuffer");
+    const asked = { token, assignmentId };
+    const refused = { data: CHANGED };
+    // `open` reads only the file that `find` names.
+    for (let i = 0; i < 31; i++) {
+      const found = t.mutation(internal.papers.find, asked);
+      await expect(found).rejects.toMatchObject(refused);
+    }
+    await expect(open()).rejects.toMatchObject(refused);
+    expect(read).not.toHaveBeenCalled();
+    // Had it been read all the same, it still wouldn't be given.
+    const release = { ...asked, sha256, bytes: size ?? 0 };
+    await expect(
+      t.mutation(internal.papers.release, release),
+    ).rejects.toMatchObject(refused);
+    expect(await opens()).toEqual([]);
+  },
+);
+
+test("100 opens in 24 hours for each person, whatever the session or the 15 minutes", async () => {
+  const { t, token, open, opens, assignmentId } = await start();
+  const sessions = [token, await signIn(t)];
+  for (let i = 0; i < 100; i++) {
+    vi.setSystemTime(START + Math.floor(i / 25) * 16 * MINUTE);
+    await open(sessions[i % 2]);
+  }
+  const refused = { data: TOO_MANY_TODAY };
+  for (const at of [48, 64, 24 * 60 - 1]) {
+    vi.setSystemTime(START + at * MINUTE);
+    for (const session of [
+      ...(at < 12 * 60 ? sessions : []),
+      await signIn(t),
+    ]) {
+      await expect(open(session)).rejects.toMatchObject(refused);
+    }
+  }
+  expect(await opens()).toHaveLength(100);
+
+  const other = await person(t, "owner");
+  const theirs = await t.run(async (ctx) => {
+    const task = await ctx.db.get(assignmentId);
+    if (!task) throw new Error("no task");
+    const { _id, _creationTime, ...fields } = task;
+    const mine = { ...fields, userId: other.id };
+    return await ctx.db.insert("onboardingAssignments", mine);
+  });
+  await open(other.token, theirs);
+  // A second over, because the test backend's clock runs a little ahead.
+  vi.setSystemTime(START + 24 * 60 * MINUTE + 1000);
+  await open(await signIn(t));
+  expect(await opens()).toHaveLength(102);
+});
+
+test("an open that one limit refuses uses up nothing of the other", async () => {
+  const { t, token, open, opens } = await start();
+  let session = token;
+  // Both windows are halfway: the day ends in 12 hours, the 15 minutes in 7.5.
+  // So the day ends in the middle of a 15-minute window.
+  vi.mocked(Math.random).mockReturnValue(0.5);
+  const times = async (count: number, data?: string) => {
+    for (let i = 0; i < count; i++) {
+      if (data) await expect(open(session)).rejects.toMatchObject({ data });
+      else await open(session);
+    }
+  };
+  await times(30);
+  await times(75, TOO_MANY);
+  for (const [at, count] of [
+    [20, 30],
+    [40, 10],
+    [60, 30],
+  ] as const) {
+    vi.setSystemTime(START + at * MINUTE);
+    await times(count);
+  }
+  await times(1, TOO_MANY_TODAY);
+  vi.setSystemTime(START + (12 * 60 - 5) * MINUTE);
+  await times(31, TOO_MANY_TODAY);
+  vi.setSystemTime(START + 12 * 60 * MINUTE + 1000);
+  session = await signIn(t);
+  await times(30);
+  await times(1, TOO_MANY);
+  expect(await opens()).toHaveLength(130);
+});
+
 const sources = import.meta.glob<string>(
   ["./**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!./**/*.test.{ts,tsx}"],
   { query: "?raw", import: "default", eager: true },
 );
 
-test("only the quote form's files get a link, and only `open` is public", async () => {
+test("only the quote form's files get a link, and only `open`, `openSigned` and `sign` are public", async () => {
   const linking = Object.keys(sources).filter((file) =>
     /getUrl/.test(sources[file] ?? ""),
   );
   expect(linking.sort()).toEqual(["./adminQuotes.ts", "./quotes.ts"]);
   const papers = sources["./papers.ts"] ?? "";
   expect(papers).toContain("ctx.storage.get(storageId)");
-  expect(papers).not.toMatch(/console|storage\[/);
+  expect(papers).not.toMatch(/storage\[/);
+  // papersSign.test.ts holds what this one line logs.
+  expect(papers.match(/console\S*/g)).toEqual(["console.error("]);
   const made = await import("./papers");
   const open = Object.entries(made).filter(([, fn]) => "isPublic" in fn);
-  expect(open.map(([name]) => name)).toEqual(["open"]);
+  expect(open.map(([name]) => name)).toEqual(["open", "sign", "openSigned"]);
 });
 
-test("only papers.ts calls the two steps of `open`, and it only adds a row", () => {
+test("only papers.ts calls the steps of `open` and `sign`, and it only adds a row", () => {
   const calling = Object.keys(sources).filter((file) =>
-    /\bpapers\b\W+(find|release)\b|\binternal\b\W+papers\b/.test(
+    /\bpapers\b\W+(find|release|prepare)\b|\binternal\b\W+papers\b/.test(
       sources[file] ?? "",
     ),
   );
   expect(calling).toEqual(["./papers.ts"]);
   const papers = sources["./papers.ts"] ?? "";
+  // Under another name, the search above would miss a step.
+  for (const step of ["find", "release", "prepare"]) {
+    expect(papers).toContain(`internal.papers.${step}`);
+  }
   const rest = papers.replace('ctx.db.insert("signOpens", ', "");
   expect(rest).not.toMatch(/\b(insert|patch|replace|delete)\b/);
   // The test backend knows no second spelling of a file's ID, so only this

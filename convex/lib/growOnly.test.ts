@@ -145,6 +145,21 @@ describe.each(GROWING as TableNames[])("%s", (table) => {
   });
 });
 
+test("a long text that the database takes for a row's ID is refused too", async () => {
+  const t = setup();
+  const id = await addTo(t, "auditLog");
+  const remove = internalMutation({
+    args: { text: v.string() },
+    handler: async (ctx, { text }) => await loose(ctx).delete?.(text),
+  }) as unknown as { _handler: (ctx: object, args: object) => unknown };
+  /** With a lookup of our own, which convex-test can't do. */
+  const removed = t.run(async (ctx) => {
+    const db = { ...ctx.db, normalizeId: () => id };
+    return await remove._handler({ db }, { text: id.padEnd(100) });
+  });
+  await expect(removed).rejects.toThrow(GROWS_ONLY);
+});
+
 test("a row in every other table can still change and go", async () => {
   expect(OTHERS).toHaveLength(TABLES.length - GROWING.length);
   const t = setup();

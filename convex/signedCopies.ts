@@ -5,6 +5,7 @@ import {
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "./lib/server";
 
 const MINUTE = 60 * 1000;
@@ -52,7 +53,19 @@ export async function queueCopy(
   });
 }
 
-const fileOf = (ctx: { db: MutationCtx["db"] }, recordId: Id<"signRecords">) =>
+/** The title of the document a signature is of, for a list by the ID of its record. */
+export async function signedTitle(
+  ctx: QueryCtx,
+  recordId: string,
+): Promise<string | null> {
+  const id = ctx.db.normalizeId("signRecords", recordId);
+  const record = id ? await ctx.db.get(id) : null;
+  const version = record ? await ctx.db.get(record.versionId) : null;
+  return version?.title ?? null;
+}
+
+/** The row that names a signature's finished file. */
+export const finishedFile = (ctx: MutationCtx, recordId: Id<"signRecords">) =>
   ctx.db
     .query("signFiles")
     .withIndex("by_record", (q) => q.eq("recordId", recordId))
@@ -68,7 +81,8 @@ export const start = internalMutation({
   returns: v.null(),
   handler: async (ctx, { jobId, tries }) => {
     const row = await ctx.db.get(jobId);
-    if (row?.tries !== tries || (await fileOf(ctx, row.recordId))) return null;
+    if (row?.tries !== tries || (await finishedFile(ctx, row.recordId)))
+      return null;
     await ctx.db.patch(jobId, {
       tries: tries + 1,
       startedAt: Date.now(),
@@ -129,7 +143,7 @@ export const keep = internalMutation({
   returns: v.null(),
   handler: async (ctx, { jobId, ...file }) => {
     const row = await ctx.db.get(jobId);
-    if (!row || (await fileOf(ctx, row.recordId))) return null;
+    if (!row || (await finishedFile(ctx, row.recordId))) return null;
     const { recordId } = row;
     const madeAt = Date.now();
     await ctx.db.insert("signFiles", { recordId, ...file, madeAt });
@@ -148,6 +162,23 @@ export const note = internalMutation({
     return null;
   },
 });
+
+/** For an opening of the copy: says on the job since when its file is wrong, or
+ * that it is the right one. */
+export async function saveFileFound(
+  ctx: MutationCtx,
+  recordId: Id<"signRecords">,
+  right: boolean,
+) {
+  const row = await ctx.db
+    .query("signCopyJobs")
+    .withIndex("by_record", (q) => q.eq("recordId", recordId))
+    .unique();
+  if (!row || right === (row.wrongFileAt === undefined)) return;
+  const jobId = row._id;
+  const wrongFileAt = right ? undefined : Date.now();
+  await ctx.db.patch(jobId, { wrongFileAt });
+}
 
 /** Every hour, starts the jobs that still have no copy: first those that never
  * had a try, then those whose last try is longest ago. Each starts on its own,

@@ -5,8 +5,10 @@ it, stop using one, and bring it back. It is in `src/app/admin/task-list.tsx`.
 What the server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
-Saving a video in Resources puts it here; one from before that shows after its
-next save. A video can't be given to anyone yet.
+Saving a video in Resources puts it here. Videos from before that get here
+through a job that is
+[run once by hand](admin-rbac-jobs.md#required-onboarding). A video can't be
+given to anyone yet.
 
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`, and
   so does the link to it on People. It belongs to the People section, so it

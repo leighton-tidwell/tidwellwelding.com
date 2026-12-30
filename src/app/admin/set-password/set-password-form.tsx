@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, Input } from "@/components/ds";
@@ -52,11 +53,13 @@ export default function SetPasswordForm({ token }: { token: string }) {
     try {
       await setPassword({ token, password });
       setDone(true);
-    } catch {
-      // The server refuses a used, expired, or unknown token, and refuses any
-      // account that already has a password. All of them land here.
+    } catch (err) {
+      // The server's own refusal means nothing was saved. Anything else, such
+      // as a lost connection, may have come after the password was saved.
       setError(
-        "That link is no longer valid. It can only be used once — ask for a new one.",
+        err instanceof ConvexError
+          ? "This link can't be used anymore. Nothing was saved. Ask for a new one."
+          : "We can't tell if it was saved. Try signing in with the new password.",
       );
     } finally {
       setBusy(false);
@@ -105,7 +108,8 @@ export default function SetPasswordForm({ token }: { token: string }) {
         </p>
         <h1 className="admin-gate__title">Pick a password</h1>
         <p className="admin-gate__sub">
-          This link works once. After you save, it stops working for good.
+          This link works once. The password you save here replaces any you had
+          before and signs you out on every device.
         </p>
 
         <div className="admin-gate__fields">
