@@ -17,11 +17,14 @@ import { termsValidator } from "./lib/proposalTerms";
 import { storedPunchLocationValidator } from "./lib/punchLocation";
 import { reasonValidator } from "./lib/reason";
 import { RESOURCE_TOPICS } from "./lib/resources";
-import { signLoadReason } from "./lib/signPapers";
+import {
+  signAct,
+  signInvitedBy,
+  signLoadReason,
+  signPaperWords,
+  signWithdrawReason,
+} from "./lib/signPapers";
 import { signCopyProblem } from "./signedCopies";
-
-/** Whether a signer says they received a document, or that they agree to it. */
-const signAct = v.union(v.literal("received"), v.literal("agreed"));
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
 const pinnedFile = v.object({
@@ -32,6 +35,13 @@ const pinnedFile = v.object({
 /** Only a resource's version has a key alone: the file is the resource's own.
  * `requireFiles` in lib/onboardingCatalog.ts refuses any other without both. */
 const versionFile = v.union(pinnedFile, v.object({ key: v.string() }));
+/** How many rows were looked at, and how many of their files aren't in storage or
+ * don't match. */
+const fileCount = v.object({
+  checked: v.number(),
+  missing: v.number(),
+  changed: v.number(),
+});
 
 const fileFailure = v.union(
   v.literal("notMp4"),
@@ -245,6 +255,9 @@ export default defineSchema({
     // role change to employee, manager or hr fills in contractor
     // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
+    // Server time at which they first had no required task left, after having
+    // had one. Nothing writes or reads it yet (docs/onboarding-due-dates.md).
+    onboardedAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
     // When the current password was chosen. A set-password link works only while
@@ -305,8 +318,8 @@ export default defineSchema({
     // Missing for changes made by a migration or the CLI.
     actorId: v.optional(v.id("adminUsers")),
     action: v.string(),
-    /** The person it was done to. A change of the shop's settings has neither
-     * this nor a record. */
+    /** The person it was done to. A change of the shop's settings and a
+     * withdrawn paper have neither this nor a record. */
     targetId: v.optional(v.id("adminUsers")),
     /** The job, quote, invoice, slip, request, customer, resource or
      * onboarding task it was done to. */
@@ -429,7 +442,9 @@ export default defineSchema({
     .index("by_task", ["taskId", "number"])
     // A document's key is its file's storage ID, so that the cleanup in
     // convex/uploads.ts can find it here and keep the file.
-    .index("by_file", ["file.key"]),
+    .index("by_file", ["file.key"])
+    // Every version with one file. Not there on every video.
+    .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
   // (docs/onboarding-video-files.md). Nothing makes these yet.
@@ -465,8 +480,8 @@ export default defineSchema({
   // One person has to do one version of one task. Only an open one can change. The
   // first start of a resource's video sets its version and start time
   // (`startVideo` in lib/onboardingAssign.ts), and a refusal can be recorded while
-  // it is open, so the row can change more than once. It ends once, through
-  // endAssignment (lib/onboarding.ts).
+  // it is open, so the row can change more than once. It ends once: endAssignment
+  // makes the ending and saveEnding saves it (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
@@ -486,6 +501,10 @@ export default defineSchema({
     /** Missing means required. Read only by `isRequired`
      * (lib/onboardingAssign.ts). */
     required: v.optional(v.boolean()),
+    /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
+     * means no date. Nothing writes or reads it yet
+     * (docs/onboarding-due-dates.md). */
+    dueOn: v.optional(v.string()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
@@ -518,7 +537,9 @@ export default defineSchema({
     ),
   })
     .index("by_user_state", ["userId", "state"])
-    .index("by_user_task", ["userId", "taskId"]),
+    .index("by_user_task", ["userId", "taskId"])
+    .index("by_version_state", ["versionId", "state"])
+    .index("by_kind", ["kind"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
   // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
@@ -614,9 +635,9 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
-  // are only ever added, and nothing adds one yet. The index doesn't stop a
-  // second row, so whoever adds one has to check. The file is pinned on the
-  // onboardingVersions row only.
+  // are only ever added, by `makePaperTask` (convex/lib/onboardingCatalog.ts) with
+  // the version itself. The index doesn't stop a second row, so whoever adds one
+  // has to check. The file is pinned on the onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
     act: signAct,
@@ -628,6 +649,10 @@ export default defineSchema({
     editionDate: v.number(),
     /** How many pages the file has. */
     pages: v.number(),
+    /** The consent wording in the sample that was approved. The version is opened,
+     * signed and given only while this is the current one. */
+    consentVersion: v.string(),
+    consentSha256: v.string(),
   }).index("by_version", ["versionId"]),
 
   // The server released a document's file to one session. Rows are only ever
@@ -698,7 +723,9 @@ export default defineSchema({
      * copied from signCorrections. */
     replaces: v.optional(v.id("signRecords")),
     reason: v.optional(v.string()),
-  }).index("by_user_assignment", ["userId", "assignmentId"]),
+  })
+    .index("by_user_assignment", ["userId", "assignmentId"])
+    .index("by_sha256", ["sha256"]),
 
   // The finished file of a signature, at most one for each. Rows are only ever
   // added, by `keep` (convex/signedCopies.ts). The cleanup in convex/uploads.ts
@@ -734,8 +761,8 @@ export default defineSchema({
     .index("by_record", ["recordId"])
     .index("by_wrong_file", ["wrongFileAt"]),
 
-  // A paper that was loaded and isn't published, at most one row for each
-  // SHA-256. Its bytes, size, pages and owner never change. Only
+  // A paper that was loaded, published since or not, at most one row for each
+  // SHA-256. Only the file's storage ID can change. Only
   // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
   // every file named here.
   signDrafts: defineTable({
@@ -747,9 +774,27 @@ export default defineSchema({
      * in ADMIN_OWNER_ID. */
     ownerId: v.id("adminUsers"),
     loadedAt: v.number(),
+    /** What was approved with the file. A draft without them can't be published. */
+    words: v.optional(signPaperWords),
+    /** The day of the owner's yes to this file and these words, "YYYY-MM-DD". */
+    yesOn: v.optional(v.string()),
   })
     .index("by_storage", ["storageId"])
     .index("by_sha256", ["sha256"]),
+
+  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
+  // signOpens, because looking at a paper is no step in signing it.
+  signLooks: defineTable({
+    userId: v.id("adminUsers"),
+    sessionId: v.id("adminSessions"),
+    /** Of the document's file. */
+    sha256: v.string(),
+    sampleSha256: v.string(),
+    /** One SHA-256 over the paper's words at that moment. */
+    wordsSha256: v.string(),
+    lookedAt: v.number(),
+  }).index("by_look", ["sessionId", "sha256", "lookedAt"]),
 
   // Each try at loading a paper that got an answer. Rows are only ever added,
   // by convex/paperLoading.ts. Never a title, wording or storage ID.
@@ -763,6 +808,61 @@ export default defineSchema({
     sha256: v.optional(v.string()),
     result: v.union(v.literal("accepted"), v.literal("refused")),
     reason: signLoadReason,
+  }),
+
+  // A paper's file that may no longer be loaded, looked at, published, given,
+  // opened to sign or signed, in any version, for good. At most one row for each
+  // SHA-256. Rows are only ever added, by convex/paperWithdrawing.ts.
+  signWithdrawals: defineTable({
+    sha256: v.string(),
+    /** The version it was asked for with. None for a paper that was only loaded. */
+    versionId: v.optional(v.id("onboardingVersions")),
+    /** The designated owner at that moment. It doesn't say who ran it. */
+    ownerId: v.id("adminUsers"),
+    at: v.number(),
+  }).index("by_sha256", ["sha256"]),
+
+  // Each try at withdrawing a paper that got an answer. Rows are only ever added,
+  // by convex/paperWithdrawing.ts. Never a title, wording or storage ID.
+  signWithdrawTries: defineTable({
+    at: v.number(),
+    by: v.literal("command line"),
+    /** As in signLoads: it proves nothing about who that was. */
+    typedName: v.optional(v.string()),
+    /** Not there when it was no SHA-256. */
+    sha256: v.optional(v.string()),
+    /** Not there when none was sent, or when there is no such version. */
+    versionId: v.optional(v.id("onboardingVersions")),
+    result: v.union(v.literal("accepted"), v.literal("refused")),
+    reason: signWithdrawReason,
+    /** Only when accepted: what the answer said, over every version with that
+     * file. */
+    openTasks: v.optional(v.number()),
+    signatures: v.optional(v.number()),
+  }),
+
+  // The one document that can be given to sign for now. At most one row, which
+  // stays whatever happens to the document. Rows are only ever added, by
+  // `makePaperTask` (convex/lib/onboardingCatalog.ts), once there is none.
+  signTrialPapers: defineTable({
+    taskId: v.id("onboardingTasks"),
+    by: v.id("adminUsers"),
+    at: v.number(),
+  }),
+
+  // The one person who can be given that document for now. At most one row, which
+  // stays however their task ends. Rows are only ever added, by `assignPaper`
+  // (convex/lib/onboardingAssign.ts).
+  signTrialPeople: defineTable({
+    userId: v.id("adminUsers"),
+    /** The first time they were given it. */
+    assignmentId: v.id("onboardingAssignments"),
+    by: v.id("adminUsers"),
+    at: v.number(),
+    /** Of the account at that moment. */
+    email: v.string(),
+    accountCreatedAt: v.number(),
+    invitedBy: signInvitedBy,
   }),
 
   // Somebody was asked to sign a document again, at most one row for each new
@@ -1119,4 +1219,19 @@ export default defineSchema({
     setBy: v.id("adminUsers"),
     setAt: v.number(),
   }).index("by_user", ["userId", "effectiveFrom"]),
+
+  // One daily check of the files that signing depends on, by
+  // convex/signedFileCheck.ts. Numbers and times only: no name and no ID.
+  signedFileChecks: defineTable({
+    startedAt: v.number(),
+    /** Set once every row was looked at. Without it the check is still going,
+     * stopped halfway or was taken over by a newer one, and its numbers aren't
+     * the whole. */
+    finishedAt: v.optional(v.number()),
+    documents: fileCount,
+    signatures: fileCount,
+    copies: fileCount,
+    /** Signatures without a finished copy an hour after signing. */
+    lateCopies: v.number(),
+  }).index("by_finished", ["finishedAt"]),
 });

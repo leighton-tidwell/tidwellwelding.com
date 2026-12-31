@@ -11,11 +11,10 @@ import {
   vi,
 } from "vitest";
 import { api, internal } from "./_generated/api";
-import { sha256Hex } from "./auth";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
 import schema from "./schema";
-import { testPaper } from "./testPaper.setup";
+import { HOLDERS, holdFile } from "./testHolders.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -1053,27 +1052,8 @@ describe("requestId and stored row", () => {
     test("a request that names a draft's file is refused, and the file stays", async () => {
       const t = setup();
       await markSessionVerified(t);
-      const paper = testPaper("one", 2);
-      const sha256 = await sha256Hex(paper.buffer);
-      const draft = await t.run(async (ctx) => {
-        const storageId = await ctx.storage.store(
-          new Blob([paper], { type: "application/pdf" }),
-        );
-        const ownerId = await ctx.db.insert("adminUsers", {
-          email: "owner@example.com",
-          role: "owner",
-          createdAt: Date.now(),
-        });
-        await ctx.db.insert("signDrafts", {
-          storageId,
-          sha256,
-          bytes: paper.byteLength,
-          pages: 2,
-          ownerId,
-          loadedAt: Date.now(),
-        });
-        return storageId;
-      });
+      const draft = await storeBlob(t, 1024, "application/pdf");
+      await t.run((ctx) => holdFile(ctx, "draft", draft));
       const file = { storageId: draft, name: "other-shop.pdf" };
       const refused = "A file did not upload. Try again.";
       await expectConvexError(
@@ -1087,9 +1067,7 @@ describe("requestId and stored row", () => {
       await expectConvexError(
         t.mutation(internal.quotes.insertQuote, {
           ...quote,
-          files: [
-            { ...file, contentType: "application/pdf", size: paper.byteLength },
-          ],
+          files: [{ ...file, contentType: "application/pdf", size: 1024 }],
         }),
         refused,
       );
@@ -1098,6 +1076,65 @@ describe("requestId and stored row", () => {
         ctx.db.query("quoteRequests").collect(),
       );
       expect(requests).toEqual([]);
+
+      // The form uploads its files again for each try. Someone else's request
+      // just before doesn't matter, so this goes through twice.
+      for (let count = 1; count <= 2; count++) {
+        const again = await storeBlob(t, 1024, "application/pdf");
+        await t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ ...file, storageId: again, kind: "competitor" }],
+        });
+        const saved = await t.run((ctx) =>
+          ctx.db.query("quoteRequests").collect(),
+        );
+        expect(saved).toHaveLength(count);
+        expect(saved.at(-1)?.files?.[0]?.storageId).toBe(again);
+      }
+    });
+
+    test.each(HOLDERS)(
+      "a file of the wrong type or size that a %s holds gets the answer of one that did not upload",
+      async (holder) => {
+        const t = setup();
+        await markSessionVerified(t);
+        const held = await storeBlob(t, 10 * 1024 * 1024 + 1, "image/jpeg");
+        await t.run((ctx) => holdFile(ctx, holder, held));
+        for (const name of ["paper.pdf", "gate.jpg"]) {
+          await expectConvexError(
+            t.action(api.quotes.submitQuote, {
+              ...baseArgs(),
+              files: [{ storageId: held, name }],
+            }),
+            "A file did not upload. Try again.",
+          );
+        }
+        expect(await blobExists(t, held)).toBe(true);
+      },
+    );
+
+    test("a file next to one of the wrong type gets the same answer when it is gone and when it is held", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const held = await storeBlob(t, 1024, "image/jpeg");
+      await t.run((ctx) => holdFile(ctx, "invoice", held));
+      const gone = await storeBlob(t, 1024, "image/jpeg");
+      await t.run((ctx) => ctx.storage.delete(gone));
+      for (const storageId of [held, gone]) {
+        const wrong = await storeBlob(t, 1024, "application/pdf");
+        await expectConvexError(
+          t.action(api.quotes.submitQuote, {
+            ...baseArgs(),
+            files: [
+              { storageId: wrong, name: "gate.pdf" },
+              { storageId, name: "gate.jpg" },
+            ],
+          }),
+          "A file did not upload. Try again.",
+        );
+        expect(await blobExists(t, wrong)).toBe(false);
+      }
+      expect(await blobExists(t, held)).toBe(true);
     });
   });
 

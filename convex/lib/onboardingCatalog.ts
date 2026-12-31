@@ -1,10 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
 import { askToReadFiles } from "./onboardingFiles";
+import type { ReadyDraft } from "./paperDrafts";
+import { dayAt } from "./paperWords";
 import type { Permission } from "./permissions";
 
 /**
@@ -159,9 +162,17 @@ async function saveTask(
   task: Pick<
     Doc<"onboardingTasks">,
     "kind" | "title" | "audience" | "createdBy"
-  > & { files: TaskFiles; actorId?: Id<"adminUsers"> },
-): Promise<Id<"onboardingTasks">> {
-  const { kind, title, audience, createdBy, files, actorId } = task;
+  > & {
+    files: TaskFiles;
+    actorId?: Id<"adminUsers">;
+    /** What the audit log says on top of the rest. */
+    noted?: Record<string, string>;
+  },
+): Promise<{
+  taskId: Id<"onboardingTasks">;
+  versionId: Id<"onboardingVersions">;
+}> {
+  const { kind, title, audience, createdBy, files, actorId, noted } = task;
   const now = Date.now();
   const taskId = await ctx.db.insert("onboardingTasks", {
     kind,
@@ -184,9 +195,9 @@ async function saveTask(
     actorId,
     action: "onboarding.task.created",
     recordId: taskId,
-    after: { kind, title, audience, versionId, number: 1 },
+    after: { kind, title, audience, versionId, number: 1, ...noted },
   });
-  return taskId;
+  return { taskId, versionId };
 }
 
 /**
@@ -223,7 +234,7 @@ export async function makeTask(
   const files = await requireFiles(ctx, kind, task.files);
   requireNotDocument(kind);
   const createdBy = access.user._id;
-  return saveTask(ctx, {
+  const { taskId } = await saveTask(ctx, {
     kind,
     title,
     audience,
@@ -231,6 +242,7 @@ export async function makeTask(
     files,
     actorId: createdBy,
   });
+  return taskId;
 }
 
 /** SHA-256 of the IRS's blank Form W-9, revision March 2024. `W9_SHA256` in
@@ -255,7 +267,7 @@ export async function makeW9Task(
   const tasks = await ctx.db.query("onboardingTasks").collect();
   const existing = tasks.find((task) => task.kind === kind);
   if (existing) return { made: false, taskId: existing._id };
-  const taskId = await saveTask(ctx, {
+  const { taskId } = await saveTask(ctx, {
     kind,
     title: "W-9",
     audience: "contractor",
@@ -263,6 +275,57 @@ export async function makeW9Task(
     files: await requireFiles(ctx, kind, { bucket: "signing", file }),
   });
   return { made: true, taskId };
+}
+
+/**
+ * The document to sign, made from a loaded paper: the task and its version 1, what
+ * signing it means with the consent wording in the approved sample, and the row
+ * that lets it be given. Needs `onboarding.manage`.
+ *
+ * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
+ * mutation: that the caller looked at both files, that there is no document to
+ * sign yet, that storage still has the file, and the password.
+ */
+export async function makePaperTask(
+  ctx: MutationCtx,
+  access: Access,
+  paper: ReadyDraft,
+  approved: {
+    sampleSha256: string;
+    consentVersion: string;
+    consentSha256: string;
+  },
+): Promise<Id<"onboardingTasks">> {
+  requirePermission(access, "onboarding.manage");
+  const { storageId, sha256, bytes, pages, words } = paper;
+  const { act, statement, editionLabel } = words;
+  const { sampleSha256, consentVersion, consentSha256 } = approved;
+  const editionDate = dayAt(words.editionDate);
+  if (editionDate === undefined) throw new Error("Not a day");
+  const by = access.user._id;
+  const kind = "sign";
+  const { taskId, versionId } = await saveTask(ctx, {
+    kind,
+    title: requireTitle(words.title),
+    audience: words.audience,
+    ...{ createdBy: by, actorId: by },
+    files: await requireFiles(ctx, kind, {
+      bucket: "signing",
+      file: { key: storageId, sha256, bytes },
+    }),
+    noted: {
+      ...{ sha256, sampleSha256, act, editionLabel },
+      editionDate: words.editionDate,
+      statementSha256: await sha256Hex(statement),
+      ...{ consentVersion, consentSha256 },
+    },
+  });
+  await ctx.db.insert("signVersions", {
+    ...{ versionId, act, statement, editionLabel, editionDate, pages },
+    ...{ consentVersion, consentSha256 },
+  });
+  await ctx.db.insert("signTrialPapers", { taskId, by, at: Date.now() });
+  return taskId;
 }
 
 /**
@@ -409,7 +472,7 @@ export async function saveResourceTask(
  * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
  *
  * Only for the mutation that publishes the new document, which checks the rest:
- * that an owner does it, that the two really differ (who it is for, the kind or
+ * who may do it, that the two really differ (who it is for, the kind or
  * the notice mark), that there is a reason, and that nobody has the old one
  * open, ever refused it or sent "I don't want to sign" for it, handled or not.
  */

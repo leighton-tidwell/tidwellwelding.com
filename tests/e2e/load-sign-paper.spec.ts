@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, type TestInfo, test } from "@playwright/test";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { BIGGEST, testPaper } from "../../convex/testPaper.setup";
+import { BIGGEST, testPaper, testWords } from "../../convex/testPaper.setup";
 import { loadSignPaper } from "../../scripts/lib/load-sign-paper.mjs";
 import { isLocalBackend, localRows } from "./convex-run";
 
@@ -23,13 +23,18 @@ async function load(name: string, pages: number, times: number, to: TestInfo) {
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = to.outputPath(`${sha256}.pdf`);
   await writeFile(path, bytes);
+  const wordsPath = to.outputPath(`${sha256}.json`);
+  await writeFile(wordsPath, JSON.stringify(testWords(name)));
   const typedName = `Test ${Date.now()}`;
   const since = Date.now();
   const sent = {
     site,
     key,
     path,
+    wordsPath,
     sha256,
+    // The same in every run, or a paper that is there already is refused.
+    yesOn: "2026-12-01",
     typedName,
     storeLostFileAgain: false,
   };

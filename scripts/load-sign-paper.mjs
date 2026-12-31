@@ -70,6 +70,13 @@ export async function run({ ask, print, load = loadSignPaper }) {
   if (path.basename(file) !== `${sha256}.pdf`) {
     return stop("the file must be named after its SHA-256, with .pdf.");
   }
+  const yesOn = (await ask("Day of the owner's yes (YYYY-MM-DD): ")).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(yesOn)) {
+    return stop("that isn't a day like 2027-01-02.");
+  }
+  // It can't be changed once the paper is loaded.
+  const again = await ask("The day of the owner's yes once more: ");
+  if (again.trim() !== yesOn) return stop("the two days aren't the same.");
   const typedName = (await ask("Your name: ")).trim();
   if (!typedName) return stop("your name is missing.");
   const lost = await ask(
@@ -81,14 +88,17 @@ export async function run({ ask, print, load = loadSignPaper }) {
   if (!isKeyFor(LIVE_URL, key)) return stop("that isn't a key of this site.");
 
   const answer = await load({
-    ...{ site: LIVE_URL, key, path: file, sha256, typedName },
+    ...{ site: LIVE_URL, key, path: file, sha256, yesOn, typedName },
+    // Next to the paper, with the same name.
+    wordsPath: `${file.slice(0, -".pdf".length)}.json`,
     storeLostFileAgain: lost.trim() === "yes",
   });
   print(ANSWERS[answer]);
   return answer === "accepted" ? 0 : 1;
 }
 
-if (import.meta.main) {
+/** Starts a script by hand: `run` gets the questions and says the exit code. */
+export async function start(run) {
   const reason = whyNotStart({
     env: process.env,
     args: [...process.execArgv, ...process.argv.slice(2)],
@@ -97,15 +107,17 @@ if (import.meta.main) {
   process.exitCode = 1;
   if (reason) {
     console.log(`Stopped: ${reason} Nothing was sent.`);
-  } else {
-    const terminal = openTerminal(process.stdin, process.stdout);
-    try {
-      process.exitCode = await run({ ask: terminal.ask, print: console.log });
-    } catch {
-      // Only a question can end up here, so the call wasn't made yet.
-      console.log("\nStopped. Nothing was sent.");
-    } finally {
-      terminal.close();
-    }
+    return;
+  }
+  const terminal = openTerminal(process.stdin, process.stdout);
+  try {
+    process.exitCode = await run({ ask: terminal.ask, print: console.log });
+  } catch {
+    // Only a question can end up here, so the call wasn't made yet.
+    console.log("\nStopped. Nothing was sent.");
+  } finally {
+    terminal.close();
   }
 }
+
+if (import.meta.main) await start(run);
