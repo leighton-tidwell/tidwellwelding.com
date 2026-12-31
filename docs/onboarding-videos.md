@@ -39,3 +39,7 @@ After "This video didn't load.", "Trying again…" stays for at least 0.7 second
 ## Leaving while it plays
 
 The player saves the place when it goes away. Signing out closes the screen before the session ends, so that this is still saved. When the tab closes before the answer has come, the browser sends the same report once more, and the server counts it once.
+
+## What was and wasn't tested
+
+The page and the player ran on a throwaway page with a made-up server and made-up videos, in automated Chromium and WebKit. Keys, clicks and system controls were imitated there. Not tested: real keys and the system's own video controls in Safari and Chrome on a Mac, a real Android phone, a real iPhone and Firefox.
