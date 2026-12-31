@@ -25,7 +25,7 @@ Changing a role and saving a deny are different: they still need a higher role t
 
 **On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
 
-When somebody leaves for good, turn the account off first, then lower their role. That works while the account is off, and it keeps the account small if it is ever turned on again.
+When somebody leaves for good, turn the account off first, then lower their role. That works while the account is off, and it keeps the account small if it is ever turned on again. If `ADMIN_OWNER_ID` or `ADMIN_SIGNING_DEVELOPER_ID` protects the account, its role can't be changed until that setting is changed or removed (see Accounts in [admin-rbac-jobs.md](admin-rbac-jobs.md#accounts)). Only a Developer can lower the role of an Owner or of another Developer: if there is none, leave the account off.
 
 ## Links
 
