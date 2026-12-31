@@ -22,6 +22,10 @@ type Holder = NonNullable<Paper["holder"]>;
 const server = vi.hoisted(() => ({
   /** By function name. An error is thrown, and nothing means it is loading. */
   reads: {} as Record<string, unknown>,
+  /** What it did answer. An open page keeps it until it asks again. */
+  sent: {} as Record<string, unknown>,
+  /** Whether an open page isn't told of a change, as when only the time moves on. */
+  keeps: false,
   asked: [] as unknown[],
   runs: [] as unknown[],
   run: async (): Promise<unknown> => null,
@@ -35,9 +39,14 @@ vi.mock("convex/react", () => {
   return {
     useQuery: (fn: FunctionReference<"query">, args: unknown) => {
       const name = getFunctionName(fn);
+      if (args === "skip") {
+        delete server.sent[name];
+        return undefined;
+      }
       server.asked.push([name, args]);
-      const read = server.reads[name];
+      const read = server.sent[name] ?? server.reads[name];
       if (read instanceof Error) throw read;
+      if (server.keeps) server.sent[name] = read;
       return read;
     },
     useAction: run,
@@ -148,6 +157,7 @@ beforeEach(() => {
       },
     },
   };
+  Object.assign(server, { sent: {}, keeps: false });
   server.asked = [];
   server.runs = [];
   server.run = async () => null;
@@ -472,6 +482,11 @@ describe("who has it", () => {
       { act: "received", holder: signed({ copy: "making" }) },
       "PersonPat Example Received hereSigned Jan 7, 2027, 12:00 PMThe copy isn't ready yetThe signature is saved. The site makes the copy by itself, and tries again if it has to.",
     ],
+    [
+      "signed, when the site has stopped making the copy",
+      { holder: signed({ copy: "stopped" }) },
+      "PersonPat Example Agreed and signed hereSigned Jan 7, 2027, 12:00 PMThe copy isn't ready yetThe signature is saved. The copy isn't ready, and the site has stopped trying. Tell whoever looks after the site.",
+    ],
   ])("%s", (_, fields, text) => {
     page(fields);
     expect(card()).toBe(text);
@@ -602,6 +617,62 @@ describe("the signed copy", () => {
   });
 });
 
+describe("an open page", () => {
+  const TRIES =
+    "The site makes the copy by itself, and tries again if it has to.";
+  const STOPPED = "The copy isn't ready, and the site has stopped trying.";
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const now = (holder: Holder) => {
+    server.reads["paperState:document"] = paper({ holder });
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    server.keeps = true;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("says within 2 minutes that the site stopped, and that it tries again", async () => {
+    page({ holder: signed({ copy: "making" }) });
+    for (const copy of ["stopped", "making", "stopped"] as const) {
+      now(signed({ copy }));
+      await wait(1_000);
+      await wait(119_000);
+      expect(main()?.includes(STOPPED)).toBe(copy === "stopped");
+      expect(main()?.includes(TRIES)).toBe(copy === "making");
+    }
+    now(signed());
+    await wait(120_000);
+    expect(main()).toContain("Open the signed copy");
+    expect(notes()).toEqual([]);
+  });
+
+  test("keeps the last answer, and the focus, until the next one, but never for another document", async () => {
+    page({ holder: signed({ copy: "making" }) });
+    const back = link("Documents for signing");
+    act(() => back.focus());
+    now(signed({ copy: "stopped" }));
+    await wait(120_000);
+    const before = screen.getByRole("main").innerHTML;
+    expect(main()).toContain(STOPPED);
+    server.reads["paperState:document"] = undefined;
+    await wait(120_000);
+    expect(screen.getByRole("main").innerHTML).toBe(before);
+    expect(document.activeElement).toBe(back);
+
+    await act(async () => {
+      window.history.replaceState(null, "", "/admin?screen=paper&id=paper-2");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(server.asked.at(-1)).toEqual([
+      "paperState:document",
+      { token: "the-token", taskId: "paper-2" },
+    ]);
+    expect(main()).not.toContain("Pat Example");
+  });
+});
+
 describe("who opened the signed copy", () => {
   const openings = { mayReadOpenings: true as const, holder: signed() };
   const asked = () => JSON.stringify(server.asked).includes("openedBy");
@@ -635,6 +706,13 @@ describe("who opened the signed copy", () => {
     cleanup();
     server.asked = [];
     page({ holder: signed() });
+    expect(asked()).toBe(false);
+    expect(main()).not.toContain("Opened by");
+  });
+
+  test("isn't asked for once the site has stopped making the copy", () => {
+    page({ ...openings, holder: signed({ copy: "stopped" }) });
+    expect(main()).toContain("Pat Example");
     expect(asked()).toBe(false);
     expect(main()).not.toContain("Opened by");
   });
