@@ -1,7 +1,8 @@
+import { HOUR, MINUTE } from "@convex-dev/rate-limiter";
 import { expect, type Page, test } from "@playwright/test";
 import { SIGN_IN_LINK_SUBJECT } from "../../convex/emailTemplates";
 import { ADMIN_URL } from "./admin-url";
-import { convexRun } from "./convex-run";
+import { convexLocal, convexRun } from "./convex-run";
 import { expectNoFocusZoom } from "./field-sizes";
 
 /** Follows a sign-in link from the form to its email and back. The email is
@@ -10,9 +11,27 @@ const FAKES = `http://127.0.0.1:${process.env.FAKES_PORT ?? "4010"}`;
 const CONVEX = process.env.NEXT_PUBLIC_CONVEX_URL;
 const PASSWORD = "e2e-password-not-a-secret";
 
+/** Starts the 15 minutes for this email's sign-in tries and uses none up. By
+ * itself the first try starts them at a random moment in the past, so they
+ * could end, and give the tries back, in the middle of a test. Only for an email
+ * without a try yet: `start` does nothing once the 15 minutes have begun. */
+function startTries(email: string) {
+  // Not this very moment: the backend's clock can be a little behind.
+  const start = Date.now() - MINUTE;
+  // More tries than anyone gets, so that the limit in auth.ts is what counts.
+  const config = { kind: "fixed window", rate: 100, period: HOUR, start };
+  const args = { name: "adminLogin", key: email, count: 0, config };
+  const component = ["--component", "rateLimiter"];
+  const command = ["run", ...component, "lib:rateLimit", JSON.stringify(args)];
+  if (convexLocal(...command) === undefined) {
+    throw new Error("the sign-in tries could not be started");
+  }
+}
+
 /** An account with a password whose email has no sign-in tries left. */
 async function withoutTries(page: Page, name: string) {
   const email = `e2e-link-${Date.now()}@tidwellwelding.test`;
+  startTries(email);
   const userId = convexRun("auth:createAdminUser", { email, name });
   const token = convexRun("auth:issueSetupToken", { userId });
   await page.goto(`/admin/set-password?token=${token}`, { timeout: 60_000 });
