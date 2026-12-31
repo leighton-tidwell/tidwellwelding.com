@@ -1,6 +1,6 @@
 # The onboarding lock
 
-Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the rule for who it will be for, a function that asks it about one person, and the split between the calls that will stop for a locked person and the few that will go on.
+Open onboarding tasks lock the console for a person until they are done, but only while the lock setting is on. **The setting is off, and nothing sets it.** So nobody is locked, and `people.me` answers `locked: false` for everybody. This page says who the lock is for, how one function answers that about one person, which calls it stops and which few go on.
 
 ## Who it will be for
 
@@ -33,7 +33,7 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 
 ## Whether somebody is locked now
 
-`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. **Nothing calls it yet.** It asks in this order:
+`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. The gates below, `people.me` and the time clock ask it on every call, so a finished task counts from the next call on. At midnight, when a due date has passed, a call that saves something is refused at once. A question asked again with the same arguments can still get its earlier answer from Convex for some seconds (eight in one try on the local stack). An open page gets no new answer until it asks again or something it shows changes. `isLockedNow` asks in this order:
 
 1. `lockIsOn`. With the setting off the answer is no, and nothing else is read.
 2. `lockCanCover`, and whether the account is off. The answer is no for somebody the lock can't cover and for an account that is off.
@@ -41,16 +41,16 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 
 ## Two ways in
 
-Both are in `convex/lib/access.ts`, and today they let the same people in.
+Both are in `convex/lib/access.ts`. With the setting off they let the same people in.
 
-| Gate                                                  | Once there is a lock        |
-| ----------------------------------------------------- | --------------------------- |
-| `requireSession`, `requireAccess`, `requireWidest`    | Will refuse a locked person |
-| `requireSessionEvenLocked`, `requireAccessEvenLocked` | Will still let them in      |
+| Gate                                                  | A locked person                                                                         |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `requireSession`, `requireAccess`, `requireWidest`    | Is refused with `LOCKED_MESSAGE` (`convex/lib/onboardingLock.ts`), before anything else |
+| `requireSessionEvenLocked`, `requireAccessEvenLocked` | Is let in                                                                               |
 
 `requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that.
 
-## What will work for a locked person
+## What works for a locked person
 
 | Call                                                                        | For                                                                              |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -69,17 +69,37 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `papers.sign`                                                               | Signing the document of their own open task                                      |
 | `papers.openSigned`                                                         | Getting the finished copy of what they signed themselves                         |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
+| `timeClock.switchTo`                                                        | Leaving a job for shop time (`time.own`). The rest is refused, see below         |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
 
 `papers.open`, `papers.sign` and `papers.openSigned` are actions, so their internal steps use the gate, through helpers in `convex/lib/signing.ts`:
 
 - `papers.open`: `papers.find` and `papers.release`, both through `requirePaper`.
 - `papers.sign`: `papers.prepare`, through `prepareSignature`, and `signing.recordSignature`, through `saveSignature`. Nothing else calls `recordSignature`.
-- `papers.openSigned`: `signedCopyOpens.locate` and `signedCopyOpens.releaseCopy`, both through `requireSignedCopy`. For somebody else's copy it uses `requireAccess` too, so the lock will stop that.
+- `papers.openSigned`: `signedCopyOpens.locate` and `signedCopyOpens.releaseCopy`, both through `requireSignedCopy`. For somebody else's copy it uses `requireAccess` too, so the lock stops that.
 
-A test in `convex/lib/access.test.ts` finds these functions in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The test can't check this page, so add a new call here too.
+### On the time clock
 
-Every other call that needs a session uses the first kind of gate, so the lock will stop it, `timeClock.clockIn` for example.
+`timeClock.clockIn`, `timeClock.switchTo` and `timeClock.myDay` let a locked person in and then ask `isLockedNow` themselves. `timeClock.clockOut` and `timeClock.addPunchLocation` never ask it, so clocking out works whatever the lock says. A locked person:
+
+- can't clock in. Somebody who is on the clock already is told that first.
+- can't start or switch to a job. That is refused before anything about the job is read.
+- can leave a job for shop time.
+- can't start a break, come back from one or go back to work. Clocking out from a break works.
+- gets shop time as `myDay.resume`, never a job.
+
+`timeClock.myJobs`, the list of jobs to choose from, is refused.
+
+### The tests
+
+`convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, and `src/app/admin/resources/lock.test.ts` the file routes.
+
+`convex/lib/access.test.ts` finds the functions in the table above in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
+
+- a function called by its name as plain text, for example through `makeFunctionReference` or `anyApi`
+- a call through a value typed `any`
+- what calls a default export. It does find the export itself
+- a function in the list that starts to do more
 
 ## Files
 
@@ -87,4 +107,4 @@ Every other call that needs a session uses the first kind of gate, so the lock w
 
 `people.me` takes a number, `asked`, so that an open page can ask again. It isn't read, and no page sends it yet.
 
-`resources.openFile` and `resources.looseFiles` use `requireSession`, so the lock will stop both. `onboardingOpenFile.openFile` still gives a locked person the video, captions and cover of their own started task ([onboarding-video-opening.md](onboarding-video-opening.md)). The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
+`resources.openFile` and `resources.looseFiles` use `requireSession`, so the lock stops both. `onboardingOpenFile.openFile` still gives a locked person the video, captions and cover of their own started task ([onboarding-video-opening.md](onboarding-video-opening.md)). The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.

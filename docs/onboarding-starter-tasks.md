@@ -1,6 +1,6 @@
 # Starter tasks
 
-The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. [A function run by hand](#setting-or-clearing-the-task-behind-a-key) sets those tasks, and [some things can't be done to them](#what-cant-be-done-to-a-starter-task). `isLockedNow` ([the onboarding lock](onboarding-lock.md)) uses the list too, but **nothing calls that yet**. Nobody is given a task because of the list, and no screen shows it. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. [A function run by hand](#setting-or-clearing-the-task-behind-a-key) sets those tasks, and [some things can't be done to them](#what-cant-be-done-to-a-starter-task). `isLockedNow` ([the onboarding lock](onboarding-lock.md)) uses the list too, but only **while the lock setting is on, and it is off**. Nobody is given a task because of the list, and no screen shows it. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## The list
 

@@ -20,6 +20,8 @@ import {
 import { assertNotArchived, isArchived } from "./lib/archive";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
+import { LOCKED_MESSAGE } from "./lib/onboardingLock";
+import { isLockedNow } from "./lib/onboardingLockNow";
 import { isPayRate } from "./lib/payRate";
 import { JOB_READ } from "./lib/permissions";
 import {
@@ -46,7 +48,8 @@ import {
  *
  * Who may do what, all re-checked here whatever the console shows:
  * - time.own: punch, and read your own time. Time goes on a job only while
- *   the person is on its crew.
+ *   the person is on its crew. Somebody whom open onboarding tasks lock can
+ *   only leave a job and clock out (docs/onboarding-lock.md).
  * - time.read.team / time.read.all: read reports' or everyone's time.
  * - time.approve.team: approve a report's week (HR, holding time.edit.all,
  *   may approve anyone's). Never your own.
@@ -381,9 +384,16 @@ export async function moveOffJob(
 }
 
 /** Where "Back to work" goes from a break: the job worked on before it if it
- * can still take this person's time, otherwise shop time. Kept on the server
- * so a reload or another device resumes the same way. */
-async function resumeAfterBreak(ctx: Ctx, shift: Doc<"shifts">) {
+ * can still take this person's time, otherwise shop time. Shop time too for a
+ * locked person. Kept on the server so a reload or another device resumes the
+ * same way. */
+async function resumeAfterBreak(
+  ctx: Ctx,
+  user: Doc<"adminUsers">,
+  shift: Doc<"shifts">,
+) {
+  const shopTime = { kind: "shop" as const, job: null };
+  if (await isLockedNow(ctx, user)) return shopTime;
   const entries = await ctx.db
     .query("timeEntries")
     .withIndex("by_shift", (q) => q.eq("shiftId", shift._id))
@@ -397,7 +407,7 @@ async function resumeAfterBreak(ctx: Ctx, shift: Doc<"shifts">) {
   ) {
     return { kind: "job" as const, job: await jobLabel(ctx, before.jobId) };
   }
-  return { kind: "shop" as const, job: null };
+  return shopTime;
 }
 
 /** A job as the time screens name it: number and title, never money. */
@@ -470,8 +480,11 @@ export const clockIn = mutation({
   },
   returns: v.id("shifts"),
   handler: async (ctx, { token, jobId, location }) => {
-    const { user } = await requireAccess(ctx, token, "time.own");
+    const { user } = await requireAccessEvenLocked(ctx, token, "time.own");
+    const locked = await isLockedNow(ctx, user);
+    if (locked && jobId) refuse(LOCKED_MESSAGE);
     if (await openShiftOf(ctx, user._id)) refuse("Already clocked in.");
+    if (locked) refuse("You can clock in when your required tasks are done.");
     if (jobId) await assertOnJob(ctx, user._id, jobId);
     const now = Date.now();
     await assertWeekOpen(ctx, user._id, now);
@@ -490,6 +503,12 @@ export const clockIn = mutation({
   },
 });
 
+/** What a locked person gets for starting a break, and for coming back. */
+const NO_BREAK =
+  "You can't come back from a break until your required tasks are done. Clock out instead.";
+const NO_RETURN =
+  "You can go back to work when your required tasks are done. You can still clock out.";
+
 export const switchTo = mutation({
   args: {
     token: v.string(),
@@ -499,7 +518,11 @@ export const switchTo = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { token, kind, jobId }) => {
-    const { user } = await requireAccess(ctx, token, "time.own");
+    const { user } = await requireAccessEvenLocked(ctx, token, "time.own");
+    // Before anything about the job is read.
+    if (kind === "job" && (await isLockedNow(ctx, user))) {
+      refuse(LOCKED_MESSAGE);
+    }
     const shift = await openShiftOf(ctx, user._id);
     if (!shift) refuse("Not clocked in.");
     const onJob = kind === "job" ? jobId : undefined;
@@ -511,6 +534,11 @@ export const switchTo = mutation({
     await assertWeekOpen(ctx, user._id, now);
     const open = await openEntryOf(ctx, shift._id);
     if (open?.kind === kind && open.jobId === onJob) return null;
+    // Leaving a job for shop time always works.
+    const leavesJob = kind === "shop" && open?.kind === "job";
+    if (kind !== "job" && !leavesJob && (await isLockedNow(ctx, user))) {
+      refuse(kind === "break" ? NO_BREAK : NO_RETURN);
+    }
     if (open) await ctx.db.patch(open._id, { endedAt: now });
     await ctx.db.insert("timeEntries", {
       shiftId: shift._id,
@@ -608,7 +636,7 @@ export const myDay = query({
         : null,
       resume:
         shift && open?.kind === "break"
-          ? await resumeAfterBreak(ctx, shift)
+          ? await resumeAfterBreak(ctx, user, shift)
           : null,
       longOpenShift: shift ? isLongOpenShift(shift, now) : false,
       todayWorkedMinutes: dayTotals.workedMinutes,

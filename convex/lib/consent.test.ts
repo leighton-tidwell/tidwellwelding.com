@@ -92,6 +92,7 @@ describe("refuseDraft", () => {
       "../../scripts/consent-wording.test.ts",
       "../../scripts/test-wording.mjs",
       "../_generated/api.d.ts",
+      "../lockGate.test.ts",
       "../paperPublishing.test.ts",
       "../paperPublishing.ts",
       "../paperSample.ts",

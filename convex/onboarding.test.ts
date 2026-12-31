@@ -551,7 +551,8 @@ describe("a document that took another's place", () => {
 
   test("only saving a resource, the job for older videos, the W-9's own function and publishing a paper make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
-    // The tests save a document by hand. Convex doesn't deploy that file.
+    // The tests save a document by hand. Convex doesn't deploy these two files.
+    const lock = "./lock.setup.ts";
     const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
     const resourceTasks = "./resourceTasks.ts";
@@ -580,10 +581,10 @@ describe("a document that took another's place", () => {
           resources,
         ],
       ],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, tests]],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, lock, tests]],
       [
         /\binsert\(\s*"onboardingVersions"/g,
-        [catalog, catalog, catalog, tests, tests],
+        [catalog, catalog, catalog, lock, tests, tests],
       ],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
@@ -639,6 +640,8 @@ describe("a document that took another's place", () => {
       // The words of a paper that is loaded, on its draft.
       "./lib/paperWords.ts audience: v.string()",
       './lib/signPapers.ts audience: v.literal("contractor")',
+      // What the tests save by hand.
+      './lock.setup.ts audience: kind === "video" ? undefined : "contractor"',
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
@@ -695,10 +698,15 @@ describe("a document that took another's place", () => {
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
       // `saveAssignment`, then what the tests save by hand. Convex doesn't
-      // deploy those two files.
+      // deploy those three files.
       [
         /\binsert\(\s*"onboardingAssignments"/g,
-        [giving, "./testHolders.setup.ts", "./testing.setup.ts"],
+        [
+          giving,
+          "./lock.setup.ts",
+          "./testHolders.setup.ts",
+          "./testing.setup.ts",
+        ],
       ],
       // Its import, then `requireGivable`, then where it is made.
       [
@@ -724,6 +732,8 @@ describe("a document that took another's place", () => {
       `${catalog} resourceId`,
       `${catalog} resourceId`,
       `${catalog} resourceId`,
+      // What the tests save by hand.
+      "./lock.setup.ts resourceId",
       // A task and a version.
       './schema.ts resourceId: v.optional(v.id("resources"))',
       './schema.ts resourceId: v.optional(v.id("resources"))',

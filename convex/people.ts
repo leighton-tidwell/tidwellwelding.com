@@ -45,6 +45,7 @@ import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
+import { isLockedNow } from "./lib/onboardingLockNow";
 import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
@@ -327,8 +328,8 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
-      /** Whether open tasks lock the console for them. Nothing does yet. */
-      locked: false as boolean,
+      /** Whether open tasks lock the console for them. */
+      locked: await isLockedNow(ctx, access.user),
     };
   },
 });
