@@ -450,6 +450,7 @@ describe("signVersions and signOpens", () => {
   test("the job for the lasting copy adds only its own row and the finished file's, changes only its own, and removes nothing", () => {
     const naming = [
       "../lateCopyEmails.ts",
+      "../paperState.ts",
       "../paperTurn.ts",
       "../schema.ts",
       "../signedCopies.ts",
@@ -855,14 +856,15 @@ describe("signRecords and signCorrections", () => {
     );
     // All it takes from the two files that write for a signed copy.
     expect(text?.match(/^import .* from "\.\/signedCop.*$/gm)).toEqual([
-      'import { finishedFile } from "./signedCopies";',
+      'import { finishedFile, isCopyStopped } from "./signedCopies";',
       'import { copyOpenings } from "./signedCopyOpens";',
     ]);
   });
 
   test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it; starting one again gives it more tries and writes who did", () => {
     const own = "../signedCopyOpens.ts";
-    // paperState.ts asks only whether there is a finished file.
+    // paperState.ts asks only whether there is a finished file, and if not, whether
+    // the site has stopped making it.
     for (const [name, ...files] of [
       ["requireSignedCopy", own, "./signing.ts"],
       ["finishedFile", "../paperState.ts", "../signedCopies.ts", own],
