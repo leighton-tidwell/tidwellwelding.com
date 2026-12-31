@@ -402,8 +402,13 @@ describe("closing", () => {
     const button = within(question).getByRole("button", {
       name: "Close this task",
     });
+    button.focus();
     fireEvent.click(button);
     fireEvent.click(button);
+    expect(button).toHaveTextContent("Saving…");
+    // The form can also be sent without a press of the button.
+    fireEvent.submit(button.closest("form") as HTMLFormElement);
+    expect(button).toHaveFocus();
     // What Escape does: the browser asks first, then closes.
     const closed = new Promise((done) =>
       question.addEventListener("close", done, { once: true }),
