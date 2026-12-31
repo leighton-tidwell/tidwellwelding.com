@@ -252,7 +252,6 @@ The signature stays as it is.
 
 `signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
 one at once and the others by the sweep. Then it stops again if there is still no copy.
-A stopped copy can be started again once a day (`STARTS_AGAIN`).
 While the cause stays, these fail too, so look at the `problem` first. It is in the job's
 row and in the log, not in the list.
 
@@ -277,7 +276,8 @@ try began, and when a finished file is dropped, with `turn over` or `not needed`
 | `not made`         | Something else went wrong, such as an error while reading or storing a file                                                        |
 
 A copy is late when it isn't there an hour after signing. `isCopyLate` is the one
-place that says so.
+place that says so. If it still isn't there after 24 hours, the person who looks after the
+site gets an email (`docs/onboarding-late-copy-email.md`).
 
 ## Opening the lasting copy
 
@@ -344,13 +344,14 @@ nobody: the job goes on trying by itself.
 
 `signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
 the job's ID from the list and answers `{ started: true }`. It does so once a day for each
-copy, whoever asks: the next time is 24 hours after the last one. For a copy that was
-started less than 24 hours ago and for any other job, such as one that still has tries or
-whose file went wrong, it changes nothing and answers `{ started: false }`. Such a call
-doesn't count, and neither does reading the list. If the turn is taken, the copy waits
-and is made later without another click. It adds one line to the audit log,
-`onboarding.signedCopyStartedAgain`: who did it, whose signature it is and the ID of its
-record. No screen has the list or a button for this yet.
+copy (`STARTS_AGAIN`), whoever asks: the next time is 24 hours after the last one. For a
+copy that was started less than 24 hours ago and for any other job, such as one that
+still has tries or whose file went wrong, it changes nothing and answers
+`{ started: false }`. Such a call doesn't count, and neither does reading the list. If the
+turn is taken, the copy waits and is made later without another click. It adds one line to
+the audit log, `onboarding.signedCopyStartedAgain`: who did it, whose signature it is and
+the ID of its record. The list and its button are on the page "Documents for signing"
+(`docs/onboarding-papers-screen.md`).
 
 ## Who opened a copy
 

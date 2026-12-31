@@ -55,6 +55,8 @@ The row from before the email (`user.invite`, `user.invite.send` or `user.reset.
 
 For an HR, owner or developer account, an email goes out when a link was used to set a new password, when the account is turned off, and when it is turned on. It goes to the account itself and to every active owner and developer. It says which account, what happened and when, and to call the office if that isn't right. It never has a link. One that fails is tried twice more, 1 minute later and then 10 minutes after that, and never undoes the change. Without `RESEND_API_KEY` none is sent, and in test mode (`RESEND_TEST_MODE`) all go to Resend's test address.
 
+The email about a late signed copy isn't about an account. See [The email about a late signed copy](onboarding-late-copy-email.md).
+
 ## From the command line
 
 For when nobody who could do it in the console can sign in. Add `--prod` for production. Both print the code that goes after `/admin/set-password?token=`. Treat it like a password.
