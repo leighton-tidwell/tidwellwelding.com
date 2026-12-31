@@ -381,9 +381,9 @@ export default defineSchema({
   // function makes one for a document yet.
   // lib/onboardingAssign.ts gives tasks to people and starts a video, and
   // convex/onboardingVideos.ts checks that it was watched. No row here is ever
-  // deleted, except in `fileReadTickets`. A database can still hold rows of a
-  // table that was here, `onboardingCopies`. Nothing reads them, so don't use
-  // that name again.
+  // deleted, except in `fileReadTickets`. A database can still hold rows of the
+  // tables that were here, `onboardingCopies` and `onboardingVideoLengths`.
+  // Nothing reads them, so don't use those names again.
 
   // The catalog: one thing people can be asked to do.
   onboardingTasks: defineTable({
@@ -567,18 +567,11 @@ export default defineSchema({
     .index("by_assignment", ["assignmentId"])
     .index("by_user_playing", ["userId", "playing"]),
 
-  // How long a version's video is, measured by the server from the file. At
-  // most one row for each version. No row: nobody can finish it.
-  onboardingVideoLengths: defineTable({
-    versionId: v.id("onboardingVersions"),
-    lengthMs: v.number(),
-    measuredAt: v.number(),
-  }).index("by_version", ["versionId"]),
-
   // What the server read of one file of a video's version, at most one row for
   // each key. No row counts as waiting. Nothing writes it yet, so no video can
-  // be started. `filesStateOf` (lib/onboardingFiles.ts) says when a version's
-  // files are ready. Only the length may go to a browser.
+  // be started or finished. lib/onboardingFiles.ts says when a version's files
+  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). Only the
+  // length may go to a browser.
   onboardingFiles: defineTable({
     key: v.string(),
     state: v.union(
@@ -591,7 +584,7 @@ export default defineSchema({
     etag: v.optional(v.string()),
     /** In bytes. */
     size: v.optional(v.number()),
-    /** Of a video only. */
+    /** Of a video only, and the one length that counts. */
     lengthMs: v.optional(v.number()),
     readAt: v.optional(v.number()),
     /** The number of the run that read it. */
