@@ -24,10 +24,11 @@ While a copy waits, a look and publishing are refused too, also when the turn is
 So looking again and again can't keep a copy waiting. Among the copies that wait, one
 never tried goes first, then the one whose last try is longest ago. A copy that fails
 each time goes behind the others. While it is due it still goes before a look and
-publishing, so one whose run is cut off every time can keep both refused: for up to 30
+publishing, so one whose run is cut off every time can keep both refused: for up to 32
 minutes with each try, until it stops after its last one (`MAX_TRIES`, "The lasting copy"
-in `docs/onboarding-papers.md`). A copy that has stopped never waits and keeps nobody
-waiting. If the office starts it again, it waits like any other.
+in `docs/onboarding-papers.md`). A copy that has stopped never waits, and once its last
+turn is over it keeps nobody waiting. If the office starts it again, it waits like any
+other.
 
 ## Giving it back
 
@@ -51,7 +52,10 @@ minutes. If it starts later after all, it finds its turn over and does nothing.
 
 Code from before there were turns doesn't know `waits`. Convex refuses to deploy it while
 any row in `signCopyJobs` has that field. Wait until no copy waits, then deploy again. A
-copy that has stopped doesn't have the field, so it is never in the way.
+copy that has stopped doesn't have the field, so it is never in the way. Code from before
+copies stopped (`MAX_TRIES`) has no limit, though: it tries stopped copies again every
+hour, and one whose run is cut off every time can keep a look and publishing refused
+again.
 
 Once a paper is loaded, a stricter rule holds: "Stopping, and going back" in
 `docs/onboarding-load-paper.md`.

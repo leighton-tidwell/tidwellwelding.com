@@ -55,7 +55,8 @@ export const isCopyLate = (
 ) => doneAt === undefined && now - queuedAt >= LATE_AFTER;
 
 /** The one answer to whether a copy has stopped: it had all its tries, and the last
- * one failed or was cut off. Until its turn would be over, that one may still run. */
+ * one failed or was cut off. Until `TURN_LASTS` after it was started, that one may
+ * still run. */
 export const isCopyStopped = (
   row: Pick<Doc<"signCopyJobs">, "doneAt" | "tries" | "problem" | "startedAt">,
   now: number,

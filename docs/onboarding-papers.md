@@ -243,19 +243,23 @@ A job gets 28 tries (`MAX_TRIES`): the first, the 3 quick ones and 24 by the swe
 about a day in all. Waiting for the turn is no try. After the last one the copy has
 stopped: nothing tries it again by itself, and it keeps nobody else waiting. It has
 stopped once that last try says why it failed, or 30 minutes after it began if it said
-nothing. `isCopyStopped` is the one place that says so. It is worked out from the job's
-row, never saved. The signature stays as it is.
+nothing. A run that was cut off can then still have its turn for up to 2 minutes, because
+the turn's own 30 minutes count from when the run began its work. `isCopyStopped` is the
+one place that says a copy has stopped. It is worked out from the job's row, never saved.
+The signature stays as it is.
 
 `signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
 one at once and the others by the sweep. Then it stops again if there is still no copy.
+While the cause stays, these fail too, so look at the `problem` first. It is in the job's
+row and in the log, not in the list.
 
 The job goes on when signing is off, for a locked person, and after the person was
 deactivated or the document withdrawn.
 
 The job's row holds no name, no typed text and no storage ID. `problem` says why the
 last try made no copy. A try that lost its turn says nothing there. A job without a
-copy and without a `problem` hasn't been tried, is being tried, or its last try ended
-without an answer. The log gets the job's ID and the same `problem`, never an error's
+copy and without a `problem` hasn't been tried, is being tried, was started again and
+waits for its next try, or its last try ended without an answer. The log gets the job's ID and the same `problem`, never an error's
 own words. It also gets the job's ID when a copy has stopped, 30 minutes after its last
 try began, and when a finished file is dropped, with `turn over` or `not needed`.
 
@@ -275,8 +279,8 @@ place that says so.
 ## Opening the lasting copy
 
 `papers.openSigned` takes the session token and the assignment's ID. It gives
-`{ state: "making" }` while there is no copy yet, or `{ state: "ready", fileName, file }`
-with the PDF itself, as bytes. It never gives a link, where the file is stored or the
+`{ state: "making" }` while there is no copy yet, also when the job has stopped, or
+`{ state: "ready", fileName, file }` with the PDF itself, as bytes. It never gives a link, where the file is stored or the
 record's ID.
 
 The person who signed can open their own copy, without any permission. Anybody with
@@ -320,8 +324,9 @@ off again. Nothing makes such a copy again.
 
 `signedCopyOpens.list` is for anybody with `onboarding.manage` who isn't locked. It opens
 no copy. It gives the ones that need somebody to look, only of tasks to sign: the person,
-the document's title, when it was signed, how many tries the job had, and which of two
-problems it is. For a late copy it also gives the job's ID and whether it has stopped.
+the document's title, when it was signed, how many of its 28 tries are used (starting it
+again sets this back to 25), and which of two problems it is. For a late copy it also
+gives the job's ID and whether it has stopped.
 
 | `problem`    | What it means                                                 |
 | ------------ | ------------------------------------------------------------- |

@@ -302,7 +302,8 @@ test("no code sets the setting", () => {
       "../../{src,scripts,.github}/**/*.{ts,tsx,js,mjs,sh,yml,yaml}",
       "../../{Makefile,package.json}",
       "!../_generated/**",
-      "!../**/*.test.ts",
+      // For tests only. Convex deploys neither.
+      "!../**/*.{test,setup}.ts",
     ],
     // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
     {

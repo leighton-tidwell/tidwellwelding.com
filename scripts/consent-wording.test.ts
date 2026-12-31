@@ -17,7 +17,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 // The real scripts, on a copy of the repo's folders outside the repo.
 const copy = mkdtempSync(path.join(tmpdir(), "consent-wording-"));
-for (const dir of ["convex", "scripts"]) {
+for (const dir of ["convex", "scripts", "src/lib"]) {
   cpSync(dir, path.join(copy, dir), { recursive: true });
 }
 symlinkSync(path.resolve("node_modules"), path.join(copy, "node_modules"));
