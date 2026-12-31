@@ -21,4 +21,12 @@ crons.hourly(
   {},
 );
 
+// An hour after the cleanup above, so it also sees what that removed.
+crons.daily(
+  "check signed files",
+  { hourUTC: 10, minuteUTC: 0 },
+  internal.signedFileCheck.start,
+  {},
+);
+
 export default crons;
