@@ -8,7 +8,7 @@ import { GET } from "./[id]/[part]/route";
 import { cookieName, tabOf } from "./server";
 import { DELETE, PATCH, POST, PUT } from "./upload/[file]/route";
 
-/** The routes with the real database functions. Each query is answered once. */
+/** The routes with the real database functions. */
 
 type Asked = FunctionReference<"query">;
 type Told = Parameters<T["mutation"]>[0];

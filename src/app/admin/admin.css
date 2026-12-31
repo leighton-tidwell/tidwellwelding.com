@@ -523,6 +523,7 @@
 
 .adm-ask p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .adm-ask h2 {
@@ -3287,6 +3288,11 @@ li + li > .ob-row {
 
 .ob-message + p {
   margin-top: var(--adm-space-4);
+}
+
+/* There the gap of the column is enough. */
+:where(.adm-split__main) > .ob-message + p {
+  margin-top: 0;
 }
 
 .adm .ob-step__name {

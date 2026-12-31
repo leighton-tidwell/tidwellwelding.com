@@ -62,16 +62,22 @@ export async function isPublished(ctx: Ctx, sha256: string): Promise<boolean> {
   return version !== null;
 }
 
-/** Whether a file was withdrawn, by its SHA-256: a loaded paper's, or the one a
- * version pins. A version's file without one can't have been. */
-export async function isWithdrawn(
+type AnyFile = Doc<"onboardingVersions">["file"] | { sha256: string };
+
+/** When a file was withdrawn, or null, by its SHA-256: a loaded paper's, or the
+ * one a version pins. A version's file without one can't have been. */
+export async function withdrawnAt(
   ctx: Ctx,
-  file: Doc<"onboardingVersions">["file"] | { sha256: string },
-): Promise<boolean> {
-  if (!("sha256" in file)) return false;
+  file: AnyFile,
+): Promise<number | null> {
+  if (!("sha256" in file)) return null;
   const row = await ctx.db
     .query("signWithdrawals")
     .withIndex("by_sha256", (q) => q.eq("sha256", file.sha256))
     .first();
-  return row !== null;
+  return row?.at ?? null;
+}
+
+export async function isWithdrawn(ctx: Ctx, file: AnyFile): Promise<boolean> {
+  return (await withdrawnAt(ctx, file)) !== null;
 }

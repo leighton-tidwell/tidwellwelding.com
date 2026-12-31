@@ -8,7 +8,8 @@ import type { Role } from "./permissions";
  * The starter tasks: what everybody who is covered has to be given
  * (docs/onboarding-starter-tasks.md). Which task stands behind a key is in
  * `onboardingStarterTasks`. Only plain rules here, and only
- * `starterTasks.setTask`, run by hand, uses them yet.
+ * `starterTasks.setTask`, run by hand, uses them yet. That such a task stays in
+ * use is up to `requireNotStarter` (lib/onboardingCatalog.ts).
  */
 
 export const starterKeyValidator = v.union(
@@ -86,7 +87,8 @@ export type Behind = ReadonlyMap<StarterKey, Id<"onboardingTasks">>;
 
 /** The task behind each key. A key is left out when it has no row, or two, or
  * when its task can't stand there. `rows` is all of `onboardingStarterTasks`,
- * and `tasks` the tasks they name. */
+ * and `tasks` the tasks they name, each with `active` as `isInUse`
+ * (lib/onboardingCatalog.ts) says. */
 export function tasksBehind(
   rows: readonly Row[],
   tasks: readonly (Task & { _id: Id<"onboardingTasks"> })[],

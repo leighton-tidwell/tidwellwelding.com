@@ -20,7 +20,12 @@ import {
 import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
 import { filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
-import { inviterOf, requireTrial, requireTrialPerson } from "./paperTrial";
+import {
+  inviterOf,
+  requireTrial,
+  requireTrialPaper,
+  requireTrialPerson,
+} from "./paperTrial";
 import { outranks } from "./permissions";
 import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
@@ -183,10 +188,29 @@ type Givable = {
   versionId: Id<"onboardingVersions">;
 };
 
+/** The version people are given now, unless the task is no longer in use
+ * (`isInUse`) or its file was withdrawn. */
+async function requireInUse(
+  ctx: Ctx,
+  task: Doc<"onboardingTasks">,
+  untick = "",
+): Promise<Id<"onboardingVersions">> {
+  if (!(await isInUse(ctx, task))) {
+    throw new ConvexError(`${task.title} is no longer in use.${untick}`);
+  }
+  const versionId = task.currentVersion;
+  const version = versionId && (await ctx.db.get(versionId));
+  if (!version) throw new Error(`No current version for task ${task._id}`);
+  if (await isWithdrawn(ctx, version.file)) {
+    throw new ConvexError(`${task.title} was withdrawn.${untick}`);
+  }
+  return versionId;
+}
+
 /** What giving this task needs, or the first reason why it can't be given. A
  * document to sign needs more: `requireTrial`. */
 async function requireGivable(
-  ctx: MutationCtx,
+  ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
@@ -217,20 +241,12 @@ async function requireGivable(
       `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
     );
   }
-  if (!(await isInUse(ctx, task))) {
-    throw new ConvexError(`${task.title} is no longer in use.${untick}`);
-  }
+  const versionId = await requireInUse(ctx, task, untick);
   if (isW9) {
     await requireW9CanBeSigned(
       ctx,
       "Nothing was added. The W-9 can't be given right now. Untick it to add the rest, or tell the owner.",
     );
-  }
-  const versionId = task.currentVersion;
-  const version = versionId && (await ctx.db.get(versionId));
-  if (!version) throw new Error(`No current version for task ${taskId}`);
-  if (await isWithdrawn(ctx, version.file)) {
-    throw new ConvexError(`${task.title} was withdrawn.${untick}`);
   }
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
@@ -292,6 +308,36 @@ export async function requirePaperPerson(
   const person = await requireMayGive(ctx, access, personId);
   requireTrialPerson(person);
   return { person, invitedBy: await inviterOf(ctx, personId) };
+}
+
+/** Whether `assignPaper` would give the document to this person, or without one,
+ * whether it could go to anybody. By the same rules, without the password. */
+export async function mayGivePaper(
+  ctx: Ctx,
+  access: Access,
+  task: Doc<"onboardingTasks">,
+  personId?: Id<"adminUsers">,
+): Promise<boolean> {
+  try {
+    await requireRunsSigning(ctx, access);
+    if (personId) {
+      const givable = await requireGivable(
+        ctx,
+        access,
+        personId,
+        task._id,
+        "paper",
+      );
+      await requireTrial(ctx, access, givable);
+    } else {
+      const versionId = await requireInUse(ctx, task);
+      await requireTrialPaper(ctx, { task, versionId });
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof ConvexError) return false;
+    throw error;
+  }
 }
 
 /** Gives one person the document to sign, after the caller's own password, and

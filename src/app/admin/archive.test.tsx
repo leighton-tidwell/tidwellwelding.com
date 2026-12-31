@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { RecordForms, RecordHeader, RootHeader } from "./archive";
 import { Questions } from "./ask";
-import { useUnsavedChanges } from "./unsaved-changes";
+import { endSession, startSession, useUnsavedChanges } from "./unsaved-changes";
 
 const h = vi.hoisted(() => ({
   sent: [] as unknown[],
@@ -350,6 +350,74 @@ test("a second press while the reason is sent doesn't let Escape close the quest
     "You do not have access to that.",
   );
 });
+
+test.each([
+  [
+    "refused",
+    new ConvexError("You do not have access to that."),
+    "You do not have access to that.",
+  ],
+  [
+    "met with a fault",
+    new Error("socket"),
+    "The quote was not archived. Try again.",
+  ],
+])(
+  "a reason %s after the record was left is told in a notice",
+  async (_, failure, said) => {
+    const { rerender } = render(header(false));
+    // Without the record, and with the same questions still on the page.
+    const elsewhere = (
+      <>
+        {null}
+        {null}
+        <Questions />
+      </>
+    );
+    /** Sends a reason, leaves while it saves, and gives what ends the save. */
+    const leaveWhileSaving = () => {
+      let finish = () => {};
+      h.held = new Promise((done) => {
+        finish = done;
+      });
+      rerender(header(false));
+      press("Archive");
+      fill(/^Reason/, "test");
+      fireEvent.click(inDialog("Archive"));
+      rerender(elsewhere);
+      expect(dialog()).toHaveTextContent("Saving…");
+      return () => act(async () => finish());
+    };
+    const notice = () => screen.queryByRole("alertdialog");
+
+    const saved = leaveWhileSaving();
+    await saved();
+    expect(h.sent).toHaveLength(1);
+    expect(notice()).toBeNull();
+
+    h.failure = failure;
+    const failed = leaveWhileSaving();
+    await failed();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(notice()).toHaveAccessibleName(
+      `You tried to archive the quote TSWS-Q-1. ${said}`,
+    );
+    // Still open when they sign out: the next person can be the one who reads it.
+    act(() => endSession());
+    expect(notice()).toHaveAccessibleName(
+      "A change made here before signing out may not have been saved.",
+    );
+    press("OK");
+    expect(notice()).toBeNull();
+
+    const failedLater = leaveWhileSaving();
+    act(() => endSession());
+    act(() => startSession());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await failedLater();
+    expect(notice()).toBeNull();
+  },
+);
 
 test("asking why ends when somebody else archives it first, or the record is left", () => {
   const { rerender } = render(header(false));

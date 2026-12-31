@@ -9,14 +9,14 @@ import { query } from "./lib/server";
 
 type Ctx = Pick<QueryCtx, "db">;
 
-const doneValidator = v.object({
+export const doneValidator = v.object({
   /** Their name, never their email. `null` when the account is gone. */
   by: v.union(v.string(), v.null()),
   at: v.number(),
 });
 type Done = Infer<typeof doneValidator>;
 
-async function done(
+export async function done(
   ctx: Ctx,
   userId: Id<"adminUsers"> | undefined,
   at: number,
@@ -26,7 +26,7 @@ async function done(
 }
 
 /** From the version people are given now, so a new edition counts anew. */
-async function publishedOf(
+export async function publishedOf(
   ctx: Ctx,
   { currentVersion }: Doc<"onboardingTasks">,
 ) {
@@ -36,7 +36,10 @@ async function publishedOf(
 
 /** From the newest line in the audit log that says so. A task that was replaced
  * or renamed after that has newer lines, and those don't count. */
-async function stoppedOf(ctx: Ctx, { _id, active }: Doc<"onboardingTasks">) {
+export async function stoppedOf(
+  ctx: Ctx,
+  { _id, active }: Doc<"onboardingTasks">,
+) {
   if (active) return null;
   const row = await ctx.db
     .query("auditLog")

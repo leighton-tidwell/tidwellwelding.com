@@ -12,8 +12,12 @@ import { focusScreenHeading } from "./focus";
 import { ReasonForm, type Why } from "./reason-form";
 
 export type FormProps = {
-  /** Runs the work, which resolves true once it is done. */
-  onSend: (work: () => Promise<boolean>) => void;
+  /** Runs the work, which resolves true once it is done. If not, `failure`
+   * says why. */
+  onSend: (
+    work: () => Promise<boolean>,
+    failure: { readonly current: string },
+  ) => void;
   onCancel: () => void;
 };
 
@@ -37,6 +41,9 @@ export type Question = {
   form?: (props: FormProps) => ReactNode;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;
+  /** What takes its place when sending the reason failed, or nothing when the
+   * question itself says so. */
+  onFailed?: (failure: string) => Question | undefined;
 };
 
 /** Waiting to be answered, the oldest on screen. */
@@ -115,7 +122,9 @@ export const recheckQuestions = () =>
   keepOnly((q) => q === sending || (q.holds?.() ?? true));
 
 /** Asks why before something is undone or put away. The question goes with the
- * screen that asked, or Back would leave it over another one. */
+ * screen that asked, or Back would leave it over another one. When that screen
+ * goes while the reason is on its way, a failure is told in a notice instead,
+ * which `failedAway` can word for whoever is on another screen by then. */
 export function useAskWhy() {
   const here = useRef(false);
   useEffect(() => {
@@ -126,14 +135,27 @@ export function useAskWhy() {
     };
   }, []);
   return useCallback(
-    (
-      question: Omit<Question, "no" | "afterwards"> &
-        ({ why: Why } | { form: NonNullable<Question["form"]> }),
-    ) =>
+    ({
+      failedAway,
+      ...question
+    }: Omit<Question, "no" | "afterwards" | "onFailed"> & {
+      failedAway?: (failure: string) => string;
+    } & ({ why: Why } | { form: NonNullable<Question["form"]> })) =>
       ask({
         ...question,
         no: "Cancel",
         holds: () => here.current && (question.holds?.() ?? true),
+        onFailed: (failure) =>
+          here.current
+            ? undefined
+            : {
+                text:
+                  failedAway?.(failure) ??
+                  `“${question.yes}” may not have gone through. Open it again to check.`,
+                yes: "OK",
+                afterwards:
+                  "A change made here before signing out may not have been saved.",
+              },
       }),
     [],
   );
@@ -194,15 +216,21 @@ function QuestionDialog({ question }: { question: Question }) {
     else onNo?.();
   }
 
-  async function send(work: () => Promise<boolean>) {
+  const send: FormProps["onSend"] = async (work, failure) => {
     // A second press would end the wait for the first, and let Escape close it.
     if (sending === question) return;
     sending = question;
     const done = await work();
-    sending = null;
-    if (done) answer(true);
+    // Another one can be on its way by now, for the next person signed in.
+    if (sending === question) sending = null;
+    if (done) {
+      answer(true);
+      return;
+    }
+    const notice = question.onFailed?.(failure.current);
+    if (notice) replaceQuestion(question, notice);
     else recheckQuestions();
-  }
+  };
 
   return (
     <dialog
@@ -240,7 +268,7 @@ function QuestionDialog({ question }: { question: Question }) {
       ) : null}
       {form ? (
         form({
-          onSend: (work) => void send(work),
+          onSend: send,
           onCancel: () => answer(false),
         })
       ) : why && no ? (
@@ -248,7 +276,7 @@ function QuestionDialog({ question }: { question: Question }) {
           why={why}
           yes={yes}
           no={no}
-          onSend={(work) => void send(work)}
+          onSend={send}
           onCancel={() => answer(false)}
         />
       ) : (

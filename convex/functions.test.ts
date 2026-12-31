@@ -132,7 +132,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
     "patch(taskId": [4, "onboardingTasks"],
   },
   "./lib/onboardingMessages.ts": {
-    "patch(messageId": [1, "onboardingMessages"],
+    "patch(messageId": [2, "onboardingMessages"],
   },
   "./market.ts": {
     "delete(row._id": [1, "marketSnapshots"],
