@@ -436,6 +436,7 @@ test("a resource's task changes only in Resources, and can't be given", async ()
   const files: TaskFiles = { bucket: "resources", file: pin("other") };
   const other = await make("video", files);
   const { token } = hr;
+  const worker = await person(t, "employee");
   const rename = (id: Id<"onboardingTasks">) =>
     t.mutation(api.onboarding.renameTask, { token, taskId: id, title: "New" });
   const add = (id: Id<"onboardingTasks">, key: string) =>
@@ -453,7 +454,7 @@ test("a resource's task changes only in Resources, and can't be given", async ()
   await expect(
     t.mutation(api.onboarding.assign, {
       token,
-      userId: hr.id,
+      userId: worker.id,
       taskIds: [taskId],
     }),
   ).rejects.toMatchObject({ data: "Videos can't be given yet. Untick them." });

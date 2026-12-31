@@ -3,6 +3,7 @@ import {
   getFunctionName,
   type WithoutSystemFields,
 } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
@@ -22,9 +23,10 @@ vi.mock("./lib/access", async (original) => ({
   },
 }));
 
+const DRAFT = "Still a draft.";
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  /** The checked wording. Nothing: the real one, which is a draft. */
+  /** The checked wording. Nothing: it is a draft. */
   wording: undefined as string | undefined,
   /** What `checkedWording` was given, for each call. */
   given: [] as unknown[][],
@@ -35,7 +37,7 @@ vi.mock("./lib/consent", async (original) => {
   const checkedWording = async (...given: []) => {
     fake.given.push(given);
     const { wording } = fake;
-    if (wording === undefined) return await real.checkedWording(...given);
+    if (wording === undefined) throw new ConvexError(DRAFT);
     return { version: "v1", wording, sha256: await sha256Hex(wording) };
   };
   return { ...real, checkedWording };
@@ -387,10 +389,7 @@ test("the wording comes only from `checkedWording`, without arguments", async ()
   const draft = await start();
   fake.wording = undefined;
   const read = reading();
-  await refused(
-    draft,
-    "The wording to agree to before signing is still a draft. Ask the office for paper.",
-  );
+  await refused(draft, DRAFT);
   expect(read).not.toHaveBeenCalled();
 });
 
