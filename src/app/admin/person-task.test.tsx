@@ -57,6 +57,7 @@ const task = (fields: object = {}) => ({
   taskId: "t1",
   kind: "sign",
   title: "Shop rules",
+  required: true,
   state: "open",
   givenAt: day(1),
   givenBy: "Hana Example",

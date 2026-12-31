@@ -47,6 +47,7 @@ const task = (title: string, fields: Partial<Task> = {}) => ({
   taskId: `of ${title}`,
   kind: "video",
   title,
+  required: true,
   state: "open",
   givenAt: day(1),
   givenBy: "Hana Example",

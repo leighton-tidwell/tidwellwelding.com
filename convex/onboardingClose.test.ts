@@ -834,6 +834,7 @@ describe("the reason", () => {
         assignmentId: id,
         kind: "acknowledge",
         title: "Example acknowledge",
+        required: true,
         state: "waived",
         givenAt: row?.assignedAt,
         closedAt: row?.ended?.at,
