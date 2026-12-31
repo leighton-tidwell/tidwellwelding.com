@@ -70,34 +70,24 @@ const codeOf = (stream: unknown) => {
 /** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
   /%[^\r\n]*|<<|>>|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
-/** Readers don't agree on these: a sign that starts or ends nothing, and a word with
- * one of the counted ones inside. Some take 0Q apart and run the Q. */
-const UNCLEAR = /^(?:[<>{}]$|(?![/%<]|(?:q|Q|BI|ID)$).*(?:q|Q|BI|ID))/;
+/** Readers don't agree on these: a sign that starts or ends nothing, a picture inside
+ * the code (BI, ID), and a word with one of these or a q or Q inside. */
+const UNCLEAR = /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID))/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
-const PICTURE_END = /[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)/g;
-/** Everything that some reader could take for the end of a picture. */
-const MAYBE_PICTURE_END = /EI(?=[\0\t\n\f\r ()<>[\]{}/%]|$)/g;
-
-/** The first match from this place on, and where it ends. */
-function find(what: RegExp, code: string, from: number) {
-  what.lastIndex = from;
-  const found = what.exec(code)?.[0];
-  return { found, end: what.lastIndex };
-}
 
 /** Whether this code never closes, with Q, more than it opened itself, with q.
- * Only the real ones count: not a Q in a text, a name or a picture. Code that
+ * Only the real ones count: not a Q in a text, a name or a comment. Code that
  * readers could follow in different ways isn't taken. */
 function keepsToItself(code: string): boolean {
   let open = 0;
   let texts = 0;
-  let pictures = 0;
   const lists: string[] = []; // What ends each open list. Nothing runs in one.
-  let inPicture = false; // From BI on. What is drawn starts after ID.
   for (let at = 0; at < code.length; ) {
-    const { found, end } = find(texts > 0 ? IN_TEXT : PIECE, code, at);
+    const what = texts > 0 ? IN_TEXT : PIECE;
+    what.lastIndex = at;
+    const found = what.exec(code)?.[0];
     if (!found) return false; // A text that never ends.
-    at = end;
+    at = what.lastIndex;
     if (found === "(") texts += 1;
     if (found === ")" && texts > 0) texts -= 1;
     if (texts > 0) continue;
@@ -105,22 +95,12 @@ function keepsToItself(code: string): boolean {
     if (found === "[") lists.push("]");
     if (found === "<<") lists.push(">>");
     if (/^(?:]|>>)$/.test(found) && lists.pop() !== found) return false;
-    if (lists.length > 0 && /^(?:q|Q|BI|ID)$/.test(found)) return false;
-    if (inPicture && /^(?:q|Q|BI)$/.test(found)) return false;
+    if (lists.length > 0 && /^[qQ]$/.test(found)) return false;
     if (found === "q") open += 1;
     if (found === "Q") open -= 1;
     if (open < 0) return false;
-    if (found === "BI") inPicture = true;
-    if (found === "ID") {
-      const picture = find(PICTURE_END, code, at);
-      if (!inPicture || !picture.found) return false;
-      at = picture.end;
-      inPicture = false;
-      pictures += 1;
-    }
   }
-  if (texts > 0 || lists.length > 0 || inPicture) return false;
-  return pictures === 0 || code.match(MAYBE_PICTURE_END)?.length === pictures;
+  return texts === 0 && lists.length === 0;
 }
 
 /** The letters that are small drawings, of every font in this part. */
@@ -137,9 +117,9 @@ function drawnLetters(part: PDFObject): PDFObject[] {
  * The same PDF with a band above every page that says it is a sample. Each page
  * gets taller at the top that a reader sees, so the band covers nothing, and what
  * was cut off stays cut off. The same input always gives the same bytes. Throws a
- * SignedPdfError when a page or a part of one closes more than it opened, because
- * its drawing could then cover the band. Only for the sample: a signed copy never
- * goes through here.
+ * SignedPdfError when a page or a part of one closes more than it opened, or when
+ * readers could follow its code in different ways, because its drawing could then
+ * cover the band. Only for the sample: a signed copy never goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,

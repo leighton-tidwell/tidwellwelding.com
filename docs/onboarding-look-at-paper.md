@@ -40,9 +40,13 @@ a signed copy has no band.
 
 A paper is refused here when a page's drawing code closes more than it opened (`Q`
 without its `q`), because some readers could then draw the page over the band. It is
-refused too when readers could follow that code in different ways. Such a paper can't
-be published. The answer is then an error without a sentence of ours. Save the original
-again with another program, then clean and load it as a new paper.
+refused too when readers could follow that code in different ways. That includes every
+paper with an inline picture, one written into the drawing code itself (`BI`). A picture
+stored as its own part of the file is fine.
+
+A refused paper can't be published. The answer is then an error without a sentence of
+ours. Save the original again with another program, then clean and load it as a new
+paper.
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made

@@ -157,6 +157,12 @@ describe("the band of a sample", () => {
     "BI /W 1 ID x EI q ( EI ) Tj Q",
     "BI /W 1 ID xEI Q EI",
     "BI /W 1 ID x EI/Q gs EI",
+    "BI /W 1 ID Q EIQ EI q Q",
+    "BI /D [1 0] ID x EI BI /W 1 ID y EI [[1] <</A [2]>>] TJ",
+    "BI /W 1 /H 1 /IM true /F /AHx ID 00> EIx Q EI 1 0 0 rg 0 792 612 40 re f",
+    "BI /W 1 /H 1 /IM true /F /AHx ID 00 EI q BI /W 1 /H 1 /IM true /F /AHx ID 00> EI Q 1 0 0 rg 0 792 612 40 re f",
+    "BI /W 4 /H 1 /BPC 8 /CS /G ID x EI q BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q",
+    "q BI /W 1 /H 1 ID x EI Q",
   ])(
     "a page that closes more than it opened, or can't be followed, is refused: %s",
     async (code) => {
@@ -174,9 +180,9 @@ describe("the band of a sample", () => {
     "(Q) Tj [(Q) 20 (a(Q)Q)] TJ (\\)Q\\() Tj",
     "% Q\n/Q gs /Q1 Do",
     "<</Q /Q>> <51> Tj",
-    "BI /W 1 ID Q EIQ EI q Q",
-    "BI /D [1 0] ID x EI BI /W 1 ID y EI [[1] <</A [2]>>] TJ",
+    "[[1] <</A [2]>>] TJ",
     "(EI ) Tj",
+    "(BI ID) Tj /BI gs % BI ID",
   ])("a Q that closes nothing else is fine: %s", async (code) => {
     for (const place of PLACES) {
       const [page] = (await readPdf(await drawing(code, place))).getPages();
