@@ -19,10 +19,13 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 2. **The number**, 1 to 50.
 3. **Whether the caller sees each video**, by the rule Resources uses (`canSee` in `convex/lib/resourceAccess.ts`): they manage resources, or it is shared with their role or with them. One they can't see, one that was deleted and one that was never there get the same answer: "That video isn't there. Untick it.", or by its task "That task doesn't exist." It comes before anything else is said about it.
 4. **What it is.** A PDF or a link is refused. So is a video without a task, which saving it in Resources again makes, and a video task that isn't in Resources.
-5. **The same task twice**, also once in each list.
-6. **What the person has open** (see below), then the rest of what every task needs, such as being in use.
+5. **Whether the caller may give it** (`requireMayGiveVideo`), required or optional: they have the permission `resources.manage` or the role owner. Otherwise: "Clip can only be given by somebody who manages Resources. Untick it." Nobody gives one to themselves, whatever their role: "You can't give Clip to yourself. Untick it."
+6. **The same task twice**, also once in each list.
+7. **What the person has open** (see below), then the rest of what every task needs, such as being in use.
 
-When one is refused, nothing in the call is saved. `assignVersion`, for other server code, gives one task and checks all of this itself, except that it refuses any task that is open already.
+When one is refused, nothing in the call is saved. `assignVersion`, for other server code, gives one task and checks all of this itself, except that it refuses any task that is open already. Other server code that gives videos in its own way asks `requireMayGiveVideo` too.
+
+`paperGiving.give` gives only a document to sign. For a video the caller can't see, one that was deleted and a task that was never there, its answer is the same: "That task doesn't exist."
 
 ## When the person has it already
 

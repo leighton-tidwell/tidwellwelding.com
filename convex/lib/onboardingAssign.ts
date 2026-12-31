@@ -162,21 +162,42 @@ export async function countOpen(
 }
 
 /** The task. For a video the caller can't see, the same refusal as for a task
- * that isn't there, so ask this before anything else about it. */
+ * that isn't there, so ask this before anything else about it. One that isn't in
+ * Resources has nobody to hide it from: `requireMayGiveVideo` refuses it. */
 async function requireSeenTask(
   ctx: Ctx,
   access: Access,
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await requireTask(ctx, taskId);
-  if (task.kind !== "video") return task;
-  if (!task.resourceId) {
-    throw new ConvexError(`${task.title} isn't in Resources. Untick it.`);
-  }
+  if (task.kind !== "video" || !task.resourceId) return task;
   if (!(await seenResource(ctx, access, task.resourceId))) {
     throw new ConvexError(NO_TASK);
   }
   return task;
+}
+
+/** The one rule for who gives a video, required or optional: whoever manages
+ * resources or is an owner, and never to themselves. It passes any other task.
+ * Everything that gives one asks this, also when the person has it open, and
+ * after `requireSeenTask` or `requireSeenVideo`, because it names the video. */
+export function requireMayGiveVideo(
+  { user, role, permissions }: Access,
+  personId: Id<"adminUsers">,
+  { kind, title, resourceId }: Doc<"onboardingTasks">,
+): void {
+  if (kind !== "video") return;
+  if (!resourceId) {
+    throw new ConvexError(`${title} isn't in Resources. Untick it.`);
+  }
+  if (role !== "owner" && !permissions.has("resources.manage")) {
+    throw new ConvexError(
+      `${title} can only be given by somebody who manages Resources. Untick it.`,
+    );
+  }
+  if (personId === user._id) {
+    throw new ConvexError(`You can't give ${title} to yourself. Untick it.`);
+  }
 }
 
 /** The task of a video in Resources, with one refusal for a video that is hidden
@@ -267,13 +288,11 @@ async function requireGivable(
   how: "alone" | "paper",
 ): Promise<Givable> {
   const person = await requireMayGive(ctx, access, personId);
-  const task =
-    how === "paper"
-      ? await requireTask(ctx, taskId)
-      : await requireSeenTask(ctx, access, taskId);
+  const task = await requireSeenTask(ctx, access, taskId);
   if (how === "paper" && task.kind !== "sign") {
     throw new ConvexError("Only a document to sign is given this way.");
   }
+  requireMayGiveVideo(access, personId, task);
   if (how === "paper") requireTrialPerson(person);
   if (how === "alone" && task.kind === "sign") {
     await requireRunsSigning(ctx, access);
@@ -465,9 +484,9 @@ export const videoToGiveValidator = v.object({
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
  * nothing twice. One that is open as optional and asked for as required is
- * refused, and so is a video the caller can't see, open or not. For an open
- * video they didn't start, reading its files is asked for again. One that has
- * ended is given again, except a signed W-9. Returns how many are new. */
+ * refused, and so is a video the caller can't see or may not give, open or not.
+ * For an open video they didn't start, reading its files is asked for again. One
+ * that has ended is given again, except a signed W-9. Returns how many are new. */
 export async function assignTasks(
   ctx: MutationCtx,
   access: Access,
@@ -482,7 +501,8 @@ export async function assignTasks(
   if (count > MAX_AT_ONCE) {
     throw new ConvexError(`Give at most ${MAX_AT_ONCE} tasks at a time.`);
   }
-  // All of them are looked up before "twice", or what the person has open.
+  // All of them are looked up before who may give them, "twice", or what the
+  // person has open.
   const asked: { task: Doc<"onboardingTasks">; required?: boolean }[] = [];
   for (const taskId of taskIds) {
     asked.push({ task: await requireSeenTask(ctx, access, taskId) });
@@ -491,6 +511,7 @@ export async function assignTasks(
     const task = await requireSeenVideo(ctx, access, resourceId);
     asked.push({ task, required });
   }
+  for (const { task } of asked) requireMayGiveVideo(access, personId, task);
   if (new Set(asked.map(({ task }) => task._id)).size < count) {
     throw new ConvexError("A task is in the list twice.");
   }

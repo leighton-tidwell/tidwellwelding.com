@@ -35,6 +35,9 @@ type Video = { resourceId: ResourceId; taskId: TaskId };
 const NO_TASK = "That task doesn't exist.";
 const NO_VIDEO = "That video isn't there. Untick it.";
 const TWICE = "A task is in the list twice.";
+const MANAGES =
+  "Clip can only be given by somebody who manages Resources. Untick it.";
+const ONESELF = "You can't give Clip to yourself. Untick it.";
 
 let t: T;
 let hr: Person;
@@ -151,12 +154,17 @@ const give = (
     taskIds,
     resources,
   });
-const direct = (taskId: TaskId, required?: boolean, { token } = hr) =>
+const direct = (
+  taskId: TaskId,
+  required?: boolean,
+  { token } = hr,
+  userId = worker.id,
+) =>
   t.run(async (ctx) =>
     assignVersion(
       ctx,
       await requireSession(ctx, token),
-      worker.id,
+      userId,
       taskId,
       required,
     ),
@@ -382,33 +390,6 @@ describe("a video the caller can't see", () => {
     }
   });
 
-  test.each(["role", "name"])(
-    "can be given by a manager it is shared with by %s, without managing resources",
-    async (by) => {
-      const manager = await person(t, "manager");
-      await override("onboarding.manage", "grant", manager.id);
-      const shared: Partial<Shared> =
-        by === "role" ? { roles: ["manager"] } : { people: [manager.id] };
-      const [clip, other, third] = [
-        await newVideo("Clip", shared),
-        await newVideo("Other", shared),
-        await newVideo("Third", shared),
-      ];
-      const hidden = await newVideo("Hidden");
-      expect(
-        await give([{ resourceId: clip.resourceId }], [], manager),
-      ).toEqual({ given: 1 });
-      expect(await give([], [other.taskId], manager)).toEqual({ given: 1 });
-      expect(await direct(third.taskId, false, manager)).toMatchObject({
-        required: false,
-      });
-      await refused(
-        () => give([{ resourceId: hidden.resourceId }], [], manager),
-        NO_VIDEO,
-      );
-    },
-  );
-
   test("seeing it isn't enough to give it", async () => {
     const { resourceId } = await newVideo("Clip", { roles: ["employee"] });
     const { token } = worker;
@@ -424,6 +405,116 @@ describe("a video the caller can't see", () => {
       "You do not have access to that.",
     );
   });
+});
+
+/** Refused with `message` in every way there is to give it, by its task with
+ * `byTask`. A paper beside it isn't given either. */
+async function refusedEveryWay(
+  { resourceId, taskId }: Video,
+  message: string,
+  who: Person,
+  userId: UserId = worker.id,
+  byTask = message,
+) {
+  const to = { token: who.token, userId };
+  const page = await newPage();
+  for (const required of [undefined, true, false]) {
+    const ask = { resourceId, required };
+    await refused(() => give([ask], [], to), message);
+    await refused(() => give([ask], [page], to), message);
+    await refused(() => direct(taskId, required, who, userId), byTask);
+  }
+  await refused(() => give([], [taskId], to), byTask);
+  await refused(() => give([], [page, taskId], to), byTask);
+  await refused(() => give([], [taskId, page], to), byTask);
+}
+
+describe("who may give a video", () => {
+  test.each(["role", "name"])(
+    "a manager it is shared with by %s only once they manage resources",
+    async (by) => {
+      const manager = await person(t, "manager");
+      await override("onboarding.manage", "grant", manager.id);
+      const clip = await newVideo(
+        "Clip",
+        by === "role" ? { roles: ["manager"] } : { people: [manager.id] },
+      );
+      const hidden = await newVideo("Hidden");
+      const { token } = manager;
+      expect(
+        await t.query(api.resources.get, { token, id: clip.resourceId }),
+      ).not.toBeNull();
+      await refusedEveryWay(clip, MANAGES, manager);
+
+      // One they can't see is named first, wherever it is in the list.
+      const both = [clip, hidden].map(({ resourceId }) => ({ resourceId }));
+      const to = { token };
+      await refused(() => give(both, [], to), NO_VIDEO);
+      await refused(() => give(both.reverse(), [], to), NO_VIDEO);
+      await refused(() => give([], [clip.taskId, hidden.taskId], to), NO_TASK);
+
+      await override("resources.manage", "grant", manager.id);
+      expect(await give(both, [], to)).toEqual({ given: 2 });
+    },
+  );
+
+  test("not HR once managing resources is taken away, also when it is open already", async () => {
+    const clip = await newVideo("Clip", { people: [hr.id] });
+    const other = await newVideo("Other", { people: [hr.id] });
+    await give([{ resourceId: other.resourceId }]);
+    await noResources();
+    await refusedEveryWay(clip, MANAGES, hr);
+    const message = MANAGES.replace("Clip", "Other");
+    await refused(() => give([{ resourceId: other.resourceId }]), message);
+    await refused(() => give([], [other.taskId]), message);
+    await refused(() => give([], [other.taskId, other.taskId]), message);
+    // Papers need only what they needed before.
+    expect(await give([], [await newPage("Another")])).toEqual({ given: 1 });
+  });
+
+  test("the owner by their role, but HR in the same place not", async () => {
+    const owner = await person(t, "owner");
+    const clip = await newVideo("Clip", { people: [owner.id, hr.id] });
+    const hidden = await newVideo("Hidden");
+    await noResources();
+    await override("resources.manage", "deny", owner.id);
+    await refusedEveryWay(clip, MANAGES, hr);
+    await refused(
+      () =>
+        give([{ resourceId: hidden.resourceId }], [], { token: owner.token }),
+      NO_VIDEO,
+    );
+    expect(
+      await give([{ resourceId: clip.resourceId }], [], { token: owner.token }),
+    ).toEqual({ given: 1 });
+  });
+
+  test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
+    "nobody gives one to themselves: %s",
+    async (role) => {
+      const self = worker;
+      await t.run((ctx) => ctx.db.patch(self.id, { role }));
+      await override("onboarding.manage", "grant", self.id);
+      await override("resources.manage", "grant", self.id);
+      const clip = await newVideo();
+      await refusedEveryWay(clip, ONESELF, self, self.id);
+
+      // Nor is anything done when they have it already.
+      const to = { token: self.token, userId: self.id };
+      const ask = { resourceId: clip.resourceId };
+      await give([ask], [], { ...to, token: developer.token });
+      await refused(() => give([ask], [], to), ONESELF);
+      await refused(() => give([], [clip.taskId], to), ONESELF);
+
+      // One that is gone gets the answer everybody gets.
+      const gone = await newVideo("Gone");
+      await remove(gone.resourceId, "Gone");
+      await refusedEveryWay(gone, NO_VIDEO, self, self.id, NO_TASK);
+      expect(await give([], [await newPage("Another")], to)).toEqual({
+        given: 1,
+      });
+    },
+  );
 });
 
 describe("a video that is open already", () => {
