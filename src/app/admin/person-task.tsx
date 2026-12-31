@@ -163,6 +163,8 @@ function Shown({
 
   // Somebody else ended it, or the person did, while the question was open.
   const tellEnded = () => {
+    // After Back, `failedAway` tells it.
+    if (!state.current) return;
     if (stillOpen.current || asking.current !== "yes") return;
     ask({ text: "This task has ended already.", yes: "OK" });
     recheckQuestions();
@@ -180,6 +182,7 @@ function Shown({
       more: "It will show as closed, by you. It never counts as signed or done.",
       yes: "Close this task",
       holds: () => stillOpen.current,
+      failedAway: (failure) => `You tried to close “${task.title}”. ${failure}`,
       onNo: () => {
         asking.current = "no";
       },

@@ -251,6 +251,34 @@ describe("a quote that somebody else accepts while it is open", () => {
     expect(known()).toEqual(["sent", "sent"]);
   });
 
+  test("a status refused after they left says to check it", async () => {
+    let refuse = (_: Error) => {};
+    const page = (
+      <>
+        {priced("sent")}
+        <Questions />
+      </>
+    );
+    const { rerender } = render(page);
+    await pickStatus("draft");
+    h.answer = () =>
+      new Promise((_, reject) => {
+        refuse = reject;
+      });
+    await sendReason("Set to Draft", "Picked the wrong one");
+    rerender(
+      <>
+        {null}
+        <Questions />
+      </>,
+    );
+    await act(async () => refuse(new ConvexError("Not updated.")));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "“Set to Draft” may not have gone through. Open it again to check.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  });
+
   test("a price refused in a question why opened on Accepted goes through on the second press", async () => {
     const { rerender } = render(priced("sent"));
     render(<Questions />);
