@@ -1,6 +1,35 @@
 # The onboarding lock
 
-Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the split between the calls that will stop for a locked person and the few that will go on.
+Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the rule for who it will be for, and the split between the calls that will stop for a locked person and the few that will go on.
+
+## Who it will be for
+
+`closesFor` in `convex/lib/onboardingLock.ts` says whether open tasks close the console for a person, and from when. It reads nothing itself: the caller gives it the person, their tasks, the kinds of the starter tasks they are missing (see below), the two switches for signing and the server's time. Whether the lock is on at all is a question of its own, `lockIsOn` in the same file. **Nothing calls `closesFor` yet.**
+
+Never for an owner, a developer or somebody whose work type is employee. `lockCanCover` answers that part alone, so a caller asks it first and reads the rest only for the others. No work type counts as contractor ([work type](onboarding-work-type.md)).
+
+For the others a task counts while it is open and required and no switch holds it back:
+
+| Kind                      | Counts while                      |
+| ------------------------- | --------------------------------- |
+| Video                     | Always                            |
+| Document, to read or sign | Signing is on                     |
+| W-9                       | Signing is on and W-9s are on too |
+
+Only the switches hold a task back. A document that doesn't fit the person's work type and a video that can't be started yet still count, until somebody fixes or closes them.
+
+[Starter tasks](onboarding-starter-tasks.md) are the fixed set that a new contractor has to be given for their role. One that the person was never given, or has only as optional now, counts too, as an open task without a due date. The switches hold it back like any other. One that is still required and has ended doesn't count, however it ended.
+
+"Marked" below means that `onboardedAt` is set on their account ([when that happens](onboarding-due-dates.md#when-somebody-is-marked-as-finished)). Nobody is marked yet.
+
+| The person                                           | Closed                                                                                         |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Has no task that counts                              | No                                                                                             |
+| Isn't marked as finished with onboarding yet         | Now, whatever the due dates                                                                    |
+| Is marked, and a task that counts has no due date    | Now                                                                                            |
+| Is marked, and every task that counts has a due date | From midnight in Granbury after the first of those days ([due dates](onboarding-due-dates.md)) |
+
+A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, counts as none. A check that has to know whether somebody is or will be locked, whatever the switches say today, passes `AS_IF_ON`.
 
 ## Two ways in
 

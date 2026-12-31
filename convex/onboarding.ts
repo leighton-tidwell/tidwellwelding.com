@@ -17,6 +17,7 @@ import {
   personTaskValidator,
   requireTasksOf,
   startVideo,
+  videoToGiveValidator,
 } from "./lib/onboardingAssign";
 import {
   isInUse,
@@ -247,18 +248,23 @@ export const forPerson = query({
   },
 });
 
-/** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
- * ones they already had open. */
+/** Gives a person 1 to 50 tasks, all of them or none: `taskIds`, and the videos
+ * in `resources`, which can be optional. `given` doesn't count the ones they
+ * already had open. */
 export const assign = mutation({
   args: {
     token: v.string(),
     userId: v.id("adminUsers"),
     taskIds: v.array(v.id("onboardingTasks")),
+    resources: v.optional(v.array(videoToGiveValidator)),
   },
   returns: v.object({ given: v.number() }),
-  handler: async (ctx, { token, userId, taskIds }) => {
+  handler: async (ctx, { token, userId, taskIds, resources }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    return { given: await assignTasks(ctx, access, userId, taskIds) };
+    const given = await assignTasks(ctx, access, userId, taskIds, {
+      resources,
+    });
+    return { given };
   },
 });
 

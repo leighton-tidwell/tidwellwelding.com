@@ -47,12 +47,14 @@ export function requireTitle(typed: string): string {
   return title;
 }
 
+export const NO_TASK = "That task doesn't exist.";
+
 export async function requireTask(
   ctx: Pick<QueryCtx, "db">,
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await ctx.db.get(taskId);
-  if (!task) throw new ConvexError("That task doesn't exist.");
+  if (!task) throw new ConvexError(NO_TASK);
   return task;
 }
 
