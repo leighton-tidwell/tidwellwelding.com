@@ -604,7 +604,7 @@ const doesNotFit = (field: FieldName) =>
 
 /** The signature somebody already gave for this assignment. Never look for one
  * before the session is checked. */
-async function ownRecord(
+export async function ownRecord(
   ctx: Ctx,
   userId: Id<"adminUsers">,
   assignmentId: Id<"onboardingAssignments">,
