@@ -708,10 +708,11 @@ describe("a document that took another's place", () => {
           "./testing.setup.ts",
         ],
       ],
-      // Its import, then `requireGivable`, then where it is made.
+      // Its import, then `requireGivable` and `requireMadeRequired`, then where
+      // it is made.
       [
         /\brequireVideosCanBeGiven\b/g,
-        [giving, giving, "./lib/videosCanBeGiven.ts"],
+        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
       ],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>

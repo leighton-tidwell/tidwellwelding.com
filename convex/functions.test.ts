@@ -125,7 +125,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
     "patch(personId": [1, "adminUsers"],
   },
   "./lib/onboardingAssign.ts": {
-    "patch(assignmentId": [1, "onboardingAssignments"],
+    "patch(assignmentId": [2, "onboardingAssignments"],
   },
   "./lib/onboardingCatalog.ts": {
     "patch(oldId": [1, "onboardingTasks"],

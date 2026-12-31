@@ -20,7 +20,7 @@ import { argsOf, setup, type T } from "./testing.setup";
 /** What a locked person can call, tried out on every public function that takes
  * a session. */
 
-// The real wording is a draft, and nobody can sign with it.
+// A wording that counts as checked, whatever the mark of the real one says.
 vi.mock("./lib/consent", async (original) => ({
   ...(await original<typeof import("./lib/consent")>()),
   checkedWording: async () => ({

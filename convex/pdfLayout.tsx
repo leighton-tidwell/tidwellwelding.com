@@ -60,6 +60,9 @@ export const HAIRLINE = "#C8C8C8";
  */
 const MAX_FILLER_ROWS = 12;
 
+/** Height of a blank row: `base.tRow`'s least height, its rule included. */
+const FILLER_ROW_HEIGHT = 26;
+
 /** Point size of a value in the meta grid (`base.metaValueFull`). */
 const META_FONT_SIZE = 8.5;
 
@@ -157,7 +160,7 @@ export const base = StyleSheet.create({
     flexDirection: "row",
     borderTopWidth: 0.6,
     borderColor: HAIRLINE,
-    minHeight: 26,
+    minHeight: FILLER_ROW_HEIGHT,
     alignItems: "center",
   },
   cellCentre: { fontSize: 8.5, textAlign: "center" },
@@ -318,6 +321,42 @@ function pageCountOf(bytes: Uint8Array): number {
   return max || 1;
 }
 
+/** The parts of react-pdf's layout read here. It hands this to `onRender` but
+ * leaves it out of its types, so every field may be missing. */
+type LaidOut = {
+  box?: { top: number; height: number };
+  props?: { fixed?: boolean };
+  children?: LaidOut[];
+};
+export type OnLayout = (rendered: object) => void;
+
+/**
+ * Blank rows that fit in the room the first draw left above its footer, the
+ * last part of the last page with entries or totals. Undefined when the layout
+ * does not say; the caller then searches.
+ */
+function fillerThatFits(layout?: LaidOut): number | undefined {
+  // A proposal's schedule and terms come after it, under a head that repeats.
+  const page = layout?.children?.findLast(
+    (p) => !p.children?.some((part) => part.props?.fixed),
+  );
+  const parts = page?.children ?? [];
+  const footer = parts.at(-1)?.box;
+  if (!footer) return undefined;
+  // No table here (it is the part whose head repeats): blank rows would start on
+  // the page before.
+  const isTable = (part: LaidOut) => part.children?.some((r) => r.props?.fixed);
+  const above = parts.at(-2)?.box;
+  if (!above || !parts.some(isTable)) return undefined;
+  const room = footer.top - (above.top + above.height);
+  // The hundredth is for rounding: more than react-pdf lets a page overflow, so
+  // this is never a row short. A row too many is caught by the page count.
+  const rows = Math.floor((room + 0.01) / FILLER_ROW_HEIGHT);
+  // A place that is missing would otherwise pass for no room at all.
+  if (!Number.isFinite(rows)) return undefined;
+  return Math.min(MAX_FILLER_ROWS, Math.max(0, rows));
+}
+
 /** Render once and report how many pages the document needs. */
 async function renderPages(doc: ReactElement): Promise<{
   bytes: Uint8Array;
@@ -335,7 +374,7 @@ async function renderPages(doc: ReactElement): Promise<{
  * renders exactly that many; `suppress` renders none.
  */
 export async function renderWithFiller(
-  docFor: (fillerRows: number) => ReactElement,
+  docFor: (fillerRows: number, onLayout?: OnLayout) => ReactElement,
   { fillerRows, suppress }: { fillerRows?: number; suppress?: boolean } = {},
 ): Promise<Uint8Array> {
   // An explicit count means the caller is measuring; render exactly that.
@@ -346,8 +385,24 @@ export async function renderWithFiller(
   // Measure the document's natural length first. Guessing row heights from
   // character counts is what previously padded an invoice with blank rows
   // until the totals were pushed onto a second, nearly empty page.
-  const bare = await renderPages(docFor(0));
+  let layout: LaidOut | undefined;
+  const bare = await renderPages(
+    docFor(0, (rendered) => {
+      layout = (rendered as { _INTERNAL__LAYOUT__DATA_?: LaidOut })
+        ._INTERNAL__LAYOUT__DATA_;
+    }),
+  );
   if (suppress) return bare.bytes;
+
+  // That draw also says where everything landed, so the answer is usually one
+  // more draw away. Only when the count is off does the search below run.
+  const fits = fillerThatFits(layout);
+  layout = undefined;
+  if (fits === 0) return bare.bytes;
+  if (fits !== undefined) {
+    const filled = await renderPages(docFor(fits));
+    if (filled.pages <= bare.pages) return filled.bytes;
+  }
 
   // Then take the most filler that still fits in that many pages. Each step is
   // a real render, so the answer accounts for wrapping, long descriptions and

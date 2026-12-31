@@ -1,238 +1,31 @@
 import { describe, expect, test } from "vitest";
+import {
+  box,
+  described,
+  esds,
+  FTYP,
+  frames,
+  join,
+  MEDIA,
+  type Movie,
+  mp4,
+  NAMED,
+  NORMAL_SPEED,
+  name,
+  PLAIN,
+  picture,
+  START,
+  settings,
+  sound,
+  stsd,
+  type Track,
+  u32,
+  u64,
+  V1,
+  wideBox,
+} from "./mp4.setup";
 import { RESOURCE_FILES } from "./resources";
 import { videoLength } from "./videoLength";
-
-/** Small MP4 files, built here box by box. */
-const join = (...parts: Uint8Array[]) => {
-  const all = new Uint8Array(parts.reduce((sum, one) => sum + one.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    all.set(part, at);
-    at += part.length;
-  }
-  return all;
-};
-const u32 = (...numbers: number[]) => {
-  const view = new DataView(new ArrayBuffer(numbers.length * 4));
-  numbers.forEach((number, i) => {
-    view.setUint32(i * 4, number);
-  });
-  return new Uint8Array(view.buffer);
-};
-const u64 = (number: number) => u32(Math.floor(number / 2 ** 32), number);
-const name = (type: string) => new TextEncoder().encode(type);
-const box = (type: string, ...body: Uint8Array[]) => {
-  const inside = join(...body);
-  return join(u32(inside.length + 8), name(type), inside);
-};
-const wideBox = (type: string, body: Uint8Array) =>
-  join(u32(1), name(type), u64(body.length + 16), body);
-
-const MOVIE_SCALE = 1000;
-const V1 = 0x01000000;
-const NORMAL_SPEED = 0x10000;
-const START = 0xffffffff;
-/** The bytes of "trak", read as a number. */
-const NAMED = 0x7472616b;
-
-/** Decoder settings, from rows of [number, how many bits it takes]. */
-const settings = (...rows: [number, number][]) => {
-  const bits = rows.map(([n, size]) => n.toString(2).padStart(size, "0"));
-  return (bits.join("").match(/.{1,8}/g) ?? []).map((byte) =>
-    Number.parseInt(byte.padEnd(8, "0"), 2),
-  );
-};
-/** Plain AAC (kind 2) at 48,000 a second (rate 3), in stereo. */
-const PLAIN = settings([2, 5], [3, 4], [2, 4], [0, 3]);
-
-/** What `esds` says about sound: 0x40 is AAC. */
-const esds = (
-  more: {
-    is?: number;
-    flags?: number;
-    sizeBytes?: number;
-    tags?: number[];
-    /** The decoder settings. None leaves that part out. */
-    aac?: number[];
-    /** The size it gives for them. */
-    aacSize?: number;
-  } = {},
-) => {
-  const { is = 0x40, flags = 0, sizeBytes = 1, tags = [3, 4] } = more;
-  const { aac = PLAIN, aacSize = aac.length } = more;
-  const [outer = 0, inner = 0] = tags;
-  const sized = (size: number) => [...Array(sizeBytes - 1).fill(0x80), size];
-  const last = aac.length || aacSize ? [5, ...sized(aacSize), ...aac] : [];
-  const decoder = [is, ...Array(12).fill(0), ...last];
-  const inside = [0, 1, flags, inner, ...sized(decoder.length), ...decoder];
-  const bytes = [0, 0, 0, 0, outer, ...sized(inside.length), ...inside];
-  return box("esds", Uint8Array.from(bytes));
-};
-const described = (type: string, ...more: Uint8Array[]) =>
-  box(type, new Uint8Array(type === "mp4a" ? 28 : 78), ...more);
-const stsd = (...descriptions: Uint8Array[]) =>
-  box("stsd", u32(0, descriptions.length), ...descriptions);
-const HOLDS: { [kind: string]: Uint8Array } = {
-  vide: stsd(described("avc1", box("avcC", u32(0)))),
-  soun: stsd(described("mp4a", esds())),
-  text: stsd(described("text")),
-};
-
-type Track = {
-  kind?: string;
-  scale?: number;
-  /** Rows of [how many samples, how long each]. */
-  stts?: number[][];
-  ctts?: number[][];
-  cttsVersion?: number;
-  /** Rows of [first chunk, samples in each, 1]. */
-  stsc?: number[][];
-  samples?: number;
-  sizes?: number[];
-  /** The size of every sample, when `sizes` has none. */
-  everySize?: number;
-  chunks?: number;
-  /** How far each chunk lies after the start of the media. */
-  places?: number[];
-  headerMs?: number;
-  trackMs?: number;
-  /** Rows of [length in ms, where it starts in the track, speed]. */
-  edits?: number[][];
-  /** Its description, when not the usual one for its kind. */
-  holds?: Uint8Array;
-  extra?: Uint8Array;
-  /** Puts the parts of `mdia` in another order, or adds to them. */
-  media?: (
-    mdhd: Uint8Array,
-    hdlr: Uint8Array,
-    minf: Uint8Array,
-  ) => Uint8Array[];
-  beforeTables?: Uint8Array;
-  atEnd?: Uint8Array;
-};
-type Movie = {
-  tracks?: Track[];
-  movieMs?: number;
-  movieScale?: number;
-  v1?: boolean;
-  indexLast?: boolean;
-  wide?: boolean;
-  inIndex?: Uint8Array;
-  beforeHeader?: Uint8Array;
-  beforeTracks?: Uint8Array;
-  chunkAt?: number;
-};
-
-const picture = (ms: number, more: Track = {}): Track => ({
-  stts: [[ms / 100, 100]],
-  ...more,
-});
-const sound = (ms: number, more: Track = {}): Track =>
-  picture(ms, { kind: "soun", ...more });
-
-const sum = (rows: number[][] = []) =>
-  rows.reduce((all, [count = 0, each = 0]) => all + count * each, 0);
-
-const times = (v1: boolean, scale: number, length: number) =>
-  v1
-    ? join(u32(V1, 0, 0, 0, 0, scale), u64(length))
-    : u32(0, 0, 0, scale, length);
-
-function trak(track: Track, v1: boolean, chunkAt: number, wide: boolean) {
-  const { scale = 1000, stts = [], edits, ctts } = track;
-  const places = track.places ?? Array(track.chunks ?? 1).fill(0);
-  const chunks = places.length;
-  const ms = (sum(stts) * 1000) / scale;
-  const samples =
-    track.samples ?? stts.reduce((all, [count = 0]) => all + count, 0);
-  const stsc = track.stsc ?? [[1, samples / chunks, 1]];
-  const trackMs = track.trackMs ?? ms;
-  const tkhd = v1
-    ? join(u32(V1, 0, 0, 0, 0, 1, 0), u64(trackMs))
-    : u32(0, 0, 0, 1, 0, trackMs);
-  const rows = (edits ?? []).map(([length = 0, from = 0, speed = 0]) => {
-    if (!v1) return u32(length, from, speed);
-    const start = from === START ? u32(START, START) : u64(from);
-    return join(u64(length), start, u32(speed));
-  });
-  const mdhd = box(
-    "mdhd",
-    times(v1, scale, ((track.headerMs ?? ms) * scale) / 1000),
-    u32(0),
-  );
-  const hdlr = box("hdlr", u32(0, 0), name(track.kind ?? "vide"), u32(0, 0, 0));
-  const minf = box(
-    "minf",
-    track.beforeTables ?? u32(),
-    box(
-      "stbl",
-      track.holds ?? HOLDS[track.kind ?? "vide"] ?? u32(),
-      box("stts", u32(0, stts.length, ...stts.flat())),
-      ...(ctts
-        ? [
-            box(
-              "ctts",
-              u32(track.cttsVersion ?? 0, ctts.length, ...ctts.flat()),
-            ),
-          ]
-        : []),
-      track.sizes
-        ? box("stsz", u32(0, 0, track.sizes.length, ...track.sizes))
-        : box("stsz", u32(0, track.everySize ?? 1, samples)),
-      box("stsc", u32(0, stsc.length, ...stsc.flat())),
-      wide
-        ? box("co64", u32(0, chunks), ...places.map((at) => u64(chunkAt + at)))
-        : box("stco", u32(0, chunks, ...places.map((at) => chunkAt + at))),
-      track.extra ?? u32(),
-    ),
-  );
-  const media = track.media ?? ((...parts) => parts);
-  return box(
-    "trak",
-    box("tkhd", tkhd),
-    ...(edits
-      ? [box("edts", box("elst", u32(v1 ? V1 : 0, edits.length), ...rows))]
-      : []),
-    box("mdia", ...media(mdhd, hdlr, minf)),
-    track.atEnd ?? u32(),
-  );
-}
-
-const FTYP = box("ftyp", name("isom"), u32(0), name("isom"));
-const MEDIA = new Uint8Array(4000);
-
-function mp4({
-  tracks = [picture(120_000), sound(120_000)],
-  v1 = false,
-  wide = false,
-  indexLast = false,
-  inIndex = u32(),
-  beforeHeader = u32(),
-  beforeTracks = u32(),
-  ...movie
-}: Movie = {}) {
-  const longest = Math.max(
-    0,
-    ...tracks.map((one) => (sum(one.stts) * 1000) / (one.scale ?? 1000)),
-  );
-  const index = (at: number) =>
-    box(
-      "moov",
-      beforeHeader,
-      box(
-        "mvhd",
-        times(v1, movie.movieScale ?? MOVIE_SCALE, movie.movieMs ?? longest),
-      ),
-      beforeTracks,
-      ...tracks.map((one) => trak(one, v1, movie.chunkAt ?? at, wide)),
-      inIndex,
-    );
-  const mdat = wide ? wideBox("mdat", MEDIA) : box("mdat", MEDIA);
-  const head = wide ? 16 : 8;
-  return indexLast
-    ? join(FTYP, mdat, index(FTYP.length + head))
-    : join(FTYP, index(FTYP.length + index(0).length + head), mdat);
-}
 
 /** Measures it, and checks that the reader kept to its limits. */
 async function measure(file: Uint8Array, size = file.length) {
@@ -262,7 +55,7 @@ describe("the length of an ordinary file", () => {
     ["64-bit sizes, index last", { wide: true, indexLast: true }],
     ["no sound", { tracks: [picture(120_000)] }],
     ["sound longer", { tracks: [picture(119_900), sound(120_000)] }],
-    ["sound much longer", { tracks: [picture(30_000), sound(120_000)] }],
+    ["sound much longer", { tracks: [picture(30_000), frames(120_000)] }],
     ["picture longer", { tracks: [picture(120_000), sound(60_000)] }],
     ["samples in more chunks", { tracks: [picture(120_000, { chunks: 4 })] }],
     [
@@ -517,17 +310,6 @@ describe("the length of an ordinary file", () => {
     ];
     const track = { stts: [[120, 1000]], ctts, cttsVersion: V1 };
     expect(await measure(mp4({ tracks: [track] }))).toEqual(TWO_MINUTES);
-  });
-
-  test("allows a last picture that ends long before the table does", async () => {
-    const ctts = [
-      [600, 0],
-      [600, -60_000],
-    ];
-    const file = mp4({
-      tracks: [picture(120_000, { ctts, cttsVersion: V1 })],
-    });
-    expect(await measure(file)).toEqual(TWO_MINUTES);
   });
 });
 
@@ -792,6 +574,136 @@ describe("headers that don't agree with the table", () => {
   );
 });
 
+describe("a length later than the end of what plays", () => {
+  const skip = (ms: number) => ({ edits: [[30_000, ms, NORMAL_SPEED]] });
+  const early = (...ctts: number[][]) => ({ ctts, cttsVersion: V1 });
+
+  test.each<[string, number, Track[]]>([
+    ["pictures that skip 500 ms", 30_500, [picture(30_000, skip(500))]],
+    [
+      "sound that skips 500 ms",
+      30_500,
+      [picture(20_000), frames(30_000, skip(500))],
+    ],
+    [
+      "every picture 500 ms early",
+      30_500,
+      [picture(30_000, early([300, -500]))],
+    ],
+    [
+      "only the first picture 500 ms early",
+      30_500,
+      [picture(30_000, early([1, -500], [299, 0]))],
+    ],
+    [
+      "the last pictures 10 s early",
+      30_000,
+      [picture(30_000, early([150, 0], [150, -10_000]))],
+    ],
+    [
+      "tkhd longer and mvhd shorter",
+      29_500,
+      [picture(30_000, { trackMs: 30_500 })],
+    ],
+    [
+      "tkhd shorter and mvhd longer",
+      30_500,
+      [picture(30_000, { trackMs: 29_500 })],
+    ],
+    [
+      "a last frame of sound that is 517 ms in the table",
+      30_500,
+      [
+        picture(29_500),
+        sound(0, {
+          scale: 48_000,
+          stts: [
+            [1382, 1024],
+            [1, 24_832],
+          ],
+        }),
+      ],
+    ],
+    [
+      "a last frame of sound that is 10 s in the table",
+      40_000,
+      [
+        picture(30_000),
+        frames(0, {
+          stts: [
+            [234, 128],
+            [1, 10_048],
+          ],
+        }),
+      ],
+    ],
+    [
+      "a last frame of sound that starts early",
+      30_000,
+      [
+        picture(20_000),
+        frames(0, {
+          stts: [
+            [230, 126],
+            [1, 1020],
+          ],
+        }),
+      ],
+    ],
+    [
+      "sound that skips 400 ms, with frames longer in the table",
+      30_000,
+      [
+        picture(20_000),
+        frames(0, {
+          stts: [
+            [231, 129],
+            [1, 201],
+          ],
+          ...skip(400),
+        }),
+      ],
+    ],
+    [
+      "sound with every frame longer in the table",
+      30_000,
+      [picture(20_000), frames(0, { stts: [[200, 150]] })],
+    ],
+  ])("%s", async (_, movieMs, tracks) => {
+    expect(await measure(mp4({ movieMs, tracks }))).toEqual({
+      reason: "unclear",
+    });
+  });
+
+  test("allows up to 500 ms after pictures that skip some", async () => {
+    const file = (movieMs: number) =>
+      mp4({ movieMs, tracks: [picture(30_000, skip(250))] });
+    expect(await measure(file(30_250))).toEqual({ lengthMs: 30_250 });
+    expect(await measure(file(30_251))).toEqual({ reason: "unclear" });
+  });
+
+  test("allows up to 500 ms after sound that skips its first 45 ms", async () => {
+    const tracks = [picture(30_000), frames(30_045, skip(45))];
+    const file = (movieMs: number) => mp4({ movieMs, tracks });
+    expect(await measure(file(30_000))).toEqual({ lengthMs: 30_045 });
+    expect(await measure(file(30_500))).toEqual({ lengthMs: 30_500 });
+    expect(await measure(file(30_501))).toEqual({ reason: "unclear" });
+  });
+
+  test("allows sound with a pause only next to pictures as long", async () => {
+    // The frames last 12 seconds together, and the pause 2 seconds.
+    const stts = [
+      [50, 128],
+      [1, 2128],
+      [43, 128],
+    ];
+    const file = (ms: number) =>
+      mp4({ tracks: [picture(ms), frames(0, { stts })] });
+    expect(await measure(file(14_000))).toEqual({ lengthMs: 14_032 });
+    expect(await measure(file(11_000))).toEqual({ reason: "unclear" });
+  });
+});
+
 describe("a first picture that isn't at the start", () => {
   test.each([
     [500, { lengthMs: 120_500 }],
@@ -933,6 +845,83 @@ describe("what a track holds", () => {
   });
 });
 
+describe("where the sound's settings are", () => {
+  /** Sound described in this version, with `more` after the usual fields. */
+  const inVersion = (version: number, ...more: Uint8Array[]) => {
+    const fields = new Uint8Array(28);
+    fields[9] = version;
+    return box("mp4a", fields, ...more);
+  };
+  const withSound = (holds: Uint8Array) =>
+    measure(mp4({ tracks: [picture(120_000), sound(120_000, { holds })] }));
+
+  test.each<[string, string, Uint8Array]>([
+    [
+      "in a free box",
+      "unsupported",
+      stsd(described("mp4a", box("free", esds()))),
+    ],
+    [
+      "in a btrt box",
+      "unsupported",
+      stsd(described("mp4a", box("btrt", esds()))),
+    ],
+    ["in a version 2 description", "unsupported", stsd(inVersion(2, esds()))],
+    [
+      "in a version 1 list of descriptions",
+      "unsupported",
+      box("stsd", u32(V1, 1), described("mp4a", esds())),
+    ],
+    [
+      "in a description with a 64-bit size",
+      "unsupported",
+      stsd(wideBox("mp4a", join(new Uint8Array(28), esds()))),
+    ],
+    [
+      "missing, in a description that is too short",
+      "damaged",
+      stsd(box("mp4a", new Uint8Array(27))),
+    ],
+  ])("%s: %s", async (_, reason, holds) => {
+    expect(await withSound(holds)).toEqual({ reason });
+  });
+
+  test("after all the fields of a version 1 description", async () => {
+    const more = new Uint8Array(16);
+    const after = stsd(inVersion(1, more, esds()));
+    expect(await withSound(after)).toEqual(TWO_MINUTES);
+    const deeper = stsd(inVersion(1, more, box("wave", esds())));
+    expect(await withSound(deeper)).toEqual(TWO_MINUTES);
+    const tooEarly = stsd(inVersion(1, esds()));
+    expect(await withSound(tooEarly)).toEqual({ reason: "damaged" });
+  });
+
+  test.each(["strf", "dvc1", "dfLa", "mhaC", "dOps", "ddts"])(
+    "with those of another format as well, in %s: unsupported",
+    async (name) => {
+      const inEntry = stsd(described("mp4a", esds(), box(name)));
+      expect(await withSound(inEntry)).toEqual({ reason: "unsupported" });
+      const inIndex = mp4({ inIndex: box(name) });
+      expect(await measure(inIndex)).toEqual({ reason: "unsupported" });
+    },
+  );
+
+  test.each([1, 4, 8, 12])("with zeros at the end: %i", async (count) => {
+    const zeros = new Uint8Array(count);
+    const inEntry = stsd(described("mp4a", esds(), zeros));
+    expect(await withSound(inEntry)).toEqual(TWO_MINUTES);
+    const inWave = stsd(described("mp4a", box("wave", esds(), zeros)));
+    expect(await withSound(inWave)).toEqual(TWO_MINUTES);
+    // Only there, and only at the end.
+    const inIndex = mp4({ inIndex: zeros });
+    expect(await measure(inIndex)).toEqual({ reason: "damaged" });
+    for (const more of [box("free"), Uint8Array.of(1)]) {
+      const inMiddle = stsd(described("mp4a", esds(), zeros, more));
+      expect(await withSound(inMiddle)).toEqual({ reason: "damaged" });
+    }
+  });
+});
+
 describe("sound with decoder settings", () => {
   const CHANNELS: [number, number] = [2, 4];
   const REST: [number, number] = [0, 3];
@@ -946,41 +935,60 @@ describe("sound with decoder settings", () => {
     return mp4({ tracks: [picture(ms), sound(ms, { stts, holds })] });
   };
 
-  test.each<[string, number, number[]]>([
-    ["plain", 48_000 / 1024, PLAIN],
+  /** Each rate, at the place that stands for it. */
+  const RATES = [
+    96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000,
+    12_000, 11_025, 8000, 7350,
+  ];
+  const plain = (kind: number, place: number) =>
+    settings([kind, 5], [place, 4], CHANNELS, REST);
+
+  // Rows of [frames in a second, settings].
+  test.each<[string, ...[number, number[]][]]>([
+    [
+      "plain",
+      ...RATES.map((rate, place): [number, number[]] => [
+        rate / 1024,
+        plain(2, place),
+      ]),
+      ...[1, 3, 4].map((kind): [number, number[]] => [
+        48_000 / 1024,
+        plain(kind, 3),
+      ]),
+    ],
     [
       "with 960 samples in a frame",
-      48_000 / 960,
-      settings([2, 5], [3, 4], CHANNELS, [1, 1], [0, 2]),
+      [48_000 / 960, settings([2, 5], [3, 4], CHANNELS, [1, 1], [0, 2])],
     ],
     [
       "with its rate written out",
-      50_000 / 1024,
-      settings([2, 5], [15, 4], [50_000, 24], CHANNELS, REST),
+      [50_000 / 1024, settings([2, 5], [15, 4], [50_000, 24], CHANNELS, REST)],
     ],
     [
       "HE-AAC, by the rate before doubling",
-      24_000 / 1024,
-      settings([5, 5], [6, 4], CHANNELS, [3, 4], [2, 5], REST),
+      [24_000 / 1024, settings([5, 5], [6, 4], CHANNELS, [3, 4], [2, 5], REST)],
     ],
     [
       "HE-AAC with both rates written out",
-      25_000 / 1024,
-      settings(
-        ...([[5, 5], [15, 4], [25_000, 24], CHANNELS] as [number, number][]),
-        ...([[15, 4], [50_000, 24], [2, 5], REST] as [number, number][]),
-      ),
+      [
+        25_000 / 1024,
+        settings(
+          ...([[5, 5], [15, 4], [25_000, 24], CHANNELS] as [number, number][]),
+          ...([[15, 4], [50_000, 24], [2, 5], REST] as [number, number][]),
+        ),
+      ],
     ],
     [
       "HE-AAC version 2",
-      24_000 / 1024,
-      settings([29, 5], [6, 4], [1, 4], [3, 4], [2, 5], REST),
+      [24_000 / 1024, settings([29, 5], [6, 4], [1, 4], [3, 4], [2, 5], REST)],
     ],
-  ])("%s: up to 500 ms past its table", async (_, perSecond, aac) => {
-    const under = Math.floor(perSecond * 60.5);
-    const file = (frames: number) => movie(frames, 60_000, esds({ aac }));
-    expect(await measure(file(under))).toEqual({ lengthMs: 60_000 });
-    expect(await measure(file(under + 1))).toEqual({ reason: "unclear" });
+  ])("%s: up to 500 ms past its table", async (_, ...rows) => {
+    for (const [perSecond, aac] of rows) {
+      const under = Math.floor(perSecond * 30.5);
+      const file = (frames: number) => movie(frames, 30_000, esds({ aac }));
+      expect(await measure(file(under))).toEqual({ lengthMs: 30_000 });
+      expect(await measure(file(under + 1))).toEqual({ reason: "unclear" });
+    }
   });
 
   // For 12 seconds of sound. The first four have the settings and time scale
@@ -1006,16 +1014,19 @@ describe("sound with decoder settings", () => {
     expect(await measure(file)).toEqual({ lengthMs: Math.ceil(ms) });
   });
 
-  test.each<[string, string, Parameters<typeof esds>[0]]>([
+  test.each<[string, string, ...Parameters<typeof esds>[0][]]>([
     ["no settings", "unclear", { aac: [] }],
-    ["empty settings", "unclear", { aac: [], aacSize: 0, sizeBytes: 2 }],
+    ["empty settings", "unclear", { aac: [], after: [5, 0] }],
     ["settings of one byte", "unclear", { aac: PLAIN.slice(0, 1) }],
     ["settings that are cut off", "damaged", { aacSize: 3 }],
-    ...[0, 6, 23, 31].map((kind): [string, string, { aac: number[] }] => [
-      `kind ${kind}`,
-      "unclear",
-      { aac: settings([kind, 5], [3, 4], CHANNELS, REST, [0, 16]) },
-    ]),
+    // Each row has the name of its first kind.
+    ...[[0], [6, 7], [23, 17], [31]].map(
+      (kinds): [string, string, ...{ aac: number[] }[]] => [
+        `kind ${kinds[0]}`,
+        "unclear",
+        ...kinds.map((kind) => ({ aac: [...plain(kind, 3), 0, 0] })),
+      ],
+    ),
     [
       "HE-AAC on a kind it doesn't know",
       "unclear",
@@ -1031,13 +1042,17 @@ describe("sound with decoder settings", () => {
       "unclear",
       { aac: settings([2, 5], [15, 4], [0, 24], CHANNELS, REST) },
     ],
-  ])("%s: %s", async (_, reason, more) => {
-    const file = movie(1000, 120_000, esds(more));
-    expect(await measure(file)).toEqual({ reason });
+  ])("%s: %s", async (_, reason, ...all) => {
+    for (const more of all) {
+      const file = movie(1000, 120_000, esds(more));
+      expect(await measure(file)).toEqual({ reason });
+    }
   });
 
   test("another part where the settings belong", async () => {
-    const details = join(esds({ aac: [] }), u32(0x06010200));
+    // Good settings, under another tag.
+    const after = [6, PLAIN.length, ...PLAIN];
+    const details = esds({ aac: [], after });
     const file = movie(1000, 120_000, details);
     expect(await measure(file)).toEqual({ reason: "unclear" });
   });
@@ -1050,8 +1065,24 @@ describe("the shortest and longest length", () => {
     [3_600_000, { lengthMs: 3_600_000 }],
     [3_600_001, { reason: "tooLong" }],
   ])("%i ms", async (ms, answer) => {
-    const file = mp4({ tracks: [{ stts: [[1, ms]] }] });
-    expect(await measure(file)).toEqual(answer);
+    const pictures = { stts: [[1, ms]] };
+    expect(await measure(mp4({ tracks: [pictures] }))).toEqual(answer);
+    // And with sound, 1024 samples in a frame and about a second in a chunk.
+    const frames = Math.ceil((ms * 48) / 1024);
+    const chunks = Math.ceil(frames / 47);
+    const track = sound(0, {
+      scale: 48_000,
+      stts: [
+        [frames - 1, 1024],
+        [1, ms * 48 - (frames - 1) * 1024],
+      ],
+      chunks,
+      stsc: [
+        [1, 47, 1],
+        [chunks, frames - (chunks - 1) * 47, 1],
+      ],
+    });
+    expect(await measure(mp4({ tracks: [pictures, track] }))).toEqual(answer);
   });
 });
 

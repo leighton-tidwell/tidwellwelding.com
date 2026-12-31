@@ -7,6 +7,7 @@ import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   assignmentStateValidator,
   audienceValidator,
+  filePart,
   messageKindValidator,
   taskKindValidator,
   workTypeValidator,
@@ -469,25 +470,27 @@ export default defineSchema({
     .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
-  // (docs/onboarding-video-files.md). Nothing makes these yet.
+  // (docs/onboarding-video-files.md). `readFile` requests each ticket through
+  // `makeTicket`, which calls `saveTicket` in fileReads.ts. No job calls `readFile`
+  // yet.
   fileReadTickets: defineTable({
     /** SHA-256 of the ticket. The ticket itself is never stored. */
     hash: v.string(),
     endsAt: v.number(),
     versionId: v.id("onboardingVersions"),
-    part: v.union(v.literal("file"), v.literal("captions"), v.literal("cover")),
+    part: filePart,
     /** The first and last byte of the piece. */
     first: v.number(),
     last: v.number(),
     /** What the file's etag has to be, without quotes. None: any will do. */
     etag: v.optional(v.string()),
-    /** Which run, and which attempt in it, the piece is for. Nothing reads these
-     * yet. */
+    /** Which run, and which attempt in it, the piece is for. */
     run: v.number(),
     attempt: v.number(),
   })
     .index("by_hash", ["hash"])
-    .index("by_version_part", ["versionId", "part"]),
+    .index("by_version_part", ["versionId", "part"])
+    .index("by_end", ["endsAt"]),
 
   // What a new person gets, at most one row for each role and work type. No row
   // means nothing.
@@ -500,9 +503,10 @@ export default defineSchema({
   }).index("by_role_type", ["role", "workType"]),
 
   // Which task stands behind each starter key, at most one row for each. Only
-  // `starterTasks.setTask`, run by hand, writes it. Besides that, only
-  // `requireNotStarter` (lib/onboardingCatalog.ts) reads it yet, for a task that
-  // is retired, replaced or loses its video (docs/onboarding-starter-tasks.md).
+  // `starterTasks.setTask`, run by hand, writes it. Besides that, only `isStarter`
+  // (lib/onboardingCatalog.ts) reads it yet: for a task that is retired, replaced
+  // or loses its video (docs/onboarding-starter-tasks.md), and for whether a
+  // document to sign can be stopped (`changeOf` in paperState.ts).
   onboardingStarterTasks: defineTable({
     key: starterKeyValidator,
     taskId: v.id("onboardingTasks"),
@@ -640,8 +644,12 @@ export default defineSchema({
     /** Of a video only, and the one length that counts. */
     lengthMs: v.optional(v.number()),
     readAt: v.optional(v.number()),
-    /** The number of the run that read it. */
+    /** The number of the run that is reading it, or that read it. */
     run: v.optional(v.number()),
+    /** Which attempt of that run is going on, and when it ends. No ticket is made
+     * for another one, or from its end on. */
+    attempt: v.optional(v.number()),
+    endsAt: v.optional(v.number()),
     /** Why it failed. One of these codes only, never a key, an address or the
      * text of an error. */
     reason: v.optional(fileFailure),
@@ -788,17 +796,30 @@ export default defineSchema({
     /** When the last try began. */
     startedAt: v.optional(v.number()),
     tries: v.number(),
-    /** The newest answer since the last try began, also from an older try. */
+    /** Why the last try made no copy. A try that lost its turn says nothing here. */
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
     /** When an opening first found the finished file gone or another one. Taken
      * off again once an opening finds the right one. */
     wrongFileAt: v.optional(v.number()),
+    /** That it is due and waits for the turn in paperTurns. */
+    waits: v.optional(v.literal(true)),
   })
     .index("by_done_started", ["doneAt", "startedAt"])
     .index("by_done_queued", ["doneAt", "queuedAt"])
     .index("by_record", ["recordId"])
-    .index("by_wrong_file", ["wrongFileAt"]),
+    .index("by_wrong_file", ["wrongFileAt"])
+    .index("by_waiting", ["waits", "startedAt"]),
+
+  // Whose turn it is to look at a paper, publish it or make a signed copy: one at
+  // a time. At most one row. Only convex/paperTurn.ts writes it.
+  paperTurns: defineTable({
+    /** The number of the last turn. */
+    turn: v.number(),
+    /** When it is free again if nobody gives it back. Not there once somebody
+     * did. */
+    takenUntil: v.optional(v.number()),
+  }),
 
   // A paper that was loaded, published since or not, at most one row for each
   // SHA-256. Only the file's storage ID can change. Only

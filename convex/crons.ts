@@ -29,4 +29,12 @@ crons.daily(
   {},
 );
 
+// A used ticket is gone at once. These are the ones nobody used.
+crons.hourly(
+  "delete ended read tickets",
+  { minuteUTC: 15 },
+  internal.fileReads.deleteEnded,
+  {},
+);
+
 export default crons;

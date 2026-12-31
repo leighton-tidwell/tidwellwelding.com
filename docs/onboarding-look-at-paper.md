@@ -59,9 +59,15 @@ A paper is also refused when its parts are nested too deep: more than 28 `q` ope
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
 in a circle are refused too, and text inside a drawn letter counts as a circle. The count
-is an estimate: it can be higher than what a page really draws. It stops at 200,000: each
-letter of a name in the drawing code counts, and so does each entry and part. One that is
-used in several places can count more than once. A file that needs more isn't taken.
+is an estimate: it can be higher than what a page really draws. It stops at 200,000. Each
+different name in a part's drawing code counts with all its letters and its slash. If `Do`,
+`gs`, `scn`, `SCN` or `Tf` comes next, everything up to the end of that command counts too.
+So does each entry and part. One that is used in several places can count more than once. A
+file that needs more isn't taken.
+
+A file can have at most 10,000,000 bytes of drawing code, unpacked. A part counts each time
+it is read, as one byte more than it has. So a form can count twice, and a drawn letter
+counts again for each font that has it.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).
@@ -107,3 +113,7 @@ read. Rows are only ever added. Publishing needs one from the last 30 minutes.
 One person can look 30 times in 15 minutes and 100 times in 24 hours, over all papers
 and sessions. Both limits count when a look starts, so one that ends without a file
 counts too. Being refused at the start doesn't count.
+
+Only one paper is worked on at a time. While another look, publishing or a signed copy
+has the turn, the answer is "Only one document can be prepared at a time. Try again in
+a few minutes." (`docs/onboarding-paper-turn.md`).
