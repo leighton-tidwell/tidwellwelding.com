@@ -149,7 +149,7 @@ describe("a proposal", () => {
       t.mutation(api.invoices.createFromQuote, { token, quoteId: id }),
     ).rejects.toThrow("Bill it one milestone at a time.");
     expect((await get()).status).toBe("draft");
-    const { input } = await t.query(internal.invoicePdfData.loadQuote, {
+    const { input } = await t.mutation(internal.invoicePdfData.loadQuote, {
       token,
       id,
     });
