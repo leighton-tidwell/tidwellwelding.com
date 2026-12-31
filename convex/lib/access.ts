@@ -42,6 +42,12 @@ export function roleOf(user: Doc<"adminUsers">): Role | null {
 export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
   userId === process.env.ADMIN_OWNER_ID;
 
+/** Whether a setting names this account as one of the two that may run signing,
+ * whatever its role and status are now. It gives no right: `mayRunSigning`
+ * does. */
+export const isSigningAccountId = (userId: Id<"adminUsers">): boolean =>
+  isAdminOwnerId(userId) || userId === process.env.ADMIN_SIGNING_DEVELOPER_ID;
+
 /** Whether this is the second account that may run signing (`mayRunSigning`):
  * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. */
 const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>

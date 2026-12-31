@@ -342,11 +342,13 @@ describe("signVersions and signOpens", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
-    // signedCopies.ts reads one. What it writes is held below.
+    // signedCopies.ts and paperTrial.ts read one. What the first writes is
+    // held below, and the second in paperGiving.test.ts.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
       "./growOnly.ts",
+      "./paperTrial.ts",
       "./signing.ts",
     ]);
     const opening = ["../papers.ts", ...allowed];

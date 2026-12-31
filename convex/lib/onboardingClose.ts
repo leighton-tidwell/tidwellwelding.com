@@ -60,7 +60,7 @@ async function wontSignAt(
 /** The refusal on this assignment, or else the newest one this person ever gave
  * for the same task: in any version, however it ended, and also when they
  * signed it in between. Without one, "I don't want to sign" by the same rule. */
-async function refusalOf(ctx: Ctx, assignment: Assignment) {
+export async function refusalOf(ctx: Ctx, assignment: Assignment) {
   if (assignment.refusal) {
     return { why: "refused", at: assignment.refusal.at } as const;
   }
