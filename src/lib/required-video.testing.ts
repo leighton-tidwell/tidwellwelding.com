@@ -81,7 +81,7 @@ export function fakePage(
     loading = true;
     tell();
   }
-  /** With the page's own buttons, slider or keys. */
+  /** A move that doesn't tell the rules of other controls. `movedTo` does. */
   function moveTo(toMs: number) {
     video.atMs = Math.min(Math.max(toMs, 0), fileMs);
     tell(true);

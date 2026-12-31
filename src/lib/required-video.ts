@@ -5,11 +5,12 @@
  * The page keeps the state, calls `step` with everything that happens and
  * carries out the commands that come back, at once and in order. `view` is what
  * to show. All places are milliseconds. `now` is a clock that never goes back,
- * such as `performance.now()`. For a look it is when the page looked.
+ * such as `performance.now()`. For a look it is when the page looked, so it can
+ * be a little before that of the event told just before.
  *
  * The page seeks at most once in a task, so never on both `input` and `change`
- * of a slider: Safari joins the two places in `played`. And it sends a tick
- * right after the page or the device wakes up, before anything else.
+ * of a slider: Safari joins the two places in `played`. And it looks right
+ * after the page or the device wakes up.
  *
  * These rules help an honest viewer. The server decides what counts.
  */
@@ -38,9 +39,10 @@ const ROUND_MS = 1;
  * moment: its clock isn't ours. It gets `CLOCK_RATE` of the time back. */
 const SPARE_MS = 1_000;
 const CLOCK_RATE = 1.05;
-/** These rules send the video this far before the furthest point. So what it
- * plays next joins what it played before, also when it lands a little off. At
- * the very start there is nothing before it. */
+/** Without other controls, these rules send the video this far before the
+ * furthest point. So what it plays next joins what it played before, also when
+ * it lands a little off. At the very start there is nothing before it, so the
+ * first part may begin this late. */
 const LEAD_MS = 250;
 /** The video has settled once nothing more came for this long. Then it goes on
  * from this far before the furthest point. */
@@ -83,10 +85,10 @@ export type Event =
   | ({ type: "video" } & Video)
   /** About four times a second, also while paused. */
   | ({ type: "tick" } & Video)
-  /** Other controls than the page's were used, such as the phone's own. During
-   * the event itself, so before the next look. `toMs` when they moved the video,
-   * and `late` when that can be the page's own last move, told late. `ended`:
-   * it is at the end by now. */
+  /** Other controls than the page's were used, such as the phone's own, or the
+   * speed changed, also by the page itself. During the event itself, so before
+   * the next look. `toMs` when they moved the video, and `late` when that can be
+   * the page's own last move, told late. `ended`: it is at the end by now. */
   | { type: "outside"; toMs?: number; late?: boolean; ended?: boolean }
   /** The page is being left, hidden or locked, or the video starts to play while
    * it is. */
@@ -126,7 +128,7 @@ type Call = {
 
 /** The video is settling, and then goes on. */
 type Held = {
-  /** When other controls were last used. */
+  /** When other controls were last used, or the speed last changed. */
   sinceMs: number;
   /** When the page stepped back since. */
   steppedMs: number | null;
@@ -421,7 +423,8 @@ const spareWith = (s: WatchState, video: Video, now: number) =>
  * nothing, and the file loads again. */
 function move(s: WatchState, video: Video, now: number, out: Command[]) {
   const { held } = s;
-  // While it settles, the place stays. `settle` goes on from there.
+  // While it settles, the furthest point stays, and the place is never past it.
+  // `settle` goes on from there.
   const at = held ? Math.min(video.atMs, s.reachedMs) : video.atMs;
   const before = s.reachedMs;
   s.spareMs = Math.min(SPARE_MS, spareWith(s, video, now));

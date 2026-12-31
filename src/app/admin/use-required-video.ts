@@ -30,7 +30,8 @@ const REST_MS = 250;
 const CHECKING_MS = 2_000;
 /** What the server says of a task that is finished, or closed by somebody. */
 const NOT_OPEN = "That task is not open for you.";
-/** The rules go on this far before the furthest point too. */
+/** The rules go on this far before the furthest point too, or half a second
+ * after other controls. */
 export const LEAD_MS = 250;
 /** A move of the page lands no further off than this. */
 const LANDS_OFF_MS = 250;
@@ -388,7 +389,8 @@ function drive(
     else show();
   }
 
-  /** Other controls than the page's were used, such as the phone's own. */
+  /** Other controls than the page's were used, such as the phone's own, or the
+   * speed changed. */
   function outside(toMs?: number, late = false) {
     drop();
     // The page's next move waits for this one too, but not the step back.
