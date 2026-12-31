@@ -5516,10 +5516,9 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   margin-top: var(--adm-space-4);
 }
 
-.ob-state {
+.admin-row__meta.ob-state {
   display: flex;
   align-items: center;
-  gap: var(--adm-space-2);
 }
 
 .ob-state svg,

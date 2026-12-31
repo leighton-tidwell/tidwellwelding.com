@@ -319,6 +319,23 @@ describe("one published document", () => {
     }
   });
 
+  test("a refusal somebody wrote down is told as refused, only to the two accounts", async () => {
+    // Put in by hand: no public function records one.
+    const id = await given({
+      refusal: {
+        ...{ by: hr.id, at: LATER, givenOn: GIVEN, how: "paper" },
+        witness: { name: "Sam Example" },
+      },
+    });
+    const refused = { said: "refused", earlier: false, at: LATER };
+    for (const by of [owner, developer]) {
+      expect(await holder(by)).toMatchObject({ refused });
+    }
+    for (const by of Object.values(others())) {
+      expect(await holder(by)).toEqual(shown(id));
+    }
+  });
+
   test("closed: everybody sees by whom and when, only the two accounts why", async () => {
     const id = await given(closed());
     const told = {
