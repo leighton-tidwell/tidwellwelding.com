@@ -583,10 +583,16 @@ describe("the band of a sample", () => {
     await expect(row(350_000)).rejects.toThrow(TOO_MUCH);
   });
 
-  it("small drawings in the page's own lists count too", async () => {
+  it.each<[string, (CharProcs: object) => object]>([
+    ["the page's own lists", (CharProcs) => ({ CharProcs })],
+    [
+      "a list of inks",
+      (CharProcs) => ({ Properties: { M: { Colorants: { CharProcs } } } }),
+    ],
+  ])("small drawings in %s count too", async (_, lists) => {
     // What `add` makes is a form as well, so it counts twice.
     const row = (size: number) =>
-      listed("n", (add) => ({ CharProcs: { a: add(comment(size)) } }));
+      listed("n", (add) => lists({ a: add(comment(size)) }));
     await expect(row(4_900_000)).resolves.toBeTruthy();
     await expect(row(5_100_000)).rejects.toThrow(TOO_MUCH);
   });

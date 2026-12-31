@@ -59,10 +59,11 @@ A paper is also refused when its parts are nested too deep: more than 28 `q` ope
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
 in a circle are refused too, and text inside a drawn letter counts as a circle. The count
-is an estimate: it can be higher than what a page really draws. It stops at 200,000: each
-letter of a name in the drawing code counts, with its slash and the command after it, and
-so does each entry and part. One that is used in several places can count more than once.
-A file that needs more isn't taken.
+is an estimate: it can be higher than what a page really draws. It stops at 200,000. Each
+different name in a part's drawing code counts with all its letters and its slash. If `Do`,
+`gs`, `scn`, `SCN` or `Tf` comes next, everything up to the end of that command counts too.
+So does each entry and part. One that is used in several places can count more than once. A
+file that needs more isn't taken.
 
 A file can have at most 10,000,000 bytes of drawing code, unpacked. A part counts each time
 it is read, as one byte more than it has. So a form can count twice, and a drawn letter

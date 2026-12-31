@@ -516,8 +516,12 @@ class Copy {
       // In a list such a key is a name that the paper chose, so it's needed.
       const isNamed = ["list", "dictionaries", "notes"].includes(role);
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
-      // Only a font has small drawings, and one of those can have any name.
-      must(!role || role === "list" || !value.has("/CharProcs"));
+      // Only this kind of font has small drawings. In a list, a letter or an
+      // ink can have that name.
+      const isDrawn = !role && value.get("/Subtype") === "/Type3";
+      const drawings = this.pdf.resolve(value.get("/CharProcs"));
+      const isName = role === "list" && !(drawings instanceof Map);
+      must(isDrawn || isName || !value.has("/CharProcs"));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
         .map(([key, one]) => {
