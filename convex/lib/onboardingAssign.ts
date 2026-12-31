@@ -43,9 +43,9 @@ import { requireVideosCanBeGiven } from "./videosCanBeGiven";
  * Giving a person onboarding tasks, starting a video, what the two lists of
  * somebody's tasks show, and whether anybody started a file or has a task open.
  * Nothing here returns a reason, a refusal, a sign that there is one, or
- * anything about a file but whether it was started. Only the error of a refused
- * start tells whether the files are still waiting or one failed. The public
- * functions are in ../onboarding.ts.
+ * anything about a file but whether it was started. Whether a video's files are
+ * still waiting or one failed is told only by a refused start, and to whoever
+ * gives it as required. The public functions are in ../onboarding.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -57,7 +57,8 @@ const MAX_AT_ONCE = 50;
 
 /** Whose tasks a caller may see and give: their own, and those of the people
  * below them (a developer: anyone's). The one rule for that. It says nothing
- * about the permission, or about who may close a task. */
+ * about the permission, about who may close a task, or about a video, which
+ * nobody gives to themselves (`requireMayGiveVideo`). */
 export const maySeeTasksOf = (access: Access, person: Person): boolean =>
   person._id === access.user._id || outranks(access.role, roleOf(person));
 
@@ -259,17 +260,17 @@ type Givable = {
   required?: false;
 };
 
-/** The version people are given now, unless the task is no longer in use
- * (`isInUse`) or its file was withdrawn. */
+/** The version people are given now, or the one somebody keeps, unless the task
+ * is no longer in use (`isInUse`) or that version's file was withdrawn. */
 async function requireInUse(
   ctx: Ctx,
   task: Doc<"onboardingTasks">,
   untick = "",
+  versionId = task.currentVersion,
 ): Promise<Id<"onboardingVersions">> {
   if (!(await isInUse(ctx, task))) {
     throw new ConvexError(`${task.title} is no longer in use.${untick}`);
   }
-  const versionId = task.currentVersion;
   const version = versionId && (await ctx.db.get(versionId));
   if (!version) throw new Error(`No current version for task ${task._id}`);
   if (await isWithdrawn(ctx, version.file)) {
@@ -323,6 +324,37 @@ async function requireGivable(
   return { person, task, versionId };
 }
 
+/** The version somebody does once their open optional video is required: the one
+ * they started, or else the current one. Or the first reason why it can't become
+ * required now. Ask `requireMayGive` and `requireMayGiveVideo` before it. */
+async function requireMadeRequired(
+  ctx: Ctx,
+  task: Doc<"onboardingTasks">,
+  open: Assignment,
+): Promise<Id<"onboardingVersions">> {
+  const kept = (await isStarted(ctx, open)) ? open.versionId : undefined;
+  const versionId = await requireInUse(ctx, task, " Untick it.", kept);
+  requireVideosCanBeGiven();
+  return versionId;
+}
+
+/** Makes an open optional video required, without a date. The rest of the row
+ * stays as it was, also its place in the list and who gave it. */
+async function saveRequired(
+  ctx: MutationCtx,
+  { user }: Access,
+  { _id: assignmentId, userId, taskId }: Assignment,
+  versionId: Id<"onboardingVersions">,
+): Promise<void> {
+  await ctx.db.patch(assignmentId, { required: undefined, dueOn: undefined });
+  await writeAudit(ctx, {
+    actorId: user._id,
+    action: "onboarding.madeRequired",
+    targetId: userId,
+    after: { assignmentId, taskId, versionId },
+  });
+}
+
 /** The one place that makes an assignment. */
 async function saveAssignment(
   ctx: MutationCtx,
@@ -367,11 +399,30 @@ async function currentVersionOf(ctx: Ctx, taskId: Id<"onboardingTasks">) {
   return version;
 }
 
+/** A video that can't be given as required yet: the server hasn't read all its
+ * files, or one couldn't be read. */
+export const notReadyValidator = v.object({
+  taskId: v.id("onboardingTasks"),
+  title: v.string(),
+  state: v.union(v.literal("waiting"), v.literal("failed")),
+});
+
+/** The video as not ready, or null when its files let it be given as required. */
+async function notReadyOf(
+  ctx: Ctx,
+  { _id: taskId, title }: Doc<"onboardingTasks">,
+  version: Version,
+): Promise<Infer<typeof notReadyValidator> | null> {
+  const state = await filesStateOf(ctx, version);
+  return state === "ready" ? null : { taskId, title, state };
+}
+
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
  * with nothing checked. Only a video can be optional, and anything given is
  * required unless `required` is false. Refuses every video for now, and a
- * document to sign: `assignPaper` gives that. */
+ * document to sign: `assignPaper` gives that. A video that isn't ready to be
+ * required is an error here, so its files aren't asked for: `assignTasks` asks. */
 export async function assignVersion(
   ctx: MutationCtx,
   access: Access,
@@ -384,12 +435,16 @@ export async function assignVersion(
   if (!required && !isVideo) {
     throw new ConvexError(`${givable.task.title} can't be optional.`);
   }
+  const version = isVideo ? await currentVersionOf(ctx, taskId) : null;
+  if (version && required && (await notReadyOf(ctx, givable.task, version))) {
+    throw new ConvexError(`${givable.task.title} isn't ready yet. Untick it.`);
+  }
   const assignment = await saveAssignment(
     ctx,
     access,
     required ? givable : { ...givable, required },
   );
-  if (isVideo) await askToReadFiles(ctx, await currentVersionOf(ctx, taskId));
+  if (version) await askToReadFiles(ctx, version);
   return assignment;
 }
 
@@ -481,19 +536,32 @@ export const videoToGiveValidator = v.object({
   required: v.optional(v.boolean()),
 });
 
+/** What `assignTasks` did, by task. With anything in `notReady`, it gave
+ * nothing. */
+type Outcome = {
+  given: Id<"onboardingTasks">[];
+  madeRequired: Id<"onboardingTasks">[];
+  notReady: Infer<typeof notReadyValidator>[];
+};
+
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
- * nothing twice. One that is open as optional and asked for as required is
- * refused, and so is a video the caller can't see or may not give, open or not.
- * For an open video they didn't start, reading its files is asked for again. One
- * that has ended is given again, except a signed W-9. Returns how many are new. */
+ * nothing twice. Only one that is open as optional and asked for as required
+ * isn't: it becomes required. A video the caller can't see or may not give is
+ * refused, open or not. For an open video they didn't start, reading its files
+ * is asked for again. One that has ended is given again, except a signed W-9.
+ *
+ * A video to be required whose files the server hasn't read stops all of it too,
+ * but as an answer: an error would also undo that its files are asked for, the
+ * only thing saved then. A caller that has to give everything looks at
+ * `notReady`. */
 export async function assignTasks(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
   taskIds: Id<"onboardingTasks">[],
   { resources = [] }: { resources?: Infer<typeof videoToGiveValidator>[] } = {},
-): Promise<number> {
+): Promise<Outcome> {
   // Before anything about a task, so that a refusal here says nothing of one.
   await requireMayGive(ctx, access, personId);
   const count = taskIds.length + resources.length;
@@ -515,24 +583,47 @@ export async function assignTasks(
   if (new Set(asked.map(({ task }) => task._id)).size < count) {
     throw new ConvexError("A task is in the list twice.");
   }
-  let given = 0;
+  // All of them are checked before anything is given.
+  const fresh: { taskId: Id<"onboardingTasks">; required: boolean }[] = [];
+  const optional: { open: Assignment; version: Version }[] = [];
+  const notReady: Outcome["notReady"] = [];
   for (const { task, required = true } of asked) {
+    const isVideo = task.kind === "video";
     const open = await findOne(ctx, personId, task._id, "open");
-    if (!open) {
-      await assignVersion(ctx, access, personId, task._id, required);
-      given += 1;
+    if (open && (isRequired(open) || !required)) {
+      if (isVideo && !(await isStarted(ctx, open))) {
+        await askToReadFiles(ctx, await currentVersionOf(ctx, task._id));
+      }
       continue;
     }
-    if (required && !isRequired(open)) {
-      throw new ConvexError(
-        `${task.title} is already open for this person as optional. Untick it, or close that one first.`,
-      );
-    }
-    if (task.kind === "video" && !(await isStarted(ctx, open))) {
-      await askToReadFiles(ctx, await currentVersionOf(ctx, task._id));
+    const versionId = open
+      ? await requireMadeRequired(ctx, task, open)
+      : (await requireGivable(ctx, access, personId, task._id, "alone"))
+          .versionId;
+    const version = await ctx.db.get(versionId);
+    if (!version) throw new Error(`No version ${versionId}`);
+    if (open) optional.push({ open, version });
+    else fresh.push({ taskId: task._id, required });
+    const missing =
+      isVideo && required ? await notReadyOf(ctx, task, version) : null;
+    if (missing) {
+      notReady.push(missing);
+      await askToReadFiles(ctx, version);
     }
   }
-  return given;
+  if (notReady.length > 0) return { given: [], madeRequired: [], notReady };
+
+  for (const { open, version } of optional) {
+    await saveRequired(ctx, access, open, version._id);
+  }
+  for (const { taskId, required } of fresh) {
+    await assignVersion(ctx, access, personId, taskId, required);
+  }
+  return {
+    given: fresh.map(({ taskId }) => taskId),
+    madeRequired: optional.map(({ open }) => open.taskId),
+    notReady,
+  };
 }
 
 /** Starts the caller's own open task of a video in Resources, and returns the

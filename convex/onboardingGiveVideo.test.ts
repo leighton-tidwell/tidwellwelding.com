@@ -14,14 +14,17 @@ import { person, saveDocument, setup, type T } from "./testing.setup";
 vi.mock("./lib/videosCanBeGiven", () => ({
   requireVideosCanBeGiven: () => undefined,
 }));
-/** Asking saves a row with the version's id, so a refused call takes it back. */
+/** Asking saves a row for the version, so a refused call takes it back. */
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
   askToReadFiles: async (
     ctx: MutationCtx,
     { _id }: Doc<"onboardingVersions">,
   ) => {
-    await ctx.db.insert("onboardingFiles", { key: _id, state: "waiting" });
+    await ctx.db.insert("onboardingFiles", {
+      key: `asked:${_id}`,
+      state: "waiting",
+    });
   },
 }));
 
@@ -91,9 +94,11 @@ const form = (name: string, shared: Partial<Shared> = {}) => ({
   ...shared,
 });
 
+/** Its files are read, unless `ready` is false. */
 async function newVideo(
   name = "Clip",
   shared?: Partial<Shared>,
+  ready = true,
 ): Promise<Video> {
   const resourceId = await t.mutation(api.resources.create, {
     ...form(name, shared),
@@ -108,7 +113,9 @@ async function newVideo(
       .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
       .unique(),
   );
-  return { resourceId, taskId: task?._id as TaskId };
+  const taskId = task?._id as TaskId;
+  if (ready) await read(taskId);
+  return { resourceId, taskId };
 }
 /** Saves the video again with a new file, captions and cover. */
 async function replaceFiles(id: ResourceId) {
@@ -180,20 +187,23 @@ const stored = () =>
   t.run(async (ctx) => ({
     assignments: await ctx.db.query("onboardingAssignments").collect(),
     versions: await ctx.db.query("onboardingVersions").collect(),
-    audit: (await ctx.db.query("auditLog").collect()).filter(
-      (row) => row.action === "onboarding.assigned",
+    audit: (await ctx.db.query("auditLog").collect()).filter(({ action }) =>
+      ["onboarding.assigned", "onboarding.madeRequired"].includes(action),
     ),
   }));
+const ASKED = "asked:";
 /** The versions whose files were asked for, in order. */
 const asked = () =>
   t.run(async (ctx) =>
-    (await ctx.db.query("onboardingFiles").collect()).map(({ key }) => key),
+    (await ctx.db.query("onboardingFiles").collect())
+      .filter(({ key }) => key.startsWith(ASKED))
+      .map(({ key }) => key.slice(ASKED.length)),
   );
 /** Forgets what was asked so far, such as by saving the video. */
 const forgetAsked = () =>
   t.run(async (ctx) => {
-    for (const { _id } of await ctx.db.query("onboardingFiles").collect()) {
-      await ctx.db.delete(_id);
+    for (const row of await ctx.db.query("onboardingFiles").collect()) {
+      if (row.key.startsWith(ASKED)) await ctx.db.delete(row._id);
     }
   });
 const currentVersion = async (taskId: TaskId) =>
@@ -206,6 +216,33 @@ const keysOfNow = (taskId: TaskId) =>
     if (!version?.captions || !version.cover) throw new Error("files missing");
     return [version.file.key, version.captions.key, version.cover.key];
   });
+/** The server has read the files of the version of now, or one `failed`. */
+async function read(taskId: TaskId, failed?: "video" | "captions" | "cover") {
+  const parts = ["video", "captions", "cover"];
+  const keys = await keysOfNow(taskId);
+  await t.run(async (ctx) => {
+    for (const [index, key] of keys.entries()) {
+      const old = await ctx.db
+        .query("onboardingFiles")
+        .withIndex("by_key", (q) => q.eq("key", key))
+        .unique();
+      if (old) await ctx.db.delete(old._id);
+      await ctx.db.insert(
+        "onboardingFiles",
+        parts[index] === failed
+          ? { key, state: "failed" }
+          : {
+              key,
+              state: "ready",
+              etag: "e",
+              size: 9,
+              readAt: 1,
+              ...(index === 0 && { lengthMs: 61_000 }),
+            },
+      );
+    }
+  });
+}
 
 /** Refused with exactly this, nothing is written and no file asked for. */
 async function refused(call: () => Promise<unknown>, message: string) {
@@ -466,6 +503,10 @@ describe("who may give a video", () => {
     await refusedEveryWay(clip, MANAGES, hr);
     const message = MANAGES.replace("Clip", "Other");
     await refused(() => give([{ resourceId: other.resourceId }]), message);
+    await refused(
+      () => give([{ resourceId: other.resourceId, required: false }]),
+      message,
+    );
     await refused(() => give([], [other.taskId]), message);
     await refused(() => give([], [other.taskId, other.taskId]), message);
     // Papers need only what they needed before.
@@ -474,11 +515,15 @@ describe("who may give a video", () => {
 
   test("the owner by their role, but HR in the same place not", async () => {
     const owner = await person(t, "owner");
-    const clip = await newVideo("Clip", { people: [owner.id, hr.id] });
+    const clip = await newVideo("Clip", {
+      people: [owner.id, hr.id, developer.id],
+    });
     const hidden = await newVideo("Hidden");
     await noResources();
     await override("resources.manage", "deny", owner.id);
+    await override("resources.manage", "deny", developer.id);
     await refusedEveryWay(clip, MANAGES, hr);
+    await refusedEveryWay(clip, MANAGES, developer);
     await refused(
       () =>
         give([{ resourceId: hidden.resourceId }], [], { token: owner.token }),
@@ -518,21 +563,6 @@ describe("who may give a video", () => {
 });
 
 describe("a video that is open already", () => {
-  test("as optional, asked for as required: refused, and it stays as it was", async () => {
-    const page = await newPage();
-    const { resourceId, taskId } = await newVideo();
-    await give([{ resourceId, required: false }]);
-    const message =
-      "Clip is already open for this person as optional. Untick it, or close that one first.";
-    await refused(() => give([{ resourceId }]), message);
-    await refused(() => give([{ resourceId, required: true }]), message);
-    await refused(() => give([], [taskId]), message);
-    await refused(() => give([], [page, taskId]), message);
-    expect((await stored()).assignments).toMatchObject([
-      { taskId, required: false, state: "open" },
-    ]);
-  });
-
   test.each([
     ["required", true, true],
     ["required, asked for as optional", true, false],
@@ -580,13 +610,7 @@ describe("a video that is open already", () => {
     const due = await t.mutation(api.resources.looseFiles, { token, gone: [] });
     expect(due.map(({ key }) => key).sort()).toEqual([...old].sort());
 
-    await t.run(async (ctx) => {
-      const read = { state: "ready", etag: "e", size: 9, readAt: 1 } as const;
-      for (const [index, key] of now.entries()) {
-        const length = index === 0 ? { lengthMs: 61_000 } : {};
-        await ctx.db.insert("onboardingFiles", { key, ...read, ...length });
-      }
-    });
+    await read(taskId);
     const [row] = (await stored()).assignments;
     expect(
       await t.mutation(api.onboarding.start, {
@@ -628,6 +652,395 @@ describe("a video that is open already", () => {
     expect(after.versions).toEqual(before.versions);
     expect(after.audit.slice(0, 1)).toEqual(before.audit);
     expect(after.audit).toHaveLength(2);
+  });
+});
+
+const start = (assignmentId?: Id<"onboardingAssignments">) =>
+  t.mutation(api.onboarding.start, {
+    token: worker.token,
+    assignmentId: assignmentId as Id<"onboardingAssignments">,
+  });
+const isOptional = (row: Doc<"onboardingAssignments">) =>
+  row.required === false;
+/** Answered with these, nothing is given or changed, and only the files of
+ * these versions are asked for. */
+async function notReady(
+  call: () => Promise<unknown>,
+  videos: { taskId: TaskId; title?: string; state: "waiting" | "failed" }[],
+  versions?: (Id<"onboardingVersions"> | undefined)[],
+) {
+  const before = await stored();
+  await forgetAsked();
+  expect(await call()).toEqual({
+    given: 0,
+    notReady: videos.map((video) => ({ title: "Clip", ...video })),
+  });
+  expect(await stored()).toEqual(before);
+  expect(await asked()).toEqual(
+    versions ??
+      (await Promise.all(videos.map(({ taskId }) => currentVersion(taskId)))),
+  );
+}
+
+describe("required only when its files are ready", () => {
+  test("waiting: nothing is given, the answer names it, and its files are asked for", async () => {
+    const page = await newPage();
+    const { resourceId, taskId } = await newVideo("Clip", {}, false);
+    const waiting = [{ taskId, state: "waiting" as const }];
+    await notReady(() => give([{ resourceId }]), waiting);
+    await notReady(() => give([{ resourceId, required: true }]), waiting);
+    await notReady(() => give([], [taskId]), waiting);
+    await notReady(() => give([{ resourceId }], [page]), waiting);
+    await notReady(() => give([], [page, taskId]), waiting);
+
+    await read(taskId);
+    expect(await give([{ resourceId }], [page])).toEqual({ given: 2 });
+  });
+
+  test.each(["video", "captions", "cover"] as const)(
+    "the %s couldn't be read: the answer says so",
+    async (part) => {
+      const { resourceId, taskId } = await newVideo("Clip", {}, false);
+      await read(taskId, part);
+      const failed = [{ taskId, state: "failed" as const }];
+      await notReady(() => give([{ resourceId }]), failed);
+      await notReady(() => give([], [taskId]), failed);
+    },
+  );
+
+  test("only an optional one is given while its files wait or failed", async () => {
+    const waiting = await newVideo("Clip", {}, false);
+    const failed = await newVideo("Other", {}, false);
+    await read(failed.taskId, "video");
+    const videos = [waiting, failed].map(({ resourceId }) => ({ resourceId }));
+    await notReady(
+      () => give(videos),
+      [
+        { taskId: waiting.taskId, state: "waiting" },
+        { taskId: failed.taskId, title: "Other", state: "failed" },
+      ],
+    );
+    const both = videos.map((video) => ({ ...video, required: false }));
+    expect(await give(both)).toEqual({ given: 2 });
+    const { assignments } = await stored();
+    expect(assignments.map(({ required }) => required)).toEqual([false, false]);
+  });
+
+  test("a new version that isn't read yet: not given by what was read of the old one", async () => {
+    const { resourceId, taskId } = await newVideo();
+    await replaceFiles(resourceId);
+    await notReady(
+      () => give([{ resourceId }]),
+      [{ taskId, state: "waiting" }],
+    );
+
+    // Open as required, it is skipped, also while it waits.
+    await read(taskId);
+    await give([{ resourceId }]);
+    await replaceFiles(resourceId);
+    const before = await stored();
+    expect(await give([{ resourceId }])).toEqual({ given: 0 });
+    expect(await stored()).toEqual(before);
+  });
+
+  test("two in one list, one not ready: neither is given, and only that one is named", async () => {
+    const good = await newVideo("Good");
+    const clip = await newVideo("Clip", {}, false);
+    const both = [good, clip].map(({ resourceId }) => ({ resourceId }));
+    const waiting = [{ taskId: clip.taskId, state: "waiting" as const }];
+    await notReady(() => give(both), waiting);
+    await notReady(() => give([...both].reverse()), waiting);
+
+    // Nor does an optional one that is open become required.
+    await give([{ resourceId: good.resourceId, required: false }]);
+    await notReady(() => give(both), waiting);
+
+    const other = await newVideo("Other", {}, false);
+    await read(other.taskId, "cover");
+    await notReady(
+      () => give([...both, { resourceId: other.resourceId }]),
+      [
+        ...waiting,
+        { taskId: other.taskId, title: "Other", state: "failed" as const },
+      ],
+    );
+  });
+
+  test("a refusal of another one in the list comes first, and asks for nothing", async () => {
+    const clip = await newVideo("Clip", {}, false);
+    const old = await newVideo("Old");
+    await retire(old.taskId);
+    const both = [clip, old].map(({ resourceId }) => ({ resourceId }));
+    const message = "Old is no longer in use. Untick it.";
+    await refused(() => give(both), message);
+    await refused(() => give([...both].reverse()), message);
+    const waiting = [{ taskId: clip.taskId, state: "waiting" as const }];
+    await notReady(() => give(both.slice(0, 1)), waiting);
+  });
+
+  test("`assignVersion` refuses it", async () => {
+    const waiting = await newVideo("Clip", {}, false);
+    const failed = await newVideo("Clip", {}, false);
+    await read(failed.taskId, "video");
+    const message = "Clip isn't ready yet. Untick it.";
+    for (const { taskId } of [waiting, failed]) {
+      await refused(() => direct(taskId), message);
+      expect(await direct(taskId, false)).toMatchObject({ required: false });
+    }
+  });
+});
+
+describe("an open optional video asked for as required", () => {
+  /** Given as optional, after a page and before another, with a date. */
+  async function optional() {
+    const clip = await newVideo();
+    await give([], [await newPage("First")]);
+    await give([{ resourceId: clip.resourceId, required: false }], [], {
+      token: developer.token,
+    });
+    await give([], [await newPage("Last")]);
+    const id = (await stored()).assignments[1]
+      ?._id as Id<"onboardingAssignments">;
+    await t.run((ctx) => ctx.db.patch(id, { dueOn: "2031-02-03" }));
+    await forgetAsked();
+    return { ...clip, id };
+  }
+
+  test.each([
+    ["as a video", false],
+    ["by its task", true],
+  ])("%s: the same row is required, without a date", async (_, byTask) => {
+    const { resourceId, taskId, id } = await optional();
+    const before = await stored();
+    const again = () => (byTask ? give([], [taskId]) : give([{ resourceId }]));
+    expect(await again()).toEqual({ given: 0, madeRequired: 1 });
+
+    const after = await stored();
+    const [first, row, last] = before.assignments;
+    const { required, dueOn, ...kept } = row as Doc<"onboardingAssignments">;
+    expect({ required, dueOn }).toEqual({
+      required: false,
+      dueOn: "2031-02-03",
+    });
+    expect(kept.assignedBy).toBe(developer.id);
+    expect(after.assignments).toEqual([first, kept, last]);
+    expect(after.audit.slice(0, -1)).toEqual(before.audit);
+    expect(after.audit.at(-1)).toMatchObject({
+      actorId: hr.id,
+      action: "onboarding.madeRequired",
+      targetId: worker.id,
+      after: {
+        assignmentId: id,
+        taskId,
+        versionId: await currentVersion(taskId),
+      },
+    });
+
+    // Again: nothing more, and asking for optional doesn't take it back.
+    expect(await again()).toEqual({ given: 0 });
+    expect(await give([{ resourceId, required: false }])).toEqual({ given: 0 });
+    expect(await stored()).toEqual(after);
+  });
+
+  test("together with a new one: each is counted for what it is", async () => {
+    const { resourceId, taskId } = await optional();
+    // `assignVersion` gives one that isn't open only.
+    await refused(
+      () => direct(taskId),
+      "Clip is already open for this person.",
+    );
+    const other = await newVideo("Other");
+    expect(
+      await give([{ resourceId: other.resourceId }, { resourceId }]),
+    ).toEqual({ given: 1, madeRequired: 1 });
+    const { assignments } = await stored();
+    expect(assignments).toHaveLength(4);
+    expect(assignments.filter((row) => "required" in row)).toEqual([]);
+  });
+
+  test("the same call twice at the same time: one row and one audit row", async () => {
+    const { resourceId } = await optional();
+    const { audit } = await stored();
+    const answers = await Promise.all([
+      give([{ resourceId }]),
+      give([{ resourceId }]),
+    ]);
+    expect(answers).toContainEqual({ given: 0, madeRequired: 1 });
+    expect(answers).toContainEqual({ given: 0 });
+    const after = await stored();
+    expect(after.assignments).toHaveLength(3);
+    expect(after.audit).toHaveLength(audit.length + 1);
+
+    const other = await newVideo("Other");
+    const ask = [{ resourceId: other.resourceId }];
+    const fresh = await Promise.all([give(ask), give(ask)]);
+    expect(fresh).toContainEqual({ given: 1 });
+    expect(fresh).toContainEqual({ given: 0 });
+    expect((await stored()).assignments).toHaveLength(4);
+    expect((await stored()).audit).toHaveLength(audit.length + 2);
+  });
+
+  test("not started: the files of the version of now have to be ready", async () => {
+    const { resourceId, taskId, id } = await optional();
+    await replaceFiles(resourceId);
+    await notReady(
+      () => give([{ resourceId }]),
+      [{ taskId, state: "waiting" }],
+    );
+    await read(taskId, "captions");
+    await notReady(() => give([], [taskId]), [{ taskId, state: "failed" }]);
+    await read(taskId);
+    expect(await give([{ resourceId }])).toEqual({ given: 0, madeRequired: 1 });
+    expect((await stored()).audit.at(-1)?.after).toEqual({
+      assignmentId: id,
+      taskId,
+      versionId: await currentVersion(taskId),
+    });
+  });
+
+  test.each([
+    ["started", true],
+    ["started before a start was written on the task", false],
+  ])(
+    "%s, with a newer version since: they keep theirs, and only its files count",
+    async (_, onTheTask) => {
+      const { resourceId, taskId, id } = await optional();
+      if (onTheTask) await start(id);
+      else {
+        await t.run((ctx) =>
+          ctx.db.insert("onboardingWatches", {
+            assignmentId: id,
+            userId: worker.id,
+            playing: true,
+            furthestMs: 0,
+            play: 1,
+            report: 0,
+            positionMs: 0,
+            reportedAt: 0,
+          }),
+        );
+      }
+      const mine = await currentVersion(taskId);
+      const [key] = await keysOfNow(taskId);
+      await replaceFiles(resourceId);
+      await read(taskId, "video");
+
+      const setState = (state: "waiting" | "ready") =>
+        t.run(async (ctx) => {
+          const row = await ctx.db
+            .query("onboardingFiles")
+            .withIndex("by_key", (q) => q.eq("key", key as string))
+            .unique();
+          await ctx.db.patch(row?._id as Id<"onboardingFiles">, { state });
+        });
+      await setState("waiting");
+      await notReady(
+        () => give([{ resourceId }]),
+        [{ taskId, state: "waiting" }],
+        [mine],
+      );
+      await setState("ready");
+      await forgetAsked();
+      expect(await give([{ resourceId }])).toEqual({
+        given: 0,
+        madeRequired: 1,
+      });
+      expect(await asked()).toEqual([]);
+      const { assignments, audit } = await stored();
+      expect(assignments[1]?.versionId).toBe(mine);
+      expect(assignments[1]?.startedAt !== undefined).toBe(onTheTask);
+      expect(audit.at(-1)?.after).toMatchObject({ versionId: mine });
+    },
+  );
+
+  test("retired, withdrawn or deleted since: refused, and it stays optional", async () => {
+    const { resourceId, taskId, id } = await optional();
+    await retire(taskId);
+    const RETIRED = "Clip is no longer in use. Untick it.";
+    await refused(() => give([{ resourceId }]), RETIRED);
+    await refused(() => give([], [taskId]), RETIRED);
+    await t.run((ctx) => ctx.db.patch(taskId, { active: true }));
+
+    // Once started, it is the file of their own version that counts.
+    await start(id);
+    const mine = (await currentVersion(taskId)) as Id<"onboardingVersions">;
+    await replaceFiles(resourceId);
+    const sha256 = "b".repeat(64);
+    await t.run(async (ctx) => {
+      const version = await ctx.db.get(mine);
+      const key = version?.file.key as string;
+      await ctx.db.patch(mine, { file: { key, sha256, bytes: 9 } });
+      await ctx.db.insert("signWithdrawals", {
+        sha256,
+        ownerId: developer.id,
+        at: 1,
+      });
+    });
+    await refused(
+      () => give([{ resourceId }]),
+      "Clip was withdrawn. Untick it.",
+    );
+
+    await t.run((ctx) => ctx.db.delete(resourceId));
+    await refused(() => give([{ resourceId }]), NO_VIDEO);
+    await refused(() => give([], [taskId]), NO_TASK);
+  });
+
+  test("only the open one changes, not the ones that ended", async () => {
+    const { resourceId, id } = await optional();
+    await close(id);
+    expect(await give([{ resourceId }])).toEqual({ given: 1 });
+    await close((await stored()).assignments[3]?._id as typeof id);
+    await give([{ resourceId, required: false }]);
+    const before = (await stored()).assignments;
+    expect(await give([{ resourceId }])).toEqual({ given: 0, madeRequired: 1 });
+    const after = (await stored()).assignments;
+    expect(after.slice(0, 4)).toEqual(before.slice(0, 4));
+    expect(after.map(isOptional)).toEqual([false, true, false, false, false]);
+    expect(before.map(isOptional)).toEqual([false, true, false, false, true]);
+  });
+
+  test("needs everything that giving it needs", async () => {
+    const clip = await optional();
+    await t.run((ctx) => ctx.db.patch(clip.resourceId, { people: [hr.id] }));
+    await noResources();
+    const calls = [
+      () => give([{ resourceId: clip.resourceId }]),
+      () => give([], [clip.taskId]),
+    ];
+    for (const call of calls) await refused(call, MANAGES);
+
+    // To oneself, and to somebody whose account is off.
+    const other = await newVideo("Other");
+    const { token } = developer;
+    const ask = { resourceId: other.resourceId };
+    await t.run(async (ctx) => {
+      const [row] = await ctx.db.query("onboardingAssignments").collect();
+      await ctx.db.insert("onboardingAssignments", {
+        userId: developer.id,
+        taskId: other.taskId,
+        versionId: row?.versionId as Id<"onboardingVersions">,
+        kind: "video",
+        required: false,
+        order: 1,
+        assignedBy: hr.id,
+        assignedAt: 1,
+        state: "open",
+      });
+    });
+    await refused(
+      () => give([ask], [], { token, userId: developer.id }),
+      ONESELF.replace("Clip", "Other"),
+    );
+    await t.run((ctx) => ctx.db.patch(worker.id, { status: "deactivated" }));
+    await refused(
+      () => give([{ resourceId: clip.resourceId }], [], { token }),
+      "This account is off. Tasks can't be added.",
+    );
+    await t.run((ctx) => ctx.db.patch(worker.id, { status: "active" }));
+    expect(
+      await give([{ resourceId: clip.resourceId }], [], { token }),
+    ).toEqual({ given: 0, madeRequired: 1 });
   });
 });
 
