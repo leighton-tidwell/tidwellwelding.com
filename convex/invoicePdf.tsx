@@ -23,6 +23,7 @@ import {
   MetaLine,
   type MetaValue,
   NoteLines,
+  type OnLayout,
   phoneLinesFor,
   RED,
   renderWithFiller,
@@ -142,7 +143,13 @@ function formatQty(qty: number): string {
   return Number.isInteger(qty) ? String(qty) : String(qty);
 }
 
-function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
+function InvoiceDocument({
+  input,
+  onLayout,
+}: {
+  input: InvoicePdfInput;
+  onLayout?: OnLayout;
+}) {
   const totals = computeInvoiceTotals({
     lines: input.lineItems,
     discountCents: input.discountCents,
@@ -206,7 +213,11 @@ function InvoiceDocument({ input }: { input: InvoicePdfInput }) {
   const fillerCount = input.fillerRows ?? 0;
 
   return (
-    <Document title={`${heading} ${input.number}`} language="en-US">
+    <Document
+      title={`${heading} ${input.number}`}
+      language="en-US"
+      onRender={onLayout}
+    >
       <Page size="LETTER" style={base.page}>
         <Letterhead title={heading} logoPngBytes={input.logoPngBytes} />
 
@@ -385,7 +396,9 @@ export async function renderInvoicePdf(
   input: InvoicePdfInput,
 ): Promise<Uint8Array> {
   return renderWithFiller(
-    (fillerRows) => <InvoiceDocument input={{ ...input, fillerRows }} />,
+    (fillerRows, onLayout) => (
+      <InvoiceDocument input={{ ...input, fillerRows }} onLayout={onLayout} />
+    ),
     { fillerRows: input.fillerRows, suppress: input.suppressFillerRows },
   );
 }

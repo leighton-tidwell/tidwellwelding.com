@@ -3,23 +3,22 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { audienceValidator } from "./lib/onboarding";
-import { isInUse, requireTask } from "./lib/onboardingCatalog";
+import { requireTask } from "./lib/onboardingCatalog";
 import { lockIsOn } from "./lib/onboardingLock";
 import { isWithdrawn } from "./lib/paperJobs";
 import { internalMutation } from "./lib/server";
-import { signingIsOn, w9IsOn } from "./lib/signSwitches";
+import { behindOf, switchesNow } from "./lib/starterNow";
 import {
   type Behind,
   isCovered,
   missingToday,
   type StarterKey,
+  type StarterRow,
   starterKeyValidator,
   starterMisfit,
-  tasksBehind,
 } from "./lib/starterTasks";
 
 type Ctx = Pick<QueryCtx, "db">;
-type Row = Pick<Doc<"onboardingStarterTasks">, "key" | "taskId">;
 
 const audience = v.union(audienceValidator, v.null());
 const edition = v.union(v.string(), v.null());
@@ -67,27 +66,14 @@ async function isPaperWithdrawn(
   return version ? await isWithdrawn(ctx, version.file) : false;
 }
 
-async function behindOf(ctx: Ctx, rows: Row[]): Promise<Behind> {
-  const tasks = await Promise.all(
-    rows.map(async ({ taskId }) => {
-      const task = await ctx.db.get(taskId);
-      return task && { ...task, active: await isInUse(ctx, task) };
-    }),
-  );
-  return tasksBehind(
-    rows,
-    tasks.filter((task) => task !== null),
-  );
-}
-
 /** How many covered people have the key today and wouldn't after the change. */
 async function countNewlyMissing(
   ctx: Ctx,
   key: StarterKey,
-  before: Row[],
-  after: Row[],
+  before: StarterRow[],
+  after: StarterRow[],
 ): Promise<number> {
-  const now = { signingOn: await signingIsOn(ctx), w9On: await w9IsOn(ctx) };
+  const now = await switchesNow(ctx);
   const [old, next] = [await behindOf(ctx, before), await behindOf(ctx, after)];
   let count = 0;
   for (const person of await ctx.db.query("adminUsers").collect()) {

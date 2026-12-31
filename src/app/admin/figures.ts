@@ -87,6 +87,17 @@ export function formatDay(ms: number): string {
   });
 }
 
+/** "Jan 2, 2027": the date on a document. It is a day, kept as its start in UTC, so
+ * the shop's time zone would make it the day before. */
+export function formatEditionDay(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export const NO_END_DATE = "No end date";
 
 /** How long a quote's price holds, on its line in a list. */

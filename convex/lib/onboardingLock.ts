@@ -7,8 +7,9 @@ import { isRequired, type TaskKind, workTypeOf } from "./onboarding";
 /**
  * The onboarding lock (docs/onboarding-lock.md): whether it is on (`lockIsOn`),
  * and for whom open tasks close the console then, and from when (`closesFor`).
- * That second one is a plain rule that reads nothing itself. Nothing calls it
- * yet, so nobody is locked.
+ * That second one is a plain rule that reads nothing itself: `isLockedNow`
+ * (lib/onboardingLockNow.ts) reads for it. Nothing calls that one yet, so nobody
+ * is locked.
  */
 
 /** The setting's key in `shopSettings`. */
@@ -27,7 +28,7 @@ export async function lockIsOn(ctx: Pick<QueryCtx, "db">): Promise<boolean> {
 
 /** Whether the lock can ever be for this person: never for an owner, a
  * developer or somebody on payroll. Ask it before reading tasks or switches,
- * and don't read those for anybody else. */
+ * and read those only when the answer is yes. */
 export function lockCanCover(person: Doc<"adminUsers">): boolean {
   const role = roleOf(person);
   if (role === "owner" || role === "developer") return false;
