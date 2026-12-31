@@ -78,6 +78,9 @@ const storedFileValidator = v.object({
 });
 type StoredFile = typeof storedFileValidator.type;
 
+/** For a file that is not in storage, and for one that a record holds. */
+const NOT_UPLOADED = "A file did not upload. Try again.";
+
 /** The customer-facing request id format, as the client may also send it. */
 const REQUEST_ID_FORMAT = /^Q-\d{4}-\d{3,4}$/;
 
@@ -165,7 +168,7 @@ export const insertQuote = internalMutation({
     );
     const inUse = await filesInUse(ctx, uploads);
     if (uploads.some(({ _id }) => inUse.has(_id))) {
-      throw new ConvexError("A file did not upload. Try again.");
+      throw new ConvexError(NOT_UPLOADED);
     }
     const requestId = await claimRequestId(ctx, args.requestId);
     const id = await ctx.db.insert("quoteRequests", {
@@ -437,6 +440,14 @@ async function runSubmit(
         : competitorCount > 1
           ? "Send one competitor quote."
           : null;
+    // Asked for the whole set before any type or size, so that a file a record
+    // holds gets the answer of one that did not upload.
+    if (!problem) {
+      const free = await ctx.runQuery(internal.uploads.allFree, {
+        storageIds: uploads.map((upload) => upload.storageId),
+      });
+      if (!free) problem = NOT_UPLOADED;
+    }
     for (const upload of uploads) {
       if (problem) break;
       const name = clip(upload.name, 200);
@@ -445,7 +456,7 @@ async function runSubmit(
       });
       const url = meta ? await ctx.storage.getUrl(upload.storageId) : null;
       if (!meta || !url || !name) {
-        problem = "A file did not upload. Try again.";
+        problem = NOT_UPLOADED;
         break;
       }
       const file = { name, type: meta.contentType, size: meta.size };
