@@ -482,6 +482,12 @@ describe("signVersions and signOpens", () => {
       email = parts.join("");
     }
     expect(email).not.toMatch(write);
+    expect(filesNaming("lateCopyEmails")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../lateCopyEmails.ts",
+      "../schema.ts",
+    ]);
     // `jobId` has to be a job's ID, never a signature's under that name. It is a
     // function's own argument, which Convex checks against the validator in the
     // first line or, for `giveMoreTries`, in the one mutation that calls it, or the ID
