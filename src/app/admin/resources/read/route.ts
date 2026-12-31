@@ -2,7 +2,7 @@ import type { R2Object, R2ObjectBody } from "@cloudflare/workers-types";
 import { fetchMutation } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { READ_BYTES } from "../../../../../convex/lib/resources";
-import { bucket, notFound, tokenOf } from "../server";
+import { bucket, inPlainWords, notFound, tokenOf } from "../server";
 
 type Piece = { key: string; first: number; last: number; etag?: string };
 
@@ -95,26 +95,6 @@ async function read({ key, first, last, etag }: Piece): Promise<Response> {
       "Content-Length": String(length),
       "Content-Range": `bytes ${first}-${last}/${size}`,
       ETag: httpEtag,
-    },
-  });
-}
-
-/** The same bytes, as they come, with one fixed error if they break off. */
-function inPlainWords(body: ReadableStream): ReadableStream {
-  const bytes = body.getReader();
-  let left = false;
-  return new ReadableStream({
-    pull: async (to) => {
-      const next = await bytes.read().catch(() => null);
-      // Nobody is reading any more.
-      if (left) return;
-      if (!next) to.error(new Error("The file broke off"));
-      else if (next.done) to.close();
-      else to.enqueue(next.value);
-    },
-    cancel: async () => {
-      left = true;
-      await bytes.cancel().catch(() => null);
     },
   });
 }

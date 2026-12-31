@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   asked: [] as unknown[],
   files: new Map<string, { etag: string; text: string }>(),
   reads: 0,
+  /** What the bucket sends instead of the text. */
+  body: null as ReadableStream | null,
 }));
 
 vi.mock("convex/nextjs", () => ({
@@ -39,7 +41,7 @@ const RESOURCES = {
     }
     const to = range.offset + range.length;
     const { body } = new Response(file.text.slice(range.offset, to));
-    return { ...about, body };
+    return { ...about, body: h.body ?? body };
   },
 };
 vi.mock("@opennextjs/cloudflare", () => ({
@@ -56,6 +58,7 @@ const log = vi.spyOn(console, "error");
 beforeEach(() => {
   h.asked = [];
   h.reads = 0;
+  h.body = null;
   h.files.clear();
   for (const part of PARTS) {
     h.files.set(`key-${part}`, { etag: `etag-${part}`, text: TEXT });
@@ -189,6 +192,22 @@ describe.each(PARTS)("the %s of a started task", (part) => {
     expect(h.asked).toHaveLength(3);
     expect(h.reads).toBe(2);
   });
+});
+
+test("a file that breaks off halfway doesn't say why", async () => {
+  let sender: ReadableStreamDefaultController | undefined;
+  h.body = new ReadableStream({
+    start: (to) => {
+      sender = to;
+    },
+  });
+  const reader = (await open("file")).body?.getReader();
+  sender?.enqueue(new Uint8Array([50]));
+  expect((await reader?.read())?.value).toEqual(new Uint8Array([50]));
+  sender?.error(new Error("get: key-file broke (10001)"));
+  const why = await reader?.read().catch((error: unknown) => error);
+  expect(why).toEqual(new Error("The file broke off"));
+  expect((why as Error).cause).toBeUndefined();
 });
 
 test("a refusal is the same 404 whatever the reason, and isn't logged", async () => {

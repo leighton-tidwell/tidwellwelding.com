@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ResourceFile } from "./lib/resources";
@@ -291,6 +291,7 @@ describe("nothing opens", () => {
     expect(await ask(id)).toBeNull();
     await t.run((ctx) => ctx.db.patch(me.id, { status: "active" }));
     expect(await ask(id)).not.toBeNull();
+    onTestFinished(() => void vi.useRealTimers());
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 366 * 86_400_000 });
     expect(await ask(id)).toBeNull();
     vi.useRealTimers();

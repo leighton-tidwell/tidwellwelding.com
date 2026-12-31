@@ -42,6 +42,9 @@ export const notFound = () =>
     headers: { "Cache-Control": "no-store" },
   });
 
+/** What the bucket gives. The first is Cloudflare's own type for the second. */
+type Bytes = R2ObjectBody["body"] | ReadableStream;
+
 /** Answers with a file of `size` bytes, or the piece of it that was asked for.
  * `read` gets those bytes, and is asked once at most. Null when it has none. */
 export async function sendFile(
@@ -50,7 +53,7 @@ export async function sendFile(
   read: (range: {
     offset: number;
     length: number;
-  }) => Promise<R2ObjectBody["body"] | null | undefined>,
+  }) => Promise<Bytes | null | undefined>,
 ): Promise<Response | null> {
   const headers = new Headers({
     "Accept-Ranges": "bytes",
@@ -78,7 +81,28 @@ export async function sendFile(
   if (!bytes) return null;
   headers.set("Content-Length", String(length));
   if (inOrder) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-  // Cloudflare's own type for the same stream.
-  const body = bytes as unknown as ReadableStream;
-  return new Response(body, { status: inOrder ? 206 : 200, headers });
+  return new Response(bytes as ReadableStream, {
+    status: inOrder ? 206 : 200,
+    headers,
+  });
+}
+
+/** The same bytes, as they come, with one fixed error if they break off. */
+export function inPlainWords(body: Bytes): ReadableStream {
+  const bytes = (body as ReadableStream).getReader();
+  let left = false;
+  return new ReadableStream({
+    pull: async (to) => {
+      const next = await bytes.read().catch(() => null);
+      // Nobody is reading any more.
+      if (left) return;
+      if (!next) to.error(new Error("The file broke off"));
+      else if (next.done) to.close();
+      else to.enqueue(next.value);
+    },
+    cancel: async () => {
+      left = true;
+      await bytes.cancel().catch(() => null);
+    },
+  });
 }

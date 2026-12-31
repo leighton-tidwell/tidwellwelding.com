@@ -1,7 +1,13 @@
 import { fetchQuery } from "convex/nextjs";
 import type { NextRequest } from "next/server";
 import { api } from "../../../../../../../convex/_generated/api";
-import { bucket, cookieTokenOf, notFound, sendFile } from "../../../server";
+import {
+  bucket,
+  cookieTokenOf,
+  inPlainWords,
+  notFound,
+  sendFile,
+} from "../../../server";
 
 /**
  * A file of a video task that whoever is signed in has started. The database
@@ -31,7 +37,7 @@ export async function GET(
         });
         // Another file comes without a body.
         const body = file && "body" in file ? file.body : null;
-        if (file?.size === size) return body;
+        if (body && file?.size === size) return inPlainWords(body);
         await body?.cancel();
         return null;
       },

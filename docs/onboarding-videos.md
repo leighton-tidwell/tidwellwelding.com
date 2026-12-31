@@ -23,4 +23,4 @@ How a person's own video task opens its files. What a task, a version and an ass
 | 416                              | The piece starts after the end of the file.                                                |
 | 500 "This file can't be opened." | They may open it, but the file isn't `ready`, is missing, or isn't the one that was saved. |
 
-Each 500 writes one log line with the assignment's ID and nothing about the file. Neither browsers nor Cloudflare keep a copy of any answer (`no-store`).
+Each of these 500s writes one log line with the assignment's ID and nothing about the file. If the bucket breaks off halfway, the answer breaks off too, with one fixed error that doesn't name the file. Neither browsers nor Cloudflare keep a copy of any of these answers (`no-store`). When the site can't reach the database, it gives its general error page instead, as `/admin/resources/<id>/<part>` does.

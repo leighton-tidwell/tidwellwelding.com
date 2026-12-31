@@ -1379,7 +1379,7 @@ test("no public function takes a file's key, size or hash, and only fileFor retu
     onboarding as unknown as Record<string, Registered>,
   ).filter(([, fn]) => fn.isPublic);
   const secret =
-    /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/;
+    /"(any|key|sha256|hash|fingerprint|etag|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/;
   for (const [name, fn] of functions) {
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), `${name} says what it returns`).not.toBe("null");
@@ -1469,7 +1469,7 @@ describe("every public function Convex deploys", () => {
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+          /^null$|"(any|key|etag|size|from|to|file|captions|cover|bucket)"/.test(
             fn.exportReturns(),
           ),
       ),
