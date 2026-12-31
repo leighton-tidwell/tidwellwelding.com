@@ -67,14 +67,6 @@ function HasIt({
       {open && problem && !paper.withdrawnAt ? (
         <Problem holder={holder} problem={problem} />
       ) : null}
-      {open && paper.runsSigning === "nobody" ? (
-        <Note
-          icon="triangle-alert"
-          title="Nobody can close this task right now"
-        >
-          <p>{NO_OWNER}</p>
-        </Note>
-      ) : null}
       <Field label="Person">
         {name}
         {email ? (
@@ -83,12 +75,17 @@ function HasIt({
           </span>
         ) : null}
       </Field>
-      <div>
+      <div className="ob-state">
         <OnboardingState viewer="hr" state={stateOf(paper, holder)} />
         <p className="admin-note">
           <Dotted parts={timesOf(holder)} />
         </p>
       </div>
+      {open && paper.runsSigning === "nobody" ? (
+        <Note icon="info" title="Nobody can close this task right now">
+          <p>{NO_OWNER}</p>
+        </Note>
+      ) : null}
       {message ? (
         <div className="admin-origin">
           <Field label="What they told you">
@@ -285,7 +282,7 @@ function OpenedBy({ token, taskId }: { token: string; taskId: string }) {
   const opened = useQuery(api.paperState.openedBy, { token, taskId });
   if (!opened) return null;
   if (opened.rows.length === 0) {
-    return <p className="admin-note">Opened by: Nobody else yet</p>;
+    return <Field label="Opened by">Nobody else yet</Field>;
   }
   return (
     <div className="admin-field">

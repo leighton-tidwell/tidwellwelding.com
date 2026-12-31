@@ -476,7 +476,9 @@ describe("who has it", () => {
 
   test("says when no account can close it", () => {
     page({ runsSigning: "nobody", holder: holder() });
-    expect(notes()[0]).toMatch(/^Nobody can close this task right now/);
+    expect(card()).toMatch(
+      /To doGiven Jan 6, 2027, 12:00 PMNobody can close this task right now/,
+    );
   });
 
   test.each([
@@ -511,6 +513,9 @@ describe("who has it", () => {
 });
 
 describe("the signed copy", () => {
+  const ready = () => ({
+    ...{ state: "ready", fileName: "a.pdf", file: new ArrayBuffer(4) },
+  });
   const tab = { opener: window, location: { href: "" }, close: vi.fn() };
   const open = () =>
     enter(screen.getByRole("button", { name: /^Open the signed copy/ }));
@@ -524,9 +529,7 @@ describe("the signed copy", () => {
   });
 
   test("opens in a tab of its own, which can't reach this page", async () => {
-    server.run = async () => ({
-      ...{ state: "ready", fileName: "a.pdf", file: new ArrayBuffer(4) },
-    });
+    server.run = async () => ready();
     await open();
     await waitFor(() => expect(tab.location.href).toBe("blob:the-file"));
     expect(tab.opener).toBeNull();
@@ -562,6 +565,38 @@ describe("the signed copy", () => {
     expect(words(await screen.findByRole("alert"))).toMatch(/isn't ready yet/);
     expect(tab.close).toHaveBeenCalledOnce();
   });
+
+  test("a file that comes after the page is gone closes the empty tab", async () => {
+    const made = vi.fn(() => "blob:the-file");
+    URL.createObjectURL = made;
+    let send = (_: unknown) => {};
+    server.run = () => new Promise((resolve) => (send = resolve));
+    await open();
+    expect(server.runs).toHaveLength(1);
+    cleanup();
+    await act(async () => send(ready()));
+    expect(tab.close).toHaveBeenCalledOnce();
+    expect(tab.location.href).toBe("");
+    expect(made).not.toHaveBeenCalled();
+  });
+
+  test("the file's address ends a minute after the page is gone", async () => {
+    const ended = vi.fn();
+    URL.revokeObjectURL = ended;
+    server.run = async () => ready();
+    await open();
+    await waitFor(() => expect(tab.location.href).toBe("blob:the-file"));
+    vi.useFakeTimers();
+    try {
+      cleanup();
+      vi.advanceTimersByTime(59_999);
+      expect(ended).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(ended.mock.calls).toEqual([["blob:the-file"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("who opened the signed copy", () => {
@@ -587,7 +622,7 @@ describe("who opened the signed copy", () => {
   test("nobody yet", () => {
     server.reads["paperState:openedBy"] = { rows: [], more: false };
     page(openings);
-    expect(main()).toContain("Opened by: Nobody else yet");
+    expect(main()).toContain("Opened byNobody else yet");
     expect(main()).not.toContain("There are more");
   });
 
@@ -609,6 +644,6 @@ describe("who opened the signed copy", () => {
     expect(main()).toContain("Pat Example");
     server.reads["paperState:openedBy"] = { rows: [], more: false };
     await enter(screen.getByRole("button", { name: "Try again" }));
-    expect(main()).toContain("Opened by: Nobody else yet");
+    expect(main()).toContain("Opened byNobody else yet");
   });
 });

@@ -8,24 +8,27 @@ const KEPT_MS = 60_000;
 
 /** Opens a PDF in a new tab, one at a time. `get` gives the file, or null when there
  * is none yet. The tab opens before `get` runs: a browser lets a page open one only
- * in the press itself. So a blocked tab never asks for the file. */
+ * in the press itself. So a blocked tab never asks for the file. A file that comes after
+ * this screen is gone gets no address, and its tab closes. */
 export function useOpenPdf() {
   const running = useRef(false);
+  const onPage = useRef(false);
   const addresses = useRef<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
       const old = addresses.current;
       addresses.current = [];
       setTimeout(
         () => old.forEach((at) => void URL.revokeObjectURL(at)),
         KEPT_MS,
       );
-    },
-    [],
-  );
+    };
+  }, []);
 
   const open = async (
     get: () => Promise<ArrayBuffer | null>,
@@ -44,7 +47,9 @@ export function useOpenPdf() {
     setBusy(true);
     try {
       const file = await get();
-      if (file) {
+      if (!onPage.current) {
+        tab.close();
+      } else if (file) {
         const at = URL.createObjectURL(
           new Blob([file], { type: "application/pdf" }),
         );
