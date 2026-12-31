@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   reads: 0,
   /** What the bucket sends instead of the text. */
   body: null as ReadableStream | null,
+  /** The bucket itself is out of order. */
+  broken: false,
 }));
 
 vi.mock("convex/nextjs", () => ({
@@ -32,6 +34,7 @@ vi.mock("convex/nextjs", () => ({
 const RESOURCES = {
   get: async (key: string, { range, onlyIf }: Options) => {
     h.reads += 1;
+    if (h.broken) throw new Error(`get: ${key} broke (10001)`);
     const file = h.files.get(key);
     if (!file) return null;
     const about = { key, etag: file.etag, size: file.text.length };
@@ -59,6 +62,7 @@ beforeEach(() => {
   h.asked = [];
   h.reads = 0;
   h.body = null;
+  h.broken = false;
   h.files.clear();
   for (const part of PARTS) {
     h.files.set(`key-${part}`, { etag: `etag-${part}`, text: TEXT });
@@ -97,16 +101,16 @@ const expectNotFound = async (answer: Response) => {
 };
 
 /** An error that is not the 404, with nothing about the file. */
-const expectCantOpen = async (answer: Response) => {
-  expect(answer.status).toBe(500);
+const expectCantOpen = async (answer: Response, status: 409 | 500) => {
+  expect(answer.status).toBe(status);
   expect(await answer.text()).toBe("This file can't be opened.");
   expect(Object.fromEntries(answer.headers)).toEqual({
     "cache-control": "private, no-store",
     "content-type": "text/plain;charset=UTF-8",
   });
-  expect(log.mock.calls).toEqual([
-    ["[onboarding] a file can't be opened: assignment a1"],
-  ]);
+  const why =
+    status === 409 ? "a file can't be opened" : "the bucket gave an error";
+  expect(log.mock.calls).toEqual([[`[onboarding] ${why}: assignment a1`]]);
 };
 
 describe.each(PARTS)("the %s of a started task", (part) => {
@@ -144,7 +148,7 @@ describe.each(PARTS)("the %s of a started task", (part) => {
   describe.each([
     ["whole", {}],
     ["in a piece", { Range: "bytes=4-6" }],
-    ["in its last piece", { Range: "bytes=8-" }],
+    ["in its last piece", { Range: "bytes=7-" }],
   ])("asked for %s", (_, headers) => {
     test.each<[string, () => unknown]>([
       ["is gone", () => h.files.delete(`key-${part}`)],
@@ -154,7 +158,11 @@ describe.each(PARTS)("the %s of a started task", (part) => {
       ],
       [
         "is shorter than was saved",
-        () => h.files.set(`key-${part}`, { etag: `etag-${part}`, text: "the" }),
+        () =>
+          h.files.set(`key-${part}`, {
+            etag: `etag-${part}`,
+            text: TEXT.slice(0, -1),
+          }),
       ],
       [
         "is longer than was saved",
@@ -166,7 +174,7 @@ describe.each(PARTS)("the %s of a started task", (part) => {
       ],
     ])("isn't sent when it %s, or read a second time", async (_, change) => {
       change();
-      await expectCantOpen(await open(part, headers));
+      await expectCantOpen(await open(part, headers), 409);
       expect(h.reads).toBe(1);
     });
 
@@ -177,9 +185,21 @@ describe.each(PARTS)("the %s of a started task", (part) => {
       ["no size", { size: null }],
     ])("isn't looked for with %s saved", async (_, missing) => {
       h.answer = saved(missing);
-      await expectCantOpen(await open(part, headers));
+      await expectCantOpen(await open(part, headers), 409);
       expect(h.reads).toBe(0);
     });
+
+    test("isn't sent when the bucket gives an error, or tried again", async () => {
+      h.broken = true;
+      await expectCantOpen(await open(part, headers), 500);
+      expect(h.reads).toBe(1);
+    });
+  });
+
+  test("is a bucket error for a piece that a shorter file doesn't have", async () => {
+    h.files.set(`key-${part}`, { etag: `etag-${part}`, text: "the" });
+    await expectCantOpen(await open(part, { Range: "bytes=4-6" }), 500);
+    expect(h.reads).toBe(1);
   });
 
   test("is asked about again for every piece, and stops when access does", async () => {

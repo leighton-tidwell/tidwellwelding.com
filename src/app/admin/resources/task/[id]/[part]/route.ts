@@ -25,7 +25,7 @@ export async function GET(
   if (!found) return notFound();
   const { key, type, name, etag, size } = found;
   // An empty etag would be no condition at all.
-  if (!etag || !size) return cantOpen(id);
+  if (!etag || !size) return notAsSaved(id);
   try {
     const answer = await sendFile(
       request,
@@ -42,19 +42,24 @@ export async function GET(
         return null;
       },
     );
-    return answer ?? cantOpen(id);
+    return answer ?? notAsSaved(id);
   } catch {
     // Not the bucket's own words: they may name the file.
-    return cantOpen(id);
+    console.error(`[onboarding] the bucket gave an error: assignment ${id}`);
+    return cantOpen(500);
   }
 }
 
-/** They may open it, but the file isn't there as it was saved. Not a 404, so
- * that a player can say so. */
-function cantOpen(id: string) {
+/** They may open it, but the file isn't there as it was saved. */
+function notAsSaved(id: string) {
   console.error(`[onboarding] a file can't be opened: assignment ${id}`);
+  return cantOpen(409);
+}
+
+/** Not a 404, so that a player can say so. */
+function cantOpen(status: 409 | 500) {
   return new Response("This file can't be opened.", {
-    status: 500,
+    status,
     headers: { "Cache-Control": "private, no-store" },
   });
 }
