@@ -553,7 +553,7 @@ test("with the lock off, or not clearly on, it is only counted", async () => {
   }
 });
 
-test("only the function run by hand writes the table or uses the rules, and only one check also reads it", () => {
+test("only the function run by hand writes the table, and only the lock and one check also read it", () => {
   const sources = import.meta.glob<string>(
     [
       "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
@@ -585,6 +585,8 @@ test("only the function run by hand writes the table or uses the rules, and only
   );
   expect(naming.sort()).toEqual([
     "./lib/onboardingCatalog.ts",
+    "./lib/onboardingLockNow.ts",
+    "./lib/starterNow.ts",
     "./lib/starterTasks.ts",
     "./schema.ts",
     "./starterTasks.ts",
@@ -597,6 +599,9 @@ test("only the function run by hand writes the table or uses the rules, and only
   );
   expect(reading.sort()).toEqual(["./lib/onboardingLock.ts", "./schema.ts"]);
   expect(sources["./lib/starterTasks.ts"]).not.toMatch(/\bctx\b/);
+  for (const file of ["./lib/onboardingLockNow.ts", "./lib/starterNow.ts"]) {
+    expect(sources[file]).not.toMatch(/\.(insert|patch|replace|delete)\(/);
+  }
   // It writes only its own table.
   const writes = sources["./starterTasks.ts"]?.match(
     /\.(insert|patch|replace|delete)\(.*/g,
