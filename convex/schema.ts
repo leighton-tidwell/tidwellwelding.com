@@ -470,8 +470,9 @@ export default defineSchema({
     .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
-  // (docs/onboarding-video-files.md). `saveTicket` in fileReads.ts makes them, and
-  // nothing asks it to yet.
+  // (docs/onboarding-video-files.md). `readFile` requests each ticket through
+  // `makeTicket`, which calls `saveTicket` in fileReads.ts. No job calls `readFile`
+  // yet.
   fileReadTickets: defineTable({
     /** SHA-256 of the ticket. The ticket itself is never stored. */
     hash: v.string(),
