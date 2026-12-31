@@ -4,8 +4,9 @@ A video task has a video and can have captions and a cover. They are in the
 private `RESOURCES` bucket. `GET /admin/resources/read` gives the backend one
 exact piece of one of them, for a ticket that works once.
 
-`readFile` in `convex/lib/readFile.ts` asks for the pieces. Nothing calls it yet, so
-every request is refused.
+`readFile` in `convex/lib/readFile.ts` asks for the pieces, and `convex/fileJobs.ts`
+runs it. That is switched off: while `filesAreRead` in `convex/lib/filesAreRead.ts`
+says `false`, no file is put in line and no read starts, so every request is refused.
 
 ## Reading a file
 
@@ -15,14 +16,15 @@ uploads ends here. Captions and a cover need no more. For a video, `videoLength`
 asks for the pieces it needs and works out the length:
 [Which videos have a length](onboarding-video-length.md).
 
-A request is broken off after 30 seconds, its body included. The reader follows no
+A request is broken off after 30 seconds, its body included, or at the attempt's end
+when that is sooner. The reader follows no
 redirect, reads no body unless the headers are right, and counts the bytes. A piece
 that breaks off after `206` is thrown away. While too many tickets are open, the
 reader waits.
 
 It gives the etag, the size and a video's length, or one of the reasons below. It
 gives `null` when a ticket is `refused` ([Making one](#making-one)): the attempt isn't
-the one going on, or the resource no longer has this file. When making a ticket throws
+the one going on, or the file may not be read any more. When making a ticket throws
 five times in a row, `readFile` throws too.
 
 | Reason                | What it means                                           |
@@ -34,31 +36,69 @@ five times in a row, `readFile` throws too.
 | `changedWhileReading` | The etag isn't the one the first answer had             |
 | `notSetUp`            | This backend has no site to ask (see the next part)     |
 | `badAnswer`           | No answer, or its status, headers or bytes aren't right |
+| `noResult`            | The attempt reached its end time without a result       |
+
+`readFile` never gives `noResult`: `endLate` saves it. Like `timeout`, it says nothing
+about the file.
 
 A video can also get one of the reasons on the page about its length.
 
 ## Whose turn it is
 
-`convex/lib/fileAttempts.ts` decides which files are read when. Nothing calls its
-`putInLine`, `startReads` or `endRead` yet. Each file has one row in
-`onboardingFiles`, which also says who asked for the read.
+`convex/lib/fileAttempts.ts` decides which files are read when. Each file has one row
+in `onboardingFiles`, which also says who asked for the read.
 
-- **In line**: `putInLine` starts a new run and sets `inLineSince`. It does nothing
-  for a file that is read, in line or being read, whoever asks. A file in line holds
-  no place.
-- **Being read**: `startReads` goes through the line, the oldest first, and gives each
-  file it starts an attempt of at most 5 minutes. A file that its resource no longer
-  has leaves the line.
+- **Asked for**: saving a video in Resources and giving it call `askToReadFiles`
+  (`convex/lib/onboardingFiles.ts`). The person who does that is the one who asked.
+- **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
+  the file can be read. It does nothing for a file that is read, in line or being
+  read, whoever asks, or for one that may not be read. A file in line holds no place.
+- **Being read**: `startReads` goes through the files that are due, the oldest first,
+  and gives each one it starts an attempt of at most 5 minutes. A file that may not be
+  read any more leaves the line.
 - **Ended**: `endRead` saves the result, frees the place and deletes the attempt's
   tickets. It changes nothing for an attempt that isn't the one going on, or from its
-  end time on.
-- **Not read**: a file that left the line, whose read gave `null`, or whose attempt
-  reached its end time stays `waiting` and isn't in line. `putInLine` puts it in line
-  again, in a new run. It does the same for a `failed` file.
+  end time on. `endLate` ends an attempt that reached its end time.
+- **Tried again**: after `missing`, `timeout`, `badAnswer`, `changedWhileReading` or
+  `noResult`, the file is in line again in the same run, 1 minute after the first try
+  and 10 minutes after the second. After the third it is `failed`, with the last
+  reason. Any other reason makes it `failed` at once.
+- **Not read**: a file that left the line, or whose read gave `null`, stays `waiting`
+  and isn't in line. It is read only when it is asked for again.
+
+A file may be read while its task isn't retired, its resource still has it, and it
+isn't withdrawn. That is checked when it is asked for, when its attempt starts, and for
+each ticket. The key always comes from the saved version.
+
+A `failed` file can be asked for again an hour later, with three runs in all. That is
+only for the reasons above that are tried again, and for `notSetUp`.
 
 At most 4 files are read at once, and at most 2 for one person, the one who asked.
 Somebody who has 2 doesn't hold up those behind them. When a read is never ended, its
 place is free from its end time on.
+
+`limitFileRead` in `convex/rateLimits.ts` spreads out what is asked for. A file above
+the first number gets a later time in line.
+
+|            | At once | After that  | Most with a later time |
+| ---------- | ------- | ----------- | ---------------------- |
+| One person | 30      | 60 an hour  | 120                    |
+| In all     | 60      | 120 an hour | 240                    |
+
+When no later time is left either, the video is saved or given all the same. The file's
+row stays as it was, and the file can be asked for again later.
+
+## The jobs
+
+`convex/fileJobs.ts` has three internal functions:
+
+- `startNext` calls `endLate` and `startReads`, and plans a `read` for each attempt. It
+  is planned for each time a read can start: when a file is due, when a read ended, and
+  at the end time of each attempt. It also runs every hour (`convex/crons.ts`). With
+  nothing to do, it plans nothing.
+- `read` runs `readFile` and gives the result to `end`. When it throws, nothing is
+  saved, and the attempt ends at its end time.
+- `end` calls `endRead` and plans the next `startNext`.
 
 ## Which site it asks
 
@@ -87,8 +127,8 @@ run.
 
 `takeReadTicket` in `convex/fileReads.ts` deletes the ticket's row and gives the
 piece in one step. An unknown, used or ended ticket gives nothing. So does one
-for a version or part that is gone, for a document's version, for a file that its
-resource no longer has, or for an attempt that isn't the one going on.
+for a version or part that is gone, for a document's version, for a file that may not
+be read any more, or for an attempt that isn't the one going on.
 
 ## Making one
 
@@ -99,8 +139,8 @@ log, an error, a row or the arguments of a scheduled function.
 
 The answer is `refused` unless all of this is so:
 
-- The version is a video's, and its resource still has this file. A replaced or
-  deleted file gets none.
+- The version is a video's, and [the file may be read](#whose-turn-it-is). A replaced,
+  deleted or withdrawn file gets none, nor does one of a retired task.
 - The file's row in `onboardingFiles` is `waiting`, has this run and this attempt,
   says who asked, and its `endsAt`, when the attempt ends, isn't reached. A file with
   no row gets no ticket.

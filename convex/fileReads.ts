@@ -1,12 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
-import {
-  goingOn,
-  hasRoom,
-  MOST_AT_ONCE,
-  resourceHas,
-} from "./lib/fileAttempts";
+import { goingOn, hasRoom, MOST_AT_ONCE, mayBeRead } from "./lib/fileAttempts";
 import { filePart } from "./lib/onboarding";
 import { READ_BYTES } from "./lib/resources";
 import { internalMutation, mutation } from "./lib/server";
@@ -40,7 +35,7 @@ export const takeReadTicket = mutation({
       .unique();
     if (!row || Date.now() >= row.endsAt) return null;
     const going = await goingOn(ctx, row);
-    if (!going || !(await resourceHas(ctx, going.version, row.part))) {
+    if (!going || !(await mayBeRead(ctx, going.version, row.part))) {
       return null;
     }
     await ctx.db.delete(row._id);
@@ -75,7 +70,7 @@ export const saveTicket = internalMutation({
     const going = await goingOn(ctx, ticket);
     // Who asked is on the file's row. A read that nobody asked for gets no ticket.
     const askedBy = going?.file.askedBy;
-    if (!askedBy || !(await resourceHas(ctx, going.version, part))) {
+    if (!askedBy || !(await mayBeRead(ctx, going.version, part))) {
       return "refused";
     }
 

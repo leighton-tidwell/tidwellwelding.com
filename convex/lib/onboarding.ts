@@ -62,6 +62,7 @@ export const fileFailure = v.union(
   v.literal("notSetUp"),
   v.literal("timeout"),
   v.literal("badAnswer"),
+  v.literal("noResult"),
 );
 
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));

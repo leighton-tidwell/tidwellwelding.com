@@ -427,6 +427,9 @@ test("reading the files is asked for once for each version, once it is saved", a
   expect(vi.mocked(askToReadFiles).mock.calls.map((call) => call[1])).toEqual(
     versions,
   );
+  for (const [, , askedBy] of vi.mocked(askToReadFiles).mock.calls) {
+    expect(askedBy).toBe(hr.id);
+  }
   expect(seen).toEqual(versions.map((version) => [version, version._id]));
 });
 

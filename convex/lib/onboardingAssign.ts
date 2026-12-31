@@ -444,7 +444,7 @@ export async function assignVersion(
     access,
     required ? givable : { ...givable, required },
   );
-  if (version) await askToReadFiles(ctx, version);
+  if (version) await askToReadFiles(ctx, version, access.user._id);
   return assignment;
 }
 
@@ -592,7 +592,8 @@ export async function assignTasks(
     const open = await findOne(ctx, personId, task._id, "open");
     if (open && (isRequired(open) || !required)) {
       if (isVideo && !(await isStarted(ctx, open))) {
-        await askToReadFiles(ctx, await currentVersionOf(ctx, task._id));
+        const version = await currentVersionOf(ctx, task._id);
+        await askToReadFiles(ctx, version, access.user._id);
       }
       continue;
     }
@@ -608,7 +609,7 @@ export async function assignTasks(
       isVideo && required ? await notReadyOf(ctx, task, version) : null;
     if (missing) {
       notReady.push(missing);
-      await askToReadFiles(ctx, version);
+      await askToReadFiles(ctx, version, access.user._id);
     }
   }
   if (notReady.length > 0) return { given: [], madeRequired: [], notReady };

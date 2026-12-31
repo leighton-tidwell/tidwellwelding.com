@@ -1,26 +1,35 @@
-import type { Doc } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { putInLine, rowOf } from "./fileAttempts";
+import { filesAreRead } from "./filesAreRead";
 
 /** Reading the files of a video task's version is asked for here, and only
  * here. `saveResourceTask` calls it once for each version it makes, in the same
  * mutation, once the row is saved. Giving the video calls it for the current
  * version, also when the person has it open and didn't start it: that is how to
- * ask again. Nothing reads them yet, so it does nothing. */
+ * ask again. It never makes a save or a give fail: a file that gets no place stays
+ * as it was. */
 export async function askToReadFiles(
-  _ctx: MutationCtx,
-  _version: Doc<"onboardingVersions">,
-): Promise<void> {}
+  ctx: MutationCtx,
+  version: Doc<"onboardingVersions">,
+  askedBy: Id<"adminUsers">,
+): Promise<void> {
+  if (!filesAreRead()) return;
+  // One call for all that are due at the same moment.
+  const due = new Set<number>();
+  for (const part of ["file", "captions", "cover"] as const) {
+    const at = await putInLine(ctx, askedBy, version, part);
+    if (at !== null) due.add(at);
+  }
+  for (const at of due) {
+    await ctx.scheduler.runAt(at, internal.fileJobs.startNext, {});
+  }
+}
 
 type Ctx = Pick<QueryCtx, "db">;
 type Row = Doc<"onboardingFiles">;
 type Version = Doc<"onboardingVersions">;
-
-/** The one row of a file, by its key. */
-export const rowOf = (ctx: Ctx, key: string) =>
-  ctx.db
-    .query("onboardingFiles")
-    .withIndex("by_key", (q) => q.eq("key", key))
-    .unique();
 
 const isRead = (row: Row | null): row is Row & { etag: string; size: number } =>
   Boolean(row?.state === "ready" && row.etag && row.size);

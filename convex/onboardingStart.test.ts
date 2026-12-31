@@ -36,6 +36,7 @@ const REASONS = [
   "notSetUp",
   "timeout",
   "badAnswer",
+  "noResult",
 ] as const;
 
 type Person = Awaited<ReturnType<typeof person>>;

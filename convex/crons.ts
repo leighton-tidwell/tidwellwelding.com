@@ -38,4 +38,12 @@ crons.hourly(
   {},
 );
 
+// Every read plans the next one. This takes up what was left behind all the same.
+crons.hourly(
+  "start waiting file reads",
+  { minuteUTC: 5 },
+  internal.fileJobs.startNext,
+  {},
+);
+
 export default crons;

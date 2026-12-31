@@ -4,8 +4,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import crons from "../crons";
 import * as fileReads from "../fileReads";
 import { person, setup, type T } from "../testing.setup";
+import { rowOf } from "./fileAttempts";
 import { makeTicket } from "./fileTickets";
-import { rowOf } from "./onboardingFiles";
 import { READ_BYTES } from "./resources";
 
 const NOW = 1_800_000_000_000;
@@ -67,9 +67,11 @@ async function video(row: Partial<Row> = {}, askedBy = owner) {
       createdBy,
       createdAt: NOW,
     });
-    for (const key of Object.values(files)) {
+    for (const part of ["file", "captions", "cover"] as const) {
       await ctx.db.insert("onboardingFiles", {
-        key,
+        key: files[part],
+        versionId,
+        part,
         state: "waiting",
         run: 2,
         attempt: 1,
@@ -225,6 +227,8 @@ describe("only for the attempt that is going on", () => {
     ["an end time that is no number", { endsAt: Number.NaN }],
     ["an attempt that never ends", { endsAt: Number.POSITIVE_INFINITY }],
     ["a read nobody asked for", { askedBy: undefined }],
+    ["another part", { part: "cover" }],
+    ["a row that names no version", { versionId: undefined }],
   ])("no ticket for %s", async (_, row) => {
     const { versionId } = await video(row);
     await expectNone(make(versionId));
@@ -274,6 +278,14 @@ describe("only for a file its resource still has", () => {
     const { versionId, resourceId } = await video();
     await t.run((ctx) => ctx.db.delete(resourceId));
     await expectNone(make(versionId));
+  });
+
+  test("no ticket for a retired task's file, nor any use of one", async () => {
+    const { versionId, taskId } = await video();
+    const made = await make(versionId);
+    await t.run((ctx) => ctx.db.patch(taskId, { active: false }));
+    expect(await make(versionId)).toBe("refused");
+    expect(await take(made)).toBeNull();
   });
 
   test("an older version with the same file still gets one", async () => {

@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
 import { person, setup, type T } from "../testing.setup";
-import { type Attempt, endRead, putInLine, startReads } from "./fileAttempts";
-import { rowOf } from "./onboardingFiles";
+import {
+  type Attempt,
+  endLate,
+  endRead,
+  putInLine,
+  rowOf,
+  startReads,
+} from "./fileAttempts";
 
 const NOW = 1_800_000_000_000;
-const ATTEMPT_MS = 5 * 60_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const ATTEMPT_MS = 5 * MINUTE;
 const FACTS = { etag: "e1", size: 100, lengthMs: 120_000 };
 
 type Part = Attempt["part"];
@@ -50,7 +58,7 @@ const video = (name: string) =>
     });
     const version = await ctx.db.get(versionId);
     if (!version) throw new Error("No version");
-    return { version, versionId, resourceId };
+    return { version, versionId, resourceId, taskId };
   });
 type Video = Awaited<ReturnType<typeof video>>;
 
@@ -64,16 +72,26 @@ async function asked(name: string, by = owner) {
   return made;
 }
 const start = () => t.run((ctx) => startReads(ctx));
+/** A moment later, so that the test database's own clock is behind again. */
+function later() {
+  const now = Date.now() + 100;
+  vi.setSystemTime(now);
+  return now;
+}
+/** The attempts it starts, without their end times. */
+const attempts = async () =>
+  (await start()).map(({ endsAt: _, ...attempt }) => attempt);
 /** Starts what can start, and gives the names of those videos. */
 async function started() {
-  const attempts = await start();
+  const all = await start();
   return await t.run(async (ctx) => {
-    const versions = attempts.map(({ versionId }) => ctx.db.get(versionId));
+    const versions = all.map(({ versionId }) => ctx.db.get(versionId));
     return (await Promise.all(versions)).map((version) => version?.title);
   });
 }
 const end = (attempt: Attempt, result: Parameters<typeof endRead>[2]) =>
   t.run((ctx) => endRead(ctx, attempt, result));
+const late = () => t.run((ctx) => endLate(ctx));
 const row = (key: string) => t.run((ctx) => rowOf(ctx, key));
 const setRow = (key: string, change: Partial<Doc<"onboardingFiles">>) =>
   t.run(async (ctx) => {
@@ -84,6 +102,30 @@ const first = ({ versionId }: Video, more: Partial<Attempt> = {}): Attempt => ({
   ...{ versionId, part: "file", run: 1, attempt: 1 },
   ...more,
 });
+
+/** From now on the video's file may not be read. */
+async function gone(
+  made: Video,
+  how: "retired" | "deleted" | "replaced" | "withdrawn",
+): Promise<Video> {
+  return await t.run(async (ctx) => {
+    if (how === "retired") await ctx.db.patch(made.taskId, { active: false });
+    if (how === "deleted") await ctx.db.delete(made.resourceId);
+    if (how === "replaced") {
+      await ctx.db.patch(made.resourceId, { file: "newer" });
+    }
+    if (how === "withdrawn") {
+      const { key } = made.version.file;
+      const file = { key, sha256: "0a", bytes: 100 };
+      await ctx.db.patch(made.versionId, { file });
+      await ctx.db.insert("signWithdrawals", {
+        ...{ sha256: "0a", ownerId: owner, at: NOW },
+      });
+    }
+    const version = await ctx.db.get(made.versionId);
+    return { ...made, version: version ?? made.version };
+  });
+}
 
 describe("asking for a read", () => {
   test("puts the file in line, without a place", async () => {
@@ -112,28 +154,68 @@ describe("asking for a read", () => {
     await expectSame();
   });
 
-  test("again after it failed is a new run, for who asks now", async () => {
+  test.each(["missing", "notSetUp"] as const)(
+    "an hour after it failed is a new run, for who asks now: %s",
+    async (reason) => {
+      const made = await asked("a");
+      await start();
+      await setRow("a", { attempt: 3 });
+      const failedAt = later();
+      await end(first(made, { attempt: 3 }), { reason });
+      // As after an earlier version with the same file.
+      await setRow("a", { versionId: (await video("b")).versionId });
+      const failed = await row("a");
+      expect(failed).toMatchObject({ state: "failed", reason, failedAt });
+
+      vi.setSystemTime(failedAt + HOUR - 1);
+      expect(await ask(other, made)).toBeNull();
+      expect(await row("a")).toEqual(failed);
+      vi.setSystemTime(failedAt + HOUR);
+      expect(await ask(other, made)).toBe(failedAt + HOUR);
+      const saved = await row("a");
+      expect(saved).toMatchObject({ state: "waiting", run: 2, askedBy: other });
+      expect(saved).not.toHaveProperty("reason");
+      expect(saved).not.toHaveProperty("failedAt");
+      expect(await attempts()).toEqual([first(made, { run: 2 })]);
+    },
+  );
+
+  test("three runs at most", async () => {
     const made = await asked("a");
-    await start();
-    await end(first(made), { reason: "missing" });
-    await ask(other, made);
-    const saved = await row("a");
-    expect(saved).toMatchObject({ state: "waiting", run: 2, askedBy: other });
-    expect(saved).not.toHaveProperty("reason");
-    expect(await start()).toEqual([first(made, { run: 2 })]);
+    const failed = { state: "failed", reason: "timeout" } as const;
+    const out = { inLineSince: undefined, failedAt: NOW - HOUR };
+    await setRow("a", { ...failed, ...out, run: 3 });
+    expect(await ask(owner, made)).toBeNull();
+    await setRow("a", { run: 2 });
+    expect(await ask(owner, made)).not.toBeNull();
   });
 
-  test("again after an attempt that nothing ended is a new run", async () => {
+  test("never again for a fault in the file itself", async () => {
     const made = await asked("a");
     await start();
-    vi.setSystemTime(((await row("a"))?.endsAt ?? 0) - 1);
-    await ask(owner, made);
-    expect(await start()).toEqual([]);
-    vi.setSystemTime(Date.now() + 1);
-    await ask(owner, made);
-    expect(await row("a")).not.toHaveProperty("endsAt");
-    expect(await start()).toEqual([first(made, { run: 2 })]);
+    await end(first(made), { reason: "tooLong" });
+    vi.setSystemTime(NOW + 100 * HOUR);
+    expect(await ask(owner, made)).toBeNull();
+    expect(await row("a")).toMatchObject({ state: "failed", run: 1 });
   });
+
+  test("not while an attempt nobody ended is still to be ended", async () => {
+    const made = await asked("a");
+    await start();
+    vi.setSystemTime(NOW + HOUR);
+    const before = await row("a");
+    expect(await ask(owner, made)).toBeNull();
+    expect(await row("a")).toEqual(before);
+  });
+
+  test.each(["retired", "deleted", "replaced", "withdrawn"] as const)(
+    "does nothing for a file that is %s",
+    async (how) => {
+      const made = await video("a");
+      expect(await ask(owner, await gone(made, how))).toBeNull();
+      expect(await row("a")).toBeNull();
+    },
+  );
 
   test("does nothing for a part the version doesn't have", async () => {
     const made = await video("a");
@@ -150,7 +232,7 @@ describe("starting reads", () => {
   test("gives each an attempt of five minutes", async () => {
     const made = await asked("a");
     vi.setSystemTime(NOW + 1000);
-    expect(await start()).toEqual([first(made)]);
+    expect(await attempts()).toEqual([first(made)]);
     const saved = await row("a");
     expect(saved).toMatchObject({
       attempt: 1,
@@ -165,18 +247,24 @@ describe("starting reads", () => {
     await start();
     await end(first(made), null);
     await setRow("a", { inLineSince: Date.now() });
-    expect(await start()).toEqual([first(made, { attempt: 2 })]);
+    expect(await attempts()).toEqual([first(made, { attempt: 2 })]);
   });
 
-  test("goes in order of asking, not of the rows", async () => {
-    const early = await asked("early");
-    await start();
-    await end(first(early), { reason: "timeout" });
-    await asked("a");
+  test("goes in order of the places, not of the rows", async () => {
+    for (const name of ["early", "a"]) await asked(name);
     await asked("b", other);
-    vi.setSystemTime(Date.now() + 1);
-    await ask(owner, early);
+    await setRow("early", { inLineSince: NOW + 9 });
+    vi.setSystemTime(NOW + 9);
     expect(await started()).toEqual(["a", "b", "early"]);
+  });
+
+  test("not before a file is due", async () => {
+    await asked("a");
+    await setRow("a", { inLineSince: NOW + MINUTE });
+    vi.setSystemTime(NOW + MINUTE - 1);
+    expect(await started()).toEqual([]);
+    vi.setSystemTime(NOW + MINUTE);
+    expect(await started()).toEqual(["a"]);
   });
 
   test("two for a person, and those behind them don't wait", async () => {
@@ -221,16 +309,12 @@ describe("starting reads", () => {
     expect(await started()).toEqual(["c"]);
   });
 
-  test.each(["replaced", "deleted"])(
-    "a file that was %s leaves the line and takes no place",
+  test.each(["retired", "deleted", "replaced", "withdrawn"] as const)(
+    "a file that is %s leaves the line and takes no place",
     async (how) => {
       const made = await asked("a");
       for (const name of ["b", "c"]) await asked(name);
-      await t.run((ctx) =>
-        how === "deleted"
-          ? ctx.db.delete(made.resourceId)
-          : ctx.db.patch(made.resourceId, { file: "newer" }),
-      );
+      await gone(made, how);
       expect(await started()).toEqual(["b", "c"]);
       expect(await row("a")).not.toHaveProperty("inLineSince");
     },
@@ -242,7 +326,7 @@ describe("ending a read", () => {
     const made = await asked("a");
     await start();
     vi.setSystemTime(NOW + 1000);
-    expect(await end(first(made), FACTS)).toBe(true);
+    expect(await end(first(made), FACTS)).toEqual([NOW + 1000]);
     const saved = await row("a");
     expect(saved).toMatchObject({
       state: "ready",
@@ -255,26 +339,81 @@ describe("ending a read", () => {
   test("saves why it failed", async () => {
     const made = await asked("a");
     await start();
-    expect(await end(first(made), { reason: "tooLong" })).toBe(true);
+    const now = later();
+    expect(await end(first(made), { reason: "tooLong" })).toEqual([now]);
     const saved = await row("a");
     expect(saved).toMatchObject({ state: "failed", reason: "tooLong" });
     expect(saved).not.toHaveProperty("endsAt");
   });
 
+  test.each([
+    "missing",
+    "timeout",
+    "badAnswer",
+    "changedWhileReading",
+  ] as const)(
+    "one that isn't the file's fault is tried again after 1 and 10 minutes: %s",
+    async (reason) => {
+      const made = await asked("a");
+      for (const [i, pause] of [MINUTE, 10 * MINUTE].entries()) {
+        const attempt = first(made, { attempt: i + 1 });
+        expect(await attempts()).toEqual([attempt]);
+        const now = later();
+        const times = await end(attempt, { reason });
+        expect(times).toEqual([now, now + pause]);
+        const saved = await row("a");
+        expect(saved).toMatchObject({ state: "waiting", run: 1 });
+        expect(saved).not.toHaveProperty("reason");
+        vi.setSystemTime(now + pause - 1);
+        expect(await start()).toEqual([]);
+        vi.setSystemTime(now + pause);
+      }
+      const last = first(made, { attempt: 3 });
+      expect(await attempts()).toEqual([last]);
+      const failedAt = later();
+      expect(await end(last, { reason })).toEqual([failedAt]);
+      expect(await row("a")).toMatchObject({
+        ...{ state: "failed", reason, failedAt },
+      });
+    },
+  );
+
+  test("an attempt that nothing ended is tried again too, and says so", async () => {
+    await asked("a");
+    await start();
+    const endsAt = (await row("a"))?.endsAt ?? 0;
+    vi.setSystemTime(endsAt - 1);
+    expect(await late()).toEqual([]);
+    vi.setSystemTime(endsAt);
+    expect(await late()).toEqual([endsAt + MINUTE]);
+    expect(await row("a")).toMatchObject({ inLineSince: endsAt + MINUTE });
+    expect(await late()).toEqual([]);
+
+    await setRow("a", { inLineSince: undefined, attempt: 3, endsAt });
+    const failedAt = later();
+    expect(await late()).toEqual([]);
+    expect(await row("a")).toMatchObject({
+      ...{ state: "failed", reason: "noResult", failedAt },
+    });
+  });
+
   test("without a result, the file can be asked for again", async () => {
     const made = await asked("a");
     await start();
-    expect(await end(first(made), null)).toBe(true);
+    const now = later();
+    expect(await end(first(made), null)).toEqual([now]);
     expect(await row("a")).toMatchObject({ state: "waiting" });
     expect(await start()).toEqual([]);
     await ask(owner, made);
-    expect(await start()).toEqual([first(made, { run: 2 })]);
+    expect(await attempts()).toEqual([first(made, { run: 2 })]);
   });
 
   test.each<[string, Partial<Attempt>, Partial<Doc<"onboardingFiles">>]>([
     ["another run", { run: 2 }, {}],
     ["another attempt", { attempt: 2 }, {}],
     ["another part", { part: "cover" }, {}],
+    ["a row for another part", {}, { part: "cover" }],
+    ["a row for no version", {}, { versionId: undefined }],
     ["a file that is read", {}, { state: "ready" }],
     ["a file that failed", {}, { state: "failed" }],
     ["an attempt whose time is over", {}, { endsAt: NOW }],
@@ -283,7 +422,7 @@ describe("ending a read", () => {
     await start();
     await setRow("a", change);
     const before = await row("a");
-    expect(await end(first(made, attempt), FACTS)).toBe(false);
+    expect(await end(first(made, attempt), FACTS)).toEqual([]);
     expect(await row("a")).toEqual(before);
   });
 
@@ -313,5 +452,68 @@ describe("ending a read", () => {
       ctx.db.query("fileReadTickets").collect(),
     );
     expect(left.map(({ hash }) => hash)).toEqual(["3", "4"]);
+  });
+});
+
+describe("how many can be asked for", () => {
+  /** One person asks for this many new files, all in one mutation. */
+  async function fill(by: Id<"adminUsers">, count: number, name: string) {
+    const made: Video[] = [];
+    for (let i = 0; i < count; i++) made.push(await video(`${name}${i}`));
+    const now = later();
+    const places = await t.run(async (ctx) => {
+      const all: (number | null)[] = [];
+      for (const { version } of made) {
+        all.push(await putInLine(ctx, by, version, "file"));
+      }
+      return all;
+    });
+    // How long after asking, in minutes, to the nearest half.
+    return places.map((at) => at && Math.round((at - now) / 30_000) / 2);
+  }
+  const now = (places: (number | null)[]) =>
+    places.filter((wait) => wait === 0).length;
+
+  test("30 now for one person, 120 more a minute apart, then none", async () => {
+    const places = await fill(owner, 151, "a");
+    expect(now(places)).toBe(30);
+    expect(places.slice(30)).toEqual([
+      ...Array.from({ length: 120 }, (_, i) => i + 1),
+      null,
+    ]);
+    expect(await row("a150")).toBeNull();
+    // The one without a place used up nothing in the limit for all, 300 at most.
+    expect(await fill(other, 100, "b")).not.toContain(null);
+    const third = (await person(t, "manager")).id;
+    const rest = await fill(third, 52, "c");
+    expect(rest.indexOf(null)).toBe(50);
+    expect(rest[49]).toBe(120);
+  });
+
+  test("60 now in all, more half a minute apart", async () => {
+    for (const by of [owner, other]) await fill(by, 30, by);
+    const third = (await person(t, "manager")).id;
+    expect(await fill(third, 6, "c")).toEqual([0.5, 1, 1.5, 2, 2.5, 3]);
+  });
+
+  test("a file the limit for all refuses uses up nothing of the person's", async () => {
+    const third = (await person(t, "manager")).id;
+    await fill(owner, 150, "a");
+    await fill(other, 150, "b");
+    expect(await fill(third, 40, "c")).toEqual(Array(40).fill(null));
+    vi.setSystemTime(NOW + 3 * HOUR);
+    expect(now(await fill(third, 31, "d"))).toBe(30);
+  });
+
+  test("a failed file without a place stays failed", async () => {
+    const made = await asked("a");
+    await start();
+    await setRow("a", { attempt: 3 });
+    await end(first(made, { attempt: 3 }), { reason: "timeout" });
+    const failed = await row("a");
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await fill(owner, 150, "b");
+    expect(await ask(owner, made)).toBeNull();
+    expect(await row("a")).toEqual(failed);
   });
 });

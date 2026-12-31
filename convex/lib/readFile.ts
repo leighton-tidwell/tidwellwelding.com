@@ -7,7 +7,8 @@ import type { ActionCtx } from "./server";
 import { siteWithFiles } from "./siteAddress";
 import { videoLength } from "./videoLength";
 
-/** The longest one request can take, its body included. */
+/** The longest one request can take, its body included. The attempt's end can come
+ * sooner. */
 const REQUEST_MS = 30_000;
 /** How often in a row making a ticket can throw before the attempt gives up. */
 const MOST_THROWS = 5;
@@ -41,9 +42,11 @@ const MAX = {
 export async function readFile(
   ctx: Ctx,
   attempt: Attempt,
+  endsAt: number,
 ): Promise<Facts | { reason: Failure } | null> {
-  const site = siteWithFiles();
-  if (!site) return { reason: "notSetUp" };
+  const address = siteWithFiles();
+  if (!address) return { reason: "notSetUp" };
+  const site = { address, endsAt };
   try {
     const { etag, size } = await readPiece(ctx, site, attempt, 0, 0);
     if (size > MAX[attempt.part]) return { reason: "overLimit" };
@@ -63,7 +66,7 @@ export async function readFile(
  * said of the file. */
 async function readPiece(
   ctx: Ctx,
-  site: string,
+  site: { address: string; endsAt: number },
   attempt: Attempt,
   first: number,
   last: number,
@@ -77,12 +80,15 @@ async function readPiece(
   });
   const request = new AbortController();
   let isLate = false;
-  const timer = setTimeout(() => {
-    isLate = true;
-    request.abort();
-  }, REQUEST_MS);
+  const timer = setTimeout(
+    () => {
+      isLate = true;
+      request.abort();
+    },
+    Math.min(REQUEST_MS, site.endsAt - Date.now()),
+  );
   try {
-    const answer = await fetch(`${site}/admin/resources/read`, {
+    const answer = await fetch(`${site.address}/admin/resources/read`, {
       headers: { Authorization: `Bearer ${ticket}` },
       // A ticket goes to this one site only.
       redirect: "manual",

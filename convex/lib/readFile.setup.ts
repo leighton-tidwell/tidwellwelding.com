@@ -4,6 +4,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { person, setup, type T } from "../testing.setup";
 
 export const NOW = 1_800_000_000_000;
+/** When an attempt that starts now ends. */
+export const ENDS = NOW + 5 * 60_000;
 export const SITE = "https://preview.example.com";
 /** How far the clock of the test database can be ahead, in ms. */
 export const LATE = 5;
