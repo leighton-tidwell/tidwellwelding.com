@@ -54,8 +54,9 @@ This goes for the pages and for the forms, patterns and drawn letters in the fil
 picture stored as its own part of the file is fine.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
-CMYK (the `/CS` of the page's own `/Group`). A page that names no colors there is fine,
-one that points to nothing is not.
+CMYK (the `/CS` of the page's own `/Group`).
+A page without a `/Group`, or with one that names no colors, is fine. A `/Group` or
+`/CS` that points to nothing is refused.
 
 A file with layers, form fields or notes isn't taken. Links are fine as the cleaning
 writes them, without a frame or a drawing of their own.
@@ -74,8 +75,10 @@ that the band keeps its colors. The block still has it. In Chrome a form inside 
 that has lists of its own, but none for colors, then gets the plain colors.
 
 A refused paper can't be published. The answer is then an error without a sentence of
-ours. Save the original again with another program, one that packs the pages in the
-plain way and exports in plain RGB, then clean and load it as a new paper.
+ours.
+Save the original again with another program, one that packs the pages in the plain way
+and exports in plain RGB, without layers, form fields or notes. Then clean and load it
+as a new paper.
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made
