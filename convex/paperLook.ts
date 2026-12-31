@@ -12,6 +12,7 @@ import {
   query,
 } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
+import { takeTurnNow } from "./paperTurn";
 
 /** How often one person can look at a paper, whichever one and in whichever
  * session. */
@@ -122,9 +123,9 @@ async function requireDraft(
   return { userId: access.user._id, sessionId: access.sessionId, draft };
 }
 
-/** Checks that the caller may look at it, counts it, and says where the file is
- * and what the sample needs. Only for `check`. A refusal counts for neither
- * limit: throwing undoes both. */
+/** Checks that the caller may look at it, counts it, takes the turn, and says
+ * where the file is and what the sample needs. Only for `check`. A refusal counts
+ * for neither limit: throwing undoes both. */
 export const find = internalMutation({
   args,
   returns: v.object({
@@ -133,6 +134,7 @@ export const find = internalMutation({
     bytes: v.number(),
     words: signPaperWords,
     wordsSha256: v.string(),
+    turn: v.number(),
   }),
   handler: async (ctx, asked) => {
     const { userId, draft } = await requireDraft(ctx, asked);
@@ -149,7 +151,8 @@ export const find = internalMutation({
       }
     }
     const { storageId, sha256, bytes, words, wordsSha256 } = draft;
-    return { storageId, sha256, bytes, words, wordsSha256 };
+    const turn = await takeTurnNow(ctx);
+    return { storageId, sha256, bytes, words, wordsSha256, turn };
   },
 });
 

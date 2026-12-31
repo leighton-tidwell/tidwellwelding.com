@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import * as paperTurn from "../paperTurn";
 import schema from "../schema";
 import * as signedCopies from "../signedCopies";
 import * as signedCopyPdf from "../signedCopyPdf";
@@ -406,11 +407,12 @@ describe("signVersions and signOpens", () => {
     expect(keeping).toEqual(["../signedCopyPdf.ts"]);
     // Another file could take `keep` out of the module first, so the files that
     // name the module are held too. paperState.ts takes only `finishedFile`, to
-    // say whether the copy is ready.
+    // say whether the copy is ready, and paperTurn.ts only plans a `start`.
     expect(filesNaming("signedCopies")).toEqual([
       "../_generated/api.d.ts",
       "../crons.ts",
       "../paperState.ts",
+      "../paperTurn.ts",
       "../schema.ts",
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
@@ -444,6 +446,7 @@ describe("signVersions and signOpens", () => {
 
   test("the job for the lasting copy adds only its own row and the finished file's, changes only its own, and removes nothing", () => {
     const naming = [
+      "../paperTurn.ts",
       "../schema.ts",
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
@@ -455,7 +458,7 @@ describe("signVersions and signOpens", () => {
     for (const [form, times] of [
       ['ctx.db.insert("signCopyJobs", ', 1],
       ['ctx.db.insert("signFiles", ', 1],
-      ["ctx.db.patch(jobId, ", 4],
+      ["ctx.db.patch(jobId, ", 5],
     ] as const) {
       const parts = rest.split(form);
       expect(parts, form).toHaveLength(times + 1);
@@ -474,15 +477,17 @@ describe("signVersions and signOpens", () => {
       "jobId,",
       "handler: async (ctx, { jobId, tries }) => {",
       "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, { waits: true });",
+      "const isFirst = (await firstWaiting(ctx))?._id === jobId;",
       "await ctx.db.patch(jobId, {",
       "jobId,",
-      "await ctx.scheduler.runAfter(0, internal.signedCopyPdf.make, { jobId });",
+      "const run = { jobId, turn };",
       "handler: async (ctx, { jobId }) => {",
       "const row = await ctx.db.get(jobId);",
-      "handler: async (ctx, { jobId, ...file }) => {",
+      "handler: async (ctx, { jobId, turn, ...file }) => {",
       "const row = await ctx.db.get(jobId);",
-      "await ctx.db.patch(jobId, { doneAt: madeAt, problem: undefined });",
-      "handler: async (ctx, { jobId, problem }) => {",
+      "await ctx.db.patch(jobId, {",
+      "handler: async (ctx, { jobId, turn, problem }) => {",
       "const row = await ctx.db.get(jobId);",
       "if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });",
       "const jobId = row._id;",
@@ -496,6 +501,7 @@ describe("signVersions and signOpens", () => {
       "./_generated/api",
       "./_generated/dataModel",
       "./lib/server",
+      "./paperTurn",
       "internal",
       "internal.signedCopies.start",
       "internal.signedCopies.start",
@@ -509,6 +515,7 @@ describe("signVersions and signOpens", () => {
       "./_generated/api",
       "./_generated/dataModel",
       "./lib/server",
+      "./paperTurn",
       "./signedCopies",
       "internal",
       "internal.signedCopies.load",
@@ -519,6 +526,53 @@ describe("signVersions and signOpens", () => {
     const queueing = ["../signedCopies.ts", "../signing.ts"];
     expect(filesNaming("queueCopy")).toEqual(queueing);
     expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
+  });
+
+  test("the turn writes only its own row, starts only a copy that waits, and only the three that make a file use it", () => {
+    const own = "../paperTurn.ts";
+    expect(filesNaming("paperTurns")).toEqual([own, "../schema.ts"]);
+    let rest = sources[own] ?? "";
+    for (const [form, times] of [
+      ['ctx.db.insert("paperTurns", ', 1],
+      ["ctx.db.patch(row._id, ", 3],
+    ] as const) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(times + 1);
+      rest = parts.join("");
+    }
+    const write =
+      /\b(insert|patch|replace|delete|storage)\b|db\[|Object\.values/;
+    expect(rest).not.toMatch(write);
+    // `row` is never another table's row under that name.
+    const rows = sources[own]?.match(/.*\b(const|let|var) row\b.*/g);
+    expect(new Set(rows?.map((line) => line.trim()))).toEqual(
+      new Set(['const row = await ctx.db.query("paperTurns").first();']),
+    );
+    expect(uses(own)).toEqual([
+      "convex/values",
+      "./_generated/api",
+      "./lib/server",
+      "internal",
+      "internal.paperTurn.expire",
+      "internal.signedCopies.start",
+      "internal.paperTurn.begin",
+      "internal.paperTurn.end",
+      "internal.paperTurn.end",
+    ]);
+    expect(backend[own]).not.toMatch(/\b(api|anyApi)\b(?!")/);
+    const having = (property: string) =>
+      Object.entries(paperTurn)
+        .filter(([, made]) => property in Object(made))
+        .map(([name]) => name);
+    expect(having("isPublic")).toEqual([]);
+    expect(having("isInternal").sort()).toEqual(["begin", "end", "expire"]);
+    // A person takes it only in the two that check who asks.
+    const people = ["../paperLook.ts", "../paperPublishing.ts", own];
+    expect(filesNaming("takeTurnNow")).toEqual(people);
+    expect(filesNaming("takeTurn(")).toEqual([own, "../signedCopies.ts"]);
+    const working = ["../paperSample.ts", own, "../signedCopyPdf.ts"];
+    expect(filesNaming("duringTurn")).toEqual(working);
+    expect(filesNaming("internal.paperTurn")).toEqual([own]);
   });
 
   test("the daily check adds and changes only its own row, removes nothing, and only the clock starts it", () => {
@@ -611,6 +665,7 @@ describe("signVersions and signOpens", () => {
       "recordId",
       "startedAt",
       "tries",
+      "waits",
       "wrongFileAt",
     ]);
     const kinds = fields.problem.members.map(({ kind }) => kind);

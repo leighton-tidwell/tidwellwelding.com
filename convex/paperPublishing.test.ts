@@ -11,6 +11,7 @@ import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
 import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { TURN_TAKEN } from "./paperTurn";
 import { approvedConsent, person, setup, type T } from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
 
@@ -392,21 +393,57 @@ describe("only one document", () => {
     await expectAnswer(second, "already");
   });
 
-  test("two at once give one document", async () => {
-    await load(two, TWO);
-    const calls = [await look(), await look(owner.token, TWO)].map(publish);
-    const results = (await Promise.all(calls)).map(({ result }) => result);
+  /** Two at the same moment: one gets the turn, the other is told to wait. */
+  async function atOnce(first: Sent, second: Sent) {
+    const calls = [publish(first), publish(second)];
+    const settled = await Promise.allSettled(calls);
+    const results = settled.map((one) =>
+      one.status === "fulfilled" ? one.value.result : one.reason.data,
+    );
+    expect(results.toSorted()).toEqual([TURN_TAKEN, "published"]);
+    expect(await counts()).toEqual(JUST_ONE);
+    await expectAnswer(second, "already");
+  }
+  /** One loses its turn while its sample is made, and the other gets it. */
+  async function oneTooLate(first: Sent, second: Sent) {
+    fake.meanwhile = async () => {
+      fake.meanwhile = undefined;
+      vi.setSystemTime(Date.now() + 31 * MINUTE);
+      await published(await look(second.token, second.sha256));
+    };
+    await expect(publish(first)).rejects.toMatchObject({ data: TURN_TAKEN });
+    expect(await counts()).toEqual(JUST_ONE);
+  }
+  /** Both have made their sample, one after the other, before either is saved. */
+  async function bothSaving(...both: Sent[]) {
+    const { version, sha256 } = await currentWording();
+    const answers = both.map(({ statementChecked, sampleChecked, ...asked }) =>
+      t.mutation(internal.paperPublishing.save, {
+        ...{ ...asked, consent: { version, sha256 } },
+      }),
+    );
+    const results = (await Promise.all(answers)).map(({ result }) => result);
     expect(results.toSorted()).toEqual(["already", "published"]);
     expect(await counts()).toEqual(JUST_ONE);
+  }
+  const TWO_WAYS = [
+    ["at once", atOnce],
+    ["one of them too late", oneTooLate],
+    ["both saving", bothSaving],
+  ] as const;
+
+  test.each(TWO_WAYS)("two, %s, give one document", async (_, both) => {
+    await load(two, TWO);
+    await both(await look(), await look(owner.token, TWO));
   });
 
-  test("the same one twice at once gives one document", async () => {
-    const seen = await look();
-    const answers = await Promise.all([publish(seen), publish(seen)]);
-    const results = answers.map(({ result }) => result);
-    expect(results.toSorted()).toEqual(["already", "published"]);
-    expect(await counts()).toEqual(JUST_ONE);
-  });
+  test.each(TWO_WAYS)(
+    "the same one twice, %s, gives one document",
+    async (_, both) => {
+      const seen = await look();
+      await both(seen, seen);
+    },
+  );
 });
 
 describe("what was looked at", () => {
@@ -434,6 +471,7 @@ describe("what was looked at", () => {
 
   test("a look that gets too old while the sample is made doesn't count", async () => {
     const seen = await look();
+    vi.setSystemTime(NOW + 29 * MINUTE);
     fake.meanwhile = async () => vi.setSystemTime(NOW + 31 * MINUTE);
     await expectAnswer(seen, "lookAgain");
   });
@@ -647,10 +685,15 @@ describe("the password", () => {
 
 test("20 tries in 15 minutes for each person, over all sessions, and refusals don't count", async () => {
   const seen = await look();
-  const start = (sent: Sent) => {
+  const start = async (sent: Sent) => {
     const { token, sha256, sampleSha256, wordsSha256 } = sent;
     const asked = { token, sha256, sampleSha256, wordsSha256 };
-    return t.mutation(internal.paperPublishing.start, asked);
+    const answer = await t.mutation(internal.paperPublishing.start, asked);
+    if (answer.result === "ready") {
+      const { turn } = answer.paper;
+      await t.mutation(internal.paperTurn.end, { turn });
+    }
+    return answer;
   };
   await signing(false);
   for (let i = 0; i < 5; i++) await expectAnswer(seen, "signingOff");
