@@ -395,12 +395,12 @@ describe("giving it back", () => {
     expect(TURN_LASTS).toBe(30 * MINUTE);
     const jobId = await addJob();
     const turn = await take();
-    await pass(10 * MINUTE);
+    await pass(MINUTE);
     expect(await begin(turn)).toBe(true);
     await startCopy(jobId);
     // The end that was planned when it was taken comes, and changes nothing.
-    await pass(20 * MINUTE);
-    await pass(10 * MINUTE - 2000);
+    await pass(MINUTE);
+    await pass(29 * MINUTE - 2000);
     expect(await isFree()).toBe(false);
     await expect(look()).rejects.toMatchObject(busy);
     expect(await job(jobId)).toMatchObject({ tries: 0, waits: true });
@@ -409,10 +409,25 @@ describe("giving it back", () => {
     await look();
   });
 
-  test("a run that begins after its turn is over does nothing", async () => {
+  test("one whose run never begins is free after 2 minutes, not before, and that run can't begin any more", async () => {
+    const jobId = await addJob();
     const turn = await take();
-    vi.setSystemTime(NOW + TURN_LASTS + 1000);
+    await startCopy(jobId);
+    await pass(2 * MINUTE - 2000);
+    expect(await isFree()).toBe(false);
+    expect(await job(jobId)).toMatchObject({ tries: 0, waits: true });
+    await pass(2000);
+    expect(await job(jobId)).toMatchObject(TRIED);
     expect(await begin(turn)).toBe(false);
+    await look();
+  });
+
+  test("a run that begins too late does nothing, also before the turn's planned end has run", async () => {
+    const turn = await take();
+    const over = (await turnRow())?.takenUntil ?? 0;
+    vi.setSystemTime(over);
+    expect(await begin(turn)).toBe(false);
+    expect((await turnRow())?.takenUntil).toBe(over);
     await look();
   });
 

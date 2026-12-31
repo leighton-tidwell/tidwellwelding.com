@@ -26,13 +26,17 @@ each time goes behind the others.
 
 ## Giving it back
 
-The run starts the turn's time anew just before its work, and gives the turn back
-after it, also after an error. Each of these steps names the turn's number and does
+A turn is first kept for 2 minutes (`BEGINS_WITHIN`). The run says that it begins just
+before its work, and has the turn for 30 minutes from then (`TURN_LASTS`). It gives the
+turn back after its work, also after an error. Each of these steps names the turn's number and does
 nothing when another turn has begun since. A run that lost its turn saves nothing: its
 copy isn't kept, and a look or publishing ends with the same sentence as above.
 
-A run that was cut off gives nothing back. Its turn ends by itself 30 minutes after the
-run began (`TURN_LASTS`), and the first copy that waits starts then. That is longer than
-an action in Node can go on: 25 minutes, by "Execution time" on
+A run that was cut off gives nothing back. Its turn ends by itself after those 30
+minutes, and the first copy that waits starts then. That is longer than an action in
+Node can go on: 25 minutes, by "Execution time" on
 <https://docs.convex.dev/production/state/limits>, read December 31, 2026. Until then a
 look and publishing are refused.
+
+An action that never starts gives nothing back either. Its turn ends after the first 2
+minutes. If it starts later after all, it finds its turn over and does nothing.
