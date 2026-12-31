@@ -355,7 +355,7 @@ describe("waiting for a ticket", () => {
       for (const hash of ["a", "b"]) {
         await ctx.db.insert("fileReadTickets", {
           ...{ hash, endsAt: NOW + 1500, versionId: other.versionId },
-          ...{ part: "file", first: 0, last: 0, ...going },
+          ...{ part: "file", first: 0, last: 0, ...going, askedBy: owner },
         });
       }
     });

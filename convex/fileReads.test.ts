@@ -14,6 +14,17 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   t = setup();
   const { id: createdBy } = await person(t, "owner");
+  const keys = {
+    file: "video-key",
+    captions: "captions-key",
+    cover: "cover-key",
+  };
+  const resourceId = await t.run((ctx) =>
+    ctx.db.insert("resources", {
+      ...{ kind: "video", name: "Grinder safety", topic: "Other", ...keys },
+      ...{ roles: [], people: [], createdBy, updatedAt: NOW },
+    }),
+  );
   const taskId = await t.run((ctx) =>
     ctx.db.insert("onboardingTasks", {
       kind: "video",
@@ -29,12 +40,21 @@ beforeEach(async () => {
     number: 1,
     title: "Grinder safety",
     bucket: "resources",
-    file: file("video-key"),
-    captions: file("captions-key"),
-    cover: file("cover-key"),
+    file: file(keys.file),
+    captions: file(keys.captions),
+    cover: file(keys.cover),
+    resourceId,
     createdBy,
     createdAt: NOW,
   };
+  await t.run(async (ctx) => {
+    for (const key of Object.values(keys)) {
+      await ctx.db.insert("onboardingFiles", {
+        ...{ key, state: "waiting", run: 1, attempt: 1 },
+        ...{ endsAt: NOW + 5 * 60_000, askedBy: createdBy },
+      });
+    }
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -118,6 +138,7 @@ test.each([
 test.each<[string, Partial<Row>, Partial<Doc<"onboardingVersions">>]>([
   ["a part the version doesn't have", { part: "cover" }, { cover: undefined }],
   ["a document's version", {}, { bucket: "signing" }],
+  ["a version of no resource", {}, { resourceId: undefined }],
 ])("%s gives nothing and changes nothing", async (_, row, of) => {
   await give(row, of);
   const before = await rows();
