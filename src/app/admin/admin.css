@@ -5524,9 +5524,14 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   list-style: none;
 }
 
-.admin-row__meta.ob-state {
+:is(.admin-row__meta, .admin-row__title).ob-state {
   display: flex;
   align-items: center;
+}
+
+/* In the title's size only where something is wrong. */
+.admin-row__title.ob-state {
+  color: var(--adm-danger);
 }
 
 .ob-state svg,
@@ -5579,6 +5584,34 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* A row with nothing to open. */
 .ob-tasks div.admin-row {
   cursor: default;
+}
+
+/* Clear of the list of documents above it. */
+.tf-files:not(:empty) {
+  margin-top: calc(var(--adm-space-5) + var(--adm-space-4));
+}
+
+/* A row with a button, and under both what went wrong. */
+.tf-retry {
+  flex-wrap: wrap;
+}
+
+.tf-retry > .ob-message {
+  flex: 1 0 100%;
+}
+
+.adm .tf-btns .tsws-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 639.98px) {
+  .tf-retry > :is(.admin-row__main, .tf-btns) {
+    flex: 1 0 100%;
+  }
+
+  .tf-btns .tsws-btn {
+    width: 100%;
+  }
 }
 
 .ob-task-groups details[open] > summary .ob-chev {

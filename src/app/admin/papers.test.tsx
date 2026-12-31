@@ -139,6 +139,7 @@ beforeEach(() => {
   server.reads = {
     "people:list": [],
     "onboarding:tasks": [],
+    "signedCopyOpens:list": { rows: [], more: false },
     "settings:getProposalDefaults": {
       daysToPay: 30,
       terms: {
@@ -229,7 +230,9 @@ describe("the ways in", () => {
       show(search);
       expect(heading()).not.toMatch(/Documents for signing|can't be shown/);
     }
-    expect(JSON.stringify(server.asked)).not.toContain("paperState:");
+    expect(JSON.stringify(server.asked)).not.toMatch(
+      /paperState:|signedCopyOpens:/,
+    );
   });
 });
 

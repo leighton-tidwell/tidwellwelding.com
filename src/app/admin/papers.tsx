@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatDay, formatEditionDay } from "./figures";
+import { FilesThatNeedAttention } from "./files-attention";
 import { ScreenLink } from "./links";
 import {
   type Back,
@@ -13,6 +14,7 @@ import {
   EmptyState,
   LoadingState,
   PageHeader,
+  ScreenBoundary,
 } from "./shell";
 
 type Row = FunctionReturnType<typeof api.paperState.list>[number];
@@ -41,7 +43,8 @@ export function PapersDoor({
   );
 }
 
-/** Every published document to sign, for who may manage onboarding. */
+/** Every published document to sign, and the signed copies that need somebody, for
+ * who may manage onboarding. */
 export function PaperList({
   token,
   back,
@@ -74,6 +77,11 @@ export function PaperList({
           )}
         </section>
       )}
+      <div className="tf-files">
+        <ScreenBoundary what="This list">
+          <FilesThatNeedAttention token={token} />
+        </ScreenBoundary>
+      </div>
     </>
   );
 }

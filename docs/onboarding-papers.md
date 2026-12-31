@@ -252,7 +252,6 @@ The signature stays as it is.
 
 `signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
 one at once and the others by the sweep. Then it stops again if there is still no copy.
-A stopped copy can be started again once a day (`STARTS_AGAIN`).
 While the cause stays, these fail too, so look at the `problem` first. It is in the job's
 row and in the log, not in the list.
 
@@ -344,13 +343,14 @@ nobody: the job goes on trying by itself.
 
 `signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
 the job's ID from the list and answers `{ started: true }`. It does so once a day for each
-copy, whoever asks: the next time is 24 hours after the last one. For a copy that was
-started less than 24 hours ago and for any other job, such as one that still has tries or
-whose file went wrong, it changes nothing and answers `{ started: false }`. Such a call
-doesn't count, and neither does reading the list. If the turn is taken, the copy waits
-and is made later without another click. It adds one line to the audit log,
-`onboarding.signedCopyStartedAgain`: who did it, whose signature it is and the ID of its
-record. No screen has the list or a button for this yet.
+copy (`STARTS_AGAIN`), whoever asks: the next time is 24 hours after the last one. For a
+copy that was started less than 24 hours ago and for any other job, such as one that
+still has tries or whose file went wrong, it changes nothing and answers
+`{ started: false }`. Such a call doesn't count, and neither does reading the list. If the
+turn is taken, the copy waits and is made later without another click. It adds one line to
+the audit log, `onboarding.signedCopyStartedAgain`: who did it, whose signature it is and
+the ID of its record. The list and its button are on the page "Documents for signing"
+(`docs/onboarding-papers-screen.md`).
 
 ## Who opened a copy
 
