@@ -10,6 +10,7 @@ import { SaveNews } from "./clashes";
 import { FromTo } from "./contact-history";
 import { useDateGate } from "./date-field";
 import { HistoryList } from "./history-list";
+import { PapersDoor } from "./papers";
 import { whichOnes } from "./record-history";
 import { LoadingState, PageHeader } from "./shell";
 import {
@@ -26,7 +27,14 @@ import { SAVED_BEFORE, useBoxes } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
 
 /** What the shop sets once for all of its paperwork. */
-export default function ShopSettings({ token }: { token: string }) {
+export default function ShopSettings({
+  token,
+  onOpenPapers,
+}: {
+  token: string;
+  /** Left out for who may not open them. */
+  onOpenPapers?: () => void;
+}) {
   const defaults = useQuery(api.settings.getProposalDefaults, { token });
   const history = useQuery(api.settings.proposalDefaultsHistory, { token });
   return (
@@ -37,6 +45,9 @@ export default function ShopSettings({ token }: { token: string }) {
       ) : (
         <>
           <ProposalDefaults token={token} defaults={defaults} />
+          {onOpenPapers ? (
+            <PapersDoor className="adm-signing-door" onOpen={onOpenPapers} />
+          ) : null}
           {history && history.changes.length > 0 ? (
             <DefaultsHistory {...history} />
           ) : null}
