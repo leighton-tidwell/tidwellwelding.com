@@ -3,9 +3,8 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { assignVersion } from "./lib/onboardingAssign";
-import { makeTask } from "./lib/onboardingCatalog";
 import type { ResourceFile } from "./lib/resources";
-import { person, setup, type T } from "./testing.setup";
+import { person, saveDocument, setup, type T } from "./testing.setup";
 
 /** The files of a video in Resources, while tasks need them. */
 
@@ -406,7 +405,7 @@ describe("a task whose resource is already gone", () => {
     const { id } = await newVideo();
     // No video can be given yet, so this is a document that points at one.
     const taskId = await t.run(async (ctx) => {
-      const made = await makeTask(ctx, await requireSession(ctx, hr.token), {
+      const made = await saveDocument(ctx, hr.id, {
         kind: "acknowledge",
         title: "A page",
         audience: "both",
