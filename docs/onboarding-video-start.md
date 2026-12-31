@@ -41,7 +41,7 @@ One failed file is enough for the last sentence, also while others wait. `filesS
 The length that counts is the one in the `ready` row of the version's own video, the same row that lets it be started. `lengthOf` (`convex/lib/onboardingFiles.ts`) is the only way to read it, and shares its check with `filesStateOf`. A length that isn't a whole number of milliseconds above 0 counts as missing.
 
 - `onboardingVideos.get`, `start` and `report` and `onboarding.mine` all use it. No function there takes a length, and the one a browser gave (`onboardingVersions.seconds`) never decides whether a video is finished.
-- While that row isn't `ready`, or misses its `etag`, size or length, a video that was started keeps its progress, but it can't be finished. Once the row is `ready`, what was watched counts. Its file only opens while the row is `ready` with an `etag` and a size ([onboarding-videos.md](onboarding-videos.md)).
+- While that row isn't `ready`, or misses its `etag`, size or length, a video that was started keeps its progress, but it can't be finished. Once the row is `ready`, what was watched counts. Its file only opens while the row is `ready` with an `etag` and a size ([onboarding-video-opening.md](onboarding-video-opening.md)).
 - Only the video's row matters here. Captions or a cover that are read again don't stop anybody from finishing.
 - Versions with the same video have the same length. A new video has its own row, so somebody who stays on an older version keeps the length of the video they watch.
 - A video is finished by the place the player reports, as far as the server's clock allows that place. What a player has to do is in [Required onboarding](admin-rbac-jobs.md#required-onboarding), under "Watching a video".

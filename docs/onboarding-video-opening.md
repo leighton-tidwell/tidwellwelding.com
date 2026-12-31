@@ -1,8 +1,6 @@
-# Videos in required onboarding
+# Opening the files of a video task
 
 How a person's own video task opens its files. What a task, a version and an assignment are is in [admin-rbac-jobs.md](admin-rbac-jobs.md).
-
-## Opening the files
 
 `/admin/resources/task/<assignment>/<part>?tab=<tab>` answers with the video (`file`), its `captions` or its `cover`. No screen uses it yet.
 
