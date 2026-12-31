@@ -19,6 +19,16 @@ const FILE = new TextEncoder().encode("a made-up paper");
 const sha256Of = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
+/** Made-up words. Only that they are six texts is checked here. */
+const WORDS = {
+  title: "Made-up paper é",
+  editionLabel: "1.0",
+  editionDate: "2027-01-02",
+  act: "received",
+  statement: "Line one.\nLine two.",
+  audience: "contractor",
+};
+
 /** A real server on this computer: what it got, and what it answers. */
 let calls: { url?: string; authorization?: string; body: string }[];
 let answer: (response: ServerResponse) => void;
@@ -72,17 +82,22 @@ const load = (change: Partial<Paper> = {}) =>
     site,
     key: LOCAL_KEY,
     path: path.join(folder, "paper"),
+    wordsPath: path.join(folder, "words"),
     sha256: sha256Of(FILE),
+    yesOn: "2027-01-10",
     typedName: "Test Person",
     storeLostFileAgain: false,
     ...change,
   });
-/** The size of the one file that was sent. */
-function sentBytes() {
+const saveWords = (text: string) =>
+  saved("words", new TextEncoder().encode(text));
+/** What the one call sent. */
+function sent() {
   expect(calls).toHaveLength(1);
-  const { file } = JSON.parse(calls[0]?.body ?? "").args[0];
-  return Buffer.from(file.$bytes, "base64").byteLength;
+  return JSON.parse(calls[0]?.body ?? "").args[0];
 }
+/** The size of the file in it. */
+const sentBytes = () => Buffer.from(sent().file.$bytes, "base64").byteLength;
 
 test("the address and the limit are the ones the job has", () => {
   expect(LIVE_URL).toBe(papers.LIVE_URL);
@@ -128,7 +143,10 @@ describe("a site and its key", () => {
 });
 
 describe("the call", () => {
-  beforeEach(() => saved("paper", FILE));
+  beforeEach(async () => {
+    await saved("paper", FILE);
+    await saveWords(JSON.stringify(WORDS));
+  });
 
   test.each([true, false])(
     "sends the file and the answers once, with the key as the site's own: store again %s",
@@ -145,6 +163,8 @@ describe("the call", () => {
           {
             file: { $bytes: Buffer.from(FILE).toString("base64") },
             sha256: sha256Of(FILE),
+            words: WORDS,
+            yesOn: "2027-01-10",
             typedName: "Test Person",
             storeLostFileAgain,
           },
@@ -191,6 +211,56 @@ describe("the call", () => {
     };
     expect(await load()).toBe("unclear");
     expect(calls.map(({ url }) => url)).toEqual(["/api/mutation"]);
+  });
+});
+
+describe("wrong words are never sent, but the try is", () => {
+  beforeEach(() => saved("paper", FILE));
+  const { title: _title, ...five } = WORDS;
+
+  test.each([
+    ["not JSON", '{"title": "Made-up'],
+    ["nothing", "null"],
+    ["a list", JSON.stringify(Object.values(WORDS))],
+    ["one missing", JSON.stringify(five)],
+    ["one too many", JSON.stringify({ ...WORDS, note: "made-up" })],
+    ["another name", JSON.stringify({ ...five, Title: "Made-up" })],
+    ["a number", JSON.stringify({ ...WORDS, editionLabel: 1 })],
+    ["over 64 KiB", JSON.stringify(WORDS).padEnd(65_536)],
+  ])("%s", async (_, text) => {
+    await saveWords(text);
+    expect(await load()).toBe("accepted");
+    expect(sent()).not.toHaveProperty("words");
+    expect(sentBytes()).toBe(FILE.byteLength);
+    expect(sent().yesOn).toBe("2027-01-10");
+  });
+
+  test("no file, a link to the right one, or bytes that are no text", async () => {
+    const real = new TextEncoder().encode(JSON.stringify(WORDS));
+    await load();
+    expect(sent()).not.toHaveProperty("words");
+    calls = [];
+    await symlink(await saved("real", real), path.join(folder, "words"));
+    await load();
+    expect(sent()).not.toHaveProperty("words");
+    calls = [];
+    await rm(path.join(folder, "words"));
+    // The last byte of the "é" is gone.
+    const at = real.indexOf(0xc3) + 1;
+    await saved(
+      "words",
+      real.filter((_, i) => i !== at),
+    );
+    await load();
+    expect(sent()).not.toHaveProperty("words");
+    expect(sent().yesOn).toBe("2027-01-10");
+  });
+
+  test("exactly 64 KiB is still read", async () => {
+    // One character of the title is two bytes.
+    await saveWords(JSON.stringify(WORDS).padEnd(65_535));
+    await load();
+    expect(sent().words).toEqual(WORDS);
   });
 });
 

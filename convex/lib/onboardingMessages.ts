@@ -13,6 +13,7 @@ import {
   taskKindValidator,
 } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
+import { mayDecideRefusal } from "./onboardingClose";
 import { outranks } from "./permissions";
 import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 
@@ -144,6 +145,40 @@ async function assignmentOf(ctx: Ctx, message: Message): Promise<Assignment> {
   return assignment;
 }
 
+/** Whether the caller may see this message, and so mark it handled. "I don't want
+ * to sign" about a document to sign is only for the owner account, which decides
+ * what happens next. */
+async function maySeeMessage(
+  ctx: Ctx,
+  access: Access,
+  message: Message,
+  sender: Doc<"adminUsers">,
+): Promise<boolean> {
+  if (!maySeeMessagesOf(access, sender)) return false;
+  if (message.kind !== "wontSign" || mayDecideRefusal(access)) return true;
+  return (await assignmentOf(ctx, message)).kind !== "sign";
+}
+
+/** Every handled "I don't want to sign" about a document to sign. For now one
+ * person has those, so they are few. */
+async function handledNos(ctx: Ctx): Promise<Message[]> {
+  const papers = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_kind", (q) => q.eq("kind", "sign"))
+    .collect();
+  const said = await Promise.all(
+    papers.map(({ _id }) =>
+      ctx.db
+        .query("onboardingMessages")
+        .withIndex("by_assignment", (q) =>
+          q.eq("assignmentId", _id).eq("kind", "wontSign"),
+        )
+        .collect(),
+    ),
+  );
+  return said.flat().filter(({ handledAt }) => handledAt !== undefined);
+}
+
 export const messageRowValidator = v.object({
   messageId: v.id("onboardingMessages"),
   kind: messageKindValidator,
@@ -159,6 +194,8 @@ export const messageRowValidator = v.object({
   title: v.string(),
   /** The task can have ended since. */
   state: assignmentStateValidator,
+  /** Only ever set on "I don't want to sign" about a document to sign. */
+  handledAt: v.union(v.number(), v.null()),
 });
 
 async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
@@ -178,11 +215,13 @@ async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
     taskKind: assignment.kind,
     title: version.title,
     state: assignment.state,
+    handledAt: message.handledAt ?? null,
   };
 }
 
 /** The first 200 that aren't handled, of the ones the caller may see: every "I
- * don't want to sign" first, then the oldest first. */
+ * don't want to sign" first, then the oldest first. For the owner account the
+ * ones about a document to sign stay on it once handled, after the open ones. */
 export async function openMessages(ctx: Ctx, access: Access) {
   requirePermission(access, "onboarding.manage");
   const open = await ctx.db
@@ -192,6 +231,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
   const urgent = (message: Message) => message.kind === "wontSign";
   const inOrder = [
     ...open.filter(urgent),
+    ...(mayDecideRefusal(access) ? await handledNos(ctx) : []),
     ...open.filter((message) => !urgent(message)),
   ];
   const senders = new Map<Id<"adminUsers">, Doc<"adminUsers"> | null>();
@@ -201,7 +241,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
     const { userId } = message;
     if (!senders.has(userId)) senders.set(userId, await ctx.db.get(userId));
     const sender = senders.get(userId);
-    if (sender && maySeeMessagesOf(access, sender)) {
+    if (sender && (await maySeeMessage(ctx, access, message, sender))) {
       seen.push([message, sender]);
     }
   }
@@ -224,7 +264,11 @@ export async function handleMessage(
   requirePermission(access, "onboarding.manage");
   const message = await ctx.db.get(messageId);
   const sender = message && (await ctx.db.get(message.userId));
-  if (!message || !sender || !maySeeMessagesOf(access, sender)) {
+  if (
+    !message ||
+    !sender ||
+    !(await maySeeMessage(ctx, access, message, sender))
+  ) {
     throw new ConvexError("You do not have access to that.");
   }
   if (message.handledAt !== undefined) {

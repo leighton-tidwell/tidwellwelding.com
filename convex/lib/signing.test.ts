@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import * as signedCopies from "../signedCopies";
 import * as signedCopyPdf from "../signedCopyPdf";
+import * as signedFileCheck from "../signedFileCheck";
 import { person, setup, type T } from "../testing.setup";
 import * as signing from "./signing";
 import * as signSwitches from "./signSwitches";
@@ -204,6 +205,14 @@ test("growOnly.ts names tables, and does nothing with them", () => {
   expect(backend["./growOnly.ts"]?.trim()).toMatch(list);
 });
 
+/** All the files one imports and the internal functions it names. */
+const uses = (file: string) => [
+  ...[...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g)].map(
+    ([, , path]) => path,
+  ),
+  ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
+];
+
 describe("nothing can turn signing on", () => {
   // Slice 6 adds the one function that may, and changes this test.
   test("no backend code writes the switch", () => {
@@ -333,12 +342,20 @@ describe("signVersions and signOpens", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
-    // signedCopies.ts reads one. What it writes is held below.
+    // signedCopies.ts and paperTrial.ts read one. What the first writes is
+    // held below, and the second in paperGiving.test.ts. onboardingCatalog.ts
+    // adds one with the document it belongs to.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
       "./growOnly.ts",
+      "./onboardingCatalog.ts",
+      "./paperTrial.ts",
       "./signing.ts",
+    ]);
+    const catalog = sources["./onboardingCatalog.ts"] ?? "";
+    expect(catalog.match(/.*signVersions.*/g)).toEqual([
+      '  await ctx.db.insert("signVersions", {',
     ]);
     const opening = ["../papers.ts", ...allowed];
     expect(filesNaming("signOpens")).toEqual(opening);
@@ -363,9 +380,12 @@ describe("signVersions and signOpens", () => {
 
   test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
     // What signedCopies.ts writes is held by the test after this one.
+    // testHolders.setup.ts is for tests only.
     expect(filesNaming("signFiles")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedFileCheck.ts",
+      "../testHolders.setup.ts",
       "../uploads.ts",
       "./growOnly.ts",
     ]);
@@ -386,6 +406,7 @@ describe("signVersions and signOpens", () => {
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
       "../signedCopyPdf.ts",
+      "../signedFileCheck.ts",
       "../signing.ts",
     ]);
     expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
@@ -461,12 +482,6 @@ describe("signVersions and signOpens", () => {
     ]);
     // A helper elsewhere could do it for them, with the ID of the signature they
     // hold. So these are all the files the two import and the functions they call.
-    const uses = (file: string) => [
-      ...[
-        ...(sources[file] ?? "").matchAll(/\b(from|import)\b[\s(]*"(.*?)"/g),
-      ].map(([, , path]) => path),
-      ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
-    ];
     expect(uses("../signedCopies.ts")).toEqual([
       "convex/values",
       "./_generated/api",
@@ -495,6 +510,63 @@ describe("signVersions and signOpens", () => {
     const queueing = ["../signedCopies.ts", "../signing.ts"];
     expect(filesNaming("queueCopy")).toEqual(queueing);
     expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
+  });
+
+  test("the daily check adds and changes only its own row, removes nothing, and only the clock starts it", () => {
+    const own = "../signedFileCheck.ts";
+    expect(filesNaming("signedFileChecks")).toEqual(["../schema.ts", own]);
+    expect(filesNaming("signedFileCheck")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../schema.ts",
+      own,
+    ]);
+    let rest = sources[own] ?? "";
+    for (const form of [
+      'ctx.db.insert("signedFileChecks", ',
+      "ctx.db.patch(checkId, ",
+    ]) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(2);
+      rest = parts.join("");
+    }
+    const write = /\b(insert|patch|replace|delete)\b|db\[|Object\.values/;
+    expect(rest).not.toMatch(write);
+    expect(sources["./storedFile.ts"]).not.toMatch(write);
+    // `checkId` is never another row's ID under that name.
+    const checkIds = sources[own]?.match(/.*\bcheckId\b.*/g);
+    expect(checkIds?.map((line) => line.trim())).toEqual([
+      'const checkId = await ctx.db.insert("signedFileChecks", {',
+      '...{ checkId, part: "documents", cursor: null },',
+      'checkId: v.id("signedFileChecks"),',
+      "handler: async (ctx, { checkId, part, cursor }) => {",
+      "if (check?._id !== checkId || check.finishedAt) return null;",
+      "await ctx.db.patch(checkId, {",
+      "...{ checkId, part: next },",
+    ]);
+    expect(uses(own)).toEqual([
+      "convex/server",
+      "convex/values",
+      "./_generated/api",
+      "./_generated/server",
+      "./lib/server",
+      "./lib/storedFile",
+      "./signedCopies",
+      "internal",
+      "internal.signedFileCheck.step",
+      "internal.signedFileCheck.step",
+    ]);
+    expect(backend[own]).not.toMatch(
+      /\bconsole\b|\b(mutation|action|query)\(\{/,
+    );
+    expect(backend[own]).not.toMatch(/\b(api|anyApi)\b(?!")/);
+    // Asked of the functions themselves, whatever name their builder has here.
+    const having = (property: string) =>
+      Object.entries(signedFileCheck)
+        .filter(([, made]) => property in Object(made))
+        .map(([name]) => name);
+    expect(having("isPublic")).toEqual([]);
+    expect(having("isInternal").sort()).toEqual(["start", "step"]);
   });
 
   test("no backend code takes an ID of any table, and the job calls no public function", () => {
@@ -540,6 +612,8 @@ describe("signVersions and signOpens", () => {
     const { signVersions, signOpens } = schema.tables;
     expect(Object.keys(signVersions.validator.fields).sort()).toEqual([
       "act",
+      "consentSha256",
+      "consentVersion",
       "editionDate",
       "editionLabel",
       "pages",
@@ -563,9 +637,10 @@ describe("signRecords and signCorrections", () => {
   // An ID is all it takes to change a row, so naming the table isn't the only
   // way in. An ID of a signature comes from one of these tables, the field that
   // points at one, or `saveSignature`. Only ./signing.ts may name all of them,
-  // ../signing.ts and ../signedCopies.ts only some. "no backend code writes the
-  // switch" holds that ./signing.ts only adds, and "the job for the lasting copy
-  // adds ..." that ../signedCopies.ts changes no signature. Whatever calls
+  // ../signing.ts, ../signedCopies.ts and ../signedFileCheck.ts only some. "no
+  // backend code writes the switch" holds that ./signing.ts only adds, "the job
+  // for the lasting copy adds ..." that ../signedCopies.ts changes no signature,
+  // and "the daily check ..." the same for ../signedFileCheck.ts. Whatever calls
   // saveSignature has to be added here, and must not change a row either: that
   // convex/signing.ts doesn't is held by "no code changes or removes a check" in
   // its own test.
@@ -575,14 +650,19 @@ describe("signRecords and signCorrections", () => {
     const withList = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
     expect(filesNaming("signCorrections")).toEqual(withList);
     // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
+    // ../paperWithdrawing.ts only counts the signatures on a file: "the
+    // withdrawing job adds ..." in signPapers.test.ts holds that it only adds.
     const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
     for (const name of ["saveSignature", "releaseId"]) {
       expect(filesNaming(name), name).toEqual(withCaller);
     }
     expect(filesNaming("signRecords")).toEqual([
+      "../paperWithdrawing.ts",
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedFileCheck.ts",
       "../signing.ts",
+      "../testHolders.setup.ts", // For tests only.
       "./growOnly.ts",
       "./signing.ts",
     ]);

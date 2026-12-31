@@ -36,7 +36,8 @@ given to anyone yet.
   and the server refuses to remove it. The row doesn't say whether a W-9 can be
   given or signed.
 - **A replaced document** can't be brought back. Its row names the newest one in
-  its place.
+  its place. A document whose file was withdrawn can't be brought back either
+  (`docs/onboarding-withdraw-paper.md`).
 - **A video deleted in Resources** is under "No longer in use" and can't be
   brought back either. Its row still has "Bring it back"; the server refuses and
   says why ([The files of a video that is a task](onboarding-task-files.md)).
@@ -44,5 +45,5 @@ given to anyone yet.
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
-Not here yet: publishing a document, and which usual lists hold a task. A video
-in Resources is renamed there.
+Not here yet: publishing a document (`docs/onboarding-publish-paper.md`), and which
+usual lists hold a task. A video in Resources is renamed there.

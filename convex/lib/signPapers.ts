@@ -2,8 +2,8 @@ import { v } from "convex/values";
 import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
 
 /**
- * Which papers may be loaded, by the SHA-256 of their files. This repo is
- * public, so there is no title and no wording here.
+ * Which papers may be loaded, by the SHA-256 of their files and of their words.
+ * This repo is public, so there is no title and no wording here.
  */
 
 export type SignPaper = {
@@ -14,7 +14,23 @@ export type SignPaper = {
   /** Size of the cleaned file. */
   bytes: number;
   pages: number;
+  /** SHA-256 of its words, as `wordsSha256` (paperWords.ts) makes it. */
+  words: string;
 };
+
+/** Whether a signer says they received a document, or that they agree to it. */
+export const signAct = v.union(v.literal("received"), v.literal("agreed"));
+
+/** The words of a paper. They are sent with its file and kept with its draft. */
+export const signPaperWords = v.object({
+  title: v.string(),
+  editionLabel: v.string(),
+  /** The day printed on the document, "YYYY-MM-DD". */
+  editionDate: v.string(),
+  act: signAct,
+  statement: v.string(),
+  audience: v.literal("contractor"),
+});
 
 /** The live site's backend, the same as in `.env.production`. */
 export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
@@ -28,7 +44,7 @@ export const MAX_PAPER_PAGES = 150;
 export const REAL_PAPERS: readonly SignPaper[] = [];
 
 /** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
- * makes their files. */
+ * makes their files, and `testWords` their words. */
 export const TEST_PAPERS: readonly SignPaper[] = [
   {
     original:
@@ -36,6 +52,7 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     cleaned: "963f77d8fb1915d7818a41a9e8e8568ed11d3801807982847e6af2415555b699",
     bytes: 419,
     pages: 2,
+    words: "f49ecb34cde459da2ef58c02afad99384a7b333cd3c630c9d3dfc435975ea1db",
   },
   {
     original:
@@ -43,6 +60,7 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     cleaned: "f7f13ecae03fc143b2293463120b02271b581085c4c46cc0d53dceea34587e06",
     bytes: 510,
     pages: 3,
+    words: "f44e205c7abdefa61bd78ea054aca2f89a7a24fff94e5b8e49efb3ee11463590",
   },
   // As big as a paper may be.
   {
@@ -51,6 +69,7 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     cleaned: "ac26d29fe12ef28daf706fff6b3bf1c6ef511a8a77fb5e4b9994ff74d51e43e6",
     bytes: 4_194_304,
     pages: 1,
+    words: "788d19d383137274c45299784af230bdb7b54b0a811546b1d68849ea1d4f787b",
   },
 ];
 
@@ -66,7 +85,11 @@ export function areSoundLists(
   test: readonly SignPaper[],
 ): boolean {
   const papers = [...real, ...test];
-  const prints = papers.flatMap(({ original, cleaned }) => [original, cleaned]);
+  const prints = papers.flatMap(({ original, cleaned, words }) => [
+    original,
+    cleaned,
+    words,
+  ]);
   return (
     prints.every(isSha256) &&
     new Set(prints).size === prints.length &&
@@ -91,6 +114,11 @@ export const signLoadReason = v.union(
   v.literal("no owner"),
   v.literal("bad list"),
   v.literal("not on the list"),
+  v.literal("withdrawn"),
+  v.literal("published"),
+  v.literal("bad day"),
+  v.literal("bad words"),
+  v.literal("other words"),
   v.literal("wrong size"),
   v.literal("wrong file"),
   v.literal("other draft"),
@@ -99,4 +127,28 @@ export const signLoadReason = v.union(
   v.literal("not stored"),
   v.literal("not readable"),
   v.literal("wrong pages"),
+);
+
+/** How a try at withdrawing one ended. Fixed words only here too. */
+export const signWithdrawReason = v.union(
+  // Accepted.
+  v.literal("withdrawn"),
+  v.literal("already withdrawn"),
+  // Refused.
+  v.literal("unknown site"),
+  v.literal("bad name"),
+  v.literal("bad SHA-256"),
+  v.literal("no owner"),
+  v.literal("bad version"),
+  v.literal("other file"),
+  v.literal("version needed"),
+  v.literal("not known"),
+);
+
+/** Who made the account of somebody who is given a document to sign: a person,
+ * or the command line. `notKnown` when the audit log doesn't say. */
+export const signInvitedBy = v.union(
+  v.object({ userId: v.id("adminUsers") }),
+  v.literal("commandLine"),
+  v.literal("notKnown"),
 );

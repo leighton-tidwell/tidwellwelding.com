@@ -28,6 +28,7 @@ import {
 } from "./lib/onboardingCatalog";
 import { closeAssignment } from "./lib/onboardingClose";
 import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
+import { isWithdrawn } from "./lib/paperJobs";
 import { openShiftOf } from "./timeClock";
 
 /**
@@ -163,6 +164,13 @@ async function setActive(
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
+  const version =
+    active && task.currentVersion && (await ctx.db.get(task.currentVersion));
+  if (version && (await isWithdrawn(ctx, version.file))) {
+    throw new ConvexError(
+      `${task.title} was withdrawn, so it can't be brought back.`,
+    );
+  }
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
@@ -179,7 +187,8 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced, or whose video was deleted in Resources, stays retired. */
+ * that was replaced or withdrawn, or whose video was deleted in Resources,
+ * stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
