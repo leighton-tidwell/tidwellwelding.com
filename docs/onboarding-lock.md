@@ -105,7 +105,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ## Files
 
-`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.openFile`. That is a mutation although it changes nothing, and has to stay one. For the video of a person's own task it asks `onboardingOpenFile.openFile`, which is a mutation in the same way. The other calls of the server that check a session, for uploads and PDFs, are mutations too. `convex/freshChecks.test.ts` fails when an action or a route asks a query that isn't in its list.
+`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file with that cookie still asks the database, through `resources.openFile`. That is a mutation although it changes nothing, and has to stay one. For the video of a person's own task it asks `onboardingOpenFile.openFile`, which is a mutation in the same way. `GET /admin/resources/read` takes no cookie: it asks `fileReads.takeReadTicket`, with a ticket that works once ([Files of a video task](onboarding-video-files.md)). The other calls of the server that check a session, for uploads and PDFs, are mutations too. `convex/freshChecks.test.ts` fails when an action or a route asks a query that isn't in its list.
 
 `people.me` takes a number, `asked`, so that an open page can ask again. It isn't read, and no page sends it yet.
 
