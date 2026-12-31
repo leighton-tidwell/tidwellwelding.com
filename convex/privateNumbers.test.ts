@@ -439,6 +439,45 @@ test("the refusal doesn't repeat the text", () => {
   );
 });
 
+test("more ways to write a private number are refused, and everyday sizes still pass", () => {
+  for (const text of [
+    "123456789\u00b2",
+    "123-45-6789\u00b3",
+    "12-3456789\u00b9\u00b2",
+    "\u00b2123456789",
+    "4111111111111111\u2082",
+    "123456789\u200b\u00b2",
+    "123456789\u00bd",
+    "123-45-6789\u00bd",
+    "12345\u00016789",
+    "123\u0000-45-6789",
+    "4111\u007f111111111111",
+    "12345\ufff96789",
+    // Refused before too, in one sign for each digit or for a few of them.
+    "\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079",
+    "1234\u2075\u2076\u2077\u2078\u2079",
+    "12345\u2076\u2077\u2078\u2079",
+    "123\u2074\u20756789",
+  ]) {
+    expect(() => refusePrivateNumbersAndNineDigits(text), text).toThrow(
+      "Take it out, then send again.",
+    );
+  }
+  for (const text of [
+    "10\u00b2 + 20\u00b2",
+    "Call 5550101234\u00b9",
+    "Call 555-010-1234\u00b9",
+    "Order 1234567\u00b2",
+    "5\u00bd x 6\u00bc",
+    "10\u00bd 12\u00bc 5",
+    "Job 46906 needs 92\u00bd in",
+    "Job 81700 at 5\u00bd-6\u00bd",
+    "Order\u000112345678",
+  ]) {
+    expect(() => refusePrivateNumbersAndNineDigits(text), text).not.toThrow();
+  }
+});
+
 test("nine digits in a row can be refused too, but not eight or ten", () => {
   const found =
     "This looks like a Social Security, tax or card number. Take it out, then send again.";

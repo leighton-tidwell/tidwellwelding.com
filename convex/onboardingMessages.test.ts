@@ -288,6 +288,27 @@ describe("sending a message", () => {
     expect((await stored()).messages).toHaveLength(1);
   });
 
+  test("more ways to write a private number are refused in a message and nothing is saved", async () => {
+    const id = await give();
+    for (const number of [
+      "123456789\u00b2",
+      "123-45-6789\u00b2",
+      "123456789\u00bd",
+      "12345\u00016789",
+      "123\u0001-45-6789",
+    ]) {
+      for (const kind of KINDS) {
+        const call = () => send(id, kind, `Mine is ${number}, right?`);
+        await refused(call, NUMBER);
+        const error = await call().catch((thrown: Error) => thrown);
+        expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      }
+    }
+    expect((await stored()).messages).toEqual([]);
+    await send(id, "question", "Is it 5\u00bd x 6\u00bc in?");
+    expect((await stored()).messages).toHaveLength(1);
+  });
+
   test("the audit rows and the errors never hold the text", async () => {
     const id = await give();
     await send(id, "question", TEXT);

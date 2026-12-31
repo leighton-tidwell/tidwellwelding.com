@@ -794,6 +794,28 @@ describe("the reason", () => {
     }
   });
 
+  test("more ways to write a private number are refused as a reason and nothing is saved", async () => {
+    const id = await give(await make());
+    const before = await stored();
+    for (const number of [
+      "123456789\u00b2",
+      "123-45-6789\u00b2",
+      "123456789\u00bd",
+      "12345\u00016789",
+      "123\u0001-45-6789",
+    ]) {
+      const call = () => close(by.hr.token, id, `They gave us ${number}`);
+      await refused(call, NUMBER);
+      const error = await call().catch((thrown: Error) => thrown);
+      expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      expect(await stored(), number).toEqual(before);
+    }
+    expect(await closings()).toEqual([]);
+    const reason = "The 5\u00bd x 6\u00bc in plate is done";
+    await close(by.hr.token, id, reason);
+    expect((await closings()).at(-1)?.reason).toBe(reason);
+  });
+
   test("the person sees who closed it and when, never the reason, and no history shows it", async () => {
     const taskId = await make();
     const id = await give(taskId);
