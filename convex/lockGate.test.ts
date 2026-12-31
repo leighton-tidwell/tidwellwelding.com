@@ -329,20 +329,31 @@ describe("the switches for signing", () => {
     await t.mutation(api.timeClock.clockOut, { token: me.token });
   });
 
-  test("two rows for them refuse a new hire, who can still clock out, and not an owner", async () => {
+  test("two rows for them refuse a new hire, who can still clock out and sign out, and not an owner", async () => {
     const { t, me } = await start(["6A"]);
+    const { token } = me;
     await setLock(t, false);
-    await t.mutation(api.timeClock.clockIn, { token: me.token });
+    await t.mutation(api.timeClock.clockIn, { token });
     await setLock(t, true);
     const row = { ...BOTH, updatedBy: me.by, updatedAt: 1 };
     await t.run((ctx) => ctx.db.insert("signSettings", row));
     await t.run((ctx) => ctx.db.insert("signSettings", row));
-    const { token } = me;
-    await expect(t.query(api.resources.list, { token })).rejects.toThrow();
-    await t.mutation(api.timeClock.clockOut, { token });
+    const list = () => t.query(api.resources.list, { token });
+    await expect(list()).rejects.toThrow();
+    await expect(t.query(api.people.me, { token })).rejects.toThrow();
 
     await me.account({ role: "owner" });
     expect(await isLocked(t, token)).toBe(false);
+    expect(await list()).toBeDefined();
+    expect(await t.query(api.people.list, { token })).toBeDefined();
+
+    await me.account({ role: "employee" });
+    await expect(list()).rejects.toThrow();
+    await t.mutation(api.timeClock.clockOut, { token });
+    const shifts = await t.run((ctx) => ctx.db.query("shifts").collect());
+    expect(shifts.map(({ endedAt }) => typeof endedAt)).toEqual(["number"]);
+    await t.mutation(api.auth.logout, { token });
+    expect(await t.query(api.people.me, { token })).toBeNull();
   });
 });
 

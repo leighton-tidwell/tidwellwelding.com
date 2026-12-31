@@ -7,8 +7,9 @@ import { missingToday, STARTER_KINDS } from "./starterTasks";
 
 /** Whether open tasks lock the console for this person at this moment
  * (docs/onboarding-lock.md). With the setting off it reads nothing else. The
- * time is the server's own, so no caller passes one. Never for an account that
- * is off. */
+ * time is the server's own, so no caller passes one. `person` is the account as
+ * it is stored now: a mutation that changed it reads it again before it asks.
+ * Never for an account that is off. */
 export async function isLockedNow(
   ctx: Pick<QueryCtx, "db">,
   person: Doc<"adminUsers">,

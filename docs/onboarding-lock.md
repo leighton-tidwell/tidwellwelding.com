@@ -39,6 +39,8 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 2. `lockCanCover`, and whether the account is off. The answer is no for somebody the lock can't cover and for an account that is off.
 3. The two switches, the starter tasks and all of the person's tasks. They go to `closesFor` with the server's own time: a caller can't pass one.
 
+The caller gives it the person's account as it is stored now. A mutation that changed the account reads it again before it asks.
+
 ## Two ways in
 
 Both are in `convex/lib/access.ts`. With the setting off they let the same people in.
