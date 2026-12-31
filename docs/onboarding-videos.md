@@ -4,7 +4,7 @@ How a person watches a video they have to watch. What a task, a version and an a
 
 ## Watching a video
 
-`src/app/admin/required-video-task.tsx` is the page of one video task, below its title. It gets the task as a row of `onboarding.mine`, and `onboarding.start` as `start`. No screen shows it yet, so nothing calls `onboarding.start` ([Starting a video task](onboarding-video-start.md)) from it. The route for the files comes with its own change.
+`src/app/admin/required-video-task.tsx` is the page of one video task, below its title. It gets the task as a row of `onboarding.mine`, and `onboarding.start` as `start`. No screen shows it yet, so nothing calls `onboarding.start` ([Starting a video task](onboarding-video-start.md)) from it.
 
 - **Not started**: opening the page starts nothing and asks for no file. "Start video" calls `onboarding.start`, and only after its answer the player comes on the page, asks for the files and plays. If the browser no longer counts the press by then, the person presses play once more.
 - **Carrying on**: the same way each time the page is opened. A second start changes nothing, and the video goes on from the saved place.
@@ -12,7 +12,7 @@ How a person watches a video they have to watch. What a task, a version and an a
 - **Finished**: the page stays, says so and links back to the list of required tasks. A finished video can be watched again freely, and nothing is saved then.
 - **Closed by somebody else**: the page says that the task no longer has to be done.
 
-The files are at `/admin/resources/task/<assignment>/<part>?tab=<tab>`, with `file` or `cover` as the part.
+The files are at `/admin/resources/task/<assignment>/<part>?tab=<tab>`, with `file` or `cover` as the part ([Opening the files of a video task](onboarding-video-opening.md)).
 
 ## What the player says
 
