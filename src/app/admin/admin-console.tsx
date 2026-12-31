@@ -516,7 +516,15 @@ function Screens({
 
   const openPapers = () => go({ name: "papers" });
   /** Where the way to the documents for signing began. */
-  const toPapers = lists.papers ?? { name: "task-list" };
+  const waysToPapers: (View | undefined)[] = [
+    lists.papers,
+    { name: "task-list" },
+    { name: "settings" },
+  ];
+  // Without People the tasks are closed, and they may have come from an address.
+  const toPapers = waysToPapers.find(
+    (way) => way && mayOpen(way, sections, can),
+  );
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
@@ -685,12 +693,16 @@ function Screens({
       {view?.name === "papers" && (
         <PaperList
           token={token}
-          back={{
-            label:
-              toPapers.name === "settings" ? "Settings" : "Tasks and documents",
-            to: toPapers,
-            onOpen: () => go(toPapers),
-          }}
+          back={
+            toPapers && {
+              label:
+                toPapers.name === "settings"
+                  ? "Settings"
+                  : "Tasks and documents",
+              to: toPapers,
+              onOpen: () => go(toPapers),
+            }
+          }
           onOpen={(id) => go({ name: "paper", id })}
         />
       )}

@@ -38,9 +38,17 @@ const DAILY_COPY_OPENS = {
   rate: 100,
   period: 24 * HOUR,
 } as const;
+/** How often one copy can be started again, whoever does it. With this kind, unlike a
+ * "fixed window", the 24 hours always count from the last time it was. */
+const STARTS_AGAIN = {
+  kind: "token bucket",
+  rate: 1,
+  period: 24 * HOUR,
+} as const;
 const limiter = new RateLimiter(components.rateLimiter, {
   openSignedCopy: COPY_OPENS,
   openSignedCopyDaily: DAILY_COPY_OPENS,
+  startCopyAgain: STARTS_AGAIN,
 });
 /** The most rows each of the two lists here has. */
 export const LIST_ROWS = 100;
@@ -162,14 +170,30 @@ const problems = v.object({
       tries: v.number(),
       /** Not there an hour after signing, or its file is gone or another one. */
       problem: v.union(v.literal("late"), v.literal("wrong file")),
-      /** Only for a late one: its ID for `startAgain`, and whether it has stopped. */
+      /** Only for a late one: its ID for `startAgain`, whether it has stopped, and
+       * whether `startAgain` would start it now. */
       job: v.optional(
-        v.object({ id: v.id("signCopyJobs"), stopped: v.boolean() }),
+        v.object({
+          id: v.id("signCopyJobs"),
+          stopped: v.boolean(),
+          canStart: v.boolean(),
+        }),
       ),
     }),
   ),
   more: v.boolean(),
 });
+
+/** The one answer to whether a copy can be started again now: it has stopped, and
+ * nobody started it in the last 24 hours. It only reads. */
+async function canStartAgain(
+  ctx: QueryCtx,
+  job: Doc<"signCopyJobs">,
+  now: number,
+) {
+  if (!isCopyStopped(job, now)) return false;
+  return (await limiter.check(ctx, "startCopyAgain", { key: job._id })).ok;
+}
 
 /** For whoever manages onboarding: the copies that need somebody to look, first the
  * ones whose file is wrong, then the late ones, both the longest first. Like the
@@ -206,7 +230,11 @@ export const list = query({
           problem: job.doneAt ? "wrong file" : "late",
           job: job.doneAt
             ? undefined
-            : { id: job._id, stopped: isCopyStopped(job, now) },
+            : {
+                id: job._id,
+                stopped: isCopyStopped(job, now),
+                canStart: await canStartAgain(ctx, job, now),
+              },
         });
       }
     }
@@ -214,10 +242,10 @@ export const list = query({
   },
 });
 
-/** For whoever manages onboarding: gives a copy that has stopped a few more tries.
- * While something else is being prepared it waits for its turn, without another
- * call. Any other copy stays as it is, and the answer says so. The signature never
- * changes. */
+/** For whoever manages onboarding: gives a copy that has stopped a few more tries,
+ * once a day for each copy, whoever asks. While something else is being prepared it
+ * waits for its turn, without another call. Any other copy stays as it is, and the
+ * answer says so. The signature never changes. */
 export const startAgain = mutation({
   args: { token: v.string(), jobId: v.id("signCopyJobs") },
   returns: v.object({ started: v.boolean() }),
@@ -225,8 +253,10 @@ export const startAgain = mutation({
     const { user } = await requireAccess(ctx, token, "onboarding.manage");
     const job = await ctx.db.get(jobId);
     const record = job && (await ctx.db.get(job.recordId));
-    if (!record || !(await giveMoreTries(ctx, jobId)))
+    if (!record || !(await canStartAgain(ctx, job, Date.now())))
       return { started: false };
+    await limiter.limit(ctx, "startCopyAgain", { key: jobId, throws: true });
+    await giveMoreTries(ctx, jobId);
     await writeAudit(ctx, {
       actorId: user._id,
       action: STARTED_AGAIN,

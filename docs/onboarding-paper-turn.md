@@ -27,8 +27,8 @@ each time goes behind the others. While it is due it still goes before a look an
 publishing, so one whose run is cut off every time can keep both refused: for up to 32
 minutes with each try, until it stops after its last one (`MAX_TRIES`, "The lasting copy"
 in `docs/onboarding-papers.md`). A copy that has stopped never waits, and once its last
-turn is over it keeps nobody waiting. If the office starts it again, it waits like any
-other.
+turn is over it keeps nobody waiting. The office can start a stopped copy again once a
+day. Then it waits like any other.
 
 ## Giving it back
 

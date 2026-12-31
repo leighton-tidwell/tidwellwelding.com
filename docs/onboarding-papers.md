@@ -2,9 +2,11 @@
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
-page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
-No document is published yet, so nobody has one to open or sign. All three work for a
-person who is locked. Both ways of opening work while signing is off; signing doesn't.
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
+the page of a published document in the console calls the last one
+([The pages for documents to sign](onboarding-papers-screen.md)). No document is published yet, so
+nobody has one to open or sign. All three work for a person who is locked. Both ways of
+opening work while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -250,6 +252,7 @@ The signature stays as it is.
 
 `signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
 one at once and the others by the sweep. Then it stops again if there is still no copy.
+A stopped copy can be started again once a day (`STARTS_AGAIN`).
 While the cause stays, these fail too, so look at the `problem` first. It is in the job's
 row and in the log, not in the list.
 
@@ -326,7 +329,8 @@ off again. Nothing makes such a copy again.
 no copy. It gives the ones that need somebody to look, only of tasks to sign: the person,
 the document's title, when it was signed, how many of its 28 tries are used (starting it
 again sets this back to 25), and which of two problems it is. For a late copy it also
-gives the job's ID and whether it has stopped.
+gives the job's ID, whether it has stopped (`stopped`) and whether it can be started again
+now (`canStart`).
 
 | `problem`    | What it means                                                 |
 | ------------ | ------------------------------------------------------------- |
@@ -339,16 +343,20 @@ only on the list once somebody tried to open it. A late copy that hasn't stopped
 nobody: the job goes on trying by itself.
 
 `signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
-the job's ID from the list and answers `{ started: true }`. For any other job, such as one
-that still has tries or whose file went wrong, it changes nothing and answers
-`{ started: false }`, so a second click doesn't count. If the turn is taken, the copy waits
+the job's ID from the list and answers `{ started: true }`. It does so once a day for each
+copy, whoever asks: the next time is 24 hours after the last one. For a copy that was
+started less than 24 hours ago and for any other job, such as one that still has tries or
+whose file went wrong, it changes nothing and answers `{ started: false }`. Such a call
+doesn't count, and neither does reading the list. If the turn is taken, the copy waits
 and is made later without another click. It adds one line to the audit log,
 `onboarding.signedCopyStartedAgain`: who did it, whose signature it is and the ID of its
 record. No screen has the list or a button for this yet.
 
 ## Who opened a copy
 
-No screen shows this yet. `signedCopyOpens.openings` is an internal query to run by hand.
+The page of a signed document shows the newest 10 to who may know them
+(`docs/onboarding-papers-screen.md`). For all documents at once,
+`signedCopyOpens.openings` is an internal query to run by hand.
 It takes nothing and changes nothing. On the local stack, with the stack's own URL and
 admin key as in the Makefile:
 

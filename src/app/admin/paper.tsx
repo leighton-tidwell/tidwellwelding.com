@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
 import { formatDay, formatEditionDay } from "./figures";
 import { Note } from "./note";
+import { WhoHasIt } from "./paper-holder";
 import {
   type Back,
   Dotted,
@@ -19,7 +20,7 @@ export type Paper = NonNullable<
   FunctionReturnType<typeof api.paperState.document>
 >;
 
-/** One published document to sign, and where it stands. */
+/** One published document to sign: where it stands and who has it. */
 export function PaperPage({
   token,
   id,
@@ -50,6 +51,7 @@ export function PaperPage({
       />
       <div className="adm-paper adm-stack">
         <Notices paper={paper} />
+        <WhoHasIt token={token} paper={paper} />
         <About paper={paper} />
       </div>
     </>
@@ -125,10 +127,11 @@ function NotInUse({ paper }: { paper: Paper }) {
 }
 
 /** Who did something. The name goes with the account. */
-const nameIn = ({ by }: { by: string | null }): string => by ?? "someone";
+export const nameIn = ({ by }: { by: string | null }): string =>
+  by ?? "someone";
 
 /** Whether the person who has it open can sign it now. */
-const canSign = ({ holder, signingOn, withdrawnAt }: Paper): boolean =>
+export const canSign = ({ holder, signingOn, withdrawnAt }: Paper): boolean =>
   holder?.state === "toDo" && !holder.problem && signingOn && !withdrawnAt;
 
 function About({ paper }: { paper: Paper }) {
@@ -156,7 +159,13 @@ function About({ paper }: { paper: Paper }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="admin-field">
       <span className="admin-field__label">{label}</span>

@@ -682,7 +682,7 @@ describe("the list of copies that need a look", () => {
       {
         ...{ person: "employee", paper: "Example paper" },
         ...{ signedAt: SIGNED, tries: 1, problem: "late" },
-        job: { id: s.jobId, stopped: false },
+        job: { id: s.jobId, stopped: false, canStart: false },
       },
     ]);
   });
@@ -699,7 +699,7 @@ describe("the list of copies that need a look", () => {
     const { rows } = await s.t.query(api.signedCopyOpens.list, { token });
     expect(rows.map(({ problem, job }) => [problem, job])).toEqual([
       ["wrong file", undefined],
-      ["late", { id: jobId, stopped: true }],
+      ["late", { id: jobId, stopped: true, canStart: true }],
     ]);
   });
 
@@ -736,7 +736,14 @@ describe("starting a copy again", () => {
         const lines = await ctx.db.query("auditLog").collect();
         return lines.filter(({ action }) => action.endsWith("StartedAgain"));
       });
-    return { ...s, ask, asked: lines };
+    /** The copy stops again, as after three more tries that failed. */
+    const stopAgain = () => s.t.run((ctx) => ctx.db.patch(s.jobId, STOPPED));
+    /** What the list says about one copy. */
+    const listed = async (token: string, jobId = s.jobId) => {
+      const { rows } = await s.t.query(api.signedCopyOpens.list, { token });
+      return rows.find(({ job }) => job?.id === jobId)?.job;
+    };
+    return { ...s, ask, asked: lines, stopAgain, listed };
   }
   beforeEach(() => {
     // The try it plans never runs here.
@@ -782,6 +789,54 @@ describe("starting a copy again", () => {
     }
     expect(await rows()).toEqual(before);
     expect(await s.asked()).toEqual([]);
+    // Nor did it count: the copy can be started as soon as it stops.
+    await s.stopAgain();
+    expect(await s.ask(token)).toEqual({ started: true });
+  });
+
+  test("works once in 24 hours for a copy, also for somebody else, and the list says so", async () => {
+    // A window that starts at a random moment would end too early here.
+    vi.mocked(Math.random).mockReturnValue(0.5);
+    const s = await stop();
+    const hr = await person(s.t, "hr");
+    // On the list, which has only late ones.
+    const first = SIGNED + LATE_AFTER;
+    vi.setSystemTime(first);
+    expect(await s.ask(hr.token)).toEqual({ started: true });
+    await s.stopAgain();
+    vi.setSystemTime(first + 24 * HOUR - MINUTE);
+    const owner = await person(s.t, "owner");
+    const no = { id: s.jobId, stopped: true, canStart: false };
+    expect(await s.listed(owner.token)).toEqual(no);
+    expect(await s.ask(owner.token)).toEqual({ started: false });
+    expect(await s.job()).toMatchObject(STOPPED);
+    expect(await s.asked()).toHaveLength(1);
+    // The refused one didn't count, and the list counts for nothing either.
+    vi.setSystemTime(first + 24 * HOUR);
+    const yes = { ...no, canStart: true };
+    expect(await s.listed(owner.token)).toEqual(yes);
+    expect(await s.listed(owner.token)).toEqual(yes);
+    expect(await s.ask(owner.token)).toEqual({ started: true });
+    expect(await s.asked()).toHaveLength(2);
+    // The next 24 hours count from this one.
+    await s.stopAgain();
+    vi.setSystemTime(first + 48 * HOUR - MINUTE);
+    const developer = await person(s.t, "developer");
+    expect(await s.listed(developer.token)).toEqual(no);
+    expect(await s.ask(developer.token)).toEqual({ started: false });
+  });
+
+  test("of one copy doesn't stop another from being started", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    const other = await s.sign();
+    await s.t.run((ctx) => ctx.db.patch(other.jobId, STOPPED));
+    vi.setSystemTime(SIGNED + LATE_AFTER);
+    expect(await s.ask(token)).toEqual({ started: true });
+    expect(await s.listed(token, other.jobId)).toMatchObject({
+      canStart: true,
+    });
+    expect(await s.ask(token, other.jobId)).toEqual({ started: true });
   });
 
   test("isn't done when the line can't be written", async () => {
@@ -790,6 +845,9 @@ describe("starting a copy again", () => {
     fake.noAuditLine = true;
     await expect(s.ask(token)).rejects.toThrow("No row in auditLog");
     expect(await s.job()).toMatchObject(STOPPED);
+    // And it doesn't count.
+    fake.noAuditLine = false;
+    expect(await s.ask(token)).toEqual({ started: true });
   });
 });
 
