@@ -1,4 +1,4 @@
-import { fetchQuery } from "convex/nextjs";
+import { fetchMutation } from "convex/nextjs";
 import type { NextRequest } from "next/server";
 import { api } from "../../../../../../convex/_generated/api";
 import { bucket, cookieTokenOf, notFound, sendFile } from "../../server";
@@ -17,7 +17,11 @@ export async function GET(
   const part = PARTS.find((name) => name === last);
   const token = cookieTokenOf(request);
   if (!part || !token) return notFound();
-  const found = await fetchQuery(api.resources.fileFor, { token, id, part });
+  const found = await fetchMutation(api.resources.openFile, {
+    token,
+    id,
+    part,
+  });
   const stored = found && (await bucket().head(found.key));
   if (!stored) return notFound();
   const { key, type, name } = found;

@@ -84,6 +84,7 @@ import type * as market from "../market.js";
 import type * as noteLines from "../noteLines.js";
 import type * as onboarding from "../onboarding.js";
 import type * as onboardingMessages from "../onboardingMessages.js";
+import type * as onboardingOpenFile from "../onboardingOpenFile.js";
 import type * as onboardingVideos from "../onboardingVideos.js";
 import type * as overview from "../overview.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
@@ -205,6 +206,7 @@ declare const fullApi: ApiFromModules<{
   noteLines: typeof noteLines;
   onboarding: typeof onboarding;
   onboardingMessages: typeof onboardingMessages;
+  onboardingOpenFile: typeof onboardingOpenFile;
   onboardingVideos: typeof onboardingVideos;
   overview: typeof overview;
   packingSlipPdf: typeof packingSlipPdf;

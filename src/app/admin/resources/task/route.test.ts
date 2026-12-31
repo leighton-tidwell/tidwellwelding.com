@@ -23,7 +23,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/nextjs", () => ({
-  fetchQuery: async (fn: Parameters<typeof getFunctionName>[0], args: Args) => {
+  fetchMutation: async (
+    fn: Parameters<typeof getFunctionName>[0],
+    args: Args,
+  ) => {
     h.asked.push([getFunctionName(fn), args]);
     return h.answer(args.part);
   },
@@ -128,7 +131,7 @@ describe.each(PARTS)("the %s of a started task", (part) => {
       "x-content-type-options": "nosniff",
     });
     expect(h.asked).toEqual([
-      ["onboarding:fileFor", { token: TOKEN, id: "a1", part }],
+      ["onboardingOpenFile:openFile", { token: TOKEN, id: "a1", part }],
     ]);
   });
 

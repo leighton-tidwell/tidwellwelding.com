@@ -4,6 +4,7 @@ import * as archive from "./archive";
 import * as customers from "./customers";
 import * as invoices from "./invoices";
 import * as jobs from "./jobs";
+import * as onboardingOpenFile from "./onboardingOpenFile";
 import * as packingSlips from "./packingSlips";
 import * as resources from "./resources";
 import * as shopQuotes from "./shopQuotes";
@@ -21,9 +22,12 @@ const TAKE_TEXT: [string, unknown, (id: string) => object][] = [
   ["customers.get", customers.get, only],
   ["invoices.get", invoices.get, only],
   ["jobs.get", jobs.get, only],
+  ["onboardingOpenFile.openFile", onboardingOpenFile.openFile, file],
   ["packingSlips.get", packingSlips.get, only],
   ["resources.fileFor", resources.fileFor, file],
   ["resources.get", resources.get, only],
+  ["resources.openFile", resources.openFile, file],
+  ["resources.openUpload", resources.openUpload, only],
   ["resources.uploadFor", resources.uploadFor, only],
   ["shopQuotes.get", shopQuotes.get, only],
 ];

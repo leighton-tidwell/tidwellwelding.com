@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ResourceFile } from "./lib/resources";
+import { openFile } from "./onboardingOpenFile";
 import { person, setup, type T } from "./testing.setup";
 
 /** Which file of a video task a person may open. */
@@ -92,7 +93,7 @@ const give = (
   );
 
 const ask = (id: string, part: string = "file", token = me.token) =>
-  t.query(api.onboarding.fileFor, { token, id, part });
+  t.mutation(api.onboardingOpenFile.openFile, { token, id, part });
 const keysOf = async (id: AssignmentId) => {
   const found = await Promise.all(PARTS.map((part) => ask(id, part)));
   return found.map((file) => file?.key);
@@ -277,7 +278,7 @@ describe("nothing opens", () => {
   test("for an address that is wrong", async () => {
     const { resourceId, task } = video;
     const ids = [resourceId, task._id, task.currentVersion, me.id];
-    for (const wrong of [...ids, "made-up", ""]) {
+    for (const wrong of [...ids, "made-up", "a".repeat(5000), ""]) {
       expect(await ask(String(wrong)), wrong).toBeNull();
     }
     for (const wrong of ["secret", "File", "resourceId", "constructor", ""]) {
@@ -297,5 +298,26 @@ describe("nothing opens", () => {
     vi.useRealTimers();
     await t.mutation(api.auth.logout, { token: me.token });
     expect(await ask(id)).toBeNull();
+  });
+});
+
+test("the answer is nothing, or a file with its etag and size both known or neither", () => {
+  const { exportReturns } = openFile as unknown as {
+    exportReturns: () => string;
+  };
+  const field = (type: string) => ({ fieldType: { type }, optional: false });
+  const file = (etag: string, size: string) => ({
+    type: "object",
+    value: {
+      key: field("string"),
+      type: field("string"),
+      name: field("string"),
+      etag: field(etag),
+      size: field(size),
+    },
+  });
+  expect(JSON.parse(exportReturns())).toEqual({
+    type: "union",
+    value: [file("string", "number"), file("null", "null"), { type: "null" }],
   });
 });

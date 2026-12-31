@@ -1215,6 +1215,48 @@ describe("whether the console is locked", () => {
     await set({ role: "employee" });
     expect((await me(token))?.locked).toBe(false);
   });
+
+  test("the number a page sends along changes nothing, also with an old open task", async () => {
+    const t = setup();
+    const hr = await person(t, "hr");
+    for (const role of ROLES) {
+      const { id, token } = role === "hr" ? hr : await person(t, role);
+      await t.run(async (ctx) => {
+        const by = { createdBy: hr.id, createdAt: 0 };
+        const taskId = await ctx.db.insert("onboardingTasks", {
+          createdBy: hr.id,
+          kind: "video",
+          title: "Example task",
+          active: true,
+          updatedAt: 0,
+        });
+        const versionId = await ctx.db.insert("onboardingVersions", {
+          ...by,
+          taskId,
+          number: 1,
+          title: "Example task",
+          bucket: "resources",
+          file: { key: "example-key", sha256: "0".repeat(64), bytes: 1 },
+        });
+        await ctx.db.insert("onboardingAssignments", {
+          userId: id,
+          taskId,
+          versionId,
+          kind: "video",
+          order: 0,
+          assignedBy: hr.id,
+          assignedAt: 0,
+          state: "open",
+        });
+      });
+      const without = await t.query(api.people.me, { token });
+      expect(without).toMatchObject({ id, role, locked: false });
+      const now = Date.now();
+      for (const asked of [now, 0, -1, 1.5, now * 2, NaN]) {
+        expect(await t.query(api.people.me, { token, asked })).toEqual(without);
+      }
+    }
+  });
 });
 
 test("asking whether a session counts gives nothing and changes nothing", async () => {

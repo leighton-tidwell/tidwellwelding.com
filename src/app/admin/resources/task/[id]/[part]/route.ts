@@ -1,4 +1,4 @@
-import { fetchQuery } from "convex/nextjs";
+import { fetchMutation } from "convex/nextjs";
 import type { NextRequest } from "next/server";
 import { api } from "../../../../../../../convex/_generated/api";
 import {
@@ -21,7 +21,11 @@ export async function GET(
   const { id, part } = await params;
   const token = cookieTokenOf(request);
   if (!token) return notFound();
-  const found = await fetchQuery(api.onboarding.fileFor, { token, id, part });
+  const found = await fetchMutation(api.onboardingOpenFile.openFile, {
+    token,
+    id,
+    part,
+  });
   if (!found) return notFound();
   const { key, type, name, etag, size } = found;
   // An empty etag would be no condition at all.

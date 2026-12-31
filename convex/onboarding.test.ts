@@ -1369,53 +1369,27 @@ test.each([
   expect((await stored()).tasks[0]?.updatedAt).toBeGreaterThan(1);
 });
 
-test("no public function takes a file's key, size or hash, and only fileFor returns one", () => {
+test("no public function takes or returns a file's key, size or hash", () => {
   type Registered = {
     isPublic?: boolean;
     exportArgs: () => string;
     exportReturns: () => string;
   };
-  const functions = Object.entries(
-    onboarding as unknown as Record<string, Registered>,
-  ).filter(([, fn]) => fn.isPublic);
-  const secret =
-    /"(any|key|sha256|hash|fingerprint|etag|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/;
-  for (const [name, fn] of functions) {
+  const functions = Object.values(onboarding) as unknown as Registered[];
+  expect(functions.length).toBeGreaterThan(0);
+  for (const fn of functions.filter((f) => f.isPublic)) {
     // "null" is what a function with no `returns` gives: it could return a key.
-    expect(fn.exportReturns(), `${name} says what it returns`).not.toBe("null");
-    expect(argsOf(fn), name).not.toMatch(secret);
+    expect(fn.exportReturns(), "says what it returns").not.toBe("null");
+    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
+      /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
+    );
     // They can show who a document is for, never set it.
-    expect(argsOf(fn), name).not.toMatch(/"audience"/);
+    expect(argsOf(fn)).not.toMatch(/"audience"/);
   }
-  const returning = functions.filter(([, fn]) =>
-    secret.test(fn.exportReturns()),
-  );
-  expect(returning.map(([name]) => name)).toEqual(["fileFor"]);
   // The helpers that do take them can't be called from outside.
   for (const helper of [makeTask, addVersion, markReplaced, saveResourceTask]) {
     expect(helper).not.toHaveProperty("isPublic");
   }
-});
-
-test("fileFor returns nothing, or a file with its etag and size both known or neither", () => {
-  const { exportReturns } = onboarding.fileFor as unknown as {
-    exportReturns: () => string;
-  };
-  const field = (type: string) => ({ fieldType: { type }, optional: false });
-  const file = (etag: string, size: string) => ({
-    type: "object",
-    value: {
-      key: field("string"),
-      type: field("string"),
-      name: field("string"),
-      etag: field(etag),
-      size: field(size),
-    },
-  });
-  expect(JSON.parse(exportReturns())).toEqual({
-    type: "union",
-    value: [file("string", "number"), file("null", "null"), { type: "null" }],
-  });
 });
 
 describe("every public function Convex deploys", () => {
@@ -1463,7 +1437,7 @@ describe("every public function Convex deploys", () => {
     ).toEqual([]);
   });
 
-  test("none of onboarding returns a key, but for fileFor", () => {
+  test("none of onboarding returns a key, but for openFile", () => {
     // "null" is a function that doesn't say what it returns.
     expect(
       matching(
@@ -1473,7 +1447,7 @@ describe("every public function Convex deploys", () => {
             fn.exportReturns(),
           ),
       ),
-    ).toEqual(["./onboarding.ts fileFor"]);
+    ).toEqual(["./onboardingOpenFile.ts openFile"]);
   });
 });
 
