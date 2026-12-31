@@ -386,8 +386,11 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
 describe("how often", () => {
   const TOO_OFTEN = "You have opened documents too many times. Try again";
   /** Uses up the looks without making 30 samples. */
-  const find = (token = hr.token, sha256 = ONE) =>
-    t.mutation(internal.paperLook.find, { token, sha256 });
+  const find = async (token = hr.token, sha256 = ONE) => {
+    const asked = { token, sha256 };
+    const { turn } = await t.mutation(internal.paperLook.find, asked);
+    await t.mutation(internal.paperTurn.end, { turn });
+  };
   // A second over, because the test backend's clock runs a little ahead.
   const windowAt = (i: number) => NOW + i * (15 * MINUTE + 1000);
   const again = async () => {

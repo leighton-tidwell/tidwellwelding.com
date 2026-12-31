@@ -7,6 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./lib/server";
+import { firstWaiting, hasTurn, startWaiting, takeTurn } from "./paperTurn";
 
 const MINUTE = 60 * 1000;
 /** How long after each of the first tries the next one comes. After the last of
@@ -75,18 +76,32 @@ export const finishedFile = (ctx: QueryCtx, recordId: Id<"signRecords">) =>
  * Starts one try, unless the copy is there or another try began since this one
  * was planned. Convex runs a planned action at most once, but a planned mutation
  * always, so the next try is planned here, before the action can fail.
+ *
+ * While the turn is taken, or another job goes first, it only notes that the job
+ * waits. That is no try. Whoever frees the turn starts the first that waits.
  */
 export const start = internalMutation({
   args: { ...job, tries: v.number() },
   returns: v.null(),
   handler: async (ctx, { jobId, tries }) => {
     const row = await ctx.db.get(jobId);
-    if (row?.tries !== tries || (await finishedFile(ctx, row.recordId)))
+    if (row?.tries !== tries || (await finishedFile(ctx, row.recordId))) {
+      // It may have been started as the first that waits.
+      await startWaiting(ctx);
       return null;
+    }
+    await ctx.db.patch(jobId, { waits: true });
+    const isFirst = (await firstWaiting(ctx))?._id === jobId;
+    const turn = isFirst ? await takeTurn(ctx) : undefined;
+    if (turn === undefined) {
+      await startWaiting(ctx);
+      return null;
+    }
     await ctx.db.patch(jobId, {
       tries: tries + 1,
       startedAt: Date.now(),
       problem: undefined,
+      waits: undefined,
     });
     const next = RETRY_AFTER[tries];
     if (next !== undefined) {
@@ -95,7 +110,8 @@ export const start = internalMutation({
         tries: tries + 1,
       });
     }
-    await ctx.scheduler.runAfter(0, internal.signedCopyPdf.make, { jobId });
+    const run = { jobId, turn };
+    await ctx.scheduler.runAfter(0, internal.signedCopyPdf.make, run);
     return null;
   },
 });
@@ -130,33 +146,43 @@ export const load = internalQuery({
   },
 });
 
-/** Adds the row that names the finished file, the only code that does. When
- * another try was first, its file stays, and the cleanup in uploads.ts removes
- * this one. */
+/** The turn of the try that saves something. Without it nothing is saved. */
+const ownTurn = { turn: v.optional(v.number()) };
+
+/** Adds the row that names the finished file, the only code that does. When the
+ * try's turn is over or another try was first, the cleanup in uploads.ts removes
+ * this file. */
 export const keep = internalMutation({
   args: {
     ...job,
+    ...ownTurn,
     storageId: v.id("_storage"),
     sha256: v.string(),
     bytes: v.number(),
   },
   returns: v.null(),
-  handler: async (ctx, { jobId, ...file }) => {
+  handler: async (ctx, { jobId, turn, ...file }) => {
+    if (!(await hasTurn(ctx, turn))) return null;
     const row = await ctx.db.get(jobId);
     if (!row || (await finishedFile(ctx, row.recordId))) return null;
     const { recordId } = row;
     const madeAt = Date.now();
     await ctx.db.insert("signFiles", { recordId, ...file, madeAt });
-    await ctx.db.patch(jobId, { doneAt: madeAt, problem: undefined });
+    await ctx.db.patch(jobId, {
+      doneAt: madeAt,
+      problem: undefined,
+      waits: undefined,
+    });
     return null;
   },
 });
 
-/** Says why a try made no copy. When two overlap, the last answer stays. */
+/** Says why a try made no copy. */
 export const note = internalMutation({
-  args: { ...job, problem: signCopyProblem },
+  args: { ...job, ...ownTurn, problem: signCopyProblem },
   returns: v.null(),
-  handler: async (ctx, { jobId, problem }) => {
+  handler: async (ctx, { jobId, turn, problem }) => {
+    if (!(await hasTurn(ctx, turn))) return null;
     const row = await ctx.db.get(jobId);
     if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });
     return null;

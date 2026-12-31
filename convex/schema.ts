@@ -470,8 +470,9 @@ export default defineSchema({
     .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
-  // (docs/onboarding-video-files.md). `saveTicket` in fileReads.ts makes them, and
-  // nothing asks it to yet.
+  // (docs/onboarding-video-files.md). `readFile` requests each ticket through
+  // `makeTicket`, which calls `saveTicket` in fileReads.ts. No job calls `readFile`
+  // yet.
   fileReadTickets: defineTable({
     /** SHA-256 of the ticket. The ticket itself is never stored. */
     hash: v.string(),
@@ -795,17 +796,30 @@ export default defineSchema({
     /** When the last try began. */
     startedAt: v.optional(v.number()),
     tries: v.number(),
-    /** The newest answer since the last try began, also from an older try. */
+    /** Why the last try made no copy. A try that lost its turn says nothing here. */
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
     /** When an opening first found the finished file gone or another one. Taken
      * off again once an opening finds the right one. */
     wrongFileAt: v.optional(v.number()),
+    /** That it is due and waits for the turn in paperTurns. */
+    waits: v.optional(v.literal(true)),
   })
     .index("by_done_started", ["doneAt", "startedAt"])
     .index("by_done_queued", ["doneAt", "queuedAt"])
     .index("by_record", ["recordId"])
-    .index("by_wrong_file", ["wrongFileAt"]),
+    .index("by_wrong_file", ["wrongFileAt"])
+    .index("by_waiting", ["waits", "startedAt"]),
+
+  // Whose turn it is to look at a paper, publish it or make a signed copy: one at
+  // a time. At most one row. Only convex/paperTurn.ts writes it.
+  paperTurns: defineTable({
+    /** The number of the last turn. */
+    turn: v.number(),
+    /** When it is free again if nobody gives it back. Not there once somebody
+     * did. */
+    takenUntil: v.optional(v.number()),
+  }),
 
   // A paper that was loaded, published since or not, at most one row for each
   // SHA-256. Only the file's storage ID can change. Only

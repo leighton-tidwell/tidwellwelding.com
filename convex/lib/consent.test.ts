@@ -96,6 +96,7 @@ describe("refuseDraft", () => {
       "../paperPublishing.test.ts",
       "../paperPublishing.ts",
       "../paperSample.ts",
+      "../paperTurn.test.ts",
       "../papersSign.test.ts",
       "../signing.ts",
       "../testing.setup.ts",

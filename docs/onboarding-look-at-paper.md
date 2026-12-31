@@ -113,3 +113,7 @@ read. Rows are only ever added. Publishing needs one from the last 30 minutes.
 One person can look 30 times in 15 minutes and 100 times in 24 hours, over all papers
 and sessions. Both limits count when a look starts, so one that ends without a file
 counts too. Being refused at the start doesn't count.
+
+Only one paper is worked on at a time. While another look, publishing or a signed copy
+has the turn, the answer is "Only one document can be prepared at a time. Try again in
+a few minutes." (`docs/onboarding-paper-turn.md`).

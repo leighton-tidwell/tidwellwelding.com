@@ -37,7 +37,8 @@ document can be published for now, and an archived one counts.
 | `limited`      | Too many wrong passwords. With `retryAt`, when the next try can be made    |
 
 Anything else is an error with a sentence: no permission, a box that isn't ticked, a
-paper that can't be shown, a stored file that is gone or changed, and too many tries.
+paper that can't be shown, a stored file that is gone or changed, too many tries, and
+another document being prepared (`docs/onboarding-paper-turn.md`).
 The one exception is a paper whose sample can't be made, for example because its pages
 are packed in another way than the plain one: that error has no sentence of ours, and
 the original has to be saved again (`docs/onboarding-look-at-paper.md`). Everything but
@@ -50,13 +51,13 @@ trying again.
    and wasn't withdrawn, that no document is published, that signing is on, that the
    consent wording is checked (`checkedWording` in `convex/lib/consent.ts`), and the
    look: a row in `signLooks` with the same account, the same session and all three
-   SHA-256, at most 30 minutes old. Then it counts the try.
+   SHA-256, at most 30 minutes old. Then it counts the try and takes the turn.
 2. `publish` makes the sample again, which reads the stored file and compares its
    size and SHA-256. The sample has to be the same as the one that was looked at.
-3. `save` checks everything from step 1 again, except the count, and compares the
-   size and SHA-256 that storage has for the file. The consent wording in the new
-   sample has to be the checked one. The password comes last, so a
-   refusal neither compares it nor uses up one of its tries.
+3. `save` checks everything from step 1 again, without counting or taking a turn, and
+   compares the size and SHA-256 that storage has for the file. The consent wording in
+   the new sample has to be the checked one. The password comes last, so a refusal
+   neither compares it nor uses up one of its tries.
 
 One person can try 20 times in 15 minutes. Being refused in step 1 doesn't count.
 Wrong passwords have the same limits as everywhere else.
