@@ -12,6 +12,7 @@ import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
 import { countOpen, isFileStarted } from "./lib/onboardingAssign";
 import {
+  requireNotStarter,
   saveActive,
   saveResourceTask,
   taskOfResource,
@@ -243,9 +244,6 @@ async function whereFile(
  * mutation. */
 export const openFile = mutation({ args: fileArgs, handler: whereFile });
 
-/** The same as a query, for a server from before `openFile`. */
-export const fileFor = query({ args: fileArgs, handler: whereFile });
-
 /** Makes room for a file. It is deleted in a day unless a resource takes it. */
 export const startUpload = mutation({
   args: {
@@ -276,8 +274,9 @@ export const startUpload = mutation({
 
 const uploadArgs = { token: v.string(), id: v.string() };
 
-/** Where to put an upload and how big it has to be, or null when this person
- * may not send it. For the server: no page is told `uploadId`. */
+/** Where to put an upload and how big it has to be, or null when none is waited
+ * for under this ID. Someone who may not manage resources is refused. For the
+ * server: no page is told `uploadId`. */
 async function whereUpload(
   ctx: QueryCtx,
   { token, id }: ObjectType<typeof uploadArgs>,
@@ -292,9 +291,6 @@ async function whereUpload(
 
 /** What the server asks for each request, as with `openFile`. */
 export const openUpload = mutation({ args: uploadArgs, handler: whereUpload });
-
-/** The same as a query, for a server from before `openUpload`. */
-export const uploadFor = query({ args: uploadArgs, handler: whereUpload });
 
 /** Keeps the id of the upload that the server began in the bucket, once. False
  * when the file has one already or is no longer waited for, or when the id is
@@ -581,9 +577,9 @@ export const update = mutation({
 });
 
 /** Deletes the resource and its files for good, and retires its task. Only the
- * files of a version that somebody started stay. Refused while anybody has the
- * task open. Its name has to be typed, and that is checked here too. The change
- * history keeps who deleted what. */
+ * files of a version that somebody started stay. Refused for a starter task, and
+ * while anybody has the task open. Its name has to be typed, and that is checked
+ * here too. The change history keeps who deleted what. */
 export const remove = mutation({
   args: { token: v.string(), id: v.id("resources"), typedName: v.string() },
   returns: v.null(),
@@ -598,6 +594,7 @@ export const remove = mutation({
       );
     }
     const task = await taskOfResource(ctx, id);
+    if (task) await requireNotStarter(ctx, task._id);
     const open = task ? await countOpen(ctx, task._id) : 0;
     if (open > 0) {
       throw new ConvexError(

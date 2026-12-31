@@ -281,10 +281,11 @@ export function isSavedContractor(person: Doc<"adminUsers">): boolean {
 }
 
 /**
- * Whether a version is for somebody of this work type. The only check on who a
- * document is for, so ask it each time one is given, opened or signed, with
- * what `workTypeOf` says of the person at that moment. When that is nothing,
- * only a document for both fits. A video always does.
+ * Whether a version is for somebody of this work type. The only check on
+ * whether a document fits a person or a usual list, so ask it each time one is
+ * given, opened or signed, with what `workTypeOf` says of the person at that
+ * moment. When that is nothing, only a document for both fits. A video always
+ * does.
  */
 export async function documentFits(
   ctx: Pick<QueryCtx, "db">,

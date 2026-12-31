@@ -51,7 +51,7 @@ export const isSigningAccountId = (userId: Id<"adminUsers">): boolean =>
 
 /** Whether this is the second account that may run signing (`mayRunSigning`):
  * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. */
-const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+export const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
   user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
   roleOf(user) === "developer";
 

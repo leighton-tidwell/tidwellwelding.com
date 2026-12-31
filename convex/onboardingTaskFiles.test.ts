@@ -201,7 +201,7 @@ describe("replacing a video's files", () => {
         const [next] = await replace(id, [part]);
         expect(await looseKeys(), who).toEqual(kept ? [] : [keys[part]]);
         expect(await deleted(), who).toEqual(kept ? [] : [keys[part]]);
-        const now = await t.query(api.resources.fileFor, {
+        const now = await t.mutation(api.resources.openFile, {
           token: hr.token,
           id,
           part,

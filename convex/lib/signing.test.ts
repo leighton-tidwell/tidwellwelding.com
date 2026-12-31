@@ -297,9 +297,11 @@ describe("nothing can turn signing on", () => {
 
   test("the helpers are not public functions", () => {
     // Only these: one that gave out the switch's row would let other code
-    // write it.
+    // write it. `ownRecord` gives out a signature: "only paperState.ts gets a
+    // signature from signing.ts ..." holds who asks it.
     expect(Object.keys(signing).sort()).toEqual([
       "FILE_CHANGED",
+      "ownRecord",
       "passwordCheckedAt",
       "prepareSignature",
       "requireOnPages",
@@ -342,12 +344,16 @@ describe("signVersions and signOpens", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
-    // signedCopies.ts and paperTrial.ts read one. What the first writes is
-    // held below, and the second in paperGiving.test.ts. onboardingCatalog.ts
-    // adds one with the document it belongs to.
+    // signedCopies.ts, starterTasks.ts and paperTrial.ts read one. What the
+    // first writes is held below, the second in starterTasks.test.ts and the
+    // third in paperGiving.test.ts. onboardingCatalog.ts adds one with the
+    // document it belongs to. paperState.ts reads the edition's words to show
+    // them, and writes nothing (see below).
     expect(filesNaming("signVersions")).toEqual([
+      "../paperState.ts",
       "../schema.ts",
       "../signedCopies.ts",
+      "../starterTasks.ts",
       "./growOnly.ts",
       "./onboardingCatalog.ts",
       "./paperTrial.ts",
@@ -398,10 +404,12 @@ describe("signVersions and signOpens", () => {
     );
     expect(keeping).toEqual(["../signedCopyPdf.ts"]);
     // Another file could take `keep` out of the module first, so the files that
-    // name the module are held too.
+    // name the module are held too. paperState.ts takes only `finishedFile`, to
+    // say whether the copy is ready.
     expect(filesNaming("signedCopies")).toEqual([
       "../_generated/api.d.ts",
       "../crons.ts",
+      "../paperState.ts",
       "../schema.ts",
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
@@ -652,6 +660,9 @@ describe("signRecords and signCorrections", () => {
     // schema.ts only says who adds the rows, and ../signing.ts gives back an ID.
     // ../paperWithdrawing.ts only counts the signatures on a file: "the
     // withdrawing job adds ..." in signPapers.test.ts holds that it only adds.
+    // ../signedCopyOpens.ts names it in the type of a row it is handed, to find
+    // who opened that copy: "opening a signed copy writes only ..." holds that it
+    // changes no row.
     const withCaller = ["../schema.ts", "../signing.ts", "./signing.ts"];
     for (const name of ["saveSignature", "releaseId"]) {
       expect(filesNaming(name), name).toEqual(withCaller);
@@ -660,6 +671,7 @@ describe("signRecords and signCorrections", () => {
       "../paperWithdrawing.ts",
       "../schema.ts",
       "../signedCopies.ts",
+      "../signedCopyOpens.ts",
       "../signedFileCheck.ts",
       "../signing.ts",
       "../testHolders.setup.ts", // For tests only.
@@ -741,12 +753,34 @@ describe("signRecords and signCorrections", () => {
     );
   });
 
+  test("only paperState.ts gets a signature from signing.ts, and it only has queries that write nothing", () => {
+    const pages = "../paperState.ts";
+    expect(filesNaming("ownRecord")).toEqual([pages, "./signing.ts"]);
+    const text = backend[pages];
+    expect(text?.match(/^export const \w+ = \w+\(/gm)).toEqual([
+      "export const list = query(",
+      "export const document = query(",
+      "export const openedBy = query(",
+    ]);
+    expect(text).not.toMatch(
+      /\b(insert|patch|replace|delete|storage|scheduler|console|mutation|action|internal\w*|run(Query|Mutation|Action))\b|db\[|Object\.values/i,
+    );
+    // All it takes from the two files that write for a signed copy.
+    expect(text?.match(/^import .* from "\.\/signedCop.*$/gm)).toEqual([
+      'import { finishedFile } from "./signedCopies";',
+      'import { copyOpenings } from "./signedCopyOpens";',
+    ]);
+  });
+
   test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it", () => {
     const own = "../signedCopyOpens.ts";
-    for (const name of ["requireSignedCopy", "finishedFile", "saveFileFound"]) {
-      const from =
-        name === "requireSignedCopy" ? "./signing.ts" : "../signedCopies.ts";
-      expect(filesNaming(name).sort(), name).toEqual([own, from].sort());
+    // paperState.ts asks only whether there is a finished file.
+    for (const [name, ...files] of [
+      ["requireSignedCopy", own, "./signing.ts"],
+      ["finishedFile", "../paperState.ts", "../signedCopies.ts", own],
+      ["saveFileFound", "../signedCopies.ts", own],
+    ] as const) {
+      expect(filesNaming(name), name).toEqual(files);
     }
     expect(sources[own]?.match(/await requireSignedCopy\(/g)).toHaveLength(2);
     expect(sources[own]?.match(/await saveFileFound\(/g)).toHaveLength(1);
@@ -756,8 +790,10 @@ describe("signRecords and signCorrections", () => {
         /\b(insert|patch|replace|delete)\b(?!\(\/)|db\[|Object\.values|console/,
       );
     }
+    // paperState.ts takes only `copyOpenings`, which reads who opened a copy.
     expect(filesNaming("signedCopyOpens")).toEqual([
       "../_generated/api.d.ts",
+      "../paperState.ts",
       "../papers.ts",
     ]);
     expect(sources["../papers.ts"]?.match(/signedCopyOpens\.\w+/g)).toEqual([

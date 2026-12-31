@@ -192,6 +192,13 @@ describe("the page", () => {
 });
 
 describe("what can be done", () => {
+  const REFUSED = {
+    may: false,
+    cause: "ownerDecides",
+    why: "refused",
+    at: day(4),
+  };
+
   test.each([undefined, null])(
     "offers and claims nothing while the server says %s",
     (mayEnd) => {
@@ -223,33 +230,50 @@ describe("what can be done", () => {
   });
 
   test.each`
-    kind             | misfit              | said
-    ${"sign"}        | ${null}             | ${"Only the owner can close this task. They can still sign it here themselves."}
-    ${"sign"}        | ${"wrongWorkType"}  | ${"Only the owner can close this task."}
-    ${"sign"}        | ${"workTypeNotSet"} | ${"Only the owner can close this task."}
-    ${"sign"}        | ${"notMarked"}      | ${"Only the owner can close this task."}
-    ${"acknowledge"} | ${null}             | ${"Only the owner can close this task."}
-  `("$kind with misfit $misfit, the note: $said", ({ kind, misfit, said }) => {
-    // On a document to sign, the server gives this answer to no one in HR.
-    if (kind === "sign") signIn("developer");
-    const mayEnd = {
-      may: false,
-      cause: "ownerDecides",
-      why: "refused",
-      at: day(4),
-    };
-    open({ kind, misfit, mayEnd });
-    expect(screen.getByText(/^Only the owner can close/).textContent).toBe(
-      said,
-    );
-  });
+    viewer         | kind             | misfit
+    ${"developer"} | ${"sign"}        | ${null}
+    ${"developer"} | ${"sign"}        | ${"wrongWorkType"}
+    ${"hr"}        | ${"acknowledge"} | ${null}
+  `(
+    "tells $viewer who closes a refused task ($kind, misfit $misfit)",
+    ({ viewer, kind, misfit }) => {
+      // On a document to sign, the server gives this answer to no one in HR.
+      signIn(viewer);
+      open({ kind, misfit, mayEnd: REFUSED });
+      expect(
+        screen.getByText("Only the site's owner account can close this task."),
+      ).toBeVisible();
+      expect(main()).not.toHaveTextContent(/sign it here/);
+    },
+  );
+
+  test.each(["owner", "dev"])(
+    "sends a developer to nobody for a refused task of %s, as nobody can close it",
+    (of) => {
+      signIn("developer");
+      server.people = [
+        ...server.people,
+        person("dev", "Dana Example", "developer"),
+      ];
+      open({ mayEnd: REFUSED }, of);
+      expect(screen.getByText("You can't close this task.")).toBeVisible();
+      expect(main()).toHaveTextContent(
+        "A refusal of this document is on record from Dec 4, 2026.",
+      );
+      expect(main()).not.toHaveTextContent(/owner (account|decides)/);
+    },
+  );
 
   test.each([null, "wrongWorkType"])(
-    "says plainly that they can't close a document to sign, misfit %s",
+    "says who can close a document to sign, and nothing of a refusal, misfit %s",
     (misfit) => {
       open({ misfit, mayEnd: { may: false, cause: "signing" } });
       expect(choice()).toBeNull();
-      expect(screen.getByText("You can't close this task.")).toBeVisible();
+      expect(
+        screen.getByText(
+          "Only the accounts that run signing can close this task.",
+        ),
+      ).toBeVisible();
       expect(main()).not.toHaveTextContent(/owner|refus|want to sign/i);
     },
   );
@@ -445,6 +469,54 @@ describe("closing", () => {
     );
     expect(box()).toHaveValue("Signed on paper");
     expect(server.closings).toHaveLength(1);
+  });
+
+  test.each([
+    [
+      "refused",
+      new ConvexError("You do not have access to that."),
+      "You do not have access to that.",
+    ],
+    ["left without an answer", new Error("socket"), NO_ANSWER],
+  ])("a reason %s after Back is told in a notice", async (_, failure, said) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.tasks = [task()];
+    window.history.replaceState(null, "", "/admin?screen=people&id=eli");
+    render(<AdminConsole />);
+    /** Closes it, goes back while it saves, and gives what ends the save. */
+    const goBackWhileSaving = async () => {
+      let end = (_?: Error) => {};
+      server.close = () =>
+        new Promise((resolve, reject) => {
+          end = (err) => (err ? reject(err) : resolve(null));
+        });
+      fireEvent.click(await screen.findByRole("link", { name: /^Shop rules/ }));
+      await waitFor(() => expect(choice()).toBeVisible());
+      fireEvent.click(choice() as HTMLElement);
+      type("Signed on paper");
+      send();
+      act(() => window.history.back());
+      await screen.findByRole("link", { name: /^Shop rules/ });
+      expect(dialog()).toHaveTextContent("Saving…");
+      return (err?: Error) => act(async () => end(err));
+    };
+
+    const save = await goBackWhileSaving();
+    await save();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const fail = await goBackWhileSaving();
+    await fail(failure);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const notice = screen.getByRole("alertdialog");
+    expect(notice).toHaveAccessibleName(
+      `You tried to close “Shop rules”. ${said}`,
+    );
+    expect(within(notice).getByText(/^You tried/)).toHaveFocus();
+    fireEvent.click(within(notice).getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.body).not.toHaveFocus();
   });
 
   test("Keep the task changes nothing", () => {

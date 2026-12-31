@@ -4,6 +4,7 @@ import * as archive from "./archive";
 import * as customers from "./customers";
 import * as invoices from "./invoices";
 import * as jobs from "./jobs";
+import * as onboardingOpenFile from "./onboardingOpenFile";
 import * as packingSlips from "./packingSlips";
 import * as resources from "./resources";
 import * as shopQuotes from "./shopQuotes";
@@ -21,12 +22,11 @@ const TAKE_TEXT: [string, unknown, (id: string) => object][] = [
   ["customers.get", customers.get, only],
   ["invoices.get", invoices.get, only],
   ["jobs.get", jobs.get, only],
+  ["onboardingOpenFile.openFile", onboardingOpenFile.openFile, file],
   ["packingSlips.get", packingSlips.get, only],
-  ["resources.fileFor", resources.fileFor, file],
   ["resources.get", resources.get, only],
   ["resources.openFile", resources.openFile, file],
   ["resources.openUpload", resources.openUpload, only],
-  ["resources.uploadFor", resources.uploadFor, only],
   ["shopQuotes.get", shopQuotes.get, only],
 ];
 
@@ -38,11 +38,10 @@ afterEach(() => {
 });
 
 /** Runs a function on the real database, and counts the IDs it looks up. */
-async function ask(t: T, fn: unknown, args: object) {
+async function ask(t: T, fn: unknown, args: object, lookup = vi.fn()) {
   const { _handler } = fn as {
     _handler: (ctx: object, args: object) => Promise<unknown>;
   };
-  const lookup = vi.fn();
   const answer = await t.run(async (ctx) => {
     const normalizeId = (table: never, id: string) => {
       lookup(id);
@@ -62,17 +61,10 @@ test.each(TAKE_TEXT)(
     expect(await ask(t, fn, { token, ...args("a".repeat(64)) })).toEqual(none);
     const long = await ask(t, fn, { token, ...args("a".repeat(65)) });
     expect(long).toEqual({ answer: null, lookups: 0 });
+    // Without a session nothing is looked up. Some answer null, others refuse.
+    const lookup = vi.fn();
+    const stranger = { token: "nobody", ...args("a".repeat(64)) };
+    await ask(t, fn, stranger, lookup).catch(() => null);
+    expect(lookup).not.toHaveBeenCalled();
   },
 );
-
-test("resources.fileFor answers null for an unknown token and for an ID with no row", async () => {
-  const t = setup();
-  const { token } = await person(t, "owner");
-  const id = await t.run((ctx) =>
-    ctx.db.insert("looseFiles", { key: "a", deleteAt: 1 }),
-  );
-  const asked = (as: string) =>
-    ask(t, resources.fileFor, { token: as, ...file(id) });
-  expect(await asked("nobody")).toEqual({ answer: null, lookups: 0 });
-  expect(await asked(token)).toEqual({ answer: null, lookups: 1 });
-});

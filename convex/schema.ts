@@ -24,6 +24,7 @@ import {
   signPaperWords,
   signWithdrawReason,
 } from "./lib/signPapers";
+import { starterKeyValidator } from "./lib/starterTasks";
 import { signCopyProblem } from "./signedCopies";
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
@@ -206,8 +207,9 @@ export default defineSchema({
     proposalDefaults: v.optional(
       v.object({ terms: termsValidator, daysToPay: v.number() }),
     ),
-    /** Whether open onboarding tasks will lock the console. No row, or anything
-     * but true, means off. Nothing reads or sets it yet. */
+    /** Whether open onboarding tasks will lock the console. No row, two rows,
+     * or anything but true, means off. Only `lockIsOn` (lib/onboardingLock.ts)
+     * reads it, and nothing sets it yet. */
     onboardingLock: v.optional(v.boolean()),
     /** Nothing writes or reads this any more. It stays because a stored row may
      * still have it, and Convex refuses a schema that doesn't fit its rows. */
@@ -319,8 +321,9 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person, started, finished or closed, and every message
-  // about one sent or handled.
+  // version, given to a person, started, finished or closed, every message
+  // about one sent or handled, or whose text was removed, and every change of
+  // the task behind a starter key.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -495,6 +498,16 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
+  // Which task stands behind each starter key, at most one row for each. Only
+  // `starterTasks.setTask`, run by hand, writes it. Besides that, only
+  // `requireNotStarter` (lib/onboardingCatalog.ts) reads it yet, for a task that
+  // is retired, replaced or loses its video (docs/onboarding-starter-tasks.md).
+  onboardingStarterTasks: defineTable({
+    key: starterKeyValidator,
+    taskId: v.id("onboardingTasks"),
+    updatedAt: v.number(),
+  }),
+
   // One person has to do one version of one task. Only an open one can change. The
   // first start of a resource's video sets its version and start time
   // (`startVideo` in lib/onboardingAssign.ts), and a refusal can be recorded while
@@ -561,15 +574,19 @@ export default defineSchema({
     .index("by_kind", ["kind"]),
 
   // What somebody told HR about an open task of theirs. It never changes the
-  // task, and only convex/lib/onboardingMessages.ts writes it. Marking one
-  // handled is the only change, and nothing deletes one: who may close the task
-  // depends on it (lib/onboardingClose.ts).
+  // task, and only convex/lib/onboardingMessages.ts writes it. Only two
+  // things change one: marking it handled, and the owner removing its text.
+  // Nothing deletes one: who may close the task depends on it
+  // (lib/onboardingClose.ts).
   onboardingMessages: defineTable({
     userId: v.id("adminUsers"),
     assignmentId: v.id("onboardingAssignments"),
     kind: messageKindValidator,
-    /** Plain text, at most 500 characters. A question always has one. */
+    /** Plain text, at most 500 characters. A question always has one, unless
+     * the owner removed it. */
     text: v.optional(v.string()),
+    /** When the owner removed the text. auditLog has who. */
+    textRemovedAt: v.optional(v.number()),
     at: v.number(),
     /** Set together, once. */
     handledAt: v.optional(v.number()),
@@ -603,8 +620,10 @@ export default defineSchema({
   // What the server read of one file of a video's version, at most one row for
   // each key. No row counts as waiting. Nothing writes it yet, so no video can
   // be started or finished. lib/onboardingFiles.ts says when a version's files
-  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). Only the
-  // length may go to a browser.
+  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). The site's
+  // server never sends the etag to a browser. `onboardingOpenFile.openFile` gives
+  // it to that server with the size, for the caller's own video, and only the size
+  // goes on, in the headers of the file.
   onboardingFiles: defineTable({
     key: v.string(),
     state: v.union(

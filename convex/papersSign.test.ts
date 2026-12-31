@@ -267,6 +267,25 @@ async function refused(s: Started, sentence: string, change?: Partial<Sent>) {
   expect(await s.saved()).toEqual(before);
 }
 
+test("one that nobody new can get can still be signed, and shows that", async () => {
+  const s = await start();
+  await s.t.run((ctx) => ctx.db.delete(s.theirs));
+  await s.set(s.taskId, { currentVersion: s.versionId });
+  const hr = await person(s.t, "hr");
+  const asked = { token: hr.token, taskId: s.taskId };
+  await s.t.mutation(api.onboarding.retireTask, asked);
+  const shown = () => s.t.query(api.paperState.document, asked);
+  expect(await shown()).toMatchObject({
+    active: false,
+    holder: { state: "toDo", problem: null },
+  });
+  const { signedAt } = await s.sign();
+  expect(await shown()).toMatchObject({
+    active: false,
+    holder: { state: "signed", signedAt },
+  });
+});
+
 test("a locked person signs once, and signing again gives the first time", async () => {
   const s = await start();
   const methods = ["debug", "error", "info", "log", "trace", "warn"] as const;
