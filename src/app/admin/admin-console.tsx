@@ -386,10 +386,16 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
-  if (["task-list", "papers", "paper"].includes(view.name)) {
+  // Settings leads there too, so not only for who sees People.
+  if (view.name === "papers" || view.name === "paper") {
     return can("onboarding.manage");
   }
-  if (view.name === "person-task" && !can("onboarding.manage")) return false;
+  if (
+    (view.name === "task-list" || view.name === "person-task") &&
+    !can("onboarding.manage")
+  ) {
+    return false;
+  }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;

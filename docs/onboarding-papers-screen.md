@@ -1,19 +1,27 @@
 # The pages for documents to sign
 
 Two screens of the console show published documents to sign: the list, at
-`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. This
-page says what they show and what the server tells them. The code is in
+`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. They
+only read, and have no button that changes something. The code is in
 `src/app/admin/papers.tsx`, `paper.tsx` and `convex/paperState.ts`.
 Papers that wait to be published are in `docs/onboarding-look-at-paper.md`.
 
-The way in is a row in "Tasks and documents" and one in Settings, for who has
-`onboarding.manage`. The link back leads to the one of the two seen last, and to "Tasks and
-documents" when neither was.
+The page of one document shows its title, edition and date, who published it and when, its
+pages, who can get it, what signing means and the exact statement. A note says when it was
+withdrawn, is no longer in use, or can't be signed because signing is off. The two accounts
+that run signing also read when nobody has it yet. Who has it is in the list: the page names
+them only in a note. The rest of what the server tells isn't on a screen yet, and no screen
+calls `paperState.openedBy`.
 
-All three calls need `onboarding.manage`. Who asks decides what else is in an answer.
-What an account may not know is left out of its answer, without a field that is empty. Only
-`copy` says `no`. A page shows a button only for what the answer says this account may do.
-Every button's own call checks it again.
+The way in is a row in "Tasks and documents" and one in Settings, for who has
+`onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
+link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
+
+The server has three calls, `list`, `document` and `openedBy`. All three need
+`onboarding.manage`. Who asks decides what else is in an answer. What an account may not know
+is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
+that is added later shows only for what the answer says this account may do, and its own
+call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 `ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).

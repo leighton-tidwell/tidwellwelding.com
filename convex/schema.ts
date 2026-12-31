@@ -501,8 +501,8 @@ export default defineSchema({
   // Which task stands behind each starter key, at most one row for each. Only
   // `starterTasks.setTask`, run by hand, writes it. Besides that, only `isStarter`
   // (lib/onboardingCatalog.ts) reads it yet: for a task that is retired, replaced
-  // or loses its video (docs/onboarding-starter-tasks.md), and for what the pages
-  // for documents to sign offer (paperState.ts).
+  // or loses its video (docs/onboarding-starter-tasks.md), and for whether a
+  // document to sign can be stopped (`changeOf` in paperState.ts).
   onboardingStarterTasks: defineTable({
     key: starterKeyValidator,
     taskId: v.id("onboardingTasks"),

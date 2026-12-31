@@ -454,7 +454,9 @@ The structure:
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
   keep theirs. A History card under them lists the newest changes: who, when,
-  which terms boxes changed, and the days to pay from and to.
+  which terms boxes changed, and the days to pay from and to. Who also has
+  `onboarding.manage` gets a row to the documents for signing
+  (`docs/onboarding-papers-screen.md`).
 - **Profile** (`profile.tsx`), for everyone signed in, also with no section to
   open, in the account menu and not among the sections. People change their own
   name and phone there, and read their email, role, job title, supervisor and

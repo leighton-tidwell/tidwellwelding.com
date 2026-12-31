@@ -169,6 +169,15 @@ describe("the ways in", () => {
     expect(link("Tasks and documents")).toBeTruthy();
   });
 
+  test("they open without People, and the tasks still don't", () => {
+    as("onboarding.manage", "settings.shop");
+    list();
+    expect(heading()).toBe("Documents for signing");
+    cleanup();
+    show("?screen=task-list");
+    expect(heading()).not.toBe("Tasks and documents");
+  });
+
   test("without the permission there is no way in, and nothing is asked for", () => {
     show("?screen=settings");
     expect(screen.getByText("Documents for signing")).toBeTruthy();
