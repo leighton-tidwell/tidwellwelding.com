@@ -185,7 +185,7 @@ describe("only the owner's account sets it", () => {
   });
 
   describe.each([
-    ["no row for the switch", null],
+    ["no row for the switches", null],
     ["W-9s off", { w9On: false }],
     ["W-9s on", { w9On: true }],
   ])("%s", (_, on) => {

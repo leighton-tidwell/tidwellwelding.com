@@ -302,7 +302,8 @@ test("a locked person signs once, and signing again gives the first time", async
   const after = await s.saved();
   expect(after.jobs).toHaveLength(1);
 
-  // Also with a draft wording and other texts. It counts nothing and reads no file, so more than 20 times is fine.
+  // Also with a draft wording and other texts. It counts nothing and reads no
+  // file, so more than 20 times is fine.
   fake.wording = undefined;
   vi.setSystemTime(Date.now() + 60 * MINUTE);
   const before = await s.saved();

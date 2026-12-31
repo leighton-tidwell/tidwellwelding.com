@@ -216,6 +216,13 @@ describe("signing has no switch, and nothing can turn W-9s on", () => {
 
   // The slice that adds the one function that may changes this test.
   test("no backend code writes the switch", () => {
+    // It is the only one there is.
+    const { fields } = schema.tables.signSettings.validator;
+    expect(Object.keys(fields).sort()).toEqual([
+      "updatedAt",
+      "updatedBy",
+      "w9On",
+    ]);
     // The tests here search all the backend's code: what it imports is in
     // `backend` too, but for the packages and the generated files listed here.
     expect(importedBy(backend)).toEqual([

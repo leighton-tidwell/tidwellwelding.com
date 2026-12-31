@@ -77,7 +77,9 @@ describe("missing today", () => {
   test("only what is in the set of their role", () => {
     const employee = somebody({ role: "employee" });
     expect(missingToday(employee, BEHIND, [], OFF)).toEqual([
-      ...["pay", "safety", "6A"],
+      "pay",
+      "safety",
+      "6A",
     ]);
     const given = [give("pay"), give("safety"), give("6A")];
     expect(missingToday(employee, BEHIND, given, OFF)).toEqual([]);

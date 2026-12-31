@@ -141,7 +141,7 @@ async function refused(call: () => Promise<unknown>, message: string) {
   expect(await stored()).toEqual(before);
 }
 
-describe("the switch", () => {
+describe("the switches", () => {
   const read = () => t.run((ctx) => w9CanBeSigned(ctx));
 
   test.each(OFF)("%s: no W-9 can be signed", async (_, switches) => {
