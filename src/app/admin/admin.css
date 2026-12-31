@@ -3193,6 +3193,12 @@
   border-color: var(--adm-ink);
 }
 
+/* The state of one task, on its own page. With the space after the icon, about
+ * the gap of the notes below it. */
+.ob-state .tsws-icon {
+  margin-right: var(--adm-space-2);
+}
+
 /* The state's own icon stands in a circle on the left. Its words go under the
  * title when there is no room for them on the right. */
 .ob-row {
@@ -5193,12 +5199,6 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* Every control of the player is as easy to hit, on a wide screen too. */
 .adm .adm-required-video .tsws-btn {
   min-height: var(--adm-target);
-}
-
-/* The state of one task, on its own page. With the space after the icon, about
- * the gap of the notes below it. */
-.ob-state .tsws-icon {
-  margin-right: var(--adm-space-2);
 }
 
 /* A calm message. Always with an icon and a heading, never colour alone. */
