@@ -12,8 +12,8 @@ withdrawn, is no longer in use, or can't be signed because signing is off.
 
 "Who has it" names the person and says how far they are, and when they signed or said no. It
 also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
-as far as the server tells it to this account. While nobody has a document, the two accounts
-that run signing read that in a note on top instead.
+as far as the server tells it to this account. While nobody has a document that is in use and
+not withdrawn, the two accounts that run signing read that in a note on top instead.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
@@ -99,8 +99,12 @@ says so and can be tried again, and the rest of the page stays.
 The button calls `papers.openSigned` (`docs/onboarding-papers.md`), which checks
 `signedpapers.read`, unless it is their own copy, and notes who opened it. The page opens
 the new tab before it asks for the file, because a browser allows that only in the press
-itself. When the tab is blocked, nothing is asked for, so no opening is noted. The file is
-shown from the page's memory, so no address leads to it.
+itself. When the tab is blocked, nothing is asked for, so no opening is noted.
+
+The server sends the file itself, not a link to where it is stored, and the browser makes
+an address for it. That address works in this browser only, and ends a minute after the
+person leaves the page. When they leave before the file comes, it gets no address and the
+empty tab closes.
 
 ## Dates
 
