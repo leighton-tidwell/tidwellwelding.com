@@ -13,7 +13,8 @@ crons.daily(
   {},
 );
 
-// Most copies are made right after signing. This takes up the ones that weren't.
+// Most copies are made right after signing. This takes up the ones that weren't,
+// until they have no tries left.
 crons.hourly(
   "make missing signed copies",
   { minuteUTC: SWEEP_MINUTE },
