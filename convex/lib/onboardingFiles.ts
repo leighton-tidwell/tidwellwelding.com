@@ -19,7 +19,7 @@ const rowOf = (ctx: Ctx, key: string) =>
     .withIndex("by_key", (q) => q.eq("key", key))
     .unique();
 
-const isRead = (row: Row | null) =>
+const isRead = (row: Row | null): row is Row & { etag: string; size: number } =>
   Boolean(row?.state === "ready" && row.etag && row.size);
 
 /** Anything but a whole number above 0 is no length. */
@@ -36,6 +36,15 @@ export const lengthOf = async (
   ctx: Ctx,
   { file }: Pick<Version, "file">,
 ): Promise<number | null> => lengthIn(await rowOf(ctx, file.key));
+
+/** The etag and size a file had when the server read it. Both null unless its
+ * row is ready and has both. */
+export async function savedFileOf(ctx: Ctx, key: string) {
+  const row = await rowOf(ctx, key);
+  return isRead(row)
+    ? { etag: row.etag, size: row.size }
+    : { etag: null, size: null };
+}
 
 /**
  * Whether the server has read every file of a video's version: the video, and
