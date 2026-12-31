@@ -690,13 +690,20 @@ describe("assignVersion, called by other server code", () => {
 describe("the caller's own tasks", () => {
   /** Gives HR these tasks and returns the ids of the new assignments. */
   const giveMe = (...taskIds: TaskId[]) => giveByHand(taskIds, hr.id);
+  /** Gives the version somebody has a video of its own, that long. */
   const measure = (id: AssignmentId, lengthMs: number) =>
     t.run(async (ctx) => {
       const row = await ctx.db.get(id);
-      await ctx.db.insert("onboardingVideoLengths", {
-        versionId: row?.versionId as Id<"onboardingVersions">,
+      const versionId = row?.versionId as Id<"onboardingVersions">;
+      const key = `measured-${id}`;
+      const file = { key, sha256: "a".repeat(64), bytes: 1 };
+      await ctx.db.patch(versionId, { file });
+      await ctx.db.insert("onboardingFiles", {
+        key,
+        state: "ready",
+        etag: "0123456789abcdef",
+        size: 1,
         lengthMs,
-        measuredAt: 1,
       });
     });
   const watchedTo = (assignmentId: AssignmentId, furthestMs: number) =>
