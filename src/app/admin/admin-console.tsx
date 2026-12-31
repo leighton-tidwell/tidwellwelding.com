@@ -37,6 +37,8 @@ import {
 } from "./nav";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
+import { PaperPage } from "./paper";
+import { PaperList } from "./papers";
 import People from "./people";
 import { PersonTask } from "./person-task";
 import Profile from "./profile";
@@ -384,12 +386,10 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
-  if (
-    (view.name === "task-list" || view.name === "person-task") &&
-    !can("onboarding.manage")
-  ) {
-    return false;
+  if (["task-list", "papers", "paper"].includes(view.name)) {
+    return can("onboarding.manage");
   }
+  if (view.name === "person-task" && !can("onboarding.manage")) return false;
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
@@ -508,6 +508,9 @@ function Screens({
     };
   };
 
+  const openPapers = () => go({ name: "papers" });
+  /** Where the way to the documents for signing began. */
+  const toPapers = lists.papers ?? { name: "task-list" };
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
@@ -667,7 +670,34 @@ function Screens({
         />
       )}
       {view?.name === "task-list" && (
-        <TaskList token={token} back={{ ...back("people"), label: "People" }} />
+        <TaskList
+          token={token}
+          back={{ ...back("people"), label: "People" }}
+          onOpenPapers={openPapers}
+        />
+      )}
+      {view?.name === "papers" && (
+        <PaperList
+          token={token}
+          back={{
+            label:
+              toPapers.name === "settings" ? "Settings" : "Tasks and documents",
+            to: toPapers,
+            onOpen: () => go(toPapers),
+          }}
+          onOpen={(id) => go({ name: "paper", id })}
+        />
+      )}
+      {view?.name === "paper" && (
+        <PaperPage
+          token={token}
+          id={view.id}
+          back={{
+            label: "Documents for signing",
+            to: { name: "papers" },
+            onOpen: openPapers,
+          }}
+        />
       )}
       {view?.name === "time" && (
         <TimeClock
@@ -798,7 +828,12 @@ function Screens({
           canMakeInvoice={can("financials.write")}
         />
       )}
-      {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "settings" && (
+        <ShopSettings
+          token={token}
+          onOpenPapers={can("onboarding.manage") ? openPapers : undefined}
+        />
+      )}
       {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (

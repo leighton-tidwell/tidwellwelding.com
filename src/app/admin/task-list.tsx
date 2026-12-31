@@ -7,6 +7,7 @@ import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ask, recheckQuestions } from "./ask";
 import { cannotFocus } from "./focus";
+import { PapersDoor } from "./papers";
 import { lengthOf } from "./required-tasks";
 import {
   type Back,
@@ -20,7 +21,7 @@ import { useWork } from "./use-work";
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 type Moved = Pick<Task, "taskId" | "active">;
 
-const FOR = {
+export const FOR = {
   employee: "Employees only",
   contractor: "Contractors only",
   both: "Both",
@@ -55,7 +56,15 @@ function whatBringingBackDoes({ kind, edition }: Task): string {
 }
 
 /** Every video and document for onboarding, for who may manage them. */
-export function TaskList({ token, back }: { token: string; back: Back }) {
+export function TaskList({
+  token,
+  back,
+  onOpenPapers,
+}: {
+  token: string;
+  back: Back;
+  onOpenPapers: () => void;
+}) {
   const tasks = useQuery(api.onboarding.tasks, { token });
   const [moved, setMoved] = useState<Moved>();
   const retired = useRef<HTMLElement>(null);
@@ -95,6 +104,7 @@ export function TaskList({ token, back }: { token: string; back: Back }) {
         meta="Every video and document for onboarding."
         back={back}
       />
+      <PapersDoor className="ob-papers-door" onOpen={onOpenPapers} />
       {tasks === undefined ? (
         <LoadingState rows={5} />
       ) : tasks.length === 0 ? (

@@ -232,7 +232,7 @@ describe("one published document", () => {
     const messageId = await refuse(id);
     const run = {
       ...{ ...shown(id), email: "pat@example.com" },
-      refused: { earlier: false, at: LATER },
+      refused: { said: "wontSign", earlier: false, at: LATER },
     };
     const message = { messageId, text: TEXT, at: LATER, handled: null };
     expect(await holder(owner)).toEqual({ ...run, mayClose: true, message });
@@ -309,7 +309,7 @@ describe("one published document", () => {
     const before = await given(closed());
     await refuse(before);
     const id = await given({ assignedAt: LATER });
-    const refused = { earlier: true, at: LATER };
+    const refused = { said: "wontSign", earlier: true, at: LATER };
     const { text } = (await holder(owner))?.message ?? {};
     expect(text).toBe(TEXT);
     expect(await holder(owner)).toMatchObject({ refused, mayClose: true });
@@ -524,7 +524,7 @@ describe("the list", () => {
   test("has each document with who has it, the newest first, the same for everybody", async () => {
     await given(closed());
     const next = await publish("Next paper", owner.id);
-    const edition = { editionLabel: "1.0", editionDate: MADE };
+    const edition = { editionLabel: "1.0", editionDate: MADE, act: "agreed" };
     const row = { ...edition, publishedAt: NEARLY_NOW, active: true };
     for (const by of Object.values(everybody())) {
       expect(await list(by)).toEqual([
