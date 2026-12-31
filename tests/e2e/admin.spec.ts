@@ -14,14 +14,13 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
-import { convexRun } from "./convex-run";
+import { convexLocal, convexRun } from "./convex-run";
 import { expectNoFocusZoom } from "./field-sizes";
 import { openSetPassword, setPasswordHtml } from "./set-password";
 
@@ -3284,11 +3283,9 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   const file = test.info().outputPath("task.jsonl");
   const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
   writeFileSync(file, JSON.stringify(task));
-  execFileSync(
-    "npx",
-    ["convex", "import", "--table", "onboardingTasks", "--append", file],
-    { cwd: path.join(__dirname, "..", "..") },
-  );
+  expect(
+    convexLocal("import", "--table", "onboardingTasks", "--append", file),
+  ).toBeDefined();
 
   await signIn(page);
   await page.getByRole("link", { name: "People", exact: true }).click();
