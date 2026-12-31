@@ -212,6 +212,13 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
     ]);
   });
 
+  test("only the sample gets the band that says it is one, after the copy is made", () => {
+    expect(filesNaming("sample-band")).toEqual(["../paperSample.ts"]);
+    expect(
+      sources["../paperSample.ts"]?.match(/await (finish|add)\w+/g),
+    ).toEqual(["await finishSignedPdf", "await addSampleBand"]);
+  });
+
   test("showing a paper adds one look and does nothing else, and the sample is saved nowhere", () => {
     // Publishing reads them. That it writes nothing itself is held below.
     expect(filesNaming("signLooks")).toEqual([

@@ -9,14 +9,13 @@ import {
   LAYOUT_VERSION,
   type SignatureFacts,
 } from "../src/lib/signed-pdf/page-texts";
+import { addSampleBand, SAMPLE_TEXT } from "../src/lib/signed-pdf/sample-band";
 import { currentWording } from "./lib/consent";
 import { dayAt } from "./lib/paperWords";
 import { internalAction } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
 
-/** What the sample says instead of a person. The ID is at the top of each of
- * its signature pages. */
-const NOBODY = "SAMPLE. Nobody signed this.";
+/** At the top of each signature page of the sample. */
 const RECORD_ID = "SAMPLE-nobody-signed-this";
 /** Always the same, so that the sample is too. */
 const SAMPLE_TIME = Date.UTC(2026, 0, 2, 18);
@@ -33,9 +32,10 @@ const made = v.union(
 
 /**
  * Reads a loaded paper from storage and makes the sample of its signed copy: the
- * same file with the signature pages a signer's copy gets, made by the same code.
- * The same paper gives the same sample every time, until that code or the wording
- * to agree to changes. Nothing is saved. Node, as in signedCopyPdf.ts.
+ * same file with the signature pages a signer's copy gets, made by the same code,
+ * and then a band above every page that says it is a sample. The same paper gives
+ * the same sample every time, until that code or the wording to agree to changes.
+ * Nothing is saved. Node, as in signedCopyPdf.ts.
  */
 export const make = internalAction({
   args: {
@@ -66,18 +66,19 @@ export const make = internalAction({
       ...{ title, editionLabel, editionDate, sha256, act, statement },
       consentWording: wording,
       consentVersion: version,
-      typedName: NOBODY,
-      accountName: NOBODY,
-      accountEmail: NOBODY,
+      typedName: SAMPLE_TEXT,
+      accountName: SAMPLE_TEXT,
+      accountEmail: SAMPLE_TEXT,
       releasedAt: SAMPLE_TIME,
       passwordCheckedAt: SAMPLE_TIME,
       signedAt: SAMPLE_TIME,
     };
-    const sample = await finishSignedPdf(
+    const copy = await finishSignedPdf(
       new Uint8Array(file),
       LAYOUT_VERSION,
       facts,
     );
+    const sample = await addSampleBand(copy);
     return {
       ...{ file, sample: sample.buffer },
       consent: { version, sha256: wordingSha256 },
