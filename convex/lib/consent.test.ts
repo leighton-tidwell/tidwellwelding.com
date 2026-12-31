@@ -14,12 +14,13 @@ test("version 2 is exactly the expected wording, character for character", async
   expect(await currentWording()).toMatchObject({ version: "2", sha256 });
 });
 
-test("the real wording is a draft, whatever is passed in", async () => {
-  await expect(checkedWording()).rejects.toMatchObject(DRAFT);
-  // Fits as the wording and as its mark, in either place.
-  const mark = { ...MARK, ...(await currentWording()) };
+test("the current wording counts as checked, whatever is passed in", async () => {
+  const current = await currentWording();
+  expect(await checkedWording()).toEqual(current);
   // @ts-expect-error It takes no arguments.
-  await expect(checkedWording(mark, mark)).rejects.toMatchObject(DRAFT);
+  expect(await checkedWording(TEXT, MARK)).toEqual(current);
+  // @ts-expect-error It takes no arguments.
+  expect(await checkedWording(TEXT, null)).toEqual(current);
 });
 
 const TEXT = {

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -26,7 +27,7 @@ const fake = vi.hoisted(() => ({
   samples: 0,
   /** The current consent wording. Nothing: the real one. */
   consent: undefined as { version: string; wording: string } | undefined,
-  /** Whether to go by the real mark, which says that it is a draft. */
+  /** Whether it is a draft. */
   isDraft: false,
 }));
 vi.mock("./lib/consent", async (original) => {
@@ -36,8 +37,10 @@ vi.mock("./lib/consent", async (original) => {
     if (!consent) return await real.currentWording();
     return { ...consent, sha256: await sha256Hex(consent.wording) };
   };
-  const checkedWording = async () =>
-    fake.isDraft ? await real.checkedWording() : await currentWording();
+  const checkedWording = async () => {
+    if (fake.isDraft) throw new ConvexError("Still a draft.");
+    return await currentWording();
+  };
   return { ...real, currentWording, checkedWording };
 });
 vi.mock("./lib/signPapers", async (original) => ({

@@ -2,8 +2,8 @@ import { ConvexError } from "convex/values";
 import { sha256Hex } from "../auth";
 
 /**
- * What people agree to before they sign on a screen. It is a draft until
- * `CHECKED` below is filled in.
+ * What people agree to before they sign on a screen. It is a draft unless
+ * `CHECKED` below is the mark of exactly this version and wording.
  */
 
 type Text = { version: string; wording: string };
@@ -27,9 +27,15 @@ const CURRENT: Text = {
     "I agree to receive this document electronically, and to sign it, or a receipt for it, electronically. My typed name and pressing Sign will count as my signature. I can ask for a paper copy or sign on paper instead by telling the office. Choosing paper costs me nothing and is not held against me. I can stop using electronic signing for future documents at any time by telling the office. That does not undo what I already signed. I need a phone or computer that can open PDF files. I can open, save and print this document before I sign. After I sign, I can save a copy of what I signed. If I signed a receipt, I can also save the document it names. I can also get free copies of these from the office, even after I stop working with the company.",
 };
 
-/** Empty, so `CURRENT` is a draft. Nothing else can stand in for it: no setting,
- * environment value, role or argument. */
-const CHECKED: Mark | null = null;
+/** The mark of `CURRENT`. Null, or the mark of another version or wording, makes
+ * `CURRENT` a draft. Nothing else can stand in for it: no setting, environment
+ * value, role or argument. */
+const CHECKED: Mark | null = {
+  version: "2",
+  date: "2026-12-31",
+  sha256: "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6",
+  checkedBy: "The company's owner, who approved this exact text",
+};
 
 const withSha256 = async ({ version, wording }: Text): Promise<Wording> => ({
   version,
