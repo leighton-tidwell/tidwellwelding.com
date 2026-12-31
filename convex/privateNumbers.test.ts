@@ -174,6 +174,108 @@ test("dates, years, prices, hours, phone and job numbers still pass, and the sam
   expect(refused.filter(hasPrivateNumber)).toEqual(refused);
 });
 
+test("days without a year and inch sizes pass in a row of numbers, and don't hide a private one", () => {
+  const passes = [
+    "Job 81700 12/24",
+    "Job TSWS-J-122126 12/3",
+    "I was off 12/1 12/2 12/3",
+    "Off 12/24 12/25 1 day",
+    "Off 1/2, back 01/03 81700",
+    "Used 7018 3/32 1/8 rod",
+    "Out of E7018 1/8 3/32",
+    "Sockets 5/16 1/4 3/8 1/2",
+    "Plate 48 96 3 / 16 100",
+  ];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+  const refused = [
+    "123.45.6789 12/24",
+    "12/24 123 456 789",
+    "1/8 12/3456789",
+    "4111.1111.1111.1111 3/8",
+    "1/2/3/4/5/6/7/8/9",
+    "1-2/3-4-5-6-7-8-9",
+    "13/24 81700",
+  ];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+});
+
+test("hours, amps and volts that add up to nine digits are refused, unless commas are between them", () => {
+  const rows = [
+    ["10", "10", "10", "10", "5"],
+    ["10", "10", "10", "10", "8"],
+    ["100", "200", "300"],
+    ["120", "130", "140"],
+    ["208", "240", "480"],
+  ];
+  const written = (between: string) => rows.map((row) => row.join(between));
+  const refused = [...written(" "), ...written("/")];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+  expect(written(", ").filter(hasPrivateNumber)).toEqual([]);
+});
+
+test("a dot with a space after it doesn't hide the rest of a number", () => {
+  const refused = [
+    "123. 45 6789",
+    "123 . 45 6789",
+    "123. 45-6789",
+    "3782. 822463. 10005",
+    "3782. 822463 10005",
+    "3782 822463. 10005",
+    "3782.822463. 10005",
+    "41111111. 11111111",
+    "4111 1111. 11111111",
+  ];
+  for (const number of refused) {
+    for (const text of [number, `Theirs is ${number}, on file`]) {
+      expect(hasPrivateNumber(text), text).toBe(true);
+    }
+  }
+  const passes = [
+    "Done in 2024. 81700 is the job",
+    "Paid 123.45 1987",
+    "Took 100. 25 are left",
+    "41111111. 11111112",
+  ];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+});
+
+test("brackets around the first digits don't hide 3-2-4 digits", () => {
+  const refused = [
+    "(123) 45-6789",
+    "(123)-45-6789",
+    "(123) 45 6789",
+    "(123)45-6789",
+    "( 123 ) - 45 - 6789",
+    "[123] 45-6789",
+    "\uff08123\uff0945-6789",
+    "(817) 123-45-6789",
+  ];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+  const passes = ["(555) 010-1234", "(555) 01-12345", "(2) 12-24-2026"];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+});
+
+test("a phone number with its area code in brackets passes beside another number, and doesn't hide a private one", () => {
+  const passes = [
+    "Call me at (817) 555-0142 10 am",
+    "Call (817)555-0142 10 am",
+    "(817) 555.0142 81",
+    "1 (817) 555 0142 10",
+    "(817) 555-0142. 10 am is best",
+    "10 (817) 555-0142 (817) 555-0143 10",
+  ];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+  const refused = [
+    "(817) 555-0142 123.45.6789",
+    "123 456 789 (817) 555-0142",
+    "(817) 555-0142 4111.1111.1111.1111",
+    // More digits are joined to it, so it is no phone number.
+    "(817) 555-0142-10",
+    "(817) 555-0142/10",
+  ];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+});
+
 test("no two dates, prices, phone numbers or ZIP codes with dots or slashes are taken for a private number", () => {
   const all: string[] = [];
   for (let i = 10; i < 29; i++) {
@@ -203,6 +305,10 @@ test("the longest message is checked in no time, whatever is in it", () => {
     "4111 ",
     ". ",
     "1. ",
+    "1/8 ",
+    "(1) ",
+    "(123) 45 ",
+    "(817) 555-0142 ",
     "\u0661 ",
     "\u0661",
   ]) {

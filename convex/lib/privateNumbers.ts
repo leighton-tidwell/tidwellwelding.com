@@ -20,6 +20,9 @@ const BETWEEN = "[ ./_-]";
 const NINE_IN_GROUPS = new RegExp(
   String.raw`(?<!\d)(?:(?!\d{3}\.\d\d )\d{3}${BETWEEN}\d{2}${BETWEEN}\d{4}|\d{2}${BETWEEN}\d{7}|(?<!\+\d{1,3}${BETWEEN})\d{3}${BETWEEN}\d{3}${BETWEEN}\d{3})(?!\d)`,
 );
+/** 3-2-4 digits with a sentence that ends after the first three. NINE_IN_GROUPS
+ * takes it for a price and a year. */
+const SPLIT_SOCIAL = /(?<!\d)\d{3} ?\. \d{2}[ -]\d{4}(?!\d)/;
 /** Either of them without its dashes. A longer number is no match. */
 const NINE_DIGITS = /(?<!\d)\d{9}(?!\d)/;
 
@@ -41,6 +44,10 @@ const LONE_DATE = new RegExp(
   String.raw`(?<!\d|\d[./_-])(?:${DATE})(?:-(?:${DATE}))*(?!\d|[./_-]\d)`,
   "g",
 );
+/** A phone number with its area code in brackets, unless more digits are joined
+ * to it. */
+const BRACKET_PHONE =
+  /\(\d{3}\)[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}(?![./_-]?\d)/g;
 /** Groups as on a card whose last one can be part of a date: 4-4-4-4 or 4-6-4
  * digits, and 4-4-4 with 1 or 2 more, unless a year is first. Looks ahead, so
  * that one is also found right after another group. */
@@ -97,6 +104,14 @@ const joined = (text: string): string =>
 const acrossSentences = (text: string): string =>
   joined(text).replace(/(?<=\d) ?\. (?=\d)/g, ".");
 
+/** Without the brackets around a group that two and then four digits follow, as
+ * in 3-2-4. */
+const withoutBrackets = (text: string): string =>
+  text.replace(
+    /[([{] ?(\d{1,3}) ?[)\]}] ?(?=-? ?\d{2} ?[ -] ?\d{4}(?!\d))/g,
+    "$1 ",
+  );
+
 /** The check digit every card number ends in (Luhn). */
 function passesCardCheck(digits: string): boolean {
   let sum = 0;
@@ -143,20 +158,27 @@ const TWO_JOBS = /^\d{4} \d{5}$/;
 /** Hours in quarters after each other, at least one of them with a dot. */
 const HOURS =
   /^(?=.*\.)\d{1,2}(?:\.(?:00?|25|50?|75))?(?: \d{1,2}(?:\.(?:00?|25|50?|75))?)*$/;
+/** A day without its year, or an inch size, that no dash, dot, slash or
+ * underscore joins to another number. */
+const DAY_OR_INCH =
+  /(?<![\d./_-])(?:(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])|\d{1,2}\/(?:2|4|8|16|32|64))(?![\d./_-])/;
 
 /** Nine digits in two groups or more, also with years before or after them. */
 function hasNineInGroups(run: string): boolean {
   if (isEveryday(run)) return false;
-  if ([YEARS_AND_DIGIT, TWO_JOBS, HOURS].some((usual) => usual.test(run))) {
-    return false;
-  }
+  const usual = [YEARS_AND_DIGIT, TWO_JOBS, HOURS, DAY_OR_INCH];
+  if (usual.some((one) => one.test(run))) return false;
   return [run, run.replace(EDGE_YEARS, "")].some(
     (part) => /\D/.test(part) && part.replace(/\D/g, "").length === 9,
   );
 }
 
+/** Numbers with at most one space, dot, slash, underscore or dash between them. */
+const runsIn = (text: string): string[] =>
+  text.match(/\d(?:[ ./_-]?\d)*/g) ?? [];
+
 export function hasPrivateNumber(text: string): boolean {
-  const spaced = plain(text);
+  const spaced = withoutBrackets(plain(text));
   const line = acrossSentences(spaced);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
   // First, because the end of a card can look like part of a date.
@@ -164,10 +186,13 @@ export function hasPrivateNumber(text: string): boolean {
     return true;
   }
   // Dates before the spaces go, which tell them from a number beside them.
-  const undated = spaced.replace(LONE_DATE, "x");
-  if (NINE_IN_GROUPS.test(acrossSentences(undated))) return true;
-  const runs = joined(undated).match(/\d(?:[ ./_-]?\d)*/g) ?? [];
-  return runs.some((run) => hasCard(run) || hasNineInGroups(run));
+  const undated = spaced.replace(LONE_DATE, "x").replace(BRACKET_PHONE, "x");
+  const across = acrossSentences(undated);
+  if (NINE_IN_GROUPS.test(across) || SPLIT_SOCIAL.test(spaced)) return true;
+  if (runsIn(across).some(hasCard)) return true;
+  return runsIn(joined(undated)).some(
+    (run) => hasCard(run) || hasNineInGroups(run),
+  );
 }
 
 /** For text that is about to be saved. */
