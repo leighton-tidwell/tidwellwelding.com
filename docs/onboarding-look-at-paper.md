@@ -1,7 +1,7 @@
 # Looking at a loaded paper
 
-A paper that was loaded (`docs/onboarding-load-paper.md`) isn't published yet, and
-nobody can be given it. `convex/paperLook.ts` shows it to the people who set up
+A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
+before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
 onboarding: the paper's file, its words, and a sample of the copy a signer gets.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
@@ -11,13 +11,13 @@ is there and one that isn't. Both calls work while signing is off.
 
 ## The calls
 
-`paperLook.loaded({ token })` lists the papers that can be looked at, the one loaded
-last first. Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words
+`paperLook.loaded({ token })` lists the papers that can be looked at and aren't
+published, the one loaded last first. Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words
 (`wordsSha256`), the pages, the words and when it was loaded.
 
 `paperLook.check({ token, sha256 })` gives the same about one paper, plus both files
 and the sample's SHA-256: `file`, `sample` and `sampleSha256`. There is never a link
-to a file or a storage ID.
+to a file or a storage ID. It also shows a paper that is published.
 
 A paper is only there as long as it matches the list for the site
 (`convex/lib/signPapers.ts`): the same file, size, pages and words. It needs the day
@@ -47,7 +47,7 @@ permission, the session and the paper are checked again in that step. If one of 
 has changed since the start, there is no row and no file.
 
 A row says that the files were handed over. It can't say that they arrived or were
-read. Rows are only ever added.
+read. Rows are only ever added. Publishing needs one from the last 30 minutes.
 
 One person can look 30 times in 15 minutes and 100 times in 24 hours, over all papers
 and sessions. Both limits count when a look starts, so one that ends without a file

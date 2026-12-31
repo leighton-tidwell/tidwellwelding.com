@@ -628,9 +628,9 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
-  // are only ever added, and nothing adds one yet. The index doesn't stop a
-  // second row, so whoever adds one has to check. The file is pinned on the
-  // onboardingVersions row only.
+  // are only ever added, by `makePaperTask` (convex/lib/onboardingCatalog.ts) with
+  // the version itself. The index doesn't stop a second row, so whoever adds one
+  // has to check. The file is pinned on the onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
     act: signAct,
@@ -750,7 +750,7 @@ export default defineSchema({
     .index("by_record", ["recordId"])
     .index("by_wrong_file", ["wrongFileAt"]),
 
-  // A paper that was loaded and isn't published, at most one row for each
+  // A paper that was loaded, published since or not, at most one row for each
   // SHA-256. Only the file's storage ID can change. Only
   // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
   // every file named here.
@@ -831,8 +831,8 @@ export default defineSchema({
   }),
 
   // The one document that can be given to sign for now. At most one row, which
-  // stays whatever happens to the document. Rows are only ever added, and
-  // nothing adds one yet.
+  // stays whatever happens to the document. Rows are only ever added, by
+  // `makePaperTask` (convex/lib/onboardingCatalog.ts), once there is none.
   signTrialPapers: defineTable({
     taskId: v.id("onboardingTasks"),
     by: v.id("adminUsers"),

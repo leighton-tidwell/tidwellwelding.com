@@ -10,6 +10,8 @@ saves is in `docs/onboarding-papers.md`.
   only the statement or the audience was wrong. To use the paper again it needs a
   visible change, such as a new edition: the same text exported again can give the same
   file. Tell the owner this each time, before they decide.
+- **No other paper can be published after it for now.** Only one can ever be published
+  (`docs/onboarding-publish-paper.md`), and a withdrawn one counts.
 - You have the owner's decision in writing, with the SHA-256 of the cleaned file.
 - You have the ID of a version with that file: in the dashboard, the `_id` of its row in
   `onboardingVersions`. A paper that was never published has none.

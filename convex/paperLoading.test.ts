@@ -8,7 +8,7 @@ import { sha256Hex } from "./auth";
 import { wordsSha256 } from "./lib/paperWords";
 import { LIVE_URL, MAX_PAPER_BYTES, type SignPaper } from "./lib/signPapers";
 import * as paperLoading from "./paperLoading";
-import { argsOf, setup, type T } from "./testing.setup";
+import { argsOf, saveDocument, setup, type T } from "./testing.setup";
 import { testPaper, testWords } from "./testPaper.setup";
 
 /** The lists the job sees. */
@@ -235,6 +235,21 @@ describe("a paper that may be loaded", () => {
     // The switch is only for a file that is gone.
     await accepts("already there", one, { storeLostFileAgain: true });
     expect(await kept()).toEqual(before);
+  });
+
+  test("not again once it is published, also when its file is gone, and another one still can be", async () => {
+    await accepts("stored");
+    const { storageId, sha256, bytes } = await draftOf(one);
+    await t.run((ctx) =>
+      saveDocument(ctx, ownerId, {
+        ...{ title: "Example paper", kind: "sign", audience: "contractor" },
+        files: { bucket: "signing", file: { key: storageId, sha256, bytes } },
+      }),
+    );
+    await refuses("published", one);
+    await lose(storageId);
+    await refuses("published", one, { storeLostFileAgain: true });
+    await accepts("stored", two);
   });
 
   test("two papers are two files and two drafts", async () => {

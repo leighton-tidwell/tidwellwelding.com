@@ -197,20 +197,26 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
       "../_generated/api.d.ts",
       "../schema.ts",
     ]);
-    // Only paperLook.ts asks for a draft, or for the sample of one.
+    // Only looking and publishing ask for a draft, or for the sample of one.
+    // onboardingCatalog.ts names the type of one, to save it as a task.
     expect(filesNaming("paperDrafts")).toEqual([
       "../_generated/api.d.ts",
       "../paperLook.ts",
+      "../paperPublishing.ts",
+      "./onboardingCatalog.ts",
     ]);
     expect(filesNaming("paperSample")).toEqual([
       "../_generated/api.d.ts",
       "../paperLook.ts",
+      "../paperPublishing.ts",
     ]);
   });
 
   test("showing a paper adds one look and does nothing else, and the sample is saved nowhere", () => {
+    // Publishing reads them. That it writes nothing itself is held below.
     expect(filesNaming("signLooks")).toEqual([
       "../paperLook.ts",
+      "../paperPublishing.ts",
       "../schema.ts",
     ]);
     const look = sources["../paperLook.ts"] ?? "";
@@ -221,6 +227,20 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
         /\b(insert|patch|replace|delete|store|getUrl|generateUploadUrl)\b|db\[|storage\[|\b(console|scheduler|fetch)\b/,
       );
     }
+  });
+
+  test("publishing saves nothing itself, and only it has the one function that does", () => {
+    const publishing = sources["../paperPublishing.ts"] ?? "";
+    expect(publishing.match(/\bmakePaperTask\(/g)).toHaveLength(1);
+    expect(publishing).not.toMatch(
+      /\b(insert|patch|replace|delete|storage|getUrl|generateUploadUrl)\b|db\[|\b(console|scheduler|fetch)\b/,
+    );
+    // The schema names it in comments.
+    expect(filesNaming("makePaperTask")).toEqual([
+      "../paperPublishing.ts",
+      "../schema.ts",
+      "./onboardingCatalog.ts",
+    ]);
   });
 
   test("the job adds one draft and one record, moves a draft to a new file, removes only the file it just stored, and does nothing else", () => {
@@ -271,8 +291,10 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     ]);
   });
 
-  test("loading, showing, giving, opening and signing all ask that helper", () => {
+  test("loading, showing, publishing, bringing back, giving, opening and signing all ask that helper", () => {
+    // Showing and publishing do it in paperDrafts.ts.
     expect(filesNaming("isWithdrawn(")).toEqual([
+      "../onboarding.ts",
       "../paperLoading.ts",
       "../paperWithdrawing.ts",
       "./onboardingAssign.ts",

@@ -1,0 +1,608 @@
+// @vitest-environment node
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, components, internal } from "./_generated/api";
+import type { Id, TableNames } from "./_generated/dataModel";
+import { sha256Hex } from "./auth";
+import { wordsSha256 } from "./lib/paperWords";
+import type { Permission } from "./lib/permissions";
+import type { SignPaper } from "./lib/signPapers";
+// Loaded here because its first load never ends once the clock below is fake.
+import "./paperSample";
+import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { person, setup, type T } from "./testing.setup";
+import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
+
+/** What the tests change in the mocks below. */
+const fake = vi.hoisted(() => ({
+  papers: [] as SignPaper[],
+  /** Runs while the sample is made, between the two checks. */
+  meanwhile: undefined as (() => Promise<unknown>) | undefined,
+  /** Added to the sample's end. */
+  extra: 0,
+  /** How many samples were made. */
+  samples: 0,
+}));
+vi.mock("./lib/signPapers", async (original) => ({
+  ...(await original<typeof import("./lib/signPapers")>()),
+  get TEST_PAPERS() {
+    return fake.papers;
+  },
+}));
+vi.mock("../src/lib/signed-pdf/finish-signed-pdf", async (original) => {
+  const real =
+    await original<typeof import("../src/lib/signed-pdf/finish-signed-pdf")>();
+  const finishSignedPdf: typeof real.finishSignedPdf = async (...args) => {
+    const made = await real.finishSignedPdf(...args);
+    fake.samples += 1;
+    await fake.meanwhile?.();
+    const longer = new Uint8Array(made.byteLength + fake.extra);
+    longer.set(made);
+    return longer;
+  };
+  return { ...real, finishSignedPdf };
+});
+
+const MINUTE = 60_000;
+const NOW = Date.UTC(2027, 0, 11, 15);
+const PASSWORD = "a-long-enough-password";
+const NOT_SIGNED_IN = "Not signed in.";
+const NO_ACCESS = "You do not have access to that.";
+const one = testPaper("one", 2);
+const two = testPaper("two", 3);
+const ONE = await sha256Hex(one.buffer);
+const TWO = await sha256Hex(two.buffer);
+const listed = async (
+  file: typeof one,
+  cleaned: string,
+  pages: number,
+  digit: string,
+): Promise<SignPaper> => ({
+  ...{ original: digit.repeat(64), cleaned, bytes: file.byteLength, pages },
+  words: await wordsSha256(testWords(cleaned)),
+});
+
+type Signed = { id: Id<"adminUsers">; token: string };
+type Sent = FunctionArgs<typeof api.paperPublishing.publish>;
+type Answer = FunctionReturnType<typeof api.paperPublishing.publish>;
+
+let t: T;
+let owner: Signed;
+let hr: Signed;
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  // The limiter picks a random moment in the past for its first window. This
+  // makes it start now, so that it can't end during a test.
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  Object.assign(fake, { meanwhile: undefined, extra: 0, samples: 0 });
+  fake.papers = [
+    await listed(one, ONE, 2, "b"),
+    await listed(two, TWO, 3, "c"),
+  ];
+  t = setup();
+  owner = await person(t, "owner");
+  vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+  vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+  await load(one, ONE);
+  hr = await person(t, "hr");
+  await signing(true);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+async function load(
+  file: Uint8Array<ArrayBuffer>,
+  sha256: string,
+  expected = "accepted",
+) {
+  const answer = await t.mutation(internal.paperLoading.loadPaper, {
+    ...{ file: file.buffer, sha256, typedName: "Wanda Example" },
+    ...{ words: testWords(sha256), yesOn: "2027-01-10" },
+  });
+  expect(answer).toBe(expected);
+}
+const signing = (signingOn: boolean) =>
+  t.run(async (ctx) => {
+    const row = await ctx.db.query("signSettings").unique();
+    if (row) return await ctx.db.patch(row._id, { signingOn });
+    const by = { updatedBy: owner.id, updatedAt: NOW };
+    await ctx.db.insert("signSettings", { signingOn, ...by });
+  });
+const rows = (table: TableNames) =>
+  t.run((ctx) => ctx.db.query(table).collect());
+
+/** Opens both files, and gives what the page then sends, both boxes ticked. */
+async function look(token = hr.token, sha256 = ONE): Promise<Sent> {
+  const seen = await t.action(api.paperLook.check, { token, sha256 });
+  const { sampleSha256, wordsSha256 } = seen;
+  return {
+    ...{ token, sha256, sampleSha256, wordsSha256 },
+    ...{ statementChecked: true, sampleChecked: true, password: PASSWORD },
+  };
+}
+const publish = (sent: Sent) => t.action(api.paperPublishing.publish, sent);
+async function published(sent: Sent) {
+  const answer = await publish(sent);
+  if (answer.result !== "published") throw new Error(answer.result);
+  return answer.taskId;
+}
+
+const SAVED = [
+  "onboardingTasks",
+  "onboardingVersions",
+  "signVersions",
+  "signTrialPapers",
+] as const;
+const auditOf = async (action: string) =>
+  (await t.run((ctx) => ctx.db.query("auditLog").collect())).filter(
+    (row) => row.action === action,
+  );
+/** How many documents there are, by each thing that is saved for one. */
+const counts = async () => {
+  const saved = await Promise.all(SAVED.map(rows));
+  const audit = await auditOf("onboarding.task.created");
+  return [...saved, audit].map(({ length }) => length);
+};
+const NONE = [0, 0, 0, 0, 0];
+const JUST_ONE = [1, 1, 1, 1, 1];
+
+/** Answers that, and nothing is saved. */
+async function expectAnswer(sent: Sent, result: Answer["result"]) {
+  const before = await counts();
+  expect(await publish(sent)).toMatchObject({ result });
+  expect(await counts()).toEqual(before);
+}
+/** Refused with these words, and nothing is saved. */
+async function expectError(sent: Sent, data: string) {
+  const before = await counts();
+  await expect(publish(sent)).rejects.toMatchObject({ data });
+  expect(await counts()).toEqual(before);
+}
+
+/** How many wrong passwords, and how many in all, somebody has left. */
+const triesLeft = (key = hr.id) =>
+  t.run(async (ctx) => {
+    const left = async (name: string, rate: number) => {
+      const config = {
+        kind: "fixed window",
+        rate,
+        period: 15 * MINUTE,
+      } as const;
+      const { getValue } = components.rateLimiter.lib;
+      return (await ctx.runQuery(getValue, { name, key, config })).value;
+    };
+    return [
+      await left("passwordRecheck", 5),
+      await left("passwordRecheckTotal", 20),
+    ];
+  });
+const ALL_TRIES = [5, 20];
+
+const setPermission = (
+  userId: Id<"adminUsers">,
+  permission: Permission,
+  effect: "grant" | "deny",
+  expiresAt?: number,
+) =>
+  t.run((ctx) =>
+    ctx.db.insert("permissionOverrides", {
+      ...{ userId, permission, effect, reason: "Made up", expiresAt },
+      ...{ grantedBy: userId, createdAt: NOW },
+    }),
+  );
+const withdraw = (version?: string) =>
+  t.mutation(internal.paperWithdrawing.withdrawPaper, {
+    ...{ sha256: ONE, typedName: "Wanda Example", version },
+  });
+async function signInAgain() {
+  const session = await t.mutation(api.auth.login, {
+    email: "hr@example.com",
+    password: PASSWORD,
+  });
+  if (!session.ok || !session.token) throw new Error("not signed in");
+  return session.token;
+}
+const draftRow = async () => {
+  const [draft] = await t.run((ctx) => ctx.db.query("signDrafts").collect());
+  if (!draft) throw new Error("no draft");
+  return draft;
+};
+const NEWER = "f".repeat(64);
+/** Other words for the loaded paper, on the list too. */
+async function changeWords() {
+  const [entry] = fake.papers;
+  if (!entry) throw new Error("no entry");
+  const words = testWords(NEWER);
+  fake.papers[0] = { ...entry, words: await wordsSha256(words) };
+  const { _id } = await draftRow();
+  await t.run((ctx) => ctx.db.patch(_id, { words }));
+}
+
+describe("who can publish", () => {
+  test.each(["hr", "owner", "developer"] as const)(
+    "%s can, whatever the setting for the owner says",
+    async (role) => {
+      const { token } =
+        role === "developer" ? await person(t, role) : { hr, owner }[role];
+      vi.stubEnv("ADMIN_OWNER_ID", role === "hr" ? "" : "made-up");
+      await published(await look(token));
+      expect(await counts()).toEqual(JUST_ONE);
+    },
+  );
+
+  test.each(["employee", "manager"] as const)(
+    "a person who is %s can't, until they get the permission, and only as long as they have it",
+    async (role) => {
+      const { id, token } = await person(t, role);
+      await setPermission(id, "signedpapers.read", "grant");
+      const seen = { ...(await look()), token };
+      // The same for a paper that isn't there.
+      for (const sha256 of [ONE, TWO, "made up"]) {
+        await expectError({ ...seen, sha256 }, NO_ACCESS);
+      }
+      await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
+      const own = await look(token);
+      vi.setSystemTime(NOW + MINUTE);
+      await expectError(own, NO_ACCESS);
+      await setPermission(id, "onboarding.manage", "grant");
+      await published(own);
+    },
+  );
+
+  test("HR can't once it is denied to them, and nobody can without a session", async () => {
+    const seen = await look();
+    await expectError({ ...seen, token: "made up" }, NOT_SIGNED_IN);
+    await setPermission(hr.id, "onboarding.manage", "deny");
+    await expectError(seen, NO_ACCESS);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+});
+
+describe("what is published", () => {
+  test("the loaded paper and its own words, with one audit line that says who and what", async () => {
+    const seen = await look();
+    const taskId = await published(seen);
+    expect(await counts()).toEqual(JUST_ONE);
+    const { storageId } = await draftRow();
+    const words = testWords(ONE);
+    const [task] = await rows("onboardingTasks");
+    const [version] = await rows("onboardingVersions");
+    expect(task).toMatchObject({
+      ...{ _id: taskId, createdBy: hr.id, kind: "sign", title: words.title },
+      ...{ audience: "contractor", active: true, currentVersion: version?._id },
+    });
+    expect(version).toMatchObject({
+      createdBy: hr.id,
+      ...{ taskId, number: 1, title: words.title, bucket: "signing" },
+      file: { key: storageId, sha256: ONE, bytes: one.byteLength },
+    });
+    const editionDate = Date.UTC(2027, 0, 2);
+    const { act, statement, editionLabel } = words;
+    expect(await rows("signVersions")).toEqual([
+      expect.objectContaining({
+        ...{ versionId: version?._id, act, statement, pages: 2 },
+        ...{ editionLabel, editionDate },
+      }),
+    ]);
+    expect(await rows("signTrialPapers")).toEqual([
+      expect.objectContaining({ taskId, by: hr.id, at: expect.any(Number) }),
+    ]);
+    const [line] = await auditOf("onboarding.task.created");
+    expect(line).toMatchObject({ actorId: hr.id, recordId: taskId });
+    const after = line?.after;
+    expect(typeof after === "string" ? JSON.parse(after) : after).toEqual({
+      ...{ kind: "sign", title: words.title, audience: "contractor" },
+      ...{ versionId: version?._id, number: 1, sha256: ONE, act, editionLabel },
+      ...{ sampleSha256: seen.sampleSha256, editionDate: "2027-01-02" },
+      statementSha256: await sha256Hex(statement),
+    });
+    // Nobody has it yet.
+    expect(await rows("onboardingAssignments")).toEqual([]);
+    expect(await triesLeft()).toEqual([5, 19]);
+  });
+
+  test("only the two that run signing can give it, not whoever published it", async () => {
+    const taskId = await published(await look());
+    const worker = await person(t, "employee");
+    await t.run((ctx) => ctx.db.patch(worker.id, { workType: "contractor" }));
+    const developer = await person(t, "developer");
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    const given = { taskId, userId: worker.id, password: PASSWORD };
+    const giving = (token: string, userId = worker.id) =>
+      t.mutation(api.paperGiving.give, { ...given, token, userId });
+    for (const userId of [worker.id, hr.id]) {
+      await expect(giving(hr.token, userId)).rejects.toThrow();
+      const usual = { token: hr.token, taskIds: [taskId], userId };
+      await expect(t.mutation(api.onboarding.assign, usual)).rejects.toThrow();
+    }
+    expect(await rows("onboardingAssignments")).toEqual([]);
+    await giving(owner.token);
+    expect(await rows("onboardingAssignments")).toHaveLength(1);
+  });
+
+  test("it leaves the list of loaded papers, can still be looked at, and is never loaded again", async () => {
+    await load(two, TWO);
+    await published(await look());
+    const loaded = await t.query(api.paperLook.loaded, { token: hr.token });
+    expect(loaded.map(({ sha256 }) => sha256)).toEqual([TWO]);
+    expect(await look()).toMatchObject({ sha256: ONE });
+    await load(one, ONE, "refused");
+  });
+
+  test("a paper of 4 MiB can be published", async () => {
+    const file = testPaper(BIGGEST, 1);
+    expect(file.byteLength).toBe(4 * 1024 * 1024);
+    const sha256 = await sha256Hex(file.buffer);
+    fake.papers.push(await listed(file, sha256, 1, "d"));
+    await load(file, sha256);
+    await published(await look(hr.token, sha256));
+    expect(await counts()).toEqual(JUST_ONE);
+  });
+});
+
+describe("only one document", () => {
+  test("not the same one again, nor another, also not after the first was archived", async () => {
+    await load(two, TWO);
+    const first = await look();
+    const second = await look(hr.token, TWO);
+    const taskId = await published(first);
+    await expectAnswer(first, "already");
+    await expectAnswer(second, "already");
+    await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
+    await expectAnswer(first, "already");
+    await expectAnswer(second, "already");
+    // Either of the two rows is enough.
+    const [paper] = await rows("signTrialPapers");
+    if (!paper) throw new Error("no row");
+    await t.run((ctx) => ctx.db.delete(paper._id));
+    await expectAnswer(second, "already");
+  });
+
+  test("two at once give one document", async () => {
+    await load(two, TWO);
+    const calls = [await look(), await look(owner.token, TWO)].map(publish);
+    const results = (await Promise.all(calls)).map(({ result }) => result);
+    expect(results.toSorted()).toEqual(["already", "published"]);
+    expect(await counts()).toEqual(JUST_ONE);
+  });
+
+  test("the same one twice at once gives one document", async () => {
+    const seen = await look();
+    const answers = await Promise.all([publish(seen), publish(seen)]);
+    const results = answers.map(({ result }) => result);
+    expect(results.toSorted()).toEqual(["already", "published"]);
+    expect(await counts()).toEqual(JUST_ONE);
+  });
+});
+
+describe("what was looked at", () => {
+  test("without a look of one's own in this session, it says to look again", async () => {
+    const seen = await look();
+    await expectAnswer({ ...seen, token: owner.token }, "lookAgain");
+    await expectAnswer({ ...seen, token: await signInAgain() }, "lookAgain");
+    await load(two, TWO);
+    await expectAnswer(
+      { ...seen, sha256: TWO, wordsSha256: await wordsSha256(testWords(TWO)) },
+      "lookAgain",
+    );
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+    await published(seen);
+  });
+
+  test("a look lasts 30 minutes", async () => {
+    const seen = await look();
+    vi.setSystemTime(NOW + 29 * MINUTE);
+    await expectAnswer({ ...seen, password: "wrong" }, "wrong");
+    vi.setSystemTime(NOW + 30 * MINUTE + 1000);
+    await expectAnswer(seen, "lookAgain");
+    await published(await look());
+  });
+
+  test("a look that gets too old while the sample is made doesn't count", async () => {
+    const seen = await look();
+    fake.meanwhile = async () => vi.setSystemTime(NOW + 31 * MINUTE);
+    await expectAnswer(seen, "lookAgain");
+  });
+
+  test("another SHA-256 of the sample or the words is a change", async () => {
+    const seen = await look();
+    const other = "e".repeat(64);
+    await expectAnswer({ ...seen, sampleSha256: other }, "changed");
+    await expectAnswer({ ...seen, wordsSha256: other }, "changed");
+    // Not the file's own in place of the sample's.
+    await expectAnswer({ ...seen, sampleSha256: ONE }, "changed");
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("other words since the look are a change, until both files are opened again", async () => {
+    const seen = await look();
+    await changeWords();
+    await expectAnswer(seen, "changed");
+    const { wordsSha256: newer } = await look();
+    await expectAnswer({ ...seen, wordsSha256: newer }, "changed");
+    await published(await look());
+    const [version] = await rows("onboardingVersions");
+    expect(version).toMatchObject({ title: testWords(NEWER).title });
+  });
+
+  test("another sample than the one that was looked at is a change", async () => {
+    const seen = await look();
+    fake.extra = 1;
+    await expectAnswer(seen, "changed");
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("both boxes have to be ticked", async () => {
+    const seen = await look();
+    for (const box of ["statementChecked", "sampleChecked"]) {
+      await expectError({ ...seen, [box]: false }, "Tick both boxes first.");
+    }
+  });
+});
+
+describe("a paper that can't be published", () => {
+  test.each<[string, () => unknown]>([
+    ["was withdrawn", () => withdraw()],
+    ["is no longer on the list", () => fake.papers.shift()],
+  ])("one that %s, after the look", async (_, change) => {
+    const seen = await look();
+    await change();
+    await expectError(seen, NO_PAPER);
+  });
+
+  test("one that isn't loaded", async () => {
+    await expectError({ ...(await look()), sha256: TWO }, NO_PAPER);
+  });
+
+  test("any, while signing is off", async () => {
+    const seen = await look();
+    await signing(false);
+    await expectAnswer(seen, "signingOff");
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test.each<[string, Uint8Array<ArrayBuffer> | undefined]>([
+    ["is gone", undefined],
+    ["has another size", new Uint8Array([...one, 32])],
+    [
+      "has the right size and other bytes",
+      one.map((byte, i) => (i === 20 ? byte ^ 1 : byte)),
+    ],
+  ])("one whose stored file %s", async (_, bytes) => {
+    const seen = await look();
+    const { _id, storageId } = await draftRow();
+    await t.run(async (ctx) => {
+      if (!bytes) return await ctx.storage.delete(storageId);
+      const other = await ctx.storage.store(new Blob([bytes]));
+      await ctx.db.patch(_id, { storageId: other });
+    });
+    await expectError(seen, WRONG_FILE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+});
+
+test.each<
+  [string, Answer["result"] | { data: string }, () => Promise<unknown>]
+>([
+  [
+    "the permission is denied",
+    { data: NO_ACCESS },
+    () => setPermission(hr.id, "onboarding.manage", "deny"),
+  ],
+  [
+    "the session ends",
+    { data: NOT_SIGNED_IN },
+    () => t.mutation(api.auth.logout, { token: hr.token }),
+  ],
+  [
+    "the account is turned off",
+    { data: NOT_SIGNED_IN },
+    () => t.run((ctx) => ctx.db.patch(hr.id, { status: "deactivated" })),
+  ],
+  ["the paper is withdrawn", { data: NO_PAPER }, () => withdraw()],
+  ["the words change, on the list too", "changed", changeWords],
+  ["signing is turned off", "signingOff", () => signing(false)],
+  [
+    "the stored file goes",
+    { data: WRONG_FILE },
+    async () => {
+      const { storageId } = await draftRow();
+      await t.run((ctx) => ctx.storage.delete(storageId));
+    },
+  ],
+])(
+  "saves nothing and uses no password try when %s while the sample is made",
+  async (_, expected, change) => {
+    const seen = await look();
+    fake.meanwhile = change;
+    await (typeof expected === "string"
+      ? expectAnswer(seen, expected)
+      : expectError(seen, expected.data));
+    expect(await counts()).toEqual(NONE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  },
+);
+
+test("a permission that ends while the sample is made saves nothing", async () => {
+  const { id, token } = await person(t, "employee");
+  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
+  const seen = await look(token);
+  fake.meanwhile = async () => vi.setSystemTime(NOW + MINUTE);
+  await expectError(seen, NO_ACCESS);
+});
+
+describe("the password", () => {
+  test("a wrong one is counted and publishes nothing, five in 15 minutes", async () => {
+    const seen = await look();
+    for (let left = 4; left >= 0; left--) {
+      await expectAnswer({ ...seen, password: "wrong" }, "wrong");
+      expect(await triesLeft()).toEqual([left, 15 + left]);
+    }
+    // The right one doesn't help now.
+    const answer = await publish(seen);
+    expect(answer).toMatchObject({ result: "limited" });
+    if (answer.result !== "limited") throw new Error("not limited");
+    expect(answer.retryAt).toBeGreaterThan(Date.now());
+    expect(await counts()).toEqual(NONE);
+    vi.setSystemTime(answer.retryAt + 1000);
+    await published(seen);
+  });
+
+  test("a try counts for the caller, not for whoever loaded the paper", async () => {
+    await expectAnswer({ ...(await look()), password: "" }, "wrong");
+    expect(await triesLeft(owner.id)).toEqual(ALL_TRIES);
+    expect(await triesLeft()).toEqual([4, 19]);
+  });
+});
+
+test("20 tries in 15 minutes for each person, over all sessions, and refusals don't count", async () => {
+  const seen = await look();
+  const start = (sent: Sent) => {
+    const { token, sha256, sampleSha256, wordsSha256 } = sent;
+    const asked = { token, sha256, sampleSha256, wordsSha256 };
+    return t.mutation(internal.paperPublishing.start, asked);
+  };
+  await signing(false);
+  for (let i = 0; i < 5; i++) await expectAnswer(seen, "signingOff");
+  await signing(true);
+  const other = await look(await signInAgain());
+  for (let i = 0; i < 10; i++) {
+    for (const sent of [seen, other]) {
+      expect(await start(sent)).toMatchObject({ result: "ready" });
+    }
+  }
+  fake.samples = 0;
+  const TOO_OFTEN =
+    "You have tried to publish too many times. Try again in 15 minutes.";
+  await expectError(seen, TOO_OFTEN);
+  await expectError(other, TOO_OFTEN);
+  // No sample was made for those.
+  expect(fake.samples).toBe(0);
+  vi.setSystemTime(NOW + 15 * MINUTE + 1000);
+  await published(seen);
+});
+
+test("a published document that was withdrawn can't be brought back, and its file is never published again", async () => {
+  const seen = await look();
+  const taskId = await published(seen);
+  const sent = { token: hr.token, taskId };
+  await t.mutation(api.onboarding.retireTask, sent);
+  await t.mutation(api.onboarding.unretireTask, sent);
+  const [version] = await rows("onboardingVersions");
+  expect(await withdraw(version?._id)).toMatchObject({ result: "accepted" });
+  const marks = await rows("signWithdrawals");
+  expect(marks).toHaveLength(1);
+  await t.mutation(api.onboarding.retireTask, sent);
+  const { title } = testWords(ONE);
+  await expect(
+    t.mutation(api.onboarding.unretireTask, sent),
+  ).rejects.toMatchObject({
+    data: `${title} was withdrawn, so it can't be brought back.`,
+  });
+  expect(await rows("signWithdrawals")).toEqual(marks);
+  await expectError(seen, NO_PAPER);
+});
