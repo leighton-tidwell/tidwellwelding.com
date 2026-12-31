@@ -235,6 +235,7 @@ test("only these functions work for a locked person", () => {
     "onboarding.mine",
     "onboarding.start",
     "onboardingMessages.send",
+    "onboardingOpenFile.openFile",
     "onboardingVideos.get",
     "onboardingVideos.report",
     "onboardingVideos.start",

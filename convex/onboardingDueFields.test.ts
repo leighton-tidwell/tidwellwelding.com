@@ -49,7 +49,10 @@ function needed(fn: Registered): string[] {
 
 const DUE = "2031-02-03";
 const ONBOARDED = 1_234_567_890_123;
-const SHOWN = new RegExp(`dueOn|onboardedAt|${DUE}|${ONBOARDED}`);
+const LISTED = 1_234_567_890_456;
+const SHOWN = new RegExp(
+  `dueOn|onboardedAt|starterList|${DUE}|${ONBOARDED}|${LISTED}`,
+);
 
 /** Two people who each have three open tasks. Only the rows of `dated` have the
  * new fields. */
@@ -85,14 +88,17 @@ async function twoPeople() {
       }
     }
     for (const id of given[0] ?? []) await ctx.db.patch(id, { dueOn: DUE });
-    await ctx.db.patch(dated.id, { onboardedAt: ONBOARDED });
+    await ctx.db.patch(dated.id, {
+      starterList: { at: LISTED, role: "employee", workType: "contractor" },
+      onboardedAt: ONBOARDED,
+    });
     return given;
   });
   if (!datedTasks || !plainTasks) throw new Error("Nothing given");
   return { t, owner, dated, plain, datedTasks, plainTasks };
 }
 
-test("no public function takes or returns a due date or the mark", async () => {
+test("no public function takes or returns a due date, the starter list or the mark", async () => {
   expect(functions.length).toBeGreaterThan(50);
   for (const [name, fn] of functions) {
     expect(argsOf(fn) + fn.exportReturns(), name).not.toMatch(SHOWN);

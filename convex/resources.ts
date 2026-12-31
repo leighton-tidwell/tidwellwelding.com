@@ -1,4 +1,4 @@
-import { ConvexError, type Infer, v } from "convex/values";
+import { ConvexError, type Infer, type ObjectType, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   type Access,
@@ -12,6 +12,7 @@ import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
 import { countOpen, isFileStarted } from "./lib/onboardingAssign";
 import {
+  requireNotStarter,
   saveActive,
   saveResourceTask,
   taskOfResource,
@@ -227,22 +228,31 @@ const fileValidator = v.union(
   v.literal("cover"),
 );
 
+const fileArgs = { token: v.string(), id: v.string(), part: fileValidator };
+
 /** Where a file is kept, or null for someone who may not see it now: the same
  * answer as for one that is not there. */
-export const fileFor = query({
-  args: { token: v.string(), id: v.string(), part: fileValidator },
-  handler: async (ctx, { token, id, part }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
-    if (!access) return null;
-    const resourceId = ctx.db.normalizeId("resources", id);
-    const resource = resourceId && (await ctx.db.get(resourceId));
-    if (!resource || !canSee(access, resource)) return null;
-    const what = part === "file" ? fileOf(resource.kind) : part;
-    const key = resource[part];
-    if (!what || !key) return null;
-    return { key, type: RESOURCE_FILES[what].type, name: resource.name };
-  },
-});
+async function whereFile(
+  ctx: QueryCtx,
+  { token, id, part }: ObjectType<typeof fileArgs>,
+) {
+  const access = await requireSession(ctx, token).catch(() => null);
+  if (!access) return null;
+  const resourceId = ctx.db.normalizeId("resources", id);
+  const resource = resourceId && (await ctx.db.get(resourceId));
+  if (!resource || !canSee(access, resource)) return null;
+  const what = part === "file" ? fileOf(resource.kind) : part;
+  const key = resource[part];
+  if (!what || !key) return null;
+  return { key, type: RESOURCE_FILES[what].type, name: resource.name };
+}
+
+/** What the server asks for each request. It changes nothing, and has to stay a
+ * mutation. */
+export const openFile = mutation({ args: fileArgs, handler: whereFile });
+
+/** The same as a query, for a server from before `openFile`. */
+export const fileFor = query({ args: fileArgs, handler: whereFile });
 
 /** Makes room for a file. It is deleted in a day unless a resource takes it. */
 export const startUpload = mutation({
@@ -272,19 +282,27 @@ export const startUpload = mutation({
   },
 });
 
+const uploadArgs = { token: v.string(), id: v.string() };
+
 /** Where to put an upload and how big it has to be, or null when this person
  * may not send it. For the server: no page is told `uploadId`. */
-export const uploadFor = query({
-  args: { token: v.string(), id: v.string() },
-  handler: async (ctx, { token, id }) => {
-    await requireAccess(ctx, token, "resources.manage");
-    const looseId = ctx.db.normalizeId("looseFiles", id);
-    const loose = looseId && (await ctx.db.get(looseId));
-    if (!loose?.upload || loose.deleteAt <= Date.now()) return null;
-    const { _id, key, uploadId, upload } = loose;
-    return { id: _id, key, uploadId, size: upload.size };
-  },
-});
+async function whereUpload(
+  ctx: QueryCtx,
+  { token, id }: ObjectType<typeof uploadArgs>,
+) {
+  await requireAccess(ctx, token, "resources.manage");
+  const looseId = ctx.db.normalizeId("looseFiles", id);
+  const loose = looseId && (await ctx.db.get(looseId));
+  if (!loose?.upload || loose.deleteAt <= Date.now()) return null;
+  const { _id, key, uploadId, upload } = loose;
+  return { id: _id, key, uploadId, size: upload.size };
+}
+
+/** What the server asks for each request, as with `openFile`. */
+export const openUpload = mutation({ args: uploadArgs, handler: whereUpload });
+
+/** The same as a query, for a server from before `openUpload`. */
+export const uploadFor = query({ args: uploadArgs, handler: whereUpload });
 
 /** Keeps the id of the upload that the server began in the bucket, once. False
  * when the file has one already or is no longer waited for, or when the id is
@@ -571,9 +589,9 @@ export const update = mutation({
 });
 
 /** Deletes the resource and its files for good, and retires its task. Only the
- * files of a version that somebody started stay. Refused while anybody has the
- * task open. Its name has to be typed, and that is checked here too. The change
- * history keeps who deleted what. */
+ * files of a version that somebody started stay. Refused for a starter task, and
+ * while anybody has the task open. Its name has to be typed, and that is checked
+ * here too. The change history keeps who deleted what. */
 export const remove = mutation({
   args: { token: v.string(), id: v.id("resources"), typedName: v.string() },
   returns: v.null(),
@@ -588,6 +606,7 @@ export const remove = mutation({
       );
     }
     const task = await taskOfResource(ctx, id);
+    if (task) await requireNotStarter(ctx, task._id);
     const open = task ? await countOpen(ctx, task._id) : 0;
     if (open > 0) {
       throw new ConvexError(

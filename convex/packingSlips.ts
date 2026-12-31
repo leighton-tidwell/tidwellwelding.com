@@ -18,7 +18,12 @@ import { type LineItem, slipLineValidator } from "./lib/lineItems";
 import { linesToStore } from "./lib/mergeLines";
 import { putAway } from "./lib/putAway";
 import { assertCanCopy, assertQuantity } from "./lib/quantity";
-import { internalQuery, type MutationCtx, mutation, query } from "./lib/server";
+import {
+  internalMutation,
+  type MutationCtx,
+  mutation,
+  query,
+} from "./lib/server";
 import { assertNoteFits, PACKING_SLIP_NOTES } from "./noteLines";
 
 /** Writing slips takes seeing them all, as reading one does. */
@@ -222,8 +227,9 @@ export const list = query({
   },
 });
 
-/** Everything the renderer needs, gathered under the caller's session. */
-export const loadForPdf = internalQuery({
+/** Everything the renderer needs, gathered under the caller's session. It
+ * has to stay a mutation, as in invoicePdfData.ts. */
+export const loadForPdf = internalMutation({
   args: { token: v.string(), id: v.id("packingSlips") },
   handler: async (ctx, { token, id }) => {
     await requireAccess(ctx, token, "jobs.read.all");

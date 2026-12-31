@@ -35,6 +35,9 @@ given to anyone yet.
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be
   given or signed.
+- **A starter task** other than the W-9 has the button, but the server refuses to
+  stop using it
+  ([Starter tasks](onboarding-starter-tasks.md#what-cant-be-done-to-a-starter-task)).
 - **A replaced document** can't be brought back. Its row names the newest one in
   its place. A document whose file was withdrawn can't be brought back either
   (`docs/onboarding-withdraw-paper.md`).
