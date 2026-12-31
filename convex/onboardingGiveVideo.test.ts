@@ -278,8 +278,12 @@ describe("giving a video", () => {
     ]);
     expect(assignments[0]).not.toHaveProperty("required");
     expect(assignments[1]?.required).toBe(false);
-    // A paper's file isn't asked for.
-    expect(await asked()).toEqual([await currentVersion(clip.taskId)]);
+    // A paper's file isn't asked for, also not when both are open already.
+    const version = await currentVersion(clip.taskId);
+    expect(await asked()).toEqual([version]);
+    await forgetAsked();
+    expect(await give([ask], [page])).toEqual({ given: 0 });
+    expect(await asked()).toEqual([version]);
   });
 
   test("after a call without `resources`, as an older page sends it, only the video is new", async () => {
@@ -305,7 +309,7 @@ describe("giving a video", () => {
     expect(await t.query(api.resources.get, { token, id })).toBeNull();
     for (const part of ["file", "captions", "cover"] as const) {
       expect(
-        await t.query(api.resources.fileFor, { token, id, part }),
+        await t.mutation(api.resources.openFile, { token, id, part }),
       ).toBeNull();
     }
   });

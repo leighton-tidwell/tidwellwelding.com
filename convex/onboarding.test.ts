@@ -727,6 +727,9 @@ describe("a document that took another's place", () => {
       // A task and a version.
       './schema.ts resourceId: v.optional(v.id("resources"))',
       './schema.ts resourceId: v.optional(v.id("resources"))',
+      // `starterTasks:setTask` says which video is behind a task.
+      './starterTasks.ts resourceId: v.id("resources")',
+      "./starterTasks.ts resourceId: resource._id",
     ]);
   });
 });

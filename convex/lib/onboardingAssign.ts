@@ -464,8 +464,9 @@ export const videoToGiveValidator = v.object({
 
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
- * nothing twice. Only one that is open as optional and asked for as required is
- * refused, and a video they didn't start has its files read again. One that has
+ * nothing twice. One that is open as optional and asked for as required is
+ * refused, and so is a video the caller can't see, open or not. For an open
+ * video they didn't start, reading its files is asked for again. One that has
  * ended is given again, except a signed W-9. Returns how many are new. */
 export async function assignTasks(
   ctx: MutationCtx,
@@ -481,7 +482,7 @@ export async function assignTasks(
   if (count > MAX_AT_ONCE) {
     throw new ConvexError(`Give at most ${MAX_AT_ONCE} tasks at a time.`);
   }
-  // All of them are looked up before anything is said of one.
+  // All of them are looked up before "twice", or what the person has open.
   const asked: { task: Doc<"onboardingTasks">; required?: boolean }[] = [];
   for (const taskId of taskIds) {
     asked.push({ task: await requireSeenTask(ctx, access, taskId) });

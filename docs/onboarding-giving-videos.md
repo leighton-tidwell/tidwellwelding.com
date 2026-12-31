@@ -15,7 +15,7 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 
 ## What is checked, in this order
 
-1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller or the caller, and an account that isn't off.
+1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller (a developer: anyone) or the caller, and an account that isn't off.
 2. **The number**, 1 to 50.
 3. **Whether the caller sees each video**, by the rule Resources uses (`canSee` in `convex/lib/resourceAccess.ts`): they manage resources, or it is shared with their role or with them. One they can't see, one that was deleted and one that was never there get the same answer: "That video isn't there. Untick it.", or by its task "That task doesn't exist." It comes before anything else is said about it.
 4. **What it is.** A PDF or a link is refused. So is a video without a task, which saving it in Resources again makes, and a video task that isn't in Resources.
@@ -39,7 +39,7 @@ When one is refused, nothing in the call is saved. `assignVersion`, for other se
 - One `onboarding.assigned` row in `auditLog` for each, with `required: false` for an optional video.
 - `askToReadFiles` is called for the video's current version, so the server can read its files. Skipping an open one that isn't started calls it too, so giving it again is how to ask again. It does nothing yet ([Starting a video task](onboarding-video-start.md)).
 
-Giving a video doesn't share it: the person can't open it in Resources because of it.
+Giving a video doesn't share it: the person can't open it in Resources because of it. Once they have started it, its files open [through the task](onboarding-video-opening.md).
 
 ## What an optional one changes
 
