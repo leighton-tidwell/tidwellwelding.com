@@ -560,7 +560,7 @@ it is open. The current section has
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry. Put
      `ScreenBoundary` around a part that should fail by itself, with `quiet`
-     when it should just go away.
+     when it should just go away, or `fallback` for a message of its own.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 

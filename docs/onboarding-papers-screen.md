@@ -1,21 +1,24 @@
 # The pages for documents to sign
 
 Two screens of the console show published documents to sign: the list, at
-`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. They
-only read, and have no button that changes something. The code is in
-`src/app/admin/papers.tsx`, `paper.tsx` and `convex/paperState.ts`.
+`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. They have
+no button that changes a document or a task. The code is in `src/app/admin/papers.tsx`,
+`paper.tsx`, `paper-holder.tsx` and `convex/paperState.ts`.
 Papers that wait to be published are in `docs/onboarding-look-at-paper.md`.
 
 The page of one document shows its title, edition and date, who published it and when, its
 pages, who can get it, what signing means and the exact statement. A note says when it was
-withdrawn, is no longer in use, or can't be signed because signing is off. The two accounts
-that run signing also read when nobody has it yet. Who has it is in the list: the page names
-them only in a note. The rest of what the server tells isn't on a screen yet, and no screen
-calls `paperState.openedBy`.
+withdrawn, is no longer in use, or can't be signed because signing is off.
+
+"Who has it" names the person and says how far they are, and when they signed or said no. It
+also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
+as far as the server tells it to this account. While nobody has a document that is in use and
+not withdrawn, the two accounts that run signing read that in a note on top instead.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
 link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
+An account that can't open "Tasks and documents" gets Settings, or no link back at all.
 
 The server has three calls, `list`, `document` and `openedBy`. All three need
 `onboarding.manage`. Who asks decides what else is in an answer. What an account may not know
@@ -71,7 +74,7 @@ them for the person who had it last.
 | `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
 | `refused`             | The two accounts             | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
 | `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
-| `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), when, who dealt with it, and its `messageId`                                     |
+| `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
 
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
 for every holder. It does count for `mayGive` and `mayClose`.
@@ -87,6 +90,21 @@ changed since the document was approved, and with other words it can't be opened
 the signer opened the signed copy, with the name and the time, and whether there are
 `more`. It is for owners and the account in `ADMIN_SIGNING_DEVELOPER_ID`. Everybody else
 gets "You do not have access to that.", the same for every ID.
+
+The page asks for it only when `mayReadOpenings` says so. When it can't be read, that part
+says so and can be tried again, and the rest of the page stays.
+
+## Opening the signed copy
+
+The button calls `papers.openSigned` (`docs/onboarding-papers.md`), which checks
+`signedpapers.read`, unless it is their own copy, and notes who opened it. The page opens
+the new tab before it asks for the file, because a browser allows that only in the press
+itself. When the tab is blocked, nothing is asked for, so no opening is noted.
+
+The server sends the file itself, not a link to where it is stored, and the browser makes
+an address for it. That address works in this browser only, and ends a minute after the
+person leaves the page. When they leave before the file comes, it gets no address and the
+empty tab closes.
 
 ## Dates
 

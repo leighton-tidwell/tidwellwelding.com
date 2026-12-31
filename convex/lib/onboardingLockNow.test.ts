@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { person, setup, type T } from "../testing.setup";
 import type { TaskKind } from "./onboarding";
-import { isLockedNow } from "./onboardingLockNow";
+import { isLockedNow, isLockedNowOrLater } from "./onboardingLockNow";
 import type { Role } from "./permissions";
 import type { StarterKey } from "./starterTasks";
 
@@ -112,7 +112,7 @@ const clear = (key: Key) =>
   });
 
 /** The answer, and each table that was read for it. */
-const ask = (id = worker) =>
+const answer = (id: UserId, isLocked: typeof isLockedNow) =>
   t.run(async (ctx) => {
     const row = await ctx.db.get(id);
     if (!row) throw new Error("No account");
@@ -127,8 +127,9 @@ const ask = (id = worker) =>
         };
       },
     }) as QueryCtx["db"];
-    return { locked: await isLockedNow({ db }, row), read };
+    return { locked: await isLocked({ db }, row), read };
   });
+const ask = (id = worker) => answer(id, isLockedNow);
 const locked = async (id?: UserId) => (await ask(id)).locked;
 
 describe("with the setting off", () => {
@@ -293,6 +294,53 @@ describe("with the setting on", () => {
       expect(await locked()).toBe(true);
     },
   );
+});
+
+describe("now or later, whatever the switches say", () => {
+  const askLater = (id = worker) => answer(id, isLockedNowOrLater);
+
+  test("with the setting off the answer is no, and nothing else is read", async () => {
+    await give("video");
+    expect(await askLater()).toEqual({ locked: false, read: ["shopSettings"] });
+  });
+
+  test.each<[string, Role, Partial<Account>]>([
+    ["an owner", "owner", { workType: "contractor" }],
+    ["a developer", "developer", { workType: "contractor" }],
+    ["somebody on payroll", "manager", { workType: "employee" }],
+  ])("never %s, and their tasks aren't read", async (_, role, fields) => {
+    await setting();
+    const { id } = await person(t, role);
+    await change(fields, id);
+    await give("video", {}, id);
+    expect(await askLater(id)).toEqual({
+      locked: false,
+      read: ["shopSettings"],
+    });
+  });
+
+  test.each(["active", "invited", "deactivated"] as const)(
+    "an account that is %s",
+    async (status) => {
+      await setting();
+      await change({ status, onboardedAt: 1 });
+      await starters();
+      expect((await askLater()).locked).toBe(false);
+      await give("taxform", { dueOn: "2099-12-31" });
+      expect((await askLater()).locked).toBe(true);
+    },
+  );
+
+  test("the switches aren't read", async () => {
+    await setting();
+    await starters("w9");
+    // Reading these two would throw.
+    await switches(false, false);
+    await switches(false, false);
+    const later = await askLater();
+    expect(later.locked).toBe(true);
+    expect(later.read).not.toContain("signSettings");
+  });
 });
 
 test("no code sets the setting", () => {

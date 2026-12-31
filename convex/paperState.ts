@@ -53,6 +53,8 @@ const stateOf = ({ state }: Assignment): typeof stateValidator.type =>
 const messageValidator = v.object({
   messageId: v.id("onboardingMessages"),
   text: v.union(v.string(), v.null()),
+  /** There was a text, and the owner removed it. */
+  textRemoved: v.boolean(),
   at: v.number(),
   handled: v.union(doneValidator, v.null()),
 });
@@ -173,8 +175,11 @@ async function messageOf(ctx: QueryCtx, assignment: Assignment) {
   const message = await wontSignOf(ctx, assignment);
   if (!message) return {};
   const { _id: messageId, text, at, handledAt, handledBy } = message;
+  const textRemoved = message.textRemovedAt !== undefined;
   const handled = handledAt ? await done(ctx, handledBy, handledAt) : null;
-  return { message: { messageId, text: text ?? null, at, handled } };
+  return {
+    message: { messageId, text: text ?? null, textRemoved, at, handled },
+  };
 }
 
 /** What the accounts that run signing are told on top, and nobody else. */
