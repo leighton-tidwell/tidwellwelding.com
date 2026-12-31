@@ -489,13 +489,16 @@ describe("a withdrawn file isn't given", () => {
     expect((await kept()).tasks).toHaveLength(1);
   });
 
-  test("retired and brought back, or in another version: still not", async () => {
+  test("retired and not brought back, in use all the same, or in another version: still not", async () => {
     const { taskId } = await publishPage();
     const { version } = await publish();
     await withdraw({ version });
     const sent = { token: owner.token, taskId };
     await t.mutation(api.onboarding.retireTask, sent);
-    await t.mutation(api.onboarding.unretireTask, sent);
+    await expect(t.mutation(api.onboarding.unretireTask, sent)).rejects.toThrow(
+      "was withdrawn, so it can't be brought back.",
+    );
+    await t.run((ctx) => ctx.db.patch(taskId, { active: true }));
     await refusesToGive(taskId);
     await addEdition(taskId, ONE);
     await refusesToGive(taskId);

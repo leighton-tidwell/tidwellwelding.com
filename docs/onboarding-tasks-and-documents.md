@@ -41,5 +41,5 @@ given to anyone yet.
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
-Not here yet: publishing a document, and which usual lists hold a task. A video
-in Resources is renamed there.
+Not here yet: publishing a document (`docs/onboarding-publish-paper.md`), and which
+usual lists hold a task. A video in Resources is renamed there.

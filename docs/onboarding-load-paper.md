@@ -1,7 +1,8 @@
 # Loading a paper
 
 `node scripts/load-sign-paper.mjs` loads one paper on the live site, as a draft.
-Nobody can see or sign a draft. What the site checks and saves is in
+Nobody can sign a draft, and only the people who set up onboarding can look at it
+(`docs/onboarding-look-at-paper.md`). What the site checks and saves is in
 `docs/onboarding-papers.md`.
 
 ## Before you start
@@ -90,6 +91,7 @@ sends no file at all, only the try. The reason is then `wrong size`.
 | `bad day`     | The day of the yes isn't a real day, or is still to come                       |
 | `bad words`   | The second file isn't there, isn't exactly the six texts, or one can't be used |
 | `other words` | The words aren't exactly the ones on the list                                  |
+| `published`   | The paper is published, so it can't be loaded again                            |
 | `other draft` | The paper is there already, with another day, other words or for another owner |
 
 ## A lost file

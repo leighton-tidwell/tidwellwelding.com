@@ -111,7 +111,7 @@ async function make(
   if (kind === "sign") await addSignVersion(await versionOf(id));
   return id;
 }
-/** Makes this the one document that can be given, by hand: nothing does yet. */
+/** Makes this the one document that can be given, by hand. */
 const reserve = (taskId: TaskId) =>
   t.run((ctx) =>
     ctx.db.insert("signTrialPapers", { taskId, by: owner.id, at: NOW }),
@@ -791,13 +791,16 @@ describe("the code", () => {
     const assign = ["./lib/onboardingAssign.ts", 1];
     expect(insertInto("onboardingAssignments")).toEqual([assign]);
     expect(insertInto("signTrialPeople")).toEqual([assign]);
-    expect(insertInto("signTrialPapers")).toEqual([]);
-    // No other file names the two tables, so none changes a row or removes one.
+    const catalog = ["./lib/onboardingCatalog.ts", 1];
+    expect(insertInto("signTrialPapers")).toEqual([catalog]);
+    // No other file that writes names the two tables, so none changes a row or
+    // removes one. paperPublishing.ts only reads.
     expect(matches(/signTrialPeople/g).map(([file]) => file)).toEqual([
       ...["./lib/onboardingAssign.ts", "./lib/paperTrial.ts", "./schema.ts"],
     ]);
     expect(matches(/signTrialPapers/g).map(([file]) => file)).toEqual([
-      ...["./lib/paperTrial.ts", "./schema.ts"],
+      ...["./lib/onboardingCatalog.ts", "./lib/paperTrial.ts"],
+      ...["./paperPublishing.ts", "./schema.ts"],
     ]);
   });
 

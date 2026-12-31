@@ -3,7 +3,7 @@
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
 page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
-Nothing publishes a document yet, so nobody has one to open or sign. All three work for a
+No document is published yet, so nobody has one to open or sign. All three work for a
 person who is locked. Both ways of opening work while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
@@ -51,7 +51,7 @@ One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
-signed, so whatever publishes a document must refuse it too.
+signed, and none is loaded, so none can be published.
 
 ## Signing: what it takes and gives
 
@@ -108,15 +108,17 @@ key of a video is its place in the Resources bucket instead.
 the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
-`signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
+`signDrafts` is for a paper that was loaded, published since or not: the storage ID, the
 SHA-256, the size, the pages, the designated owner (the owner account whose id is in
 `ADMIN_OWNER_ID`), when, the paper's words and the day of the owner's yes. The words
 are the title, the edition and its date, the act (received or agreed), the statement
 and the audience. `signLoads` is for each try at loading one: when, the name typed at
-the command line, the SHA-256, accepted or refused, and one fixed reason. No function
-gives a draft or its storage ID to a browser. Which papers may be loaded is in
-`convex/lib/signPapers.ts`, by the SHA-256 of the file and one over the words: one list
-for the live site, empty so far, and one of test papers for a local backend.
+the command line, the SHA-256, accepted or refused, and one fixed reason. Who may look
+at a loaded paper before it is published is in `docs/onboarding-look-at-paper.md`, and
+publishing it in `docs/onboarding-publish-paper.md`. No function gives a storage ID to a
+browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by the SHA-256 of
+the file and one over the words: one list for the live site, empty so far, and one of
+test papers for a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
@@ -146,7 +148,8 @@ request can delete one that a row names. Save the row right after storing the fi
 Without a row, a refused quote request that names the file can delete it in its first
 hour, and the daily cleanup does once it is over a day old.
 
-`makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
+`makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document. Only
+`makePaperTask` there makes one, for `paperPublishing.publish`.
 
 ## Withdrawing a paper
 
@@ -159,12 +162,15 @@ a paper that was never published.
 
 From then on the file is refused in every version that has it:
 
-| What               | Where                                                     |
-| ------------------ | --------------------------------------------------------- |
-| Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`     |
-| Giving it          | `paperGiving.give`: it gives nothing                      |
-| Opening it to sign | `papers.open`, also when the task was given before        |
-| Signing it         | `papers.sign`, at the first check and again when it saves |
+| What               | Where                                                       |
+| ------------------ | ----------------------------------------------------------- |
+| Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`       |
+| Looking at it      | `paperLook.loaded` leaves it out, `paperLook.check` refuses |
+| Publishing it      | `paperPublishing.publish`, at both checks                   |
+| Bringing it back   | `onboarding.unretireTask`, after it was archived            |
+| Giving it          | `paperGiving.give`: it gives nothing                        |
+| Opening it to sign | `papers.open`, also when the task was given before          |
+| Signing it         | `papers.sign`, at the first check and again when it saves   |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.

@@ -1,0 +1,78 @@
+"use node";
+
+import { type Infer, v } from "convex/values";
+import {
+  finishSignedPdf,
+  sha256Hex,
+} from "../src/lib/signed-pdf/finish-signed-pdf";
+import {
+  LAYOUT_VERSION,
+  type SignatureFacts,
+} from "../src/lib/signed-pdf/page-texts";
+import { currentWording } from "./lib/consent";
+import { dayAt } from "./lib/paperWords";
+import { internalAction } from "./lib/server";
+import { signPaperWords } from "./lib/signPapers";
+
+/** What the sample says instead of a person. The ID is at the top of each of
+ * its signature pages. */
+const NOBODY = "SAMPLE. Nobody signed this.";
+const RECORD_ID = "SAMPLE-nobody-signed-this";
+/** Always the same, so that the sample is too. */
+const SAMPLE_TIME = Date.UTC(2026, 0, 2, 18);
+
+const made = v.union(
+  v.object({ file: v.bytes(), sample: v.bytes() }),
+  v.literal("changed"),
+);
+
+/**
+ * Reads a loaded paper from storage and makes the sample of its signed copy: the
+ * same file with the signature pages a signer's copy gets, made by the same code.
+ * The same paper gives the same sample every time, until that code or the wording
+ * to agree to changes. Nothing is saved. Node, as in signedCopyPdf.ts.
+ */
+export const make = internalAction({
+  args: {
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    bytes: v.number(),
+    words: signPaperWords,
+    /** Not needed here: `find` in paperLook.ts and `start` in
+     * paperPublishing.ts give all of this. */
+    wordsSha256: v.string(),
+  },
+  returns: made,
+  handler: async (
+    ctx,
+    { storageId, sha256, bytes, words },
+  ): Promise<Infer<typeof made>> => {
+    const stored = await ctx.storage.get(storageId);
+    if (stored?.size !== bytes) return "changed";
+    const file = await stored.arrayBuffer();
+    if ((await sha256Hex(new Uint8Array(file))) !== sha256) return "changed";
+
+    const { title, editionLabel, act, statement } = words;
+    const editionDate = dayAt(words.editionDate);
+    if (editionDate === undefined) throw new Error("Not a day");
+    const { version, wording } = await currentWording();
+    const facts: SignatureFacts = {
+      recordId: RECORD_ID,
+      ...{ title, editionLabel, editionDate, sha256, act, statement },
+      consentWording: wording,
+      consentVersion: version,
+      typedName: NOBODY,
+      accountName: NOBODY,
+      accountEmail: NOBODY,
+      releasedAt: SAMPLE_TIME,
+      passwordCheckedAt: SAMPLE_TIME,
+      signedAt: SAMPLE_TIME,
+    };
+    const sample = await finishSignedPdf(
+      new Uint8Array(file),
+      LAYOUT_VERSION,
+      facts,
+    );
+    return { file, sample: sample.buffer };
+  },
+});

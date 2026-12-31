@@ -154,17 +154,21 @@ const filesNaming = (word: string) =>
     .filter((file) => sources[file]?.includes(word))
     .sort();
 
-describe("only the job in paperLoading.ts loads a paper, and nothing gives one out", () => {
+describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts gives one out", () => {
   const job = sources["../paperLoading.ts"] ?? "";
 
   // That ../paperWithdrawing.ts writes none is in the next block.
-  test("only the job writes drafts, and the cleanup only sees whether there is one", () => {
+  test("only the job writes drafts, one helper reads them to show, and the cleanup only sees whether there is one", () => {
     expect(filesNaming("signDrafts")).toEqual([
       "../paperLoading.ts",
       "../paperWithdrawing.ts",
       "../schema.ts",
       "../uploads.ts",
+      "./paperDrafts.ts",
     ]);
+    expect(sources["./paperDrafts.ts"]).not.toMatch(
+      /\b(insert|patch|replace|delete|storage)\b|db\[/,
+    );
     const uploads = sources["../uploads.ts"] ?? "";
     expect(uploads.match(/.*\bdraft\b.*/g)?.map((l) => l.trim())).toEqual([
       "const draft = await ctx.db",
@@ -173,7 +177,7 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(uploads).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
-  test("only the job adds a record of a try, and only the jobs read the lists", () => {
+  test("only the job adds a record of a try, and only the jobs and one helper read the lists", () => {
     expect(filesNaming("signLoads")).toEqual([
       "../paperLoading.ts",
       "../schema.ts",
@@ -181,6 +185,10 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     const lists = ["../paperLoading.ts", "./paperJobs.ts", "./signPapers.ts"];
     expect(filesNaming("REAL_PAPERS")).toEqual(lists);
     expect(filesNaming("TEST_PAPERS")).toEqual(lists);
+    expect(filesNaming("listedPaper(")).toEqual([
+      "./paperDrafts.ts",
+      "./paperJobs.ts",
+    ]);
   });
 
   test("no other backend code names the job", () => {
@@ -188,6 +196,50 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(filesNaming("paperLoading")).toEqual([
       "../_generated/api.d.ts",
       "../schema.ts",
+    ]);
+    // Only looking and publishing ask for a draft, or for the sample of one.
+    // onboardingCatalog.ts names the type of one, to save it as a task.
+    expect(filesNaming("paperDrafts")).toEqual([
+      "../_generated/api.d.ts",
+      "../paperLook.ts",
+      "../paperPublishing.ts",
+      "./onboardingCatalog.ts",
+    ]);
+    expect(filesNaming("paperSample")).toEqual([
+      "../_generated/api.d.ts",
+      "../paperLook.ts",
+      "../paperPublishing.ts",
+    ]);
+  });
+
+  test("showing a paper adds one look and does nothing else, and the sample is saved nowhere", () => {
+    // Publishing reads them. That it writes nothing itself is held below.
+    expect(filesNaming("signLooks")).toEqual([
+      "../paperLook.ts",
+      "../paperPublishing.ts",
+      "../schema.ts",
+    ]);
+    const look = sources["../paperLook.ts"] ?? "";
+    const parts = look.split('ctx.db.insert("signLooks", ');
+    expect(parts).toHaveLength(2);
+    for (const code of [parts.join(""), sources["../paperSample.ts"]]) {
+      expect(code).not.toMatch(
+        /\b(insert|patch|replace|delete|store|getUrl|generateUploadUrl)\b|db\[|storage\[|\b(console|scheduler|fetch)\b/,
+      );
+    }
+  });
+
+  test("publishing saves nothing itself, and only it has the one function that does", () => {
+    const publishing = sources["../paperPublishing.ts"] ?? "";
+    expect(publishing.match(/\bmakePaperTask\(/g)).toHaveLength(1);
+    expect(publishing).not.toMatch(
+      /\b(insert|patch|replace|delete|storage|getUrl|generateUploadUrl)\b|db\[|\b(console|scheduler|fetch)\b/,
+    );
+    // The schema names it in comments.
+    expect(filesNaming("makePaperTask")).toEqual([
+      "../paperPublishing.ts",
+      "../schema.ts",
+      "./onboardingCatalog.ts",
     ]);
   });
 
@@ -214,6 +266,10 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(job.match(/\b(const|let|var) storageId\b.*/g)).toEqual([
       "const storageId = await ctx.storage.store(",
     ]);
+    // Nor does the other code that reads a draft's file.
+    expect(sources["../paperSample.ts"]?.match(/ctx\.\w+\.\w+/g)).toEqual([
+      "ctx.storage.get",
+    ]);
   });
 });
 
@@ -235,11 +291,14 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     ]);
   });
 
-  test("loading, giving, opening and signing all ask that helper", () => {
+  test("loading, showing, publishing, bringing back, giving, opening and signing all ask that helper", () => {
+    // Showing and publishing do it in paperDrafts.ts.
     expect(filesNaming("isWithdrawn(")).toEqual([
+      "../onboarding.ts",
       "../paperLoading.ts",
       "../paperWithdrawing.ts",
       "./onboardingAssign.ts",
+      "./paperDrafts.ts",
       "./paperJobs.ts",
       "./signing.ts",
     ]);

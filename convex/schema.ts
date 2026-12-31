@@ -635,9 +635,9 @@ export default defineSchema({
   }).index("by_session", ["sessionId", "checkedAt"]),
 
   // What signing one version of a document means, at most one row for each. Rows
-  // are only ever added, and nothing adds one yet. The index doesn't stop a
-  // second row, so whoever adds one has to check. The file is pinned on the
-  // onboardingVersions row only.
+  // are only ever added, by `makePaperTask` (convex/lib/onboardingCatalog.ts) with
+  // the version itself. The index doesn't stop a second row, so whoever adds one
+  // has to check. The file is pinned on the onboardingVersions row only.
   signVersions: defineTable({
     versionId: v.id("onboardingVersions"),
     act: signAct,
@@ -757,7 +757,7 @@ export default defineSchema({
     .index("by_record", ["recordId"])
     .index("by_wrong_file", ["wrongFileAt"]),
 
-  // A paper that was loaded and isn't published, at most one row for each
+  // A paper that was loaded, published since or not, at most one row for each
   // SHA-256. Only the file's storage ID can change. Only
   // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
   // every file named here.
@@ -777,6 +777,20 @@ export default defineSchema({
   })
     .index("by_storage", ["storageId"])
     .index("by_sha256", ["sha256"]),
+
+  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
+  // signOpens, because looking at a paper is no step in signing it.
+  signLooks: defineTable({
+    userId: v.id("adminUsers"),
+    sessionId: v.id("adminSessions"),
+    /** Of the document's file. */
+    sha256: v.string(),
+    sampleSha256: v.string(),
+    /** One SHA-256 over the paper's words at that moment. */
+    wordsSha256: v.string(),
+    lookedAt: v.number(),
+  }).index("by_look", ["sessionId", "sha256", "lookedAt"]),
 
   // Each try at loading a paper that got an answer. Rows are only ever added,
   // by convex/paperLoading.ts. Never a title, wording or storage ID.
@@ -824,8 +838,8 @@ export default defineSchema({
   }),
 
   // The one document that can be given to sign for now. At most one row, which
-  // stays whatever happens to the document. Rows are only ever added, and
-  // nothing adds one yet.
+  // stays whatever happens to the document. Rows are only ever added, by
+  // `makePaperTask` (convex/lib/onboardingCatalog.ts), once there is none.
   signTrialPapers: defineTable({
     taskId: v.id("onboardingTasks"),
     by: v.id("adminUsers"),
