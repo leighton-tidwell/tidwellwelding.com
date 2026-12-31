@@ -6,7 +6,7 @@ import {
   internalQuery,
   type MutationCtx,
   mutation,
-} from "./_generated/server";
+} from "./lib/server";
 import { assertSessionId, limitUploadUrl } from "./rateLimits";
 
 /** One-shot upload URL for a quote photo or CNC drawing. Rate limited per
