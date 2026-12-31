@@ -1,21 +1,25 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
+import {
+  goingOn,
+  hasRoom,
+  MOST_AT_ONCE,
+  resourceHas,
+} from "./lib/fileAttempts";
 import { filePart } from "./lib/onboarding";
-import { rowOf } from "./lib/onboardingFiles";
 import { READ_BYTES } from "./lib/resources";
 import { internalMutation, mutation } from "./lib/server";
 
 /** The longest a ticket is good for. */
 const TICKET_MS = 60_000;
-/** The most tickets open at once: in all, and for the videos of one person. */
-const MOST_OPEN = { all: 4, person: 2 } as const;
 /** The most rows one `deleteEnded` looks at. */
 const PAGE = 500;
 
 /** Gives the piece of a file that a ticket is for, and uses the ticket up. The
- * site calls this (src/app/admin/resources/read). Every refusal is the same
- * null. */
+ * ticket's attempt has to be the one going on, and the resource has to have the
+ * file still. The site calls this (src/app/admin/resources/read). Every refusal is
+ * the same null. */
 export const takeReadTicket = mutation({
   args: { ticket: v.string() },
   returns: v.union(
@@ -35,11 +39,13 @@ export const takeReadTicket = mutation({
       .withIndex("by_hash", (q) => q.eq("hash", hash))
       .unique();
     if (!row || Date.now() >= row.endsAt) return null;
-    const version = await ctx.db.get(row.versionId);
-    const file = version?.bucket === "resources" && version[row.part];
-    if (!file) return null;
+    const going = await goingOn(ctx, row);
+    if (!going || !(await resourceHas(ctx, going.version, row.part))) {
+      return null;
+    }
     await ctx.db.delete(row._id);
-    return { key: file.key, first: row.first, last: row.last, etag: row.etag };
+    const { first, last, etag } = row;
+    return { key: going.file.key, first, last, etag };
   },
 });
 
@@ -62,42 +68,27 @@ export const saveTicket = internalMutation({
   },
   returns: v.union(v.literal("saved"), v.literal("busy"), v.literal("refused")),
   handler: async (ctx, ticket) => {
-    const { hash, versionId, part, first, last, etag, run, attempt } = ticket;
+    const { hash, part, first, last, etag } = ticket;
     if (!/^[\da-f]{64}$/.test(hash) || !mayRead(first, last, etag)) {
       return "refused";
     }
-    const version = await ctx.db.get(versionId);
-    const file = version?.bucket === "resources" && version[part];
-    if (!file || !version.resourceId) return "refused";
-    // A file that was replaced or deleted gets no ticket.
-    const resource = await ctx.db.get(version.resourceId);
-    if (resource?.[part] !== file.key) return "refused";
-
-    const now = Date.now();
-    const row = await rowOf(ctx, file.key);
-    if (
-      row?.state !== "waiting" ||
-      row.run !== run ||
-      row.attempt !== attempt ||
-      // Without an end time, or one that is no number, it isn't going on.
-      !(Number.isFinite(row.endsAt) && now < Number(row.endsAt))
-    ) {
+    const going = await goingOn(ctx, ticket);
+    // Who asked is on the file's row. A read that nobody asked for gets no ticket.
+    const askedBy = going?.file.askedBy;
+    if (!askedBy || !(await resourceHas(ctx, going.version, part))) {
       return "refused";
     }
 
+    const now = Date.now();
     const open = await ctx.db
       .query("fileReadTickets")
       .withIndex("by_end", (q) => q.gt("endsAt", now))
-      .take(MOST_OPEN.all);
-    if (open.length >= MOST_OPEN.all) return "busy";
-    const versions = await Promise.all(
-      open.map((o) => ctx.db.get(o.versionId)),
-    );
-    const theirs = versions.filter((o) => o?.createdBy === version.createdBy);
-    if (theirs.length >= MOST_OPEN.person) return "busy";
+      .take(MOST_AT_ONCE.all);
+    const askers = open.map((one) => one.askedBy);
+    if (!hasRoom(askers, askedBy)) return "busy";
 
-    const endsAt = Math.min(now + TICKET_MS, Number(row.endsAt));
-    await ctx.db.insert("fileReadTickets", { ...ticket, endsAt });
+    const endsAt = Math.min(now + TICKET_MS, Number(going.file.endsAt));
+    await ctx.db.insert("fileReadTickets", { ...ticket, askedBy, endsAt });
     return "saved";
   },
 });

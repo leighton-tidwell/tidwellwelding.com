@@ -37,6 +37,26 @@ five times in a row, `readFile` throws too.
 
 A video can also get one of the reasons on the page about its length.
 
+## Whose turn it is
+
+`convex/lib/fileAttempts.ts` decides which files are read when. Nothing calls it
+yet. Each file has one row in `onboardingFiles`, which also says who asked for the
+read.
+
+- **In line**: `putInLine` starts a new run and sets `inLineSince`. It does nothing
+  for a file that is read, in line or being read, whoever asks. A file in line holds
+  no place.
+- **Being read**: `startReads` goes through the line, the oldest first, and gives each
+  file it starts an attempt of at most 5 minutes. A file that its resource no longer
+  has leaves the line.
+- **Ended**: `endRead` saves the result, frees the place and deletes the attempt's
+  tickets. It changes nothing for an attempt that isn't the one going on, or from its
+  end time on.
+
+At most 4 files are read at once, and at most 2 for one person, the one who asked.
+Somebody who has 2 doesn't hold up those behind them. When a read is never ended, its
+place is free from its end time on.
+
 ## Which site it asks
 
 `siteWithFiles` in `convex/lib/siteAddress.ts` says which. The live backend, known by
@@ -64,7 +84,8 @@ run.
 
 `takeReadTicket` in `convex/fileReads.ts` deletes the ticket's row and gives the
 piece in one step. An unknown, used or ended ticket gives nothing. So does one
-for a version or part that is gone, or for a document's version.
+for a version or part that is gone, for a document's version, for a file that its
+resource no longer has, or for an attempt that isn't the one going on.
 
 ## Making one
 
@@ -78,15 +99,15 @@ The answer is `refused` unless all of this is so:
 - The version is a video's, and its resource still has this file. A replaced or
   deleted file gets none.
 - The file's row in `onboardingFiles` is `waiting`, has this run and this attempt,
-  and its `endsAt`, when the attempt ends, isn't reached. A file with no row gets no
-  ticket.
+  says who asked, and its `endsAt`, when the attempt ends, isn't reached. A file with
+  no row gets no ticket.
 - The piece is 8 MiB or less, with an etag, without the quotes a header has. Only
   the first byte alone (0 to 0) can go without one: its answer tells the etag.
 
 A ticket ends after 60 seconds, or at the attempt's `endsAt` when that is sooner.
 
-At most 4 tickets are open at once, and at most 2 for the videos of one person
-(who made the version). A used or ended ticket no longer counts. Above that the
+At most 4 tickets are open at once, and at most 2 for one person, the one who asked
+for the read. A used or ended ticket no longer counts. Above that the
 answer is `busy`: wait and ask again. When many ask at the same moment,
 `makeTicket` can also throw. Nothing was saved then: wait and ask again in the same
 way. Neither means that the file is bad.
@@ -105,7 +126,7 @@ the `?` changes nothing. A piece is at most 8 MiB (`READ_BYTES`).
 | `404`  | No good ticket, a piece that isn't allowed, or the file isn't there  |
 | `412`  | The file has another etag                                            |
 | `416`  | The piece isn't wholly inside the file. `Content-Range` has the size |
-| `503`  | The bucket gave an error                                             |
+| `503`  | The bucket failed before the response started                        |
 
 A `404` also comes when the site can't reach the backend. Next.js leaves out
 `Content-Length`, so a reader has to count the bytes.

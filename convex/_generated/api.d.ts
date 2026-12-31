@@ -43,6 +43,7 @@ import type * as lib_dates from "../lib/dates.js";
 import type * as lib_documentNumbers from "../lib/documentNumbers.js";
 import type * as lib_documentStatus from "../lib/documentStatus.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_fileAttempts from "../lib/fileAttempts.js";
 import type * as lib_fileTickets from "../lib/fileTickets.js";
 import type * as lib_financials from "../lib/financials.js";
 import type * as lib_growOnly from "../lib/growOnly.js";
@@ -180,6 +181,7 @@ declare const fullApi: ApiFromModules<{
   "lib/documentNumbers": typeof lib_documentNumbers;
   "lib/documentStatus": typeof lib_documentStatus;
   "lib/email": typeof lib_email;
+  "lib/fileAttempts": typeof lib_fileAttempts;
   "lib/fileTickets": typeof lib_fileTickets;
   "lib/financials": typeof lib_financials;
   "lib/growOnly": typeof lib_growOnly;

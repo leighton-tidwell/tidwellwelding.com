@@ -487,6 +487,8 @@ export default defineSchema({
     /** Which run, and which attempt in it, the piece is for. */
     run: v.number(),
     attempt: v.number(),
+    /** Who asked for the read, copied from the file's row. */
+    askedBy: v.optional(v.id("adminUsers")),
   })
     .index("by_hash", ["hash"])
     .index("by_version_part", ["versionId", "part"])
@@ -623,12 +625,13 @@ export default defineSchema({
     .index("by_user_playing", ["userId", "playing"]),
 
   // What the server read of one file of a video's version, at most one row for
-  // each key. No row counts as waiting. Nothing writes it yet, so no video can
-  // be started or finished. lib/onboardingFiles.ts says when a version's files
-  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). The site's
-  // server never sends the etag to a browser. `onboardingOpenFile.openFile` gives
-  // it to that server with the size, for the caller's own video, and only the size
-  // goes on, in the headers of the file.
+  // each key. No row counts as waiting. Only lib/fileAttempts.ts writes it, and
+  // nothing calls that yet, so no video can be started or finished.
+  // lib/onboardingFiles.ts says when a version's files are ready (`filesStateOf`)
+  // and how long its video is (`lengthOf`). The site's server never sends the etag
+  // to a browser. `onboardingOpenFile.openFile` gives it to that server with the
+  // size, for the caller's own video, and only the size goes on, in the headers of
+  // the file.
   onboardingFiles: defineTable({
     key: v.string(),
     state: v.union(
@@ -646,14 +649,25 @@ export default defineSchema({
     readAt: v.optional(v.number()),
     /** The number of the run that is reading it, or that read it. */
     run: v.optional(v.number()),
-    /** Which attempt of that run is going on, and when it ends. No ticket is made
-     * for another one, or from its end on. */
+    /** Which attempt of that run is going on, or was the last, and when it ends.
+     * Another one, or one from its end on, gets no ticket and saves nothing.
+     * `endsAt` is there only while the attempt holds a place, or when nothing
+     * ended it in time. */
     attempt: v.optional(v.number()),
     endsAt: v.optional(v.number()),
+    /** Since when it is in line for a place. Only there while it is. */
+    inLineSince: v.optional(v.number()),
+    /** Who asked for the run, and the version and part it reads the file for. */
+    askedBy: v.optional(v.id("adminUsers")),
+    versionId: v.optional(v.id("onboardingVersions")),
+    part: v.optional(filePart),
     /** Why it failed. One of these codes only, never a key, an address or the
      * text of an error. */
     reason: v.optional(fileFailure),
-  }).index("by_key", ["key"]),
+  })
+    .index("by_key", ["key"])
+    .index("by_end", ["endsAt"])
+    .index("by_line", ["inLineSince"]),
 
   // Whether people may sign documents here, and W-9s. One row at most. No row, or
   // anything but true, means off. Nothing writes it yet.
