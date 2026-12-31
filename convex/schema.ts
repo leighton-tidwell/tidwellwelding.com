@@ -24,6 +24,7 @@ import {
   signPaperWords,
   signWithdrawReason,
 } from "./lib/signPapers";
+import { starterKeyValidator } from "./lib/starterTasks";
 import { signCopyProblem } from "./signedCopies";
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
@@ -206,8 +207,9 @@ export default defineSchema({
     proposalDefaults: v.optional(
       v.object({ terms: termsValidator, daysToPay: v.number() }),
     ),
-    /** Whether open onboarding tasks will lock the console. No row, or anything
-     * but true, means off. Nothing reads or sets it yet. */
+    /** Whether open onboarding tasks will lock the console. No row, two rows,
+     * or anything but true, means off. Only `lockIsOn` (lib/onboardingLock.ts)
+     * reads it, and nothing sets it yet. */
     onboardingLock: v.optional(v.boolean()),
     /** Nothing writes or reads this any more. It stays because a stored row may
      * still have it, and Convex refuses a schema that doesn't fit its rows. */
@@ -255,8 +257,18 @@ export default defineSchema({
     // role change to employee, manager or hr fills in contractor
     // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
-    // Server time at which they first had no required task left, after having
-    // had one. Nothing writes or reads it yet (docs/onboarding-due-dates.md).
+    // When they were given all starter tasks, by server time, and the role and
+    // work type those were for. Nothing writes it yet
+    // (docs/onboarding-due-dates.md).
+    starterList: v.optional(
+      v.object({
+        at: v.number(),
+        role: roleValidator,
+        workType: workTypeValidator,
+      }),
+    ),
+    // Server time at which they finished onboarding. Set once, only by
+    // `markIfOnboarded` (lib/onboarding.ts), which needs `starterList`.
     onboardedAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
@@ -309,8 +321,8 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person, started, finished or closed, and every message
-  // about one sent or handled.
+  // version, given to a person, started, finished or closed, every message about
+  // one sent or handled, and every change of the task behind a starter key.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -485,6 +497,15 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
+  // Which task stands behind each starter key, at most one row for each. Only
+  // `starterTasks.setTask`, run by hand, writes it, and nothing else reads it
+  // yet (docs/onboarding-starter-tasks.md).
+  onboardingStarterTasks: defineTable({
+    key: starterKeyValidator,
+    taskId: v.id("onboardingTasks"),
+    updatedAt: v.number(),
+  }),
+
   // One person has to do one version of one task. Only an open one can change. The
   // first start of a resource's video sets its version and start time
   // (`startVideo` in lib/onboardingAssign.ts), and a refusal can be recorded while
@@ -507,7 +528,7 @@ export default defineSchema({
      * `onboardingWatches`. */
     startedAt: v.optional(v.number()),
     /** Missing means required. Read only by `isRequired`
-     * (lib/onboardingAssign.ts). */
+     * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
      * means no date. Nothing writes or reads it yet

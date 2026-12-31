@@ -766,10 +766,32 @@ describe("the reason", () => {
       );
     }
     for (const log of logs) log.mockRestore();
-    await close(by.hr.token, id, "Order 123456789, call 555-010-1234");
+    await close(by.hr.token, id, "Order 12345678, call 555-010-1234");
     expect((await closings())[0]?.reason).toBe(
-      "Order 123456789, call 555-010-1234",
+      "Order 12345678, call 555-010-1234",
     );
+  });
+
+  test("nine digits in a row are refused anywhere in it and nothing is saved, but not eight or ten", async () => {
+    const id = await give(await make());
+    const before = await stored();
+    for (const reason of [
+      "123456789 is theirs",
+      "Gave us 123456789 today",
+      "They gave us 123456789",
+      "They gave us 12345\u200b6789.",
+    ]) {
+      const call = () => close(by.hr.token, id, reason);
+      await refused(call, NUMBER);
+      const error = await call().catch((thrown: Error) => thrown);
+      expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      expect(await stored(), reason).toEqual(before);
+      expect(await closings()).toEqual([]);
+    }
+    for (const reason of ["Order 12345678", "Call 5550101234"]) {
+      await close(by.hr.token, await give(await make()), reason);
+      expect((await closings()).at(-1)?.reason).toBe(reason);
+    }
   });
 
   test("the person sees who closed it and when, never the reason, and no history shows it", async () => {

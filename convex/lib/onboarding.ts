@@ -1,7 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, requireSessionEvenLocked, roleOf } from "./access";
+import {
+  type Access,
+  requireSessionEvenLocked,
+  roleOf,
+  statusOf,
+} from "./access";
 import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
@@ -201,14 +206,45 @@ export function endAssignment(
 }
 
 /** Saves what `endAssignment` made of this assignment. The only code that saves
- * an ending (onboardingEndings.test.ts). It checks nothing and writes no audit
- * row: the caller does. */
+ * an ending (onboardingEndings.test.ts). Whether it may end is for the caller to
+ * check, and so is the audit row. Ending a required one can mark the person, see
+ * `markIfOnboarded`. */
 export async function saveEnding(
   ctx: MutationCtx,
   assignment: Assignment,
   ended: Ended,
 ): Promise<void> {
   await ctx.db.patch(assignment._id, ended);
+  // Read again: the one passed in may be from before a change.
+  const saved = await ctx.db.get(assignment._id);
+  if (saved && isRequired(saved)) await markIfOnboarded(ctx, saved.userId);
+}
+
+/** Sets `onboardedAt` when this person has finished onboarding: they were given
+ * their starter tasks for the role and work type they have now, they are a
+ * contractor, their account isn't turned off, and no required task of theirs is
+ * open, also not one that waits on a switch. The only code that sets it. It is
+ * set once and stays. Call it after saving what changed, and only when a
+ * required task ended. */
+async function markIfOnboarded(
+  ctx: MutationCtx,
+  personId: Id<"adminUsers">,
+): Promise<void> {
+  const person = await ctx.db.get(personId);
+  if (!person?.starterList || person.onboardedAt !== undefined) return;
+  if (statusOf(person) === "deactivated") return;
+  const given = person.starterList;
+  const workType = workTypeOf(person);
+  if (given.role !== roleOf(person) || given.workType !== workType) return;
+  if (workType !== "contractor") return;
+  const open = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_state", (q) =>
+      q.eq("userId", personId).eq("state", "open"),
+    )
+    .collect();
+  if (open.some(isRequired)) return;
+  await ctx.db.patch(personId, { onboardedAt: Date.now() });
 }
 
 /** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
@@ -220,11 +256,17 @@ export const misfitValidator = v.union(
 );
 export type Misfit = typeof misfitValidator.type;
 
+/** Whether the person has to do it. */
+export const isRequired = ({
+  required,
+}: Pick<Assignment, "required">): boolean => required !== false;
+
 /**
- * The work type that decides which documents fit somebody: the stored one, or
- * `contractor` when none is stored. An owner or developer without one has none
- * here either. Nothing saves or shows this answer. Which other server code may
- * read the stored one is in workTypeReads.test.ts.
+ * The work type that counts for somebody, for which documents fit and for the
+ * finished mark: the stored one, or `contractor` when none is stored. An owner
+ * or developer without one has none here either. Nothing saves or shows this
+ * answer. Which other server code may read the stored one is in
+ * workTypeReads.test.ts.
  */
 export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
   if (person.workType) return person.workType;
@@ -239,10 +281,11 @@ export function isSavedContractor(person: Doc<"adminUsers">): boolean {
 }
 
 /**
- * Whether a version is for somebody of this work type. The only check on who a
- * document is for, so ask it each time one is given, opened or signed, with
- * what `workTypeOf` says of the person at that moment. When that is nothing,
- * only a document for both fits. A video always does.
+ * Whether a version is for somebody of this work type. The only check on
+ * whether a document fits a person or a usual list, so ask it each time one is
+ * given, opened or signed, with what `workTypeOf` says of the person at that
+ * moment. When that is nothing, only a document for both fits. A video always
+ * does.
  */
 export async function documentFits(
   ctx: Pick<QueryCtx, "db">,
