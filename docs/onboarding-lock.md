@@ -33,7 +33,7 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 
 ## Whether somebody is locked now
 
-`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. The gates below, `people.me` and the time clock ask it on every call, so a finished task counts from the next call on. At midnight, when a due date has passed, a call that saves something is refused at once. A question asked again with the same arguments can still get its earlier answer from Convex for some seconds (eight in one try on the local stack). An open page gets no new answer until it asks again or something it shows changes. `isLockedNow` asks in this order:
+`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. The gates below and `people.me` ask it on every call, and the time clock when the answer matters ([below](#on-the-time-clock)), so a finished task counts from the next call on. At midnight, when a due date has passed, a call that saves something is refused at once. A question asked again with the same arguments can still get its earlier answer from Convex for some seconds (eight in one try on the local stack). An open page gets no new answer until it asks again or something it shows changes. `isLockedNow` asks in this order:
 
 1. `lockIsOn`. With the setting off the answer is no, and nothing else is read.
 2. `lockCanCover`, and whether the account is off. The answer is no for somebody the lock can't cover and for an account that is off.
@@ -82,7 +82,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ### On the time clock
 
-`timeClock.clockIn`, `timeClock.switchTo` and `timeClock.myDay` let a locked person in and then ask `isLockedNow` themselves. `timeClock.clockOut` and `timeClock.addPunchLocation` never ask it, so clocking out works whatever the lock says. A locked person:
+`timeClock.clockIn`, `timeClock.switchTo` and `timeClock.myDay` let a locked person in and then ask `isLockedNow` themselves. `clockIn` asks on every call. `switchTo` asks for a job, and for starting or ending a break, but not for what is running already or for leaving a job for shop time. `myDay` asks only on a break, for `resume`. `timeClock.clockOut` and `timeClock.addPunchLocation` never ask it, so clocking out works whatever the lock says. A locked person:
 
 - can't clock in. Somebody who is on the clock already is told that first.
 - can't start or switch to a job. That is refused before anything about the job is read.

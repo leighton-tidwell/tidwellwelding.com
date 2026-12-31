@@ -216,43 +216,46 @@ test("the same request for a file gets nothing more from the minute of the lock"
   expect(h.touched).toEqual([]);
 });
 
-const upload = (send: typeof POST, file: Id<"looseFiles">, query = "") =>
-  send(
+const HANDLERS = { POST, PUT, PATCH, DELETE };
+type Method = keyof typeof HANDLERS;
+
+const upload = (method: Method, file: Id<"looseFiles">, query = "") =>
+  HANDLERS[method](
     new Request(`${SITE}/upload/${file}${query}`, {
-      method: "POST",
+      method,
       headers: { ...signedIn(), "Content-Length": "5" },
-      body: send === PATCH ? JSON.stringify({ etags: ["e1"] }) : "hello",
+      body: method === "PATCH" ? JSON.stringify({ etags: ["e1"] }) : "hello",
     }),
     { params: Promise.resolve({ file }) },
   );
 
 test.each([
-  { name: "POST", send: POST, query: "", begun: false },
-  { name: "PUT", send: PUT, query: "?part=1", begun: true },
-  { name: "PATCH", send: PATCH, query: "", begun: true },
-  { name: "DELETE", send: DELETE, query: "", begun: true },
-])(
-  "$name for an upload does nothing from the minute of the lock",
-  async ({ send, query, begun }) => {
+  { method: "POST", query: "", begun: false },
+  { method: "PUT", query: "?part=1", begun: true },
+  { method: "PATCH", query: "", begun: true },
+  { method: "DELETE", query: "", begun: true },
+] as const)(
+  "$method for an upload does nothing from the minute of the lock",
+  async ({ method, query, begun }) => {
     await dueToday();
     vi.setSystemTime(MIDNIGHT - MINUTE);
     const { token } = me;
     const file = await h.t.mutation(api.resources.startUpload, {
       ...{ token, what: "pdf", size: 5 },
     });
-    if (begun) expect((await upload(POST, file)).status).toBe(200);
+    if (begun) expect((await upload("POST", file)).status).toBe(200);
     // Looks the upload up and changes nothing: no part is named.
-    expect((await upload(PUT, file)).status).toBe(begun ? 400 : 404);
+    expect((await upload("PUT", file)).status).toBe(begun ? 400 : 404);
     h.touched.length = 0;
     const before = await everyRow(h.t);
 
     vi.setSystemTime(MIDNIGHT + MINUTE);
-    const answer = await upload(send, file, query).catch(() => null);
+    const answer = await upload(method, file, query).catch(() => null);
     expect(h.touched).toEqual([]);
     expect(answer?.status).toBe(404);
     expect(await everyRow(h.t)).toEqual(before);
 
     await setLock(h.t, false);
-    expect((await upload(send, file, query)).ok).toBe(true);
+    expect((await upload(method, file, query)).ok).toBe(true);
   },
 );
