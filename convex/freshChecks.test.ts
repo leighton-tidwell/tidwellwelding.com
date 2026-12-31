@@ -159,6 +159,7 @@ test("the queries that actions, routes and pages ask, and which of them take a t
     "./chat.ts chat.getThreadContext",
     "./chat.ts sessions.isVerified",
     "./estimate.ts settings.getLaborRate",
+    "./lateCopyEmails.ts lateCopyEmails.look",
     "./market.ts market.getLatestSnapshot",
     "./quotes.ts estimate.latestDraftForSession",
     "./quotes.ts sessions.isVerified",

@@ -449,6 +449,7 @@ describe("signVersions and signOpens", () => {
 
   test("the job for the lasting copy adds only its own row and the finished file's, changes only its own, and removes nothing", () => {
     const naming = [
+      "../lateCopyEmails.ts",
       "../paperTurn.ts",
       "../schema.ts",
       "../signedCopies.ts",
@@ -469,6 +470,24 @@ describe("signVersions and signOpens", () => {
     }
     expect(rest).not.toMatch(write);
     expect(sources["../signedCopyPdf.ts"]).not.toMatch(write);
+    // The email about a late copy only reads the job: it writes rows of its own.
+    let email = sources["../lateCopyEmails.ts"] ?? "";
+    for (const [form, times] of [
+      ['ctx.db.insert("lateCopyEmails", ', 1],
+      ["ctx.db.patch(row._id, { takenAt: now })", 1],
+      ["ctx.db.patch(row._id, { sentAt: Date.now() })", 1],
+    ] as const) {
+      const parts = email.split(form);
+      expect(parts, form).toHaveLength(times + 1);
+      email = parts.join("");
+    }
+    expect(email).not.toMatch(write);
+    expect(filesNaming("lateCopyEmails")).toEqual([
+      "../_generated/api.d.ts",
+      "../crons.ts",
+      "../lateCopyEmails.ts",
+      "../schema.ts",
+    ]);
     // `jobId` has to be a job's ID, never a signature's under that name. It is a
     // function's own argument, which Convex checks against the validator in the
     // first line or, for `giveMoreTries`, in the one mutation that calls it, or the ID
@@ -757,6 +776,7 @@ describe("signRecords and signCorrections", () => {
         ),
     );
     expect(fields.sort()).toEqual([
+      "lateCopyEmails to signCopyJobs",
       "signChecks to signOpens",
       "signCopyJobs to signRecords",
       "signCorrections to signRecords",
@@ -866,6 +886,7 @@ describe("signRecords and signCorrections", () => {
     }
     // paperState.ts takes only `copyOpenings`, which reads who opened a copy.
     expect(filesNaming("signedCopyOpens")).toEqual([
+      "../../src/app/admin/files-attention.tsx",
       "../_generated/api.d.ts",
       "../paperState.ts",
       "../papers.ts",
@@ -873,6 +894,12 @@ describe("signRecords and signCorrections", () => {
     expect(sources["../papers.ts"]?.match(/signedCopyOpens\.\w+/g)).toEqual([
       "signedCopyOpens.locate",
       "signedCopyOpens.releaseCopy",
+    ]);
+    // The page only asks for the list and starts a copy again.
+    const page = sources["../../src/app/admin/files-attention.tsx"];
+    expect([...new Set(page?.match(/signedCopyOpens\b.\w*/g))].sort()).toEqual([
+      "signedCopyOpens.list",
+      "signedCopyOpens.startAgain",
     ]);
     // The test backend knows no second spelling of an ID, so only this holds
     // that another one is refused.

@@ -46,4 +46,12 @@ crons.hourly(
   {},
 );
 
+// A quarter of an hour after `sweep`, so a copy it just made needs no email.
+crons.hourly(
+  "tell about late signed copies",
+  { minuteUTC: 45 },
+  internal.lateCopyEmails.send,
+  {},
+);
+
 export default crons;
