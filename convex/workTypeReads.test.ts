@@ -31,9 +31,12 @@ const files = readdirSync(here, { recursive: true, encoding: "utf8" })
 
 /** These may read the stored work type: `people.ts` shows and sets it, and
  * `workTypes.ts`, once there is one, fills it in. Of `lib/onboarding.ts`, only
- * `workTypeOf` may. */
+ * `workTypeOf` and `isSavedContractor` may. */
 const ALLOWED = ["people.ts", "workTypes.ts"];
-const HELPER = { file: "lib/onboarding.ts", within: "workTypeOf" };
+const HELPERS = {
+  file: "lib/onboarding.ts",
+  within: ["workTypeOf", "isSavedContractor"],
+};
 
 const BEFORE = `import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -230,7 +233,7 @@ test("no other server code reads a person's stored work type", () => {
     ({ file, within }) =>
       !file.startsWith("sample-") &&
       !ALLOWED.includes(file) &&
-      !(file === HELPER.file && within === HELPER.within),
+      !(file === HELPERS.file && HELPERS.within.includes(within ?? "")),
   );
   expect(others).toEqual([]);
 

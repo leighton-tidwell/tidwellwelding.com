@@ -54,7 +54,7 @@ const BLANK_W9 = {
 
 /** A new task of this kind on somebody's list, saved by hand. */
 const give = (
-  kind: TaskKind = "sign",
+  kind: TaskKind = "acknowledge",
   userId = worker.id,
 ): Promise<AssignmentId> =>
   t.run(async (ctx) => {
@@ -432,6 +432,7 @@ describe("the list", () => {
       taskKind: "video",
       title: "Example video",
       state: "open",
+      handledAt: null,
     };
     // Field for field: another field would show here too.
     expect(await list(hr.token)).toEqual({ messages: [expected], more: false });
@@ -779,6 +780,18 @@ describe("removing the text", () => {
     for (const { token } of [owner, hr, developer]) {
       expect(await hints(token)).toEqual([[null, true, false], none]);
     }
+  });
+
+  test("a handled one that stays on the owner's list says its text was removed", async () => {
+    const at = { handledAt: 5, handledBy: owner.id };
+    const no = { kind: "wontSign", text: TEXT, ...at } as const;
+    const messageId = await put(await give("sign"), 1, no);
+    const [before] = (await list(owner.token)).messages;
+    expect(before).toMatchObject({ text: TEXT, mayRemoveText: true });
+    await remove(owner.token, messageId);
+    expect((await list(owner.token)).messages).toEqual([
+      { ...before, text: null, textRemoved: true, mayRemoveText: false },
+    ]);
   });
 
   test("an I don't want to sign still counts, and only the owner closes the task", async () => {

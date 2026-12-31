@@ -1,9 +1,9 @@
 # The signed PDF
 
-How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)). Nothing outside the folder calls `cleanOriginal` yet, and signing is off. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
+How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)), and so does the sample of a loaded paper ([looking at a paper](onboarding-look-at-paper.md)). Nothing outside the folder calls `cleanOriginal` yet, and signing is off. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
 
 1. `cleanOriginal` (`clean-original.ts`) makes a new PDF with the original's pages.
-2. The owner reads and approves that cleaned file.
+2. The owner reads and approves that cleaned file. Once it is loaded, whoever publishes it looks at it again, with a sample of the signed copy ([publishing](onboarding-publish-paper.md)).
 3. `finishSignedPdf` (`finish-signed-pdf.ts`) adds the signature pages after the approved bytes. It is meant only for files that `cleanOriginal` made. It prints the texts of `page-texts.ts`, the same ones that were checked before signing, and draws the page the way the record's layout version says. It refuses a version it doesn't know, and a record without a real ID and time.
 
 **The owner approves the cleaned file, never the original.** Its SHA-256 is the one to save with the approval, and the one `finishSignedPdf` checks before it adds anything. The signature page prints it as "SHA-256 of the document's file". In `finish-signed-pdf.ts`, "the original" means the cleaned file.

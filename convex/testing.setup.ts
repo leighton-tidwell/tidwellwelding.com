@@ -5,6 +5,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { currentWording } from "./lib/consent";
 import type { TaskFiles } from "./lib/onboardingCatalog";
 import type { Role } from "./lib/permissions";
 import { declaredArgs } from "./lib/server";
@@ -22,6 +23,13 @@ const modules = import.meta.glob([
 ]);
 
 const PASSWORD = "a-long-enough-password";
+
+/** What is saved for a document that was approved with the current consent
+ * wording. */
+export async function approvedConsent() {
+  const { version, sha256 } = await currentWording();
+  return { consentVersion: version, consentSha256: sha256 };
+}
 
 export function setup() {
   const t = convexTest(schema, modules);
@@ -139,6 +147,32 @@ export async function saveDocumentVersion(
     after: { title, versionId, number },
   });
   return versionId;
+}
+
+/** Saves a document's current version as given and open, whatever its kind and
+ * whoever has it, for tests about what comes after giving. */
+export async function saveGiven(
+  ctx: MutationCtx,
+  assignedBy: Id<"adminUsers">,
+  userId: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+): Promise<Id<"onboardingAssignments">> {
+  const task = await ctx.db.get(taskId);
+  if (!task?.currentVersion) throw new Error(`No version for task ${taskId}`);
+  const rows = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_state", (q) => q.eq("userId", userId))
+    .collect();
+  return await ctx.db.insert("onboardingAssignments", {
+    userId,
+    taskId,
+    versionId: task.currentVersion,
+    kind: task.kind,
+    order: Math.max(0, ...rows.map(({ order }) => order)) + 1,
+    assignedBy,
+    assignedAt: Date.now(),
+    state: "open",
+  });
 }
 
 type SetAll = FunctionArgs<typeof api.archive.setAll>;
