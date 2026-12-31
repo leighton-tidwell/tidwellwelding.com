@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import AdminConsole from "./admin-console";
@@ -22,9 +23,15 @@ const server = vi.hoisted(() => ({
   /** By function name. An error is thrown, and nothing means it is loading. */
   reads: {} as Record<string, unknown>,
   asked: [] as unknown[],
+  runs: [] as unknown[],
+  run: async (): Promise<unknown> => null,
 }));
 
 vi.mock("convex/react", () => {
+  const run = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
+    server.runs.push([getFunctionName(fn), args]);
+    return server.run();
+  };
   return {
     useQuery: (fn: FunctionReference<"query">, args: unknown) => {
       const name = getFunctionName(fn);
@@ -33,8 +40,8 @@ vi.mock("convex/react", () => {
       if (read instanceof Error) throw read;
       return read;
     },
-    useAction: () => async () => null,
-    useMutation: () => async () => null,
+    useAction: run,
+    useMutation: run,
     useConvexConnectionState: () => ({ inflightMutations: 0 }),
   };
 });
@@ -90,6 +97,13 @@ const run = (fields: Partial<Holder> = {}) =>
   holder({ email: "pat@example.com", mayClose: true, ...fields });
 const signed = (fields: Partial<Holder> = {}) =>
   holder({ state: "signed", signedAt: day(7), copy: "ready", ...fields });
+const refused = (
+  earlier: boolean,
+  said: "refused" | "wontSign" = "wontSign",
+) => ({
+  refused: { said, earlier, at: day(7) },
+});
+
 const as = (...permissions: string[]) => {
   server.reads["people:me"] = {
     ...{ id: "me", name: "Sam Example", role: "admin", permissions },
@@ -134,6 +148,8 @@ beforeEach(() => {
     },
   };
   server.asked = [];
+  server.runs = [];
+  server.run = async () => null;
   as("users.read", "onboarding.manage", "settings.shop");
   window.sessionStorage.setItem("tsws_admin_session", "the-token");
 });
@@ -245,11 +261,24 @@ describe("one document", () => {
     expect(notes()).toEqual(["Published. Nobody has it yet."]);
     expect(main()).toContain("Who can get itContractors only");
     expect(main()).toContain("I agree to the example.");
+    expect(screen.queryByText("Who has it")).toBeNull();
   });
 
   test("an unknown one can't be shown", () => {
     page(null);
     expect(heading()).toBe("This document can't be shown");
+  });
+
+  test("nobody has it: other accounts read who can give it", () => {
+    page({ runsSigning: "no" });
+    expect(main()).toContain(
+      "Nobody has it yet. Only the accounts that run signing can give it to someone.",
+    );
+    cleanup();
+    page({ runsSigning: "nobody" });
+    expect(notes()).toEqual([
+      expect.stringMatching(/^Nobody can give this right now.*looks after/),
+    ]);
   });
 
   const now = day(8);
@@ -312,9 +341,232 @@ describe("one document", () => {
       { active: false, stopped: { by: null, at: day(8) } },
       `Stopped by someone, Jan 8, 2027.${old}`,
     ],
+    [
+      "the account is off",
+      { holder: run({ problem: "accountOff" }) },
+      "This account is offPat Example can't sign in, so they can't sign it. You can still close the task.",
+    ],
+    [
+      "it no longer fits, for others",
+      { holder: holder({ problem: "noLongerFits" }) },
+      "No longer fitsTheir role or work type has changed, so Pat Example can't sign it.",
+    ],
+    [
+      "it has to be approved again",
+      { holder: run({ problem: "approveAgain" }) },
+      "It has to be approved againThe words for signing electronically have changed since it was approved, so Pat Example can't sign it. You can still close the task.",
+    ],
+    [
+      "not in use, open, and it has to be approved again",
+      { ...stop, holder: holder({ problem: "approveAgain" }) },
+      "It has to be approved againThe words for signing electronically have changed since it was approved, so Pat Example can't sign it.",
+    ],
   ])("%s", (_, fields, note) => {
     page(fields);
     // What is wrong with the document or its person is said last, or alone.
     expect(notes().at(-1)?.slice(-note.length)).toBe(note);
+  });
+});
+
+describe("who has it", () => {
+  const card = () =>
+    words(screen.getByText("Who has it").closest("section"))?.replace(
+      "Who has it",
+      "",
+    );
+  const given = "Given Jan 6, 2027, 12:00 PM";
+  const email = "PersonPat Examplepat@example.com ";
+  const refusedState = { copy: null, ...refused(false, "refused") };
+  test.each<[string, Partial<Paper>, string]>([
+    [
+      "open",
+      { holder: run() },
+      `${email}To do${given}Pat Example gets it under their tasks. It can't be moved to somebody else.`,
+    ],
+    [
+      "open, for others",
+      { holder: holder() },
+      `PersonPat Example To do${given}`,
+    ],
+    [
+      "said no, for the owner account",
+      {
+        holder: run({
+          ...refused(false),
+          message: {
+            messageId: "message-1" as never,
+            ...{ text: "Not this one.", at: day(7), handled: null },
+          },
+        }),
+      },
+      `${email}Said they don't want to sign${given} · Told us Jan 7, 2027, 12:00 PMWhat they told you“I don't want to sign”“Not this one.”Jan 7, 2027, 12:00 PMPat Example can still sign it here. Only you can close this task or give it again.`,
+    ],
+    [
+      "said no, for the second account",
+      { holder: run({ ...refused(false), mayClose: false }) },
+      `${email}Said they don't want to sign${given} · Told us Jan 7, 2027, 12:00 PMPat Example said they don't want to sign it, so the owner decides what happens next.`,
+    ],
+    [
+      "refused, for the second account",
+      { holder: run({ ...refusedState, mayClose: false }) },
+      `${email}Refused to sign${given}Pat Example refused to sign it, so the owner decides what happens next.`,
+    ],
+    [
+      "said no before it was given again",
+      { holder: run(refused(true)) },
+      `${email}To do${given} · Said no earlier, Jan 7, 2027Pat Example can sign it here. Only you can close this task or give it again.`,
+    ],
+    [
+      "closed after a no, for the second account",
+      {
+        holder: run({
+          ...{ state: "closed", mayClose: false, reason: "Not needed." },
+          closed: { by: "Robin Example", at: day(8) },
+          ...refused(false),
+        }),
+      },
+      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Not needed.Said no earlier, Jan 7, 2027Pat Example said before that they don't want to sign it, so the owner decides what happens next.`,
+    ],
+    [
+      "closed, for others",
+      {
+        holder: holder({
+          ...{ state: "closed", closed: { by: "Robin Example", at: day(8) } },
+        }),
+      },
+      "PersonPat Example Closed by Robin Example, Jan 8, 2027, 12:00 PM",
+    ],
+    [
+      "signed, without the right to open copies",
+      { holder: signed({ copy: "no" }) },
+      "PersonPat Example Agreed and signed hereSigned Jan 7, 2027, 12:00 PMYou can't open signed copies with this account.",
+    ],
+    [
+      "received, while the copy is made",
+      { act: "received", holder: signed({ copy: "making" }) },
+      "PersonPat Example Received hereSigned Jan 7, 2027, 12:00 PMThe copy isn't ready yetThe signature is saved. The site makes the copy by itself, and tries again if it has to.",
+    ],
+  ])("%s", (_, fields, text) => {
+    page(fields);
+    expect(card()).toBe(text);
+  });
+
+  test("says when no account can close it", () => {
+    page({ runsSigning: "nobody", holder: holder() });
+    expect(notes()[0]).toMatch(/^Nobody can close this task right now/);
+  });
+
+  test("says who dealt with the message", () => {
+    const handled = { by: "Robin Example", at: day(8) };
+    const message = { messageId: "message-1" as never, text: "", at: day(7) };
+    page({
+      holder: run({ ...refused(false), message: { ...message, handled } }),
+    });
+    expect(card()).toContain(
+      "“I don't want to sign”Jan 7, 2027, 12:00 PM · Dealt with by Robin Example, Jan 8, 2027, 12:00 PM",
+    );
+  });
+});
+
+describe("the signed copy", () => {
+  const tab = { opener: window, location: { href: "" }, close: vi.fn() };
+  const open = () =>
+    enter(screen.getByRole("button", { name: /^Open the signed copy/ }));
+  beforeEach(() => {
+    Object.assign(tab, { opener: window, location: { href: "" } });
+    tab.close = vi.fn();
+    vi.spyOn(window, "open").mockReturnValue(tab as never);
+    URL.createObjectURL = () => "blob:the-file";
+    URL.revokeObjectURL = () => {};
+    page({ holder: signed() });
+  });
+
+  test("opens in a tab of its own, which can't reach this page", async () => {
+    server.run = async () => ({
+      ...{ state: "ready", fileName: "a.pdf", file: new ArrayBuffer(4) },
+    });
+    await open();
+    await waitFor(() => expect(tab.location.href).toBe("blob:the-file"));
+    expect(tab.opener).toBeNull();
+    expect(server.runs).toEqual([
+      [
+        "papers:openSigned",
+        { token: "the-token", assignmentId: "assignment-1" },
+      ],
+    ]);
+  });
+
+  test("a blocked tab says so and never asks for the file", async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    await open();
+    expect(words(screen.getByRole("alert"))).toMatch(/blocked the new tab/);
+    expect(server.runs).toEqual([]);
+  });
+
+  test("a refusal closes the empty tab and shows the server's words", async () => {
+    server.run = async () => {
+      throw new ConvexError("You do not have access to that.");
+    };
+    await open();
+    expect(words(await screen.findByRole("alert"))).toBe(
+      "You do not have access to that.",
+    );
+    expect(tab.close).toHaveBeenCalledOnce();
+  });
+
+  test("a copy that isn't made yet closes the empty tab", async () => {
+    server.run = async () => ({ state: "making" });
+    await open();
+    expect(words(await screen.findByRole("alert"))).toMatch(/isn't ready yet/);
+    expect(tab.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("who opened the signed copy", () => {
+  const openings = { mayReadOpenings: true as const, holder: signed() };
+  const asked = () => JSON.stringify(server.asked).includes("openedBy");
+
+  test("the newest first, and whether there are more", () => {
+    server.reads["paperState:openedBy"] = {
+      rows: [
+        { by: "Nora Example", at: day(8) },
+        { by: "Robin Example", at: day(7) },
+      ],
+      more: true,
+    };
+    page(openings);
+    expect([...document.querySelectorAll(".ob-opened li")].map(words)).toEqual([
+      "Nora Example, Jan 8, 2027, 12:00 PM",
+      "Robin Example, Jan 7, 2027, 12:00 PM",
+    ]);
+    expect(main()).toContain("These are the newest 10. There are more.");
+  });
+
+  test("nobody yet", () => {
+    server.reads["paperState:openedBy"] = { rows: [], more: false };
+    page(openings);
+    expect(main()).toContain("Opened by: Nobody else yet");
+    expect(main()).not.toContain("There are more");
+  });
+
+  test("isn't asked for, or hinted at, unless the server says so", () => {
+    page(openings);
+    expect(asked()).toBe(true);
+    cleanup();
+    server.asked = [];
+    page({ holder: signed() });
+    expect(asked()).toBe(false);
+    expect(main()).not.toContain("Opened by");
+  });
+
+  test("when it can't be read, the rest stays and it can be tried again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.reads["paperState:openedBy"] = new Error("offline");
+    page(openings);
+    expect(main()).toContain("We couldn't get who opened it. Try again.");
+    expect(main()).toContain("Pat Example");
+    server.reads["paperState:openedBy"] = { rows: [], more: false };
+    await enter(screen.getByRole("button", { name: "Try again" }));
+    expect(main()).toContain("Opened by: Nobody else yet");
   });
 });

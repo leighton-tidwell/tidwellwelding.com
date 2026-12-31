@@ -2,9 +2,11 @@
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
-page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
-No document is published yet, so nobody has one to open or sign. All three work for a
-person who is locked. Both ways of opening work while signing is off; signing doesn't.
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
+the owner's page of a published document calls the last one
+([The documents page](onboarding-papers-screen.md)). No document is published yet, so
+nobody has one to open or sign. All three work for a person who is locked. Both ways of
+opening work while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -321,7 +323,9 @@ goes on trying by itself.
 
 ## Who opened a copy
 
-No screen shows this yet. `signedCopyOpens.openings` is an internal query to run by hand.
+The page of a signed document shows the newest 10 to who may know them
+(`docs/onboarding-papers-screen.md`). For all documents at once,
+`signedCopyOpens.openings` is an internal query to run by hand.
 It takes nothing and changes nothing. On the local stack, with the stack's own URL and
 admin key as in the Makefile:
 
