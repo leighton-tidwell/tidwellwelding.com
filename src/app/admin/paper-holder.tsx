@@ -62,6 +62,7 @@ function HasIt({
   const { name, email, message, state, problem, copy } = holder;
   const open = state === "toDo";
   const next = nextWords(paper, holder);
+  const noCopyYet = copy === "making" || copy === "stopped";
   return (
     <Card>
       {open && problem && !paper.withdrawnAt ? (
@@ -116,7 +117,7 @@ function HasIt({
           copy={copy}
         />
       ) : null}
-      {paper.mayReadOpenings && copy !== "making" ? (
+      {paper.mayReadOpenings && !noCopyYet ? (
         <ScreenBoundary
           fallback={(retry) => (
             <div className="admin-gate__error" role="alert">
@@ -236,12 +237,13 @@ function SignedCopy({
       </p>
     );
   }
-  if (copy === "making") {
+  if (copy === "making" || copy === "stopped") {
     return (
       <Note icon="clock" title="The copy isn't ready yet">
         <p>
-          The signature is saved. The site makes the copy by itself, and tries
-          again if it has to.
+          {copy === "making"
+            ? "The signature is saved. The site makes the copy by itself, and tries again if it has to."
+            : "The signature is saved. The copy isn't ready, and the site has stopped trying. Tell whoever looks after the site."}
         </p>
       </Note>
     );

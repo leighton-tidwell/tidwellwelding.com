@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
+import { useAsking, useKept } from "./ask-again";
 import { formatClock, formatDay } from "./figures";
 import { focusScreenHeading, useFocusPassedOn } from "./focus";
 import { LoadingState } from "./shell";
@@ -13,9 +14,6 @@ import { useClearedOnceSaved, useWork } from "./use-work";
 
 type Row = FunctionReturnType<typeof api.signedCopyOpens.list>["rows"][number];
 type Job = NonNullable<Row["job"]>;
-
-/** An open page isn't told when only the time moves on, so it asks this often. */
-const ASK_EVERY = 60_000;
 
 const WORDS = {
   trying:
@@ -30,30 +28,12 @@ const WORDS = {
     "Check the connection, then try again. Doing it twice won't save it twice.",
 };
 
-/** The list, kept on the page while it is asked for again. */
-function useFiles(token: string) {
-  const [asking, setAsking] = useState(true);
-  const answer = useQuery(
-    api.signedCopyOpens.list,
-    asking ? { token } : "skip",
-  );
-  const [last, setLast] = useState(answer);
-  if (answer && answer !== last) setLast(answer);
-  useEffect(() => {
-    // Left out for one moment: coming back is what makes the server look again.
-    if (!asking) {
-      setAsking(true);
-      return;
-    }
-    const timer = setTimeout(() => setAsking(false), ASK_EVERY);
-    return () => clearTimeout(timer);
-  }, [asking]);
-  return answer ?? last;
-}
-
 /** The signed copies that somebody has to look at. Without any it isn't there. */
 export function FilesThatNeedAttention({ token }: { token: string }) {
-  const files = useFiles(token);
+  const asking = useAsking();
+  const files = useKept(
+    useQuery(api.signedCopyOpens.list, asking ? { token } : "skip"),
+  );
   if (!files) return <LoadingState rows={2} />;
   return files.rows.length > 0 ? <Files token={token} {...files} /> : null;
 }

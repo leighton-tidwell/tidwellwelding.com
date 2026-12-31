@@ -24,7 +24,7 @@ import { type QueryCtx, query } from "./lib/server";
 import { ownRecord, signingIsOn } from "./lib/signing";
 import { signAct } from "./lib/signPapers";
 import { done, doneValidator, publishedOf, stoppedOf } from "./paperHistory";
-import { finishedFile } from "./signedCopies";
+import { finishedFile, isCopyStopped } from "./signedCopies";
 import { copyOpenings } from "./signedCopyOpens";
 
 /**
@@ -76,10 +76,12 @@ const holderValidator = v.object({
     v.literal("approveAgain"),
     v.null(),
   ),
-  /** The signed copy. "no": this account can't open it, and nothing more. */
+  /** The signed copy. "no": this account can't open it, and nothing more.
+   * "stopped": it isn't there, and nothing tries again by itself. */
   copy: v.union(
     v.literal("no"),
     v.literal("making"),
+    v.literal("stopped"),
     v.literal("ready"),
     v.null(),
   ),
@@ -212,7 +214,13 @@ async function copyOf(ctx: QueryCtx, access: Access, assignment: Assignment) {
   const own = assignment.userId === access.user._id;
   if (!own && !access.permissions.has(OTHERS_COPIES)) return "no";
   const record = await ownRecord(ctx, assignment.userId, assignment._id);
-  return record && (await finishedFile(ctx, record._id)) ? "ready" : "making";
+  if (!record) return "making";
+  if (await finishedFile(ctx, record._id)) return "ready";
+  const job = await ctx.db
+    .query("signCopyJobs")
+    .withIndex("by_record", (q) => q.eq("recordId", record._id))
+    .unique();
+  return job && isCopyStopped(job, Date.now()) ? "stopped" : "making";
 }
 
 async function problemOf(
