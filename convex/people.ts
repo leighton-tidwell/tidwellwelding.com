@@ -32,8 +32,8 @@ import { isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
-  isAdminOwnerId,
   isInTeam,
+  isKeptAccount,
   requireAccess,
   requireSession,
   requireSessionEvenLocked,
@@ -692,7 +692,7 @@ export const setRole = mutation({
     const before = roleOf(target);
     const refusal = roleChangeRefusal(actor, before, role);
     if (refusal) throw new ConvexError(refusal);
-    if (isAdminOwnerId(target._id)) {
+    if (isKeptAccount(target)) {
       throw new ConvexError("This account's role can't be changed here.");
     }
     if (before === role) return;
@@ -801,7 +801,7 @@ export const setOverride = mutation({
     for (const o of existing) {
       await assertCanUndo(ctx, actor, roleOf(target), o);
     }
-    if (rule.effect === "deny" && isAdminOwnerId(target._id)) {
+    if (rule.effect === "deny" && isKeptAccount(target)) {
       throw new ConvexError(
         "This account's permissions can't be taken away here.",
       );

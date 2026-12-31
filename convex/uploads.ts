@@ -6,7 +6,7 @@ import {
   internalQuery,
   type MutationCtx,
   mutation,
-} from "./_generated/server";
+} from "./lib/server";
 import { assertSessionId, limitUploadUrl } from "./rateLimits";
 
 /** One-shot upload URL for a quote photo or CNC drawing. Rate limited per
@@ -98,7 +98,11 @@ export async function filesInUse(
       .query("signFiles")
       .withIndex("by_storage", (q) => q.eq("storageId", _id))
       .first();
-    if (paper || signed) inUse.add(_id);
+    const draft = await ctx.db
+      .query("signDrafts")
+      .withIndex("by_storage", (q) => q.eq("storageId", _id))
+      .first();
+    if (paper || signed || draft) inUse.add(_id);
   }
   return inUse;
 }

@@ -6,7 +6,13 @@ import type { Audience, TaskKind, WorkType } from "./lib/onboarding";
 import { assignVersion } from "./lib/onboardingAssign";
 import { addVersion, makeTask, type TaskFiles } from "./lib/onboardingCatalog";
 import type { Permission, Role } from "./lib/permissions";
-import { person, setup, type T } from "./testing.setup";
+import {
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
 const OFF = "This account is off. Tasks can't be added.";
@@ -63,25 +69,27 @@ const make = (
   kind: TaskKind = "acknowledge",
   audience: Audience | undefined = kind === "video" ? undefined : "both",
 ): Promise<TaskId> =>
-  t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, hr.token), {
-      kind,
-      title,
-      audience,
-      files: filesFor(kind),
-    }),
-  );
+  t.run(async (ctx) => {
+    const task = { title, audience, files: filesFor(kind) };
+    if (kind === "sign" || kind === "acknowledge") {
+      return saveDocument(ctx, hr.id, { ...task, kind });
+    }
+    const access = await requireSession(ctx, hr.token);
+    return makeTask(ctx, access, { ...task, kind });
+  });
 const publish = (
   taskId: TaskId,
   title: string,
   kind: TaskKind = "acknowledge",
 ) =>
-  t.run(async (ctx) =>
-    addVersion(ctx, await requireSession(ctx, hr.token), taskId, {
-      title,
-      files: filesFor(kind),
-    }),
-  );
+  t.run(async (ctx) => {
+    const version = { title, files: filesFor(kind) };
+    if (kind !== "video") {
+      return saveDocumentVersion(ctx, hr.id, taskId, version);
+    }
+    const access = await requireSession(ctx, hr.token);
+    return addVersion(ctx, access, taskId, version);
+  });
 const retire = (taskId: TaskId) =>
   t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
 

@@ -103,9 +103,41 @@ key of a video is its place in the Resources bucket instead.
 the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
-`filesInUse` (`convex/uploads.ts`) looks a file up in both tables, so neither the
-daily cleanup nor a refused quote request can delete one that a row names. Save the
-row within a day of storing the file: until then the file looks abandoned.
+`signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
+SHA-256, the size, the pages, the designated owner (the owner account whose id is in
+`ADMIN_OWNER_ID`) and when. `signLoads` is for each try at loading one: when, the
+name typed at the command line, the SHA-256, accepted or refused, and one fixed
+reason. No function gives a draft or its storage ID to a browser. Which papers may be
+loaded is in `convex/lib/signPapers.ts`, by SHA-256: one list for the live site,
+empty so far, and one of test papers for a local backend.
+
+`paperLoading.loadPaper` is the only code that adds to these two tables. It is an
+internal mutation: the command line can run it, a browser can't, and nothing in the
+code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
+cleaned file, its SHA-256, the name of who is at the command line and, for a lost file
+only, `storeLostFileAgain`.
+
+- It checks the site, the form of the name (not who it is), the owner account in
+  `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
+  it reads it back, compares it again and counts the pages. If that fails, it deletes
+  the file it just stored.
+- A paper that is already there is accepted without storing it twice, if its draft
+  and its file are still right.
+- If storage no longer has a draft's file, the try is refused. With
+  `storeLostFileAgain: true` the file is stored again and the draft gets the new
+  storage ID.
+- A draft with another owner, size or page count is refused, and so is one whose stored
+  file is a different file. `storeLostFileAgain` doesn't change that.
+- It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
+  ends with an error saves nothing.
+
+`filesInUse` (`convex/uploads.ts`) also looks a file up in `onboardingVersions`,
+`signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
+request can delete one that a row names. Save the row right after storing the file.
+Without a row, a refused quote request that names the file can delete it in its first
+hour, and the daily cleanup does once it is over a day old.
+
+`makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
 
 ## The lasting copy
 
