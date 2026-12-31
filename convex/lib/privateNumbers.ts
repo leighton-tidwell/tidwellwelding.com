@@ -23,7 +23,7 @@ const NINE_IN_GROUPS = new RegExp(
 /** 3-2-4 digits with a sentence that ends after the first three. NINE_IN_GROUPS
  * takes it for a price and a year. */
 const SPLIT_SOCIAL = /(?<!\d)\d{3} ?\. \d{2}[ -]\d{4}(?!\d)/;
-/** Either of them without its dashes. A longer number is no match. */
+/** SOCIAL or TAX without its dashes. A longer number is no match. */
 const NINE_DIGITS = /(?<!\d)\d{9}(?!\d)/;
 
 const YEAR = String.raw`(?:19|20)\d{2}`;
