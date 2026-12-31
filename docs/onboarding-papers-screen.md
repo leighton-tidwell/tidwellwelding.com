@@ -1,13 +1,27 @@
 # The pages for documents to sign
 
-What the server tells the pages of the console about published documents to sign. The
-code is in `convex/paperState.ts`. No screen calls it yet. Papers that wait to be
-published are in `docs/onboarding-look-at-paper.md`.
+Two screens of the console show published documents to sign: the list, at
+`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. They
+only read, and have no button that changes something. The code is in
+`src/app/admin/papers.tsx`, `paper.tsx` and `convex/paperState.ts`.
+Papers that wait to be published are in `docs/onboarding-look-at-paper.md`.
 
-All three calls need `onboarding.manage`. Who asks decides what else is in an answer.
-What an account may not know is left out of its answer, without a field that is empty. Only
-`copy` says `no`. A page shows a button only for what the answer says this account may do.
-Every button's own call checks it again.
+The page of one document shows its title, edition and date, who published it and when, its
+pages, who can get it, what signing means and the exact statement. A note says when it was
+withdrawn, is no longer in use, or can't be signed because signing is off. The two accounts
+that run signing also read when nobody has it yet. Who has it is in the list: the page names
+them only in a note. The rest of what the server tells isn't on a screen yet, and no screen
+calls `paperState.openedBy`.
+
+The way in is a row in "Tasks and documents" and one in Settings, for who has
+`onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
+link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
+
+The server has three calls, `list`, `document` and `openedBy`. All three need
+`onboarding.manage`. Who asks decides what else is in an answer. What an account may not know
+is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
+that is added later shows only for what the answer says this account may do, and its own
+call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 `ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
@@ -15,8 +29,8 @@ The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 ## The list
 
 `paperState.list({ token })` gives a row for every published document to sign, archived
-ones too, the newest first: title, edition and its date, when it was published, whether
-it is in use, and who has it. The answer is the same for everybody who may ask.
+ones too, the newest first: title, edition and its date, what signing it means (`act`), when it
+was published, whether it is in use, and who has it. The answer is the same for everybody who may ask.
 
 ## One document
 
@@ -55,7 +69,7 @@ them for the person who had it last.
 | `problem`             | Everybody who may ask        | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
 | `copy`                | Everybody who may ask        | The signed copy: `ready`, `making`, or `no` for somebody else's without `signedpapers.read`. `null` until it is signed         |
 | `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
-| `refused`             | The two accounts             | They refused it or said they don't want to sign: when, and `earlier` or not                                                    |
+| `refused`             | The two accounts             | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
 | `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
 | `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), when, who dealt with it, and its `messageId`                                     |
 
@@ -73,3 +87,8 @@ changed since the document was approved, and with other words it can't be opened
 the signer opened the signed copy, with the name and the time, and whether there are
 `more`. It is for owners and the account in `ADMIN_SIGNING_DEVELOPER_ID`. Everybody else
 gets "You do not have access to that.", the same for every ID.
+
+## Dates
+
+The date of an edition is a day without a time, kept as its start in UTC
+(`formatEditionDay`). All other times are shown in the shop's time zone.
