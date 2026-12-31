@@ -45,5 +45,5 @@ Online PR previews are paused: no label or workflow builds one. Test on the loca
 | `tax/`               | Filling in and sealing W-9s, for the later tax site. Never import it from `src/` or `convex/`   |
 | `backup/`            | Encrypted backups, run by hand on a Mac. Never import it from `src/` or `convex/`               |
 | `tests/e2e/`         | Playwright specs                                                                                |
-| `scripts/`           | Build and deploy guards, PR checks                                                              |
+| `scripts/`           | Build and deploy guards, PR checks, and the scripts that load or withdraw a paper               |
 | `docs/`              | Specs and how-tos. Update them in the same PR as the code.                                      |

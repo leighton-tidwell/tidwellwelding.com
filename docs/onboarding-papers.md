@@ -28,10 +28,12 @@ is stored, so a screen has to show the bytes it gets.
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
    `signVersions` row and its file's size and SHA-256, and that its file wasn't
-   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
-   15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
-   compares the size of the file in storage with the one saved for the version.
-   Nothing has read the file by then.
+   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It also checks that the
+   person may have one:
+   [Giving, signing and closing a document to sign](onboarding-give-paper.md). It
+   then counts the opening, and refuses a file over 15 MiB (`MAX_BYTES`), because
+   Convex can't answer with more than 16. Last, it compares the size of the file in
+   storage with the one saved for the version. Nothing has read the file by then.
 2. `open` reads the file from storage and works out its size and SHA-256.
 3. `release` runs `requirePaper` again. If the size and SHA-256 that `open` worked
    out are the ones saved for the version, it adds a `signOpens` row: who, which
@@ -66,8 +68,8 @@ signing is off by now. It doesn't say which of the two it was.
    that needs neither the file nor the pages: the same checks as when it is saved.
    Then it counts the try. Last, it compares the size of the file in storage with
    the one saved for the version. Nothing has read the file by then. Who may have a
-   document to sign is in [Giving, signing and closing a document to
-sign](onboarding-give-paper.md).
+   document to sign is in
+   [Giving, signing and closing a document to sign](onboarding-give-paper.md).
 2. `sign` reads the file from storage and works out its size and SHA-256. They have
    to be the ones saved for the version.
 3. `sign` checks that every text fits the signature page (`requireOnPages`).
@@ -108,24 +110,28 @@ added, at most one for each signature, and only the job below adds them.
 
 `signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
 SHA-256, the size, the pages, the designated owner (the owner account whose id is in
-`ADMIN_OWNER_ID`) and when. `signLoads` is for each try at loading one: when, the
-name typed at the command line, the SHA-256, accepted or refused, and one fixed
-reason. No function gives a draft or its storage ID to a browser. Which papers may be
-loaded is in `convex/lib/signPapers.ts`, by SHA-256: one list for the live site,
-empty so far, and one of test papers for a local backend.
+`ADMIN_OWNER_ID`), when, the paper's words and the day of the owner's yes. The words
+are the title, the edition and its date, the act (received or agreed), the statement
+and the audience. `signLoads` is for each try at loading one: when, the name typed at
+the command line, the SHA-256, accepted or refused, and one fixed reason. No function
+gives a draft or its storage ID to a browser. Which papers may be loaded is in
+`convex/lib/signPapers.ts`, by the SHA-256 of the file and one over the words: one list
+for the live site, empty so far, and one of test papers for a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
 code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
-cleaned file, its SHA-256, the name of who is at the command line and, for a lost file
-only, `storeLostFileAgain`.
+cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
+command line and, for a lost file only, `storeLostFileAgain`.
 
 - It checks the site, the form of the name (not who it is), the owner account in
   `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
   it reads it back, compares it again and counts the pages. If that fails, it deletes
   the file it just stored.
+- It checks that a signature page can print the words, and compares their SHA-256 with
+  the list (`convex/lib/paperWords.ts`). The day of the yes can't be after today.
 - A paper that is already there is accepted without storing it twice, if its draft
-  and its file are still right.
+  and its file are still right, with the same words and the same day.
 - If storage no longer has a draft's file, the try is refused. With
   `storeLostFileAgain: true` the file is stored again and the draft gets the new
   storage ID.
@@ -167,10 +173,10 @@ It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`
 that the version is a document's and has exactly this file. Without a version, the
 paper has to be on the list for this site or have a draft.
 
-| Table               | What it holds                                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                 |
-| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, and one fixed reason |
+| Table               | What it holds                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                                                                 |
+| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, one fixed reason and, when accepted, the two numbers from the answer |
 
 The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted
 answer has two numbers, counted in the same transaction over every version with that

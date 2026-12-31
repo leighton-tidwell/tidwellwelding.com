@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { wordsSha256 } from "./lib/paperWords";
 import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 import * as paperWithdrawing from "./paperWithdrawing";
 import {
@@ -14,7 +15,7 @@ import {
   setup,
   type T,
 } from "./testing.setup";
-import { testPaper } from "./testPaper.setup";
+import { testPaper, testWords } from "./testPaper.setup";
 
 /** The lists the job sees. */
 const lists = vi.hoisted(() => ({
@@ -41,11 +42,12 @@ const ONE = await sha256Hex(one.buffer);
 const TWO = await sha256Hex(two.buffer);
 /** A file on no list. */
 const OTHER = "e".repeat(64);
-const paper = (file: typeof one, cleaned: string, digit: string) => ({
+const paper = async (file: typeof one, cleaned: string, digit: string) => ({
   original: digit.repeat(64),
   cleaned,
   bytes: file.byteLength,
   pages: digit === "b" ? 2 : 3,
+  words: await wordsSha256(testWords(cleaned)),
 });
 
 let t: T;
@@ -54,7 +56,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   lists.real = [];
-  lists.test = [paper(one, ONE, "b"), paper(two, TWO, "c")];
+  lists.test = [await paper(one, ONE, "b"), await paper(two, TWO, "c")];
   t = setup();
   // A new owner's account notice writes a log line, so the watch starts after.
   owner = await person(t, "owner");
@@ -116,6 +118,7 @@ const withdraw = async (sent: Sent = {}) => {
 const load = async (file = one, sha256 = ONE) =>
   await t.mutation(internal.paperLoading.loadPaper, {
     ...{ file: file.buffer, sha256, typedName: "Wanda Example" },
+    ...{ words: testWords(sha256), yesOn: "2027-01-10" },
   });
 
 /** What a withdrawal may change. The tries are read apart. */
@@ -188,7 +191,7 @@ describe("a paper that may be withdrawn", () => {
 
   test("one that was never published, by its place on the list or its draft", async () => {
     await load(two, TWO);
-    lists.test = [paper(one, ONE, "b")];
+    lists.test = [await paper(one, ONE, "b")];
     for (const sha256 of [ONE, TWO]) {
       expect(await withdraw({ sha256 })).toMatchObject({ result: "accepted" });
     }
@@ -326,7 +329,7 @@ describe("refused", () => {
   });
 
   test("no version, and a file that isn't known here", async () => {
-    lists.real = [paper(one, OTHER, "b")];
+    lists.real = [await paper(one, OTHER, "b")];
     await refuses("not known", { sha256: OTHER });
     // The original's isn't the cleaned file's.
     await refuses("not known", { sha256: "b".repeat(64) });
@@ -397,7 +400,7 @@ describe("refused", () => {
       vi.stubEnv("CONVEX_CLOUD_URL", url);
       await refuses("unknown site", { version, sha256: OTHER });
     }
-    lists.real = [paper(two, TWO, "c")];
+    lists.real = [await paper(two, TWO, "c")];
     vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL);
     await refuses("not known");
     expect(await withdraw({ sha256: TWO })).toMatchObject({
