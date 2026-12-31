@@ -39,8 +39,7 @@ the sample goes through it: the paper next to it is the stored file, byte for by
 a signed copy has no band.
 
 A paper is refused here when its drawing code closes more than it opened (`Q` without
-its `q`), because some readers could then draw the page over the band. It is refused too
-when that code has something that readers don't all read in the same way:
+its `q`). It is refused too when that code has one of these:
 
 - a text or list that isn't closed right
 - more than 32 lists inside each other
@@ -55,9 +54,8 @@ This goes for the pages and for the forms, patterns and drawn letters in the fil
 picture stored as its own part of the file is fine.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
-CMYK (the `/CS` of the page's own `/Group`). The band is mixed with the page, so it could
-get another color. A page that names no colors there is fine, one that points to nothing
-is not.
+CMYK (the `/CS` of the page's own `/Group`). A page that names no colors there is fine,
+one that points to nothing is not.
 
 A file with layers, form fields or notes isn't taken. Links are fine as the cleaning
 writes them, without a frame or a drawing of their own.

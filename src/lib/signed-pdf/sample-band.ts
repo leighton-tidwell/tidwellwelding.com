@@ -94,15 +94,15 @@ function codeOf(part: PDFRawStream): string {
 /** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
   /%[^\r\n]*|<<|>>|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
-/** Readers don't agree on these: a sign that starts or ends nothing, a picture inside
- * the code (BI, ID), a word with one of these or a q or Q inside, a name with a # that
- * lacks its two digits, and two bytes that some take for a blank. */
 /** What a file has when it has layers or form fields. */
 const LAYERS_AND_FIELDS = ["OCProperties", "AcroForm"].map((name) =>
   PDFName.of(name),
 );
 /** The most lists that code can have open at the same time. */
 const DEEPEST = 32;
+/** What isn't clear: a sign that starts or ends nothing, a picture inside the code
+ * (BI, ID), a word with one of these or a q or Q inside, a name with a # that lacks its
+ * two digits, and the bytes 128 and 255. */
 const UNCLEAR =
   /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID)|\/.*#(?![\da-fA-F]{2})|[^%].*[\x80\xff]|[\x80\xff])/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
@@ -154,8 +154,7 @@ function keepsToItself(code: string): boolean {
 }
 
 /** Whether this page mixes its colors as plain gray, RGB or CMYK, or doesn't say how.
- * The band is mixed with the page, so nothing else is taken, also not an entry that
- * points to nothing. */
+ * An entry that points to nothing isn't taken. */
 function mixesPlainly({ node }: PDFPage): boolean {
   if (!node.has(GROUP)) return true;
   const group = node.lookup(GROUP);
