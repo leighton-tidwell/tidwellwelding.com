@@ -25,6 +25,7 @@ export type Resource =
   { kind: "user"; id: Id<"adminUsers"> } | { kind: "job"; id: Id<"jobs"> };
 
 export type Access = Actor & {
+  sessionId: Id<"adminSessions">;
   user: Doc<"adminUsers">;
   scope: Scope;
 };
@@ -194,6 +195,7 @@ export async function requireSessionEvenLocked(
   const role = roleOf(user);
   if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
   return {
+    sessionId: session._id,
     user,
     role,
     permissions: await permissionsFor(ctx, user, role),

@@ -771,6 +771,20 @@ export default defineSchema({
     .index("by_storage", ["storageId"])
     .index("by_sha256", ["sha256"]),
 
+  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
+  // signOpens, because looking at a paper is no step in signing it.
+  signLooks: defineTable({
+    userId: v.id("adminUsers"),
+    sessionId: v.id("adminSessions"),
+    /** Of the document's file. */
+    sha256: v.string(),
+    sampleSha256: v.string(),
+    /** One SHA-256 over the paper's words at that moment. */
+    wordsSha256: v.string(),
+    lookedAt: v.number(),
+  }).index("by_look", ["sessionId", "sha256", "lookedAt"]),
+
   // Each try at loading a paper that got an answer. Rows are only ever added,
   // by convex/paperLoading.ts. Never a title, wording or storage ID.
   signLoads: defineTable({

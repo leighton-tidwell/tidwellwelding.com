@@ -113,8 +113,9 @@ SHA-256, the size, the pages, the designated owner (the owner account whose id i
 `ADMIN_OWNER_ID`), when, the paper's words and the day of the owner's yes. The words
 are the title, the edition and its date, the act (received or agreed), the statement
 and the audience. `signLoads` is for each try at loading one: when, the name typed at
-the command line, the SHA-256, accepted or refused, and one fixed reason. No function
-gives a draft or its storage ID to a browser. Which papers may be loaded is in
+the command line, the SHA-256, accepted or refused, and one fixed reason. Who may look
+at a loaded paper before it is published is in `docs/onboarding-look-at-paper.md`. No
+function gives a storage ID to a browser. Which papers may be loaded is in
 `convex/lib/signPapers.ts`, by the SHA-256 of the file and one over the words: one list
 for the live site, empty so far, and one of test papers for a local backend.
 
@@ -159,12 +160,13 @@ a paper that was never published.
 
 From then on the file is refused in every version that has it:
 
-| What               | Where                                                     |
-| ------------------ | --------------------------------------------------------- |
-| Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`     |
-| Giving it          | `paperGiving.give`: it gives nothing                      |
-| Opening it to sign | `papers.open`, also when the task was given before        |
-| Signing it         | `papers.sign`, at the first check and again when it saves |
+| What               | Where                                                       |
+| ------------------ | ----------------------------------------------------------- |
+| Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`       |
+| Looking at it      | `paperLook.loaded` leaves it out, `paperLook.check` refuses |
+| Giving it          | `paperGiving.give`: it gives nothing                        |
+| Opening it to sign | `papers.open`, also when the task was given before          |
+| Signing it         | `papers.sign`, at the first check and again when it saves   |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.

@@ -1,7 +1,8 @@
 # Loading a paper
 
 `node scripts/load-sign-paper.mjs` loads one paper on the live site, as a draft.
-Nobody can see or sign a draft. What the site checks and saves is in
+Nobody can sign a draft, and only the people who set up onboarding can look at it
+(`docs/onboarding-look-at-paper.md`). What the site checks and saves is in
 `docs/onboarding-papers.md`.
 
 ## Before you start
