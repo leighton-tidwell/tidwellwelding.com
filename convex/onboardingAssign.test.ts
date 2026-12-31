@@ -524,6 +524,34 @@ describe("a task that can't be given", () => {
     expect(await stored()).toEqual(NOTHING);
   });
 
+  test("an open optional video doesn't become required either", async () => {
+    const clip = await make("Clip", "video");
+    const resourceId = await putInResources(clip);
+    await t.run(async (ctx) => {
+      const task = await ctx.db.get(clip);
+      await ctx.db.insert("onboardingAssignments", {
+        userId: worker,
+        taskId: clip,
+        versionId: task?.currentVersion as Id<"onboardingVersions">,
+        kind: "video",
+        required: false,
+        order: 1,
+        assignedBy: hr.id,
+        assignedAt: 1,
+        state: "open",
+      });
+    });
+    const before = await stored();
+    const message = "Videos can't be given yet. Untick them.";
+    await refused(() => assign([clip]), message);
+    await refused(
+      () => assign([], worker, hr.token, [{ resourceId }]),
+      message,
+    );
+    expect(await stored()).toEqual(before);
+    expect(before.assignments).toHaveLength(1);
+  });
+
   test("the task's title of now is the one named", async () => {
     const taskId = await make("Page");
     await publish(taskId, "Renamed");
