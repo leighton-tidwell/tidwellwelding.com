@@ -4,9 +4,9 @@ Publishing turns a paper that was loaded (`docs/onboarding-load-paper.md`) into 
 document that can be given to sign (`docs/onboarding-give-paper.md`). The code is in
 `convex/paperPublishing.ts`. No screen calls it yet.
 
-It needs the permission `onboarding.manage`, and signing has to be on. No role name,
-no other setting and not whose account the paper was loaded for matters. Only one
-document can be published for now, and an archived one counts.
+It needs the permission `onboarding.manage`. No role name, no other setting and not
+whose account the paper was loaded for matters. Only one document can be published for
+now, and an archived one counts.
 
 ## The call
 
