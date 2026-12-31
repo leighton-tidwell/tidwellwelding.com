@@ -6,7 +6,7 @@ import { writeAudit } from "./audit";
 import { endAssignment, saveEnding } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
 import { outranks } from "./permissions";
-import { refusePrivateNumbers } from "./privateNumbers";
+import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 import { requireRunsSigning } from "./signRights";
 
 /**
@@ -158,7 +158,7 @@ export async function closeAssignment(
     { state: "waived", by: access.user._id, reason },
     Date.now(),
   );
-  refusePrivateNumbers(reason);
+  refusePrivateNumbersAndNineDigits(reason);
   await saveEnding(ctx, assignment, closed);
   await writeAudit(ctx, {
     actorId: access.user._id,

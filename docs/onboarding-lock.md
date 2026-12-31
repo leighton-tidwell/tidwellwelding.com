@@ -45,6 +45,8 @@ Every other call that needs a session uses the first kind of gate, so the lock w
 
 ## Files
 
-`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.fileFor`.
+`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.openFile`. That is a mutation although it changes nothing, and has to stay one. The other calls of the server that check a session, for uploads and PDFs, are mutations too. `convex/freshChecks.test.ts` fails when an action or a route asks a query that isn't in its list.
 
-`resources.fileFor` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
+`people.me` takes a number, `asked`, so that an open page can ask again. It isn't read, and no page sends it yet.
+
+`resources.openFile` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.

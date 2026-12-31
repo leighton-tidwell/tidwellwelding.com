@@ -3,10 +3,11 @@
  * tells the server (convex/onboardingVideos.ts). No screen and no timers.
  *
  * The page keeps the state, calls `step` with everything that happens and
- * carries out the commands that come back, at once and in order. `view` is what
- * to show. All places are milliseconds. `now` is a clock that never goes back,
- * such as `performance.now()`. For a look it is when the page looked, so it can
- * be a little before that of the event told just before.
+ * carries out the commands that come back, at once and in order. Only a seek can
+ * wait, for about 3 seconds at most, until the move before it has ended. `view`
+ * is what to show. All places are milliseconds. `now` is a clock that never goes
+ * back, such as `performance.now()`. For a look it is when the page looked, so
+ * it can be a little before that of the event told just before.
  *
  * The page seeks at most once in a task, so never on both `input` and `change`
  * of a slider: Safari joins the two places in `played`. And it looks right
@@ -33,6 +34,9 @@ const LAST_AHEAD_MS = AHEAD_ALLOWANCE_MS - 1_000;
 const NEAR_END_MS = 1_000;
 /** Closer than this past the furthest point goes back without a word. */
 const QUIET_MS = 1_000;
+/** With no more than this to lose, a trip for the place a jump left costs more
+ * than it keeps. */
+const SMALL_LOSS_MS = 1_000;
 /** Only for rounding. With more, small jumps would add up. */
 const ROUND_MS = 1;
 /** How much more than there was time for the browser can have as played at any
@@ -149,6 +153,9 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   /** The furthest point: as the server has it, and as played here. */
   savedMs: furthestMs,
   reachedMs: furthestMs,
+  /** The place of the last report that was saved. After "ahead" a lower one went
+   * out, and the server can have kept only a part. */
+  lastMs: furthestMs,
   atMs: furthestMs,
   /** Since the last report or jump: where it began, when, and how far it got. */
   fromMs: furthestMs,
@@ -298,7 +305,10 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
         if (leave && placeOf(s) < placeMs) leaving(s, placeMs);
         // Once it is past every place it left, where it is now says more. Also
         // no further than the server takes.
-        else if (leave && (s.leaveMs ?? 0) <= placeOf(s)) {
+        else if (
+          (leave || s.leaveMs !== null) &&
+          (s.leaveMs ?? 0) <= placeOf(s)
+        ) {
           s.leaveMs = Math.min(placeOf(s), placeMs + most);
         }
         s.call = null;
@@ -533,11 +543,17 @@ function leaving(s: WatchState, placeMs: number) {
   s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
-/** Whether the place a jump left can stay out: the server has it, and sending
- * it would mostly just take one more trip. Places go out in whole ms. When the
- * video is before it now, it goes out all the same. */
+/** Whether the place a jump left can stay out: the last saved report was for
+ * that place or a later one, the server has it, or the server is close to where
+ * the video is now. Sending it would mostly just take one more trip, and that
+ * time is lost. Places go out in whole ms. When the video is before it now, it
+ * goes out all the same. */
 function needless(s: WatchState, leaveMs: number) {
-  return leaveMs <= placeOf(s) && leaveMs <= s.savedMs + ROUND_MS;
+  const placeMs = placeOf(s);
+  if (leaveMs > placeMs) return false;
+  const sent = leaveMs <= s.lastMs;
+  const close = placeMs <= s.savedMs + SMALL_LOSS_MS;
+  return sent || close || leaveMs <= s.savedMs + ROUND_MS;
 }
 
 /** Sends the next report, if there is one to send. One at a time: a new place
@@ -577,6 +593,7 @@ function answered(s: WatchState, to: Reported, out: Command[]) {
   s.call = null;
   adopt(s, to);
   if (to.state === "elsewhere") return stop(s, "elsewhere", out);
+  if (to.state === "saved") s.lastMs = call?.placeMs ?? s.lastMs;
   if (to.state !== "ahead" || call?.placeMs == null) return;
   // Every place that is sent was played, so the server is behind. Not its limit
   // itself: that would lose the time of this trip.

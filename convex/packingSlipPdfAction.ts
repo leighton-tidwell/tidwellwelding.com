@@ -11,7 +11,7 @@ export const generate = action({
   args: { token: v.string(), id: v.id("packingSlips") },
   returns: v.bytes(),
   handler: async (ctx, args): Promise<ArrayBuffer> => {
-    const { input } = await ctx.runQuery(
+    const { input } = await ctx.runMutation(
       internal.packingSlips.loadForPdf,
       args,
     );
