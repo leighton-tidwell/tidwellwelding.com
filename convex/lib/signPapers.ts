@@ -1,0 +1,102 @@
+import { v } from "convex/values";
+import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
+
+/**
+ * Which papers may be loaded, by the SHA-256 of their files. This repo is
+ * public, so there is no title and no wording here.
+ */
+
+export type SignPaper = {
+  /** SHA-256 of the file as it was handed over. Never loaded. */
+  original: string;
+  /** SHA-256 of the cleaned file, the one that is loaded. */
+  cleaned: string;
+  /** Size of the cleaned file. */
+  bytes: number;
+  pages: number;
+};
+
+/** The live site's backend, the same as in `.env.production`. */
+export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
+
+/** 4 MiB, the most that can be signed. */
+export const MAX_PAPER_BYTES = MAX_ORIGINAL_BYTES;
+/** As many as `cleanOriginal` takes. */
+export const MAX_PAPER_PAGES = 150;
+
+/** The real ones, for the live site only. */
+export const REAL_PAPERS: readonly SignPaper[] = [];
+
+/** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
+ * makes their files. */
+export const TEST_PAPERS: readonly SignPaper[] = [
+  {
+    original:
+      "2b2caabdb50ca6419787303c177f7de73edfd49a31a25ee54115f70c04a32cc8",
+    cleaned: "963f77d8fb1915d7818a41a9e8e8568ed11d3801807982847e6af2415555b699",
+    bytes: 419,
+    pages: 2,
+  },
+  {
+    original:
+      "051723eecde8fe37c30b5634456af1c2669b7824bf19eda295fa0d5544a95f78",
+    cleaned: "f7f13ecae03fc143b2293463120b02271b581085c4c46cc0d53dceea34587e06",
+    bytes: 510,
+    pages: 3,
+  },
+  // As big as a paper may be.
+  {
+    original:
+      "da3895d11b00d42436b79a8887ee0a47b338a6dac3fa02a6cc5080b2790a91c4",
+    cleaned: "ac26d29fe12ef28daf706fff6b3bf1c6ef511a8a77fb5e4b9994ff74d51e43e6",
+    bytes: 4_194_304,
+    pages: 1,
+  },
+];
+
+export const isSha256 = (text: string) => /^[0-9a-f]{64}$/.test(text);
+
+const isCount = (value: number, most: number) =>
+  Number.isSafeInteger(value) && value > 0 && value <= most;
+
+/** Whether both lists can be used. No fingerprint may be there twice: not in one
+ * entry, not in two, and not in both lists. */
+export function areSoundLists(
+  real: readonly SignPaper[],
+  test: readonly SignPaper[],
+): boolean {
+  const papers = [...real, ...test];
+  const prints = papers.flatMap(({ original, cleaned }) => [original, cleaned]);
+  return (
+    prints.every(isSha256) &&
+    new Set(prints).size === prints.length &&
+    papers.every(
+      ({ bytes, pages }) =>
+        isCount(bytes, MAX_PAPER_BYTES) && isCount(pages, MAX_PAPER_PAGES),
+    )
+  );
+}
+
+/** How a try at loading a paper ended. Fixed words only: never a value that was
+ * sent, or the text of an error. */
+export const signLoadReason = v.union(
+  // Accepted.
+  v.literal("stored"),
+  v.literal("already there"),
+  v.literal("stored again"),
+  // Refused.
+  v.literal("unknown site"),
+  v.literal("bad name"),
+  v.literal("bad SHA-256"),
+  v.literal("no owner"),
+  v.literal("bad list"),
+  v.literal("not on the list"),
+  v.literal("wrong size"),
+  v.literal("wrong file"),
+  v.literal("other draft"),
+  v.literal("different"),
+  v.literal("file gone"),
+  v.literal("not stored"),
+  v.literal("not readable"),
+  v.literal("wrong pages"),
+);

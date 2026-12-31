@@ -17,7 +17,7 @@ import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
 import { MAX_NAME } from "../people";
-import { requireAccess, requireSessionEvenLocked } from "./access";
+import { requireAccess, requireSessionEvenLocked, roleOf } from "./access";
 import { checkedWording } from "./consent";
 import {
   documentFits,
@@ -37,9 +37,11 @@ export { signingIsOn };
 /**
  * Signing a document: the switch, the password check, saving the consent wording,
  * what must be true before a signature, the evidence of who signed, and saving it
- * all. Three public functions use this: `open` (convex/papers.ts) gives somebody
- * their document, `confirmPassword` (convex/signing.ts) saves the password check
- * that `passwordCheckedAt` reads, and `sign` (convex/papers.ts) signs it.
+ * all. Five public functions use this: `isOn` (convex/signing.ts) tells the signer
+ * whether signing is on, `open` (convex/papers.ts) gives somebody their document,
+ * `confirmPassword` (convex/signing.ts) saves the password check that
+ * `passwordCheckedAt` reads, `sign` (convex/papers.ts) signs it, and `openSigned`
+ * (convex/papers.ts) gives the finished copy.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -88,7 +90,7 @@ export async function passwordCheckedAt(
 
 /** Refuses a document that isn't for this person's work type, as `workTypeOf`
  * gives it. For an owner or developer with none, only a document for both
- * passes. */
+ * passes. With another work type they aren't told who can close the task. */
 async function requireFits(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -96,10 +98,17 @@ async function requireFits(
 ): Promise<void> {
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (fit.fits) return;
+  if (fit.cause === "workTypeNotSet")
+    throw new ConvexError(
+      "Your work type isn't set yet. A developer can set it.",
+    );
+  const role = roleOf(person);
+  const closer =
+    role === "owner" || role === "developer"
+      ? ""
+      : " The owner can close this task.";
   throw new ConvexError(
-    fit.cause === "workTypeNotSet"
-      ? "Your work type isn't set yet. A developer can set it."
-      : "This document isn't meant for your work type. HR or the owner can close this task.",
+    `This document isn't meant for your work type.${closer}`,
   );
 }
 
@@ -411,9 +420,10 @@ export type SignerEvidence = {
   /** The kind of link it was set from. Null: not known. */
   passwordSetFrom: "invite" | "reset" | null;
   /** The audit log shows they had a password before this one, which
-   * passwordSetFrom may not: a reset account switched off and on gets an
-   * invite. False means none found, never that there was none: an account older
-   * than the audit log may have no row. */
+   * passwordSetFrom may not: one older than the log, reset from the command
+   * line and then switched off and on, gets an invite. False means none found,
+   * never that there was none: an account older than the audit log may have no
+   * row. */
   earlierPasswordOnRecord: boolean;
   /** Who sent that link, and when. Null: not known. */
   linkSent: { by: Id<"adminUsers"> | "command line"; at: number } | null;
@@ -497,18 +507,28 @@ export async function signerEvidence(
     (await anyoneSent(
       changes("user.reset.send", (q) => q.lt("at", passwordSetAt)),
     ));
-  // A new link stops the older ones working, so the newest is the one used. Of
-  // two in the same millisecond, it is the one added last.
+  // The row for this password names the link that was used. Older rows don't
+  // name it, or don't say who sent it. Then the newest "sent" row says it, up to
+  // when that link was made or, if that isn't known, when the password was set:
+  // back then a new link stopped the older ones working. Of two rows in the same
+  // millisecond, it is the one added last.
+  const used = set?.after?.link;
+  const sentBefore = used?.sentAt ?? passwordSetAt;
   const links = await Promise.all(
     LINK_SENT.map((action) =>
-      changes(action, (q) => q.lte("at", passwordSetAt))
+      changes(action, (q) => q.lte("at", sentBefore))
         .order("desc")
         .first(),
     ),
   );
-  const [link] = links
+  const [newest] = links
     .filter((sent) => sent !== null)
     .sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
+  const linkSent = used?.sentBy
+    ? { by: used.sentBy, at: used.sentAt }
+    : newest
+      ? { by: newest.actorId ?? ("command line" as const), at: newest.at }
+      : null;
   const rename = await changes("user.name", (q) =>
     q.gte("at", assignment.assignedAt),
   ).first();
@@ -518,7 +538,7 @@ export async function signerEvidence(
     passwordSetAt,
     passwordSetFrom: set?.after?.purpose ?? null,
     earlierPasswordOnRecord,
-    linkSent: link ? { by: link.actorId ?? "command line", at: link.at } : null,
+    linkSent,
     nameDiffers: !plain(name) || plain(typedName) !== plain(name),
     nameChanged: rename !== null,
     ...(rename && {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { isRequired, isStarted } from "./lib/onboardingAssign";
@@ -528,4 +528,137 @@ describe("an assignment", () => {
     expect(await required({ required: true })).toBe(true);
     expect(await required({ required: false })).toBe(false);
   });
+});
+
+describe("the job for videos from before tasks existed", () => {
+  const missing = () => t.query(internal.resourceTasks.missing, {});
+  const makeMissing = () => t.mutation(internal.resourceTasks.makeMissing, {});
+  /** Puts a row in Resources without a save, as it was before tasks existed. */
+  const old = (fields: Partial<Doc<"resources">> = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert("resources", {
+        kind: "video",
+        name: FORM.name,
+        topic: "Time clock",
+        file: "old-file",
+        roles: [],
+        people: [],
+        createdBy: hr.id,
+        updatedAt: 1,
+        ...fields,
+      }),
+    );
+  /** All that the job could touch. */
+  const everything = () =>
+    t.run(async (ctx) => ({
+      resources: await ctx.db.query("resources").collect(),
+      tasks: await ctx.db.query("onboardingTasks").collect(),
+      versions: await ctx.db.query("onboardingVersions").collect(),
+      assignments: await ctx.db.query("onboardingAssignments").collect(),
+      defaults: await ctx.db.query("onboardingDefaults").collect(),
+      audit: await ctx.db.query("auditLog").collect(),
+      scheduled: await ctx.db.system.query("_scheduled_functions").collect(),
+    }));
+  const none = { notVideo: 0, noFile: 0 };
+
+  test("an old video gets the task and version 1 of a save, and the log names nobody", async () => {
+    const adder = await person(t, "manager");
+    const files = { file: "f", captions: "c", cover: "p", seconds: 57 };
+    const id = await old({ ...files, createdBy: adder.id });
+    const before = await everything();
+    vi.setSystemTime(Date.now() + 1000);
+    const now = Date.now();
+    expect(await makeMissing()).toEqual({
+      made: 1,
+      alreadyThere: 0,
+      skipped: none,
+    });
+    const after = await everything();
+    const row = { _id: expect.any(String), _creationTime: expect.any(Number) };
+    const [task, version] = [after.tasks[0], after.versions[0]];
+    // toEqual also holds the rest as it was: the video itself, and nothing
+    // given, listed for a role or scheduled.
+    expect(after).toEqual({
+      ...before,
+      tasks: [
+        {
+          ...row,
+          kind: "video",
+          title: FORM.name,
+          resourceId: id,
+          active: true,
+          currentVersion: version?._id,
+          createdBy: adder.id,
+          updatedAt: now,
+        },
+      ],
+      versions: [
+        {
+          ...row,
+          taskId: task?._id,
+          number: 1,
+          title: FORM.name,
+          bucket: "resources",
+          file: { key: "f" },
+          captions: { key: "c" },
+          cover: { key: "p" },
+          seconds: 57,
+          resourceId: id,
+          createdBy: adder.id,
+          createdAt: now,
+        },
+      ],
+      audit: [
+        ...before.audit,
+        {
+          ...row,
+          at: now,
+          action: "onboarding.task.created",
+          recordId: task?._id,
+          after: { resourceId: id, versionId: version?._id, number: 1 },
+        },
+      ],
+    });
+    expect(after.audit.at(-1)).not.toHaveProperty("actorId");
+  });
+
+  test("the count beforehand says what the job will do and changes nothing, and a second run changes nothing", async () => {
+    await newVideo();
+    for (let i = 0; i < 12; i++) await old({ name: `Video ${i}` });
+    await old({ kind: "pdf" });
+    await old({ kind: "link", file: undefined, url: "https://example.com" });
+    await old({ file: undefined });
+    const skipped = { notVideo: 2, noFile: 1 };
+    const before = await everything();
+    expect(await missing()).toEqual({ made: 12, alreadyThere: 1, skipped });
+    expect(await everything()).toEqual(before);
+
+    expect(await makeMissing()).toEqual({ made: 12, alreadyThere: 1, skipped });
+    const after = await everything();
+    expect(after.tasks).toHaveLength(13);
+    expect(after.versions).toHaveLength(13);
+    const second = { made: 0, alreadyThere: 13, skipped };
+    expect(await missing()).toEqual(second);
+    expect(await makeMissing()).toEqual(second);
+    expect(await everything()).toEqual(after);
+  });
+
+  test.each([true, false])(
+    "a video with a task stays as it is, also when a save would add a version (in use: %s)",
+    async (active) => {
+      const { id } = await newVideo();
+      const { _id: taskId } = await onlyTask();
+      await t.run(async (ctx) => {
+        await ctx.db.patch(taskId, { active });
+        await ctx.db.patch(id, { name: "Clocking in", file: "another" });
+      });
+      const before = await everything();
+      expect(await makeMissing()).toEqual({
+        made: 0,
+        alreadyThere: 1,
+        skipped: none,
+      });
+      expect(await everything()).toEqual(before);
+    },
+  );
 });

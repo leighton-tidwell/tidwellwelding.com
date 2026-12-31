@@ -21,9 +21,11 @@ Add one line to `TASK_PAGES` in `required-task.tsx`:
 video: RequiredVideoTask,
 ```
 
-- The page gets `{ token: string; task: Task }`. `Task` is one row of
+- The page gets `TaskPageProps`, from `required-task.tsx`. `Task` is one row of
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
-  page asks for itself, by `task.assignmentId`.
+  page asks for itself, by `task.assignmentId`. `back` is the way to the list, for
+  a page that ends with a button to it. `next` is the first other open task that fits
+  and has a page, or null. `onOpen` goes to it, or to any other screen.
 - Its headings start at `h2`.
 - It stays on screen when its task goes from open to ended, so it shows its own
   end. It also opens for a task that had ended before. A query that only
@@ -31,5 +33,10 @@ video: RequiredVideoTask,
   and takes the whole screen with it: pass it `"skip"` unless `task.state` is
   `"open"`.
 - It never opens for a task with a `misfit`. That shows the list's line and state.
+- When an open paper gets a `misfit` while its page is on screen, the page goes, with
+  all that was typed in it. Above the line it then says "You can't sign this here now.
+  You didn't sign it here, and what you typed wasn't saved." When the task fits again,
+  the page opens fresh.
+- A paper without its page has a button to the list under its state.
 - A kind without a line shows the task's line, its state and "This task can't be
   opened here yet. Need help? Ask the office."

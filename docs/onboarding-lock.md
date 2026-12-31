@@ -21,10 +21,12 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `people.signedIn`                                                           | Whether the session still counts. Answers `null` or refuses, and changes nothing |
 | `auth.logout`                                                               | Signing out                                                                      |
 | `onboarding.mine`                                                           | Their own tasks                                                                  |
+| `onboarding.start`                                                          | Starting the video of their own open task. It gives no file                      |
 | `onboardingMessages.send`                                                   | Telling HR about their own open task                                             |
 | `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
+| `signing.isOn`                                                              | Whether signing is on, before they sign the document of their own open task      |
 | `papers.open`                                                               | Getting the document of their own open task to sign                              |
 | `papers.sign`                                                               | Signing the document of their own open task                                      |
 | `papers.openSigned`                                                         | Getting the finished copy of what they signed themselves                         |

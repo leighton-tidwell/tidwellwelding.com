@@ -1,10 +1,10 @@
 # Opening and signing a paper
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
-have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. No
-screen calls them yet, and nothing publishes a document yet, so nobody has one to open
-or sign. All three work for a person who is locked. Both ways of opening work while
-signing is off; signing doesn't.
+have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
+Nothing publishes a document yet, so nobody has one to open or sign. All three work for a
+person who is locked. Both ways of opening work while signing is off; signing doesn't.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -18,8 +18,9 @@ signing is off; signing doesn't.
 ## Opening: what it takes and gives
 
 It takes the session token and the assignment's ID. It gives the title, received
-or agreed, the statement, the edition's label, how many pages, the file's SHA-256,
-and `file`: the PDF itself, as bytes. It never gives a link or says where the file
+or agreed, the statement, the edition's label and date, how many pages, the file's
+SHA-256, when the server released it (`releasedAt`, the same time as in the `signOpens`
+row), and `file`: the PDF itself, as bytes. It never gives a link or says where the file
 is stored, so a screen has to show the bytes it gets.
 
 ## Opening: what it checks
@@ -83,8 +84,14 @@ Most refusals say what the person can do. When a text other than the typed name 
 fit the page, it names that text and says to tell the office. That is also what
 somebody gets whose account has a name over 100 characters or an email over 200, from
 before those limits. Every error that isn't one of our own sentences becomes
-"Something went wrong. Open this paper again to see whether it was signed.", because
-it can come after the signature was saved.
+"Something went wrong. Open this document again to see whether it was signed.",
+because it can come after the signature was saved. `papers.sign` then logs the step and
+the kind of error, never the error's own words. Convex keeps its own log of an error
+inside `prepare` or `recordSignature`, and that one has the message.
+
+`signing.isOn` says whether signing is on, for the caller's own open task of the kind
+`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
+switch itself.
 
 ## Where the files are
 
@@ -96,9 +103,41 @@ key of a video is its place in the Resources bucket instead.
 the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
-`filesInUse` (`convex/uploads.ts`) looks a file up in both tables, so neither the
-daily cleanup nor a refused quote request can delete one that a row names. Save the
-row within a day of storing the file: until then the file looks abandoned.
+`signDrafts` is for a paper that was loaded and isn't published: the storage ID, the
+SHA-256, the size, the pages, the designated owner (the owner account whose id is in
+`ADMIN_OWNER_ID`) and when. `signLoads` is for each try at loading one: when, the
+name typed at the command line, the SHA-256, accepted or refused, and one fixed
+reason. No function gives a draft or its storage ID to a browser. Which papers may be
+loaded is in `convex/lib/signPapers.ts`, by SHA-256: one list for the live site,
+empty so far, and one of test papers for a local backend.
+
+`paperLoading.loadPaper` is the only code that adds to these two tables. It is an
+internal mutation: the command line can run it, a browser can't, and nothing in the
+code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
+cleaned file, its SHA-256, the name of who is at the command line and, for a lost file
+only, `storeLostFileAgain`.
+
+- It checks the site, the form of the name (not who it is), the owner account in
+  `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
+  it reads it back, compares it again and counts the pages. If that fails, it deletes
+  the file it just stored.
+- A paper that is already there is accepted without storing it twice, if its draft
+  and its file are still right.
+- If storage no longer has a draft's file, the try is refused. With
+  `storeLostFileAgain: true` the file is stored again and the draft gets the new
+  storage ID.
+- A draft with another owner, size or page count is refused, and so is one whose stored
+  file is a different file. `storeLostFileAgain` doesn't change that.
+- It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
+  ends with an error saves nothing.
+
+`filesInUse` (`convex/uploads.ts`) also looks a file up in `onboardingVersions`,
+`signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
+request can delete one that a row names. Save the row right after storing the file.
+Without a row, a refused quote request that names the file can delete it in its first
+hour, and the daily cleanup does once it is over a day old.
+
+`makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
 
 ## The lasting copy
 

@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as accountEmails from "../accountEmails.js";
+import type * as accounts from "../accounts.js";
 import type * as adminQuotes from "../adminQuotes.js";
 import type * as archive from "../archive.js";
 import type * as auth from "../auth.js";
@@ -29,6 +31,8 @@ import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as jobs from "../jobs.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_accountLinks from "../lib/accountLinks.js";
+import type * as lib_accountRules from "../lib/accountRules.js";
 import type * as lib_archive from "../lib/archive.js";
 import type * as lib_archiveAll from "../lib/archiveAll.js";
 import type * as lib_audit from "../lib/audit.js";
@@ -51,6 +55,7 @@ import type * as lib_onboardingCatalog from "../lib/onboardingCatalog.js";
 import type * as lib_onboardingClose from "../lib/onboardingClose.js";
 import type * as lib_onboardingFiles from "../lib/onboardingFiles.js";
 import type * as lib_onboardingMessages from "../lib/onboardingMessages.js";
+import type * as lib_onboardingUsualLists from "../lib/onboardingUsualLists.js";
 import type * as lib_overview from "../lib/overview.js";
 import type * as lib_payRate from "../lib/payRate.js";
 import type * as lib_permissions from "../lib/permissions.js";
@@ -79,6 +84,7 @@ import type * as overview from "../overview.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
 import type * as packingSlipPdfAction from "../packingSlipPdfAction.js";
 import type * as packingSlips from "../packingSlips.js";
+import type * as paperLoading from "../paperLoading.js";
 import type * as papers from "../papers.js";
 import type * as pdfLayout from "../pdfLayout.js";
 import type * as pdfText from "../pdfText.js";
@@ -87,6 +93,7 @@ import type * as proposalMath from "../proposalMath.js";
 import type * as proposalPages from "../proposalPages.js";
 import type * as quotes from "../quotes.js";
 import type * as rateLimits from "../rateLimits.js";
+import type * as resourceTasks from "../resourceTasks.js";
 import type * as resources from "../resources.js";
 import type * as sessions from "../sessions.js";
 import type * as settings from "../settings.js";
@@ -96,6 +103,7 @@ import type * as signedCopies from "../signedCopies.js";
 import type * as signedCopyOpens from "../signedCopyOpens.js";
 import type * as signedCopyPdf from "../signedCopyPdf.js";
 import type * as signing from "../signing.js";
+import type * as signingAccount from "../signingAccount.js";
 import type * as timeClock from "../timeClock.js";
 import type * as turnstile from "../turnstile.js";
 import type * as uploadRules from "../uploadRules.js";
@@ -109,6 +117,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accountEmails: typeof accountEmails;
+  accounts: typeof accounts;
   adminQuotes: typeof adminQuotes;
   archive: typeof archive;
   auth: typeof auth;
@@ -130,6 +140,8 @@ declare const fullApi: ApiFromModules<{
   invoices: typeof invoices;
   jobs: typeof jobs;
   "lib/access": typeof lib_access;
+  "lib/accountLinks": typeof lib_accountLinks;
+  "lib/accountRules": typeof lib_accountRules;
   "lib/archive": typeof lib_archive;
   "lib/archiveAll": typeof lib_archiveAll;
   "lib/audit": typeof lib_audit;
@@ -152,6 +164,7 @@ declare const fullApi: ApiFromModules<{
   "lib/onboardingClose": typeof lib_onboardingClose;
   "lib/onboardingFiles": typeof lib_onboardingFiles;
   "lib/onboardingMessages": typeof lib_onboardingMessages;
+  "lib/onboardingUsualLists": typeof lib_onboardingUsualLists;
   "lib/overview": typeof lib_overview;
   "lib/payRate": typeof lib_payRate;
   "lib/permissions": typeof lib_permissions;
@@ -180,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   packingSlipPdf: typeof packingSlipPdf;
   packingSlipPdfAction: typeof packingSlipPdfAction;
   packingSlips: typeof packingSlips;
+  paperLoading: typeof paperLoading;
   papers: typeof papers;
   pdfLayout: typeof pdfLayout;
   pdfText: typeof pdfText;
@@ -188,6 +202,7 @@ declare const fullApi: ApiFromModules<{
   proposalPages: typeof proposalPages;
   quotes: typeof quotes;
   rateLimits: typeof rateLimits;
+  resourceTasks: typeof resourceTasks;
   resources: typeof resources;
   sessions: typeof sessions;
   settings: typeof settings;
@@ -197,6 +212,7 @@ declare const fullApi: ApiFromModules<{
   signedCopyOpens: typeof signedCopyOpens;
   signedCopyPdf: typeof signedCopyPdf;
   signing: typeof signing;
+  signingAccount: typeof signingAccount;
   timeClock: typeof timeClock;
   turnstile: typeof turnstile;
   uploadRules: typeof uploadRules;

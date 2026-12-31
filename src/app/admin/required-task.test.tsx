@@ -5,7 +5,7 @@ import { getFunctionName } from "convex/server";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import AdminConsole from "./admin-console";
-import { TASK_PAGES } from "./required-task";
+import { TASK_PAGES, type TaskPageProps } from "./required-task";
 import type { Task } from "./required-tasks";
 import { startSession } from "./unsaved-changes";
 
@@ -55,12 +55,22 @@ const NO_PAGE =
   "This task can't be opened here yet. Need help? Ask the office.";
 
 /** Stands in for the page of a kind. It counts what is done on it. */
-function FakePage(props: { token: string; task: Task }) {
+function FakePage({ back, next, onOpen, ...props }: TaskPageProps) {
   const [presses, setPresses] = useState(0);
   return (
-    <button type="button" onClick={() => setPresses(presses + 1)}>
-      {JSON.stringify(props)} pressed {presses}
-    </button>
+    <>
+      <button type="button" onClick={() => setPresses(presses + 1)}>
+        {JSON.stringify(props)} pressed {presses}
+      </button>
+      <button type="button" onClick={back.onOpen}>
+        To {back.label}
+      </button>
+      {next && (
+        <button type="button" onClick={() => onOpen(next)}>
+          Next
+        </button>
+      )}
+    </>
   );
 }
 const page = () => screen.queryByRole("button", { name: /pressed/ });
@@ -100,6 +110,10 @@ test("the page of a kind gets its own task, and stays when that is done", async 
   expect(page()).toHaveTextContent(
     `${JSON.stringify({ token: "the-token", task: done })} pressed 1`,
   );
+  // By keyboard: a second click this soon on another button is dropped.
+  screen.getByRole("button", { name: "To Your required tasks" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(window.location.search).toBe("?screen=tasks");
 });
 
 test("a kind without a page says so, open or ended", () => {
@@ -122,9 +136,15 @@ test("one that doesn't fit never opens its page", () => {
   const misfit = task("a", { kind: "sign", misfit: "wrongWorkType" });
   show("a", misfit);
   expect(
-    screen.getByText(/isn't meant for your work type. HR or the owner can/),
+    screen.getByText(
+      /isn't meant for your work type. The owner can close this task\./,
+    ),
   ).toBeVisible();
   expect(screen.getByText("Not meant for your work type")).toBeVisible();
+  // Under the title, and once more as a button.
+  expect(
+    screen.getAllByRole("link", { name: "Your required tasks" }),
+  ).toHaveLength(2);
   expect(page()).toBeNull();
   expect(screen.queryByText(NO_PAGE)).toBeNull();
   cleanup();
@@ -132,7 +152,68 @@ test("one that doesn't fit never opens its page", () => {
   // They can close it themselves.
   server.me = { ...(server.me as object), role: "owner" };
   show("a", misfit);
-  expect(screen.queryByText(/HR or the owner/)).toBeNull();
+  expect(screen.queryByText(/The owner can/)).toBeNull();
+});
+
+const CLOSED = "You can't sign this here now.";
+
+test("a paper that stops fitting while it is open says so, and opens fresh", async () => {
+  TASK_PAGES.sign = FakePage;
+  const mine = task("a", { kind: "sign" });
+  const misfit = { ...mine, misfit: "wrongWorkType" } as const;
+  const { rerender } = show("a", mine);
+  const change = (now: Task) => {
+    server.tasks = [now];
+    server.me = { ...(server.me as object) };
+    rerender(<AdminConsole />);
+  };
+  await userEvent.click(page() as HTMLElement);
+  change(misfit);
+  expect(document.activeElement).toHaveTextContent(
+    `${CLOSED}You didn't sign it here, and what you typed wasn't saved.`,
+  );
+  expect(
+    screen.getByText(
+      /isn't meant for your work type. The owner can close this task\./,
+    ),
+  ).toBeVisible();
+  expect(page()).toBeNull();
+
+  change(mine);
+  expect(screen.queryByText(CLOSED)).toBeNull();
+  expect(page()).toHaveTextContent("pressed 0");
+  expect(title()).toHaveFocus();
+  cleanup();
+
+  // Not for one that nobody had open.
+  show("a", misfit);
+  expect(screen.queryByText(CLOSED)).toBeNull();
+});
+
+test("next is the first other open task that can be done here", async () => {
+  TASK_PAGES.sign = FakePage;
+  const sign = (id: string, fields?: Partial<Task>) =>
+    task(id, { kind: "sign", ...fields });
+  show(
+    "b",
+    task("a"),
+    sign("misfit", { misfit: "wrongWorkType" }),
+    sign("done", { state: "done", closedAt: Date.UTC(2026, 11, 2, 18) }),
+    sign("b"),
+    sign("c"),
+  );
+  await userEvent.click(page() as HTMLElement);
+  screen.getByRole("button", { name: "Next" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(window.location.search).toBe("?screen=task&id=c");
+  expect(title()).toHaveTextContent("Task c");
+  expect(title()).toHaveFocus();
+  expect(page()).toHaveTextContent("pressed 0");
+  cleanup();
+
+  show("b", task("a"), sign("b"));
+  expect(page()).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
 });
 
 test("one that isn't on the list says so, and Back leads to the list", async () => {
