@@ -690,7 +690,7 @@ describe("at the end", () => {
     expect(server.taskOf(FIRST).open).toBe(true);
   });
 
-  test("Play right after a move back from the end never shows the start", async () => {
+  test("Play right after a move back from the end never shows the start; a browser that ends far too early goes back to the furthest point", async () => {
     server.taskOf(FIRST).open = false;
     await openPage(finishedOne(LENGTH_MS / 1000));
     const slider = screen.getByRole("slider");
@@ -709,6 +709,25 @@ describe("at the end", () => {
     expect(theVideo().paused).toBe(false);
     expect(atMs()).toBeGreaterThan(6500);
     expect(atMs()).toBeLessThanOrEqual(7000);
+
+    // The browser ends far too early and has it all as played.
+    cleanup();
+    server = fakeServer();
+    await startAndPlay(3000);
+    const film = filmOf(theVideo());
+    Object.assign(film, { at: LENGTH_MS, paused: true });
+    film.parts = [[0, LENGTH_MS]];
+    say(theVideo(), "timeupdate", "pause", "ended");
+    await wait(LENGTH_MS * 2);
+    expect(atMs()).toBe(3000 - LOOK_MS - 500);
+    expect(said()).not.toHaveTextContent(/Almost|Checking|Done/);
+    expect(server.taskOf(FIRST).open).toBe(true);
+    expect(server.taskOf(FIRST).furthestMs).toBeLessThanOrEqual(3000);
+    press("Play");
+    await wait(1000);
+    expect(atMs()).toBeGreaterThan(3000);
+    await wait(LENGTH_MS);
+    expect(said()).toHaveTextContent("Done.");
   });
 
   test("Play begins at the start after a move to the end, also when the browser says a hair less", async () => {
@@ -880,24 +899,6 @@ describe("at the end", () => {
     Object.assign(server, { lengthMs, finishes: true });
     server.changed();
     await wait(1500);
-    expect(said()).toHaveTextContent("Done.");
-  });
-
-  test("a browser that ends far too early and has it all as played goes back to the furthest point", async () => {
-    await startAndPlay(3000);
-    const film = filmOf(theVideo());
-    Object.assign(film, { at: LENGTH_MS, paused: true });
-    film.parts = [[0, LENGTH_MS]];
-    say(theVideo(), "timeupdate", "pause", "ended");
-    await wait(LENGTH_MS * 2);
-    expect(atMs()).toBe(3000 - LOOK_MS - 500);
-    expect(said()).not.toHaveTextContent(/Almost|Checking|Done/);
-    expect(server.taskOf(FIRST).open).toBe(true);
-    expect(server.taskOf(FIRST).furthestMs).toBeLessThanOrEqual(3000);
-    press("Play");
-    await wait(1000);
-    expect(atMs()).toBeGreaterThan(3000);
-    await wait(LENGTH_MS);
     expect(said()).toHaveTextContent("Done.");
   });
 
