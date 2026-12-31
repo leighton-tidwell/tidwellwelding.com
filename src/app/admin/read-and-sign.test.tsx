@@ -72,6 +72,7 @@ const task = (fields: Fields = {}): Task => ({
   assignmentId: "a" as Task["assignmentId"],
   kind: "sign",
   title: "Pay: how / when",
+  required: true,
   state: "open",
   givenAt: Date.UTC(2026, 11, 1, 18),
   closedAt: null,

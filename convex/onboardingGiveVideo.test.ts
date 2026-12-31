@@ -311,6 +311,30 @@ describe("giving a video", () => {
   });
 });
 
+test.each([
+  ["an optional video doesn't hold", false],
+  ["a required video holds", true],
+])("%s the finished mark back", async (_, required) => {
+  await t.run((ctx) =>
+    ctx.db.patch(worker.id, {
+      starterList: { at: 1, role: "employee", workType: "contractor" },
+    }),
+  );
+  const { resourceId } = await newVideo();
+  await give([{ resourceId, required }], [await newPage()]);
+  const [page, video] = (await stored()).assignments;
+  const isMarked = () =>
+    t.run(async (ctx) => {
+      const row = await ctx.db.get(worker.id);
+      return row?.onboardedAt !== undefined;
+    });
+
+  await close(page?._id as Id<"onboardingAssignments">);
+  expect(await isMarked()).toBe(!required);
+  await close(video?._id as Id<"onboardingAssignments">);
+  expect(await isMarked()).toBe(true);
+});
+
 describe("a video the caller can't see", () => {
   test("is refused like one that is gone, in every state and before anything else about it", async () => {
     const page = await newPage();

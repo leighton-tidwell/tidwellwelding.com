@@ -514,6 +514,8 @@ const sharedFields = {
   /** Of the version they do: a later rename doesn't change it. An open video of
    * a resource they haven't started has the title of the newest version. */
   title: v.string(),
+  /** False only for an optional video. */
+  required: v.boolean(),
   state: assignmentStateValidator,
   givenAt: v.number(),
   closedAt: v.union(v.number(), v.null()),
@@ -591,6 +593,7 @@ async function shownOf(
     assignmentId: _id,
     kind,
     title,
+    required: isRequired(assignment),
     state,
     givenAt: assignment.assignedAt,
     closedAt: finishedAt ?? ended?.at ?? null,

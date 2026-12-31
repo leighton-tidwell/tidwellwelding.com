@@ -755,6 +755,7 @@ describe("the caller's own tasks", () => {
       }),
     );
   const OPEN = {
+    required: true,
     state: "open",
     givenAt: expect.any(Number),
     closedAt: null,
@@ -766,7 +767,7 @@ describe("the caller's own tasks", () => {
     sent: [],
   };
 
-  test("exactly twelve fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly thirteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
       await make("Film", "video"),
@@ -778,8 +779,10 @@ describe("the caller's own tasks", () => {
       AssignmentId,
       AssignmentId,
     ];
-    const open = await giveVideo(film, { order: 3 });
+    // Saved as optional, as required, and on the others not at all.
+    const open = await giveVideo(film, { order: 3, required: false });
     const [refusedOne] = (await giveMe(page)) as [AssignmentId];
+    await end(refusedOne, { required: true });
     await end(waived, {
       state: "waived",
       ended: { by: owner, at: 77, reason: "A private reason" },
@@ -825,6 +828,7 @@ describe("the caller's own tasks", () => {
           assignmentId: open,
           kind: "video",
           title: "Film",
+          required: false,
           seconds: 90,
         },
         {
@@ -1072,7 +1076,7 @@ describe("one person's tasks, for whoever may give them", () => {
   /** Gives the worker these tasks and returns the ids of the assignments. */
   const giveWorker = (...taskIds: TaskId[]) => giveByHand(taskIds, worker);
 
-  test("exactly eleven fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly twelve fields, in the order given, ended ones too, and reading writes nothing", async () => {
     await setAccount(hr.id, { name: "Hana Example" });
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
@@ -1085,7 +1089,12 @@ describe("one person's tasks, for whoever may give them", () => {
       AssignmentId,
       AssignmentId,
     ];
-    const open = await giveVideo(film, { userId: worker, order: 3 });
+    // Saved as optional, as required, and on the others not at all.
+    const open = await giveVideo(film, {
+      userId: worker,
+      order: 3,
+      required: false,
+    });
     const [refusedOne] = (await giveWorker(page)) as [AssignmentId];
     await end(waived, {
       state: "waived",
@@ -1094,13 +1103,14 @@ describe("one person's tasks, for whoever may give them", () => {
     });
     await end(done, { state: "done", assignedAt: 45, finishedAt: 88 });
     await end(open, { assignedAt: 46 });
-    await end(refusedOne, { assignedAt: 47 });
+    await end(refusedOne, { assignedAt: 47, required: true });
     await refuse(refusedOne);
     await giveVideo(film);
     const before = await stored();
 
     const answer = await forPerson();
     const OPEN = {
+      required: true,
       state: "open",
       edition: null,
       givenBy: "Hana Example",
@@ -1138,6 +1148,7 @@ describe("one person's tasks, for whoever may give them", () => {
           taskId: film,
           kind: "video",
           title: "Film",
+          required: false,
           givenAt: 46,
         },
         {

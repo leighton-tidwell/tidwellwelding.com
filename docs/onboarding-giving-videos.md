@@ -40,3 +40,8 @@ When one is refused, nothing in the call is saved. `assignVersion`, for other se
 - `askToReadFiles` is called for the video's current version, so the server can read its files. Skipping an open one that isn't started calls it too, so giving it again is how to ask again. It does nothing yet ([Starting a video task](onboarding-video-start.md)).
 
 Giving a video doesn't share it: the person can't open it in Resources because of it.
+
+## What an optional one changes
+
+- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else. No screen shows it yet.
+- An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.
