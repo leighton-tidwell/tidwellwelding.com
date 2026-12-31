@@ -762,6 +762,21 @@ describe("at the end", () => {
     press("Play");
     await wait(500);
     expect(atMs()).toBeLessThanOrEqual(500);
+
+    // The browser ends a hair early.
+    cleanup();
+    server = fakeServer();
+    server.finishes = false;
+    player.endMs = LENGTH_MS;
+    await startAndPlay(LENGTH_MS + 500);
+    filmOf(theVideo()).at = LENGTH_MS - 10;
+    Object.defineProperty(theVideo(), "ended", { value: true });
+    await wait(300);
+    expect(said()).toHaveTextContent(/^Checking…$/);
+    press("Play");
+    await wait(500);
+    expect(atMs()).toBe(LENGTH_MS - 10);
+    expect(theVideo().paused).toBe(true);
   });
 
   test("Play while a move waits goes by the place it moves to", async () => {
@@ -797,8 +812,23 @@ describe("at the end", () => {
     expect(atMs()).toBeLessThanOrEqual(1000);
   });
 
-  test("Play at the end of a file that is a little too short begins at the start", async () => {
+  test("a file too short to finish says so before Start and at its end, and Play begins at the start; one the server can finish gets Done", async () => {
+    server.taskOf(FIRST).furthestMs = LENGTH_MS - 1100;
     player.endMs = LENGTH_MS - 1500;
+    await openPage();
+    expect(said()).toHaveTextContent("This video ends too early.");
+    press("Start video");
+    await wait(1000);
+    expect(theVideo().paused).toBe(false);
+    expect(said()).toBeEmptyDOMElement();
+    await wait(LENGTH_MS);
+    expect(atMs()).toBe(player.endMs);
+    expect(said()).toHaveTextContent("This video ends too early.");
+    expect(server.taskOf(FIRST).open).toBe(true);
+
+    // Watched from the start.
+    cleanup();
+    server = fakeServer();
     await startAndPlay(LENGTH_MS);
     expect(atMs()).toBe(player.endMs);
     expect(said()).toHaveTextContent("This video ends too early.");
@@ -807,9 +837,10 @@ describe("at the end", () => {
     expect(theVideo().paused).toBe(false);
     expect(atMs()).toBeGreaterThan(500);
     expect(atMs()).toBeLessThanOrEqual(1000);
-  });
 
-  test("Start plays when the kept place is past the end of the file, and it gets Done", async () => {
+    // The server can finish it.
+    cleanup();
+    server = fakeServer();
     server.taskOf(FIRST).furthestMs = LENGTH_MS - 100;
     player.endMs = LENGTH_MS - 500;
     await openPage();
@@ -823,22 +854,7 @@ describe("at the end", () => {
     expect(said()).toHaveTextContent("Done.");
   });
 
-  test("a file that is too short to finish says so before Start and at its end", async () => {
-    server.taskOf(FIRST).furthestMs = LENGTH_MS - 1100;
-    player.endMs = LENGTH_MS - 1500;
-    await openPage();
-    expect(said()).toHaveTextContent("This video ends too early.");
-    press("Start video");
-    await wait(1000);
-    expect(theVideo().paused).toBe(false);
-    expect(said()).toBeEmptyDOMElement();
-    await wait(LENGTH_MS);
-    expect(atMs()).toBe(player.endMs);
-    expect(said()).toHaveTextContent("This video ends too early.");
-    expect(server.taskOf(FIRST).open).toBe(true);
-  });
-
-  test("Start plays when the length comes later and is before the kept place", async () => {
+  test("when the length comes later Start plays, also with the kept place after it, and at the end it gets Done by itself", async () => {
     server.taskOf(FIRST).furthestMs = LENGTH_MS + 5000;
     player.endMs = LENGTH_MS + 5000;
     const { lengthMs } = server;
@@ -852,19 +868,19 @@ describe("at the end", () => {
     expect(server.starts()).toHaveLength(1);
     await wait(LENGTH_MS);
     expect(said()).toHaveTextContent("Done.");
-  });
 
-  test("Play leaves the place while it is checking, also when the browser ends a hair early", async () => {
-    server.finishes = false;
-    await startAndPlay(LENGTH_MS + 500);
-    filmOf(theVideo()).at = LENGTH_MS - 10;
-    Object.defineProperty(theVideo(), "ended", { value: true });
-    await wait(300);
-    expect(said()).toHaveTextContent(/^Checking…$/);
-    press("Play");
-    await wait(500);
-    expect(atMs()).toBe(LENGTH_MS - 10);
-    expect(theVideo().paused).toBe(true);
+    // It comes at the end.
+    cleanup();
+    server = fakeServer();
+    // The browser's end is a little before the measured one.
+    player.endMs = LENGTH_MS - 200;
+    Object.assign(server, { lengthMs: null, finishes: false });
+    await startAndPlay(LENGTH_MS + 30_000);
+    expect(said()).toBeEmptyDOMElement();
+    Object.assign(server, { lengthMs, finishes: true });
+    server.changed();
+    await wait(1500);
+    expect(said()).toHaveTextContent("Done.");
   });
 
   test("a browser that ends far too early and has it all as played goes back to the furthest point", async () => {
@@ -882,19 +898,6 @@ describe("at the end", () => {
     await wait(1000);
     expect(atMs()).toBeGreaterThan(3000);
     await wait(LENGTH_MS);
-    expect(said()).toHaveTextContent("Done.");
-  });
-
-  test("at the end when the length comes it gets Done by itself", async () => {
-    // The browser's end is a little before the measured one.
-    player.endMs = LENGTH_MS - 200;
-    const { lengthMs } = server;
-    Object.assign(server, { lengthMs: null, finishes: false });
-    await startAndPlay(LENGTH_MS + 30_000);
-    expect(said()).toBeEmptyDOMElement();
-    Object.assign(server, { lengthMs, finishes: true });
-    server.changed();
-    await wait(1500);
     expect(said()).toHaveTextContent("Done.");
   });
 
@@ -1583,12 +1586,6 @@ describe("the watched line and going back", () => {
         POINTS.length,
       );
 
-    test("stay without a message", async () => {
-      await openPage();
-      expect(note()).toBeEmptyDOMElement();
-      expect(points()).toEqual(POINTS);
-    });
-
     test('make room for "Trying again…" until the file has come', async () => {
       player.reachable = false;
       await openPage();
@@ -1624,8 +1621,10 @@ describe("the watched line and going back", () => {
       expectRoom();
     });
 
-    test("make room for the message about jumping ahead, until it goes", async () => {
+    test("stay without a message, make room for the one about jumping ahead, and stay when the file fails just after it", async () => {
       await openPage();
+      expect(note()).toBeEmptyDOMElement();
+      expect(points()).toEqual(POINTS);
       fireEvent.click(line());
       expect(note()).toHaveTextContent(YET);
       expect(points()).toEqual([]);
@@ -1633,10 +1632,6 @@ describe("the watched line and going back", () => {
       await wait(10_000);
       expect(note()).toBeEmptyDOMElement();
       expect(points()).toEqual(POINTS);
-    });
-
-    test("stay when the file fails just after a jump ahead", async () => {
-      await openPage();
       fireEvent.click(line());
       expect(points()).toEqual([]);
       player.reachable = false;
