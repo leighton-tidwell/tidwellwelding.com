@@ -3,7 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type Access, isAdminOwnerId, mayRunSigning, roleOf } from "./access";
 import { writeAudit } from "./audit";
-import { endAssignment } from "./onboarding";
+import { endAssignment, saveEnding } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 import { refusePrivateNumbers } from "./privateNumbers";
@@ -159,7 +159,7 @@ export async function closeAssignment(
     Date.now(),
   );
   refusePrivateNumbers(reason);
-  await ctx.db.patch(assignmentId, closed);
+  await saveEnding(ctx, assignment, closed);
   await writeAudit(ctx, {
     actorId: access.user._id,
     action: "onboarding.waived",
