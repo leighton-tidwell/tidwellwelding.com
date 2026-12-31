@@ -202,6 +202,10 @@ test("days without a year and inch sizes pass in a row of numbers, and don't hid
     "Off 12/24-12/26 3 days",
     "Off 12/24 \u2013 12/26 2 days",
     "Pipe 1-1/2 1-1/4 1-3/4 is short",
+    "Off 9/28-10/12/26",
+    "Off 12/28 \u2013 1/10/2027",
+    "Off 12/24/26-1/12",
+    "Used 7018 3/32-1/8 rod",
   ];
   expect(passes.filter(hasPrivateNumber)).toEqual([]);
   const refused = [
@@ -212,6 +216,9 @@ test("days without a year and inch sizes pass in a row of numbers, and don't hid
     "1/2/3/4/5/6/7/8/9",
     "1-2/3-4-5-6-7-8-9",
     "13/24 81700",
+    "12/34/56789",
+    "9/28-10/12/26 123.45.6789",
+    "3/32-1/8 12 3456789",
   ];
   expect(refused.filter(hasPrivateNumber)).toEqual(refused);
 });
@@ -296,6 +303,9 @@ test("a phone number with its area code in brackets passes beside another number
     // The first four digits of a card look like the end of a phone number.
     "(817) 204 3782 822463 10005",
     "(817) 204-3782 822463 10005",
+    "(817) 204 3782 8224 6310 005",
+    "(817) 204 4984 893179 799697",
+    "(817) 204 4984 893179 799697 9/28-10/12/26",
     // More digits are joined to it, so it is no phone number.
     "(817) 555-0142-10",
     "(817) 555-0142/10",
@@ -357,6 +367,7 @@ test("the longest message is checked in no time, whatever is in it", () => {
     "1/8 ",
     "1-1/2 ",
     "12/1-12/3 ",
+    "9/28-10/12/26 ",
     "(1) 12 ",
     "(1) ",
     "(123) 45 ",

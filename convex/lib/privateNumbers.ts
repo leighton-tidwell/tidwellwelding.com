@@ -48,10 +48,10 @@ const LONE_DATE = new RegExp(
  * to it. */
 const BRACKET_PHONE = /\(\d{3}\)[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}(?![./_-]?\d)/g;
 /** Groups as on a card that can look like part of a date or a phone number:
- * 4-4-4-4, 4-6-4 or 4-6-5 digits, and 4-4-4 with 1 or 2 more, unless a year is
- * first. Looks ahead, so that one is also found right after another group. */
+ * 4-4-4 digits with 3 or 4 more, 4-6 with 4 to 6 more, and 4-4-4 with 1 or 2
+ * more, unless a year is first. Looks ahead, so that one is also found right after another group. */
 const CARD_GROUPS =
-  /(?<!\d)(?=(\d{4}[ ./_-](?:\d{4}[ ./_-]\d{4}|\d{6})[ ./_-]\d{4}|\d{4}[ ./_-]\d{6}[ ./_-]\d{5}|(?!19|20)(?:\d{4}[ ./_-]){3}\d\d?)(?!\d))/g;
+  /(?<!\d)(?=(\d{4}[ ./_-](?:\d{4}[ ./_-]\d{4}[ ./_-]\d{3,4}|\d{6}[ ./_-]\d{4,6})|(?!19|20)(?:\d{4}[ ./_-]){3}\d\d?)(?!\d))/g;
 
 /** Whether a run is nothing but dates, years, phone numbers,
  * ZIP+4 codes and prices. Two or more after each other can have a card's length. Not one
@@ -158,11 +158,13 @@ const TWO_JOBS = /^\d{4} \d{5}$/;
 const HOURS =
   /^(?=.*\.)\d{1,2}(?:\.(?:00?|25|50?|75))?(?: \d{1,2}(?:\.(?:00?|25|50?|75))?)*$/;
 const DAY = String.raw`(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])`;
-/** A day without its year, two of them with a dash between them, or an inch size
- * such as 3/8 or 1-1/2, that no dash, dot, slash or underscore joins to another
- * number. */
+const ITS_YEAR = String.raw`\/(?:${YEAR}|\d{2})`;
+const INCH = String.raw`(?:\d{1,2}-)?\d{1,2}\/(?:2|4|8|16|32|64)`;
+/** A day without its year, two days with a dash between them of which at most
+ * one has its year, or one or two inch sizes such as 3/8 or 1-1/2, that no dash,
+ * dot, slash or underscore joins to another number. */
 const DAY_OR_INCH = new RegExp(
-  String.raw`(?<![\d./_-])(?:${DAY}(?:-${DAY})?|(?:\d{1,2}-)?\d{1,2}\/(?:2|4|8|16|32|64))(?![\d./_-])`,
+  String.raw`(?<![\d./_-])(?:${DAY}(?:-${DAY}(?:${ITS_YEAR})?|${ITS_YEAR}-${DAY})?|${INCH}(?:-${INCH})?)(?![\d./_-])`,
 );
 
 /** Nine digits in two groups or more, also with years before or after them. */
