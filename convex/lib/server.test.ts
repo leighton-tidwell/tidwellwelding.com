@@ -9,6 +9,7 @@ import { person, setup, type T } from "../testing.setup";
 import {
   ARGS_REFUSED,
   action,
+  GROWS_ONLY,
   internalAction,
   internalMutation,
   internalQuery,
@@ -365,12 +366,12 @@ describe("the database a function gets", () => {
     ["mutation", mutation],
     ["internalQuery", internalQuery],
     ["internalMutation", internalMutation],
-  ])("limits the length of an ID in a %s, and nothing else", (_, build) => {
+  ])("limits an ID's length in a %s and guards writes", async (_, build) => {
     // Another spelling of an ID is still the function's to accept.
     const normalizeId = vi.fn(() => "found");
-    const reads = { get: vi.fn(), query: vi.fn(), table: vi.fn() };
-    const writes = { insert: vi.fn(), patch: vi.fn(), replace: vi.fn() };
-    const others = { ...reads, ...writes, delete: vi.fn(), vars: {} };
+    const reads = { get: vi.fn(), query: vi.fn(), table: vi.fn(() => ({})) };
+    const writes = { patch: vi.fn(), replace: vi.fn(), delete: vi.fn() };
+    const others = { ...reads, insert: vi.fn(), ...writes, vars: {} };
     const system = { ...reads, normalizeId };
     const { db, ...ctx } = got(build as unknown as typeof query, {
       ...others,
@@ -387,13 +388,26 @@ describe("the database a function gets", () => {
     }
     expect(ctx).toEqual({ auth: "auth", storage: "storage" });
     const own = expect.any(Function);
+    const guarded = { patch: own, replace: own, delete: own, table: own };
     expect(db).toEqual({
       ...others,
+      ...guarded,
       normalizeId: own,
       system: { ...reads, normalizeId: own },
     });
     for (const [name, original] of Object.entries(others))
-      expect(db[name], name).toBe(original);
+      if (!(name in guarded)) expect(db[name], name).toBe(original);
+    const given = [1, { a: 1 }];
+    for (const [name, original] of Object.entries(writes)) {
+      original.mockResolvedValue(name);
+      const write = db[name] as (...given: unknown[]) => Promise<unknown>;
+      expect(await write(...given)).toBe(name);
+      // The lookup above finds every text in every table.
+      await expect(write("a")).rejects.toThrow(GROWS_ONLY);
+      expect(original.mock.calls).toEqual([given]);
+    }
+    (db.table as (name: string) => object)("jobs");
+    expect(reads.table.mock.calls).toEqual([["jobs"]]);
   });
 });
 
