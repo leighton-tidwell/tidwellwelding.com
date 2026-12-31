@@ -165,11 +165,6 @@ describe("closing a document to sign", () => {
     await state();
     await patch({ state: "waived" });
     await state();
-    // Their own, too.
-    for (const viewer of others) {
-      const own = await give(paper, viewer.id);
-      await refused(() => close(viewer, own), NO_ACCESS);
-    }
   });
 
   test.each([
@@ -183,7 +178,11 @@ describe("closing a document to sign", () => {
     }
   });
 
-  test("neither of the two can close their own", async () => {
+  test("nobody can close their own, and only those two are told why", async () => {
+    for (const viewer of others) {
+      const own = await give(paper, viewer.id);
+      await refused(() => close(viewer, own), NO_ACCESS);
+    }
     for (const viewer of [owner, developer]) {
       const own = await give(paper, viewer.id);
       await refused(() => close(viewer, own), "You can't close your own task.");
