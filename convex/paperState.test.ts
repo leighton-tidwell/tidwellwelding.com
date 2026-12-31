@@ -440,6 +440,25 @@ describe("one published document", () => {
     }
   });
 
+  test("a starter task: nobody can stop it, but a stopped one can be brought back", async () => {
+    await t.run((ctx) =>
+      ctx.db.insert("onboardingStarterTasks", {
+        ...{ key: "pay", taskId: paper, updatedAt: MADE },
+      }),
+    );
+    const args = { token: hr.token, taskId: paper };
+    await expect(
+      t.mutation(api.onboarding.retireTask, args),
+    ).rejects.toMatchObject({ data: "This is a starter task. Ask the owner." });
+    for (const by of Object.values(everybody())) {
+      expect(await read(by)).toMatchObject({ active: true, change: null });
+    }
+    await t.run((ctx) => ctx.db.patch(paper, { active: false }));
+    expect(await read(owner)).toMatchObject({ change: "bringBack" });
+    await t.mutation(api.onboarding.unretireTask, args);
+    expect(await read(owner)).toMatchObject({ active: true, change: null });
+  });
+
   test("replaced by another one: it can't be brought back", async () => {
     const replacedBy = await publish("Next paper");
     await t.run((ctx) => ctx.db.patch(paper, { active: false, replacedBy }));

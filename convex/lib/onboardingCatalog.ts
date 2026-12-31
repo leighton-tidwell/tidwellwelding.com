@@ -90,6 +90,19 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
   }
 }
 
+/** Whether a starter key points at the task. */
+export async function isStarter(
+  ctx: Pick<QueryCtx, "db">,
+  taskId: Id<"onboardingTasks">,
+): Promise<boolean> {
+  // One row for each key, so no index.
+  const starter = await ctx.db
+    .query("onboardingStarterTasks")
+    .filter((q) => q.eq(q.field("taskId"), taskId))
+    .first();
+  return starter !== null;
+}
+
 /** A task that a starter key points at stays in use and is never replaced, and
  * its video stays in Resources (docs/onboarding-starter-tasks.md). It can still
  * get a new version. */
@@ -97,12 +110,7 @@ export async function requireNotStarter(
   ctx: Pick<QueryCtx, "db">,
   taskId: Id<"onboardingTasks">,
 ): Promise<void> {
-  // One row for each key, so no index.
-  const starter = await ctx.db
-    .query("onboardingStarterTasks")
-    .filter((q) => q.eq(q.field("taskId"), taskId))
-    .first();
-  if (starter) {
+  if (await isStarter(ctx, taskId)) {
     throw new ConvexError("This is a starter task. Ask the owner.");
   }
 }

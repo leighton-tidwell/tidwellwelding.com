@@ -23,19 +23,19 @@ it is in use, and who has it. The answer is the same for everybody who may ask.
 `paperState.document({ token, taskId })` gives `null` for a document that isn't there and
 for any other ID. Otherwise:
 
-| Field                                                               | What it is                                                                                 |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `taskId`                                                            | The task it is given with                                                                  |
-| `title`, `editionLabel`, `editionDate`, `pages`, `act`, `statement` | The edition that is given now                                                              |
-| `audience`                                                          | Who can have it: `employee`, `contractor` or `both`. `null` when it doesn't say            |
-| `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                                 |
-| `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                            |
-| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use, when it was withdrawn, and whether signing is on                     |
-| `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                  |
-| `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced                      |
-| `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person |
-| `holder`                                                            | Who has it, or had it last                                                                 |
-| `mayReadOpenings`                                                   | `true` once it is signed, for the accounts that can ask `openedBy`                         |
+| Field                                                               | What it is                                                                                      |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `taskId`                                                            | The task it is given with                                                                       |
+| `title`, `editionLabel`, `editionDate`, `pages`, `act`, `statement` | The edition that is given now                                                                   |
+| `audience`                                                          | Who can have it: `employee`, `contractor` or `both`. `null` when it doesn't say                 |
+| `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                                      |
+| `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                                 |
+| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use, when it was withdrawn, and whether signing is on                          |
+| `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
+| `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
+| `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person      |
+| `holder`                                                            | Who has it, or had it last                                                                      |
+| `mayReadOpenings`                                                   | `true` once it is signed, for the accounts that can ask `openedBy`                              |
 
 `nobody` is only told to owners and developers. Everybody else gets `no`.
 

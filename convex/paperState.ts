@@ -10,6 +10,7 @@ import {
 import { shownName, unnamed } from "./lib/names";
 import { audienceValidator } from "./lib/onboarding";
 import { mayGivePaper } from "./lib/onboardingAssign";
+import { isStarter } from "./lib/onboardingCatalog";
 import {
   mayClose,
   mayDecideRefusal,
@@ -231,6 +232,17 @@ async function holderOf(
   };
 }
 
+/** Whether it can be stopped or brought back. `retireTask` refuses a starter task. */
+async function changeOf(
+  ctx: QueryCtx,
+  { _id, active, replacedBy }: Doc<"onboardingTasks">,
+  withdrawn: boolean,
+) {
+  if (withdrawn || replacedBy) return null;
+  if (!active) return "bringBack";
+  return (await isStarter(ctx, _id)) ? null : "stop";
+}
+
 async function runsSigning(ctx: QueryCtx, { user, role }: Access) {
   if (await mayRunSigning(ctx, user)) return "yes";
   const told = role === "owner" || role === "developer";
@@ -297,7 +309,6 @@ export const document = query({
     const { file } = edition.version;
     const withdrawn = await withdrawnAt(ctx, file);
     const given = await lastGiven(ctx, task);
-    const mayBringBack = withdrawn === null && !task.replacedBy;
     return {
       ...{ taskId: task._id, title: task.title },
       ...{ editionLabel, editionDate, pages, act, statement },
@@ -309,7 +320,7 @@ export const document = query({
       withdrawnAt: withdrawn,
       signingOn: await signingIsOn(ctx),
       runsSigning: await runsSigning(ctx, access),
-      change: !mayBringBack ? null : task.active ? "stop" : "bringBack",
+      change: await changeOf(ctx, task, withdrawn !== null),
       mayGive: await mayGivePaper(ctx, access, task, given?.userId),
       holder: given ? await holderOf(ctx, access, given) : null,
       ...(given?.state === "done" &&
