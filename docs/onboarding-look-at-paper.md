@@ -56,8 +56,8 @@ picture stored as its own part of the file is fine.
 A paper is also refused when its parts are nested too deep: more than 28 `q` open at the
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
-in a circle are refused too. The count is on the safe side: it can be higher than what a
-page really draws.
+in a circle are refused too, and text inside a drawn letter counts as a circle. The count
+is an estimate: it can be higher than what a page really draws.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).

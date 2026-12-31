@@ -389,6 +389,35 @@ describe("the band of a sample", () => {
     await expect(row(21)).rejects.toThrow(TOO_DEEP);
   });
 
+  it("a name counts the same however it is written", async () => {
+    const row = (count: number) =>
+      listed("/J1 Do", (add) => ({
+        XObject: Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [
+            `J${i + 1}`,
+            add(i + 1 < count ? `/#4a${i + 2} Do` : "0 0 9 9 re f"),
+          ]),
+        ),
+      }));
+    await expect(row(20)).resolves.toBeTruthy();
+    await expect(row(21)).rejects.toThrow(TOO_DEEP);
+  });
+
+  it("a letter with lists of its own counts with what those lists have", async () => {
+    const row = (count: number) =>
+      listed("BT /T 9 Tf (a) Tj ET", (add) => {
+        const forms = inARow(add, "A", count, "n");
+        const a = add("/F Do", { Resources: { XObject: { F: forms.A0 } } });
+        const Resources = { XObject: { F: add("n") } };
+        return {
+          XObject: forms,
+          Font: { T: { Subtype: "Type3", CharProcs: { a }, Resources } },
+        };
+      });
+    await expect(row(19)).resolves.toBeTruthy();
+    await expect(row(20)).rejects.toThrow(TOO_DEEP);
+  });
+
   it("a pattern that the page chose counts below the deepest form", async () => {
     const both = (count: number) =>
       listed("/Pattern cs /P scn /A0 Do", (add) => ({
@@ -405,8 +434,11 @@ describe("the band of a sample", () => {
   it.each([
     ["/A Do", { A: "/A Do" }],
     ["/A Do", { A: "/B Do", B: "/#41 Do" }],
+    ["/A Do", { A: "/J Do", J: "/#4a Do" }],
     ["/P gs", { A: "/P gs" }],
+    ["/P gs", { A: "/#4a gs" }],
     ["/Pattern cs /P scn", { A: "/Pattern cs /P scn" }],
+    ["/Pattern cs /P scn", { A: "/Pattern cs /#4a scn" }],
     ["(a) Tj", { A: "BT /P 9 Tf (a) Tj ET" }],
     ["(a) Tj", { A: "/B Do", B: "[(a)] TJ" }],
   ])(
@@ -420,10 +452,11 @@ describe("the band of a sample", () => {
           ]),
         );
         const { A } = XObject;
+        const mask = { SMask: { G: A } };
         return {
           XObject,
-          Pattern: { P: A },
-          ExtGState: { P: { SMask: { G: A } } },
+          Pattern: { P: A, J: A },
+          ExtGState: { P: mask, J: mask },
           Font: { P: { Subtype: "Type3", CharProcs: { a: A } } },
         };
       });

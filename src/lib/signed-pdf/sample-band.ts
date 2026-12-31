@@ -278,7 +278,9 @@ function levelCheck(
     const chosen = new Set<PDFObject>();
     for (const word of new Set(code.match(NAME))) {
       const [text = "", ...rest] = word.slice(1).split(BLANKS);
-      const name = PDFName.of(text);
+      const name = PDFName.of(
+        text.replace(/#[\da-f]{2}/gi, (hex) => hex.toUpperCase()),
+      );
       for (const kind of LIST_FOR[rest.at(-1) ?? ""] ?? LISTS) {
         const own = dictIn(lists, kind)?.get(name);
         const isThere = own && context.lookup(own);
@@ -308,7 +310,12 @@ function levelCheck(
     const dict = found instanceof PDFStream ? found.dict : (part as PDFDict);
     const codes = found instanceof PDFStream ? [part] : lettersOf(dict);
     const code = codes.map(codeOfPart).join("\n");
-    const inside = inCode(code, level, dictIn(dict, RESOURCES));
+    // A letter can have lists of its own. Then a name can be any part with that name.
+    const isMixed = codes.some(
+      (one) => one !== part && having(RESOURCES, context.lookup(one)).length,
+    );
+    const lists = isMixed ? undefined : dictIn(dict, RESOURCES);
+    const inside = inCode(code, level, lists);
     known.set(part, inside);
     return inside;
   };
