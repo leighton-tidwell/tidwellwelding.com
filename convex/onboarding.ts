@@ -22,6 +22,7 @@ import {
   isInUse,
   isVideoGone,
   requireNotFromResource,
+  requireNotStarter,
   requireTask,
   requireTitle,
   saveActive,
@@ -174,11 +175,13 @@ async function setActive(
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
+  if (!active) await requireNotStarter(ctx, taskId);
   await saveActive(ctx, access.user._id, taskId, active);
   return null;
 }
 
-/** Whoever has the task open still has to do it. Never the W-9. */
+/** Whoever has the task open still has to do it. Never the W-9 or a starter
+ * task. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

@@ -17,9 +17,10 @@ So a version that nobody started can name a file that is deleted. The versions t
 
 `resources.remove` does all of this in one step, or nothing:
 
-1. It refuses while anybody has the task open, in any version, started or not, required or optional: "Not deleted. 2 people still have this video open in their tasks." It gives the number, never the names.
-2. It deletes the resource, and lets go of the files that nobody started with.
-3. It retires the task, with its own line in `auditLog` (`onboarding.task.updated`). A task that was retired before stays as it is.
+1. It refuses while a starter key points at its task, also a retired one: "This is a starter task. Ask the owner." See [Starter tasks](onboarding-starter-tasks.md#what-cant-be-done-to-a-starter-task).
+2. It refuses while anybody has the task open, in any version, started or not, required or optional: "Not deleted. 2 people still have this video open in their tasks." It gives the number, never the names.
+3. It deletes the resource, and lets go of the files that nobody started with.
+4. It retires the task, with its own line in `auditLog` (`onboarding.task.updated`). A task that was retired before stays as it is.
 
 Assignments, versions and rows of watching stay as they are.
 
