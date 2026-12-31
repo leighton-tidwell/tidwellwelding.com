@@ -124,6 +124,7 @@ beforeEach(() => {
     "people:list": [],
     "onboarding:tasks": [],
     "paperState:list": [],
+    "paperLook:loaded": [],
   };
   server.sent = {};
   server.asked = [];
