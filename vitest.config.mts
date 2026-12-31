@@ -55,6 +55,14 @@ export default defineConfig({
       },
       {
         test: {
+          name: "backup",
+          environment: "node",
+          include: ["backup/**/*.test.ts"],
+          testTimeout: 60_000, // programs and big ZIPs are slow on a busy Mac
+        },
+      },
+      {
+        test: {
           name: "scripts",
           environment: "node",
           include: ["scripts/**/*.test.ts"],
