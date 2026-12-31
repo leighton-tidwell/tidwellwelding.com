@@ -217,6 +217,14 @@ describe.each(PARTS)("the %s of a started task", (part) => {
   });
 });
 
+test("a file of another size is a 409, also when the bucket won't stop sending it", async () => {
+  h.files.set("key-file", { etag: "etag-file", text: `${TEXT} and more` });
+  h.body = new ReadableStream({
+    cancel: () => Promise.reject(new Error("get: key-file broke (10001)")),
+  });
+  await expectCantOpen(await open("file"), 409);
+});
+
 test("a file that breaks off halfway doesn't say why", async () => {
   let sender: ReadableStreamDefaultController | undefined;
   h.body = new ReadableStream({

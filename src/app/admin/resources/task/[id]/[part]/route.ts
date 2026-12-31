@@ -42,7 +42,8 @@ export async function GET(
         // Another file comes without a body.
         const body = file && "body" in file ? file.body : null;
         if (body && file?.size === size) return inPlainWords(body);
-        await body?.cancel();
+        // The answer is the same if the bucket minds.
+        await body?.cancel().catch(() => null);
         return null;
       },
     );
