@@ -2,21 +2,28 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { formatClock, formatDay } from "./figures";
+import { ScreenLink } from "./links";
 import { OnboardingState } from "./onboarding-state";
 import { stateOf } from "./required-tasks";
 import { EmptyState, LoadingState, ScreenBoundary } from "./shell";
 
-type Task = FunctionReturnType<
+export type Task = FunctionReturnType<
   typeof api.onboarding.forPerson
 >["tasks"][number];
 type Props = {
   token: string;
   person: { id: Id<"adminUsers"> };
   me: { id: Id<"adminUsers"> };
+  onOpen: OpenTask;
 };
+export type OpenTask = (
+  id: Id<"onboardingAssignments">,
+  person: Id<"adminUsers">,
+) => void;
 
 const isOpen = (task: Task) => task.state === "open";
 /** For the order only. The type allows no time; the server always gives one. */
@@ -35,23 +42,36 @@ function lineOf(task: Task, own: boolean): string | null {
   return `Finished ${formatDay(task.closedAt)}, ${formatClock(task.closedAt)}`;
 }
 
-function Row({ task, own }: { task: Task; own: boolean }) {
+function Row({
+  task,
+  own,
+  person,
+  onOpen,
+}: { task: Task; own: boolean } & Pick<Props, "person" | "onOpen">) {
   const line = lineOf(task, own);
+  const id = task.assignmentId;
   return (
-    <li className="admin-row ob-row">
-      <span className="admin-row__main">
-        <span className="admin-row__title">{task.title}</span>{" "}
-        {line ? <span className="admin-row__meta">{line}</span> : null}
-      </span>{" "}
-      <OnboardingState
-        viewer={own ? "person" : "hr"}
-        state={stateOf({ ...task, secondsLeft: null })}
-      />
+    <li>
+      <ScreenLink
+        className="admin-row ob-row"
+        to={{ name: "person-task", id, person: person.id }}
+        onOpen={() => onOpen(id, person.id)}
+      >
+        <span className="admin-row__main">
+          <span className="admin-row__title">{task.title}</span>{" "}
+          {line ? <span className="admin-row__meta">{line}</span> : null}
+        </span>{" "}
+        <OnboardingState
+          viewer={own ? "person" : "hr"}
+          state={stateOf({ ...task, secondsLeft: null })}
+        />
+        <Icon name="chevron-right" className="admin-row__chev" />
+      </ScreenLink>
     </li>
   );
 }
 
-function Tasks({ token, person, me }: Props) {
+function Tasks({ token, person, me, onOpen }: Props) {
   const answer = useQuery(api.onboarding.forPerson, {
     token,
     userId: person.id,
@@ -100,7 +120,13 @@ function Tasks({ token, person, me }: Props) {
             aria-labelledby="person-required-tasks"
           >
             {[...open, ...ended].map((task) => (
-              <Row key={task.assignmentId} task={task} own={own} />
+              <Row
+                key={task.assignmentId}
+                task={task}
+                own={own}
+                person={person}
+                onOpen={onOpen}
+              />
             ))}
           </ol>
         </>
