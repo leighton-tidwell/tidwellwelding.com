@@ -372,16 +372,6 @@ describe("one document", () => {
       "Nobody can sign it any more. Pat Example still has an open task.",
     ],
     [
-      "signing off, for the two accounts",
-      { signingOn: false, holder: run() },
-      "Signing is offPat Example can't sign it now. You can still close the task.",
-    ],
-    [
-      "signing off, for others",
-      { signingOn: false, holder: holder() },
-      "Signing is offPat Example can't sign it now.",
-    ],
-    [
       "not in use, open, for the two accounts",
       { ...stop, holder: run() },
       `Stopped by Robin Example, Jan 8, 2027.${old} Pat Example can still sign it. To stop that, close the task.`,
@@ -390,11 +380,6 @@ describe("one document", () => {
       "not in use, open, for others",
       { ...stop, holder: holder() },
       `${old} Pat Example can still sign it. To stop that, ask the owner.`,
-    ],
-    [
-      "not in use, open, signing off",
-      { ...stop, signingOn: false, holder: holder() },
-      old,
     ],
     [
       "not in use, signed",
@@ -430,6 +415,12 @@ describe("one document", () => {
     page(fields);
     // What is wrong with the document or its person is said last, or alone.
     expect(notes().at(-1)?.slice(-note.length)).toBe(note);
+  });
+
+  test("the page never says whether signing is on", () => {
+    page({ signingOn: false, holder: run() });
+    expect(notes()).toEqual([]);
+    expect(main()).toContain("Pat Example gets it under their tasks.");
   });
 });
 

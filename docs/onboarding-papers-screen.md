@@ -13,7 +13,7 @@ server gives for a paper that waits is in `docs/onboarding-look-at-paper.md`.
 
 The page of a published document shows its title, edition and date, who published it and
 when, its pages, who can get it, what signing means and the exact statement. A note says
-when it was withdrawn, is no longer in use, or can't be signed because signing is off.
+when it was withdrawn or is no longer in use.
 
 "Who has it" names the person and says how far they are, and when they signed or said no. It
 also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
@@ -84,7 +84,7 @@ for any other ID. Otherwise:
 | `audience`                                                          | Who can have it: `employee`, `contractor` or `both`. `null` when it doesn't say                 |
 | `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                                      |
 | `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                                 |
-| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use, when it was withdrawn, and whether signing is on                          |
+| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use and when it was withdrawn. The page doesn't use `signingOn`                |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
 | `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person      |
