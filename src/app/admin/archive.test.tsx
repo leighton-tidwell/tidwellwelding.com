@@ -7,6 +7,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { RecordForms, RecordHeader, RootHeader } from "./archive";
@@ -316,6 +317,38 @@ test("neither Escape nor Cancel closes the question while its reason is being se
   await act(async () => finish());
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(h.sent).toHaveLength(1);
+});
+
+test("a second press while the reason is sent doesn't let Escape close the question", async () => {
+  let finish = () => {};
+  h.held = new Promise((done) => {
+    finish = done;
+  });
+  h.failure = new ConvexError("You do not have access to that.");
+  render(header(false));
+  press("Archive");
+  fill(/^Reason/, "test");
+  const send = inDialog("Archive");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  const question = dialog() as HTMLDialogElement;
+
+  // What Escape does: the browser asks first, then closes.
+  const closed = new Promise((done) =>
+    question.addEventListener("close", done, { once: true }),
+  );
+  await act(async () => {
+    question.dispatchEvent(new Event("cancel", { cancelable: true }));
+    question.close();
+    await closed;
+  });
+  expect(dialog()).toBe(question);
+  expect(question.open).toBe(true);
+
+  await act(async () => finish());
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent(
+    "You do not have access to that.",
+  );
 });
 
 test("asking why ends when somebody else archives it first, or the record is left", () => {

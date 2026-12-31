@@ -3155,8 +3155,7 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-tasks div.admin-row:hover,
-  li.ob-row:hover {
+  .ob-tasks div.admin-row:hover {
     background: none;
   }
 }
@@ -3194,6 +3193,12 @@
   border-color: var(--adm-ink);
 }
 
+/* The state of one task, on its own page. With the space after the icon, about
+ * the gap of the notes below it. */
+.ob-state .tsws-icon {
+  margin-right: var(--adm-space-2);
+}
+
 /* The state's own icon stands in a circle on the left. Its words go under the
  * title when there is no room for them on the right. */
 .ob-row {
@@ -3202,12 +3207,6 @@
   row-gap: 2px;
   padding-right: calc(var(--adm-space-4) + 20px + var(--adm-space-3));
   padding-left: calc(var(--adm-space-4) + 32px + var(--adm-space-3));
-}
-
-/* Only to read: no arrow, nothing to press. */
-li.ob-row {
-  padding-right: var(--adm-space-4);
-  cursor: default;
 }
 
 li + li > .ob-row {
