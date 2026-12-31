@@ -18,6 +18,7 @@ import {
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { filesStateOf, lengthOf } from "./onboardingFiles";
+import { isWithdrawn } from "./paperJobs";
 import { outranks } from "./permissions";
 import { requireW9CanBeSigned } from "./signSwitches";
 
@@ -165,7 +166,11 @@ export async function assignVersion(
     );
   }
   const versionId = task.currentVersion;
-  if (!versionId) throw new Error(`No current version for task ${taskId}`);
+  const version = versionId && (await ctx.db.get(versionId));
+  if (!version) throw new Error(`No current version for task ${taskId}`);
+  if (await isWithdrawn(ctx, version.file)) {
+    throw new ConvexError(`${task.title} was withdrawn. Untick it.`);
+  }
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
 

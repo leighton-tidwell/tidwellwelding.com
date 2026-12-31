@@ -58,6 +58,8 @@ const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
 const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
+const WITHDRAWN =
+  "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const OTHER_WORK_TYPE =
   "This document isn't meant for your work type. The owner can close this task.";
 const PASSWORD_AGAIN = "Give your password again.";
@@ -202,6 +204,12 @@ async function start(content: BlobPart = "A made-up paper. é") {
     sign: (change: Partial<Sent> = {}) =>
       t.action(api.papers.sign, { ...browser, ...change }),
     records: () => t.run((ctx) => ctx.db.query("signRecords").collect()),
+    withdraw: () =>
+      t.run((ctx) =>
+        ctx.db.insert("signWithdrawals", {
+          ...{ sha256, versionId, ownerId: other.id, at: Date.now() },
+        }),
+      ),
     changeFile: (file: Partial<Doc<"onboardingVersions">["file"]>) =>
       t.run(async (ctx) => {
         const version = await ctx.db.get(versionId);
@@ -283,6 +291,19 @@ test("a locked person signs once, and signing again gives the first time", async
   expect(read).not.toHaveBeenCalled();
   expect(await s.saved()).toEqual(before);
   for (const log of logs) expect(log).not.toHaveBeenCalled();
+});
+
+test("a signature from before the file was withdrawn stays, and signing again gives it, while nobody else can open it", async () => {
+  const s = await start();
+  const answer = await s.sign();
+  await s.withdraw();
+  const before = await s.saved();
+  expect(await s.sign()).toEqual(answer);
+  const theirs = { token: s.other.token, assignmentId: s.theirs };
+  await expect(s.t.action(api.papers.open, theirs)).rejects.toMatchObject({
+    data: WITHDRAWN,
+  });
+  expect(await s.saved()).toEqual(before);
 });
 
 test("two at the same time make one signature", async () => {
@@ -400,6 +421,7 @@ test("an ID that is too long is refused before it is looked up", async () => {
 
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   ["signing off", OFF, (s) => s.set(s.settings, { signingOn: false })],
+  ["a file withdrawn since it was opened", WITHDRAWN, (s) => s.withdraw()],
   [
     "an ended task",
     NOT_OPEN,
@@ -663,6 +685,7 @@ test.each<
   ],
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
   ["signing turned off", OFF, (s) => s.set(s.settings, { signingOn: false })],
+  ["file withdrawn", WITHDRAWN, (s) => s.withdraw()],
   [
     "paper withdrawn from signing here",
     CANT_SIGN_HERE,

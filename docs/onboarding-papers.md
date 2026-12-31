@@ -27,8 +27,8 @@ is stored, so a screen has to show the bytes it gets.
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
-   `signVersions` row and its file's size and SHA-256 (`requirePaper` in
-   `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
+   `signVersions` row and its file's size and SHA-256, and that its file wasn't
+   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It then counts the opening, and refuses a file over
    15 MiB (`MAX_BYTES`), because Convex can't answer with more than 16. Last, it
    compares the size of the file in storage with the one saved for the version.
    Nothing has read the file by then.
@@ -42,7 +42,8 @@ server released the file, not that it arrived or that anybody read it.
 
 Somebody else's assignment is refused just like one that was never there. A file
 that is missing or isn't the one saved is refused with "The document's file has
-changed. Tell the office."
+changed. Tell the office." A withdrawn file is refused with "This document was
+withdrawn, so it can't be opened or signed. Tell the office."
 
 One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
@@ -138,6 +139,40 @@ Without a row, a refused quote request that names the file can delete it in its 
 hour, and the daily cleanup does once it is over a day old.
 
 `makeTask` and `addVersion` (`convex/lib/onboardingCatalog.ts`) refuse every document.
+
+## Withdrawing a paper
+
+`paperWithdrawing.withdrawPaper` blocks one file for good, by the SHA-256 of the
+cleaned file. Like the loading job, it is an internal mutation that only the command
+line can run. Nothing undoes it. It takes the SHA-256, the name of who is at the
+command line, and the ID of a version with that file. The version is left out only for
+a paper that was never published.
+
+From then on the file is refused in every version that has it:
+
+| What               | Where                                                     |
+| ------------------ | --------------------------------------------------------- |
+| Loading it         | `paperLoading.loadPaper`, with the reason `withdrawn`     |
+| Giving it          | `assignTasks`: it gives nothing and says what to untick   |
+| Opening it to sign | `papers.open`, also when the task was given before        |
+| Signing it         | `papers.sign`, at the first check and again when it saves |
+
+A signature from before stays, and its lasting copy is still made. An open task stays
+open until somebody closes it. Nobody can close their own.
+
+It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`, and
+that the version is a document's and has exactly this file. Without a version, the
+paper has to be on the list for this site or have a draft.
+
+| Table               | What it holds                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                 |
+| `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, and one fixed reason |
+
+The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted
+answer has two numbers, counted in the same transaction over every version with that
+file: the open tasks and the saved signatures. Withdrawing it again changes nothing
+and gives the numbers of that moment.
 
 ## The lasting copy
 
