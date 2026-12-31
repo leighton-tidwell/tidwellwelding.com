@@ -38,6 +38,13 @@ export const workTypeValidator = v.union(
 );
 export type WorkType = typeof workTypeValidator.type;
 
+/** The files a video's version can have. */
+export const filePart = v.union(
+  v.literal("file"),
+  v.literal("captions"),
+  v.literal("cover"),
+);
+
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 
