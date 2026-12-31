@@ -874,8 +874,7 @@ describe("at the end", () => {
     film.parts = [[0, LENGTH_MS]];
     say(theVideo(), "timeupdate", "pause", "ended");
     await wait(LENGTH_MS * 2);
-    expect(atMs()).toBeGreaterThan(2500);
-    expect(atMs()).toBeLessThanOrEqual(3000);
+    expect(atMs()).toBe(3000 - LOOK_MS - 500);
     expect(said()).not.toHaveTextContent(/Almost|Checking|Done/);
     expect(server.taskOf(FIRST).open).toBe(true);
     expect(server.taskOf(FIRST).furthestMs).toBeLessThanOrEqual(3000);
@@ -3862,7 +3861,7 @@ describe("the tab closes after the player is gone", () => {
     await startAndPlay(3000);
     server.answers = false;
     playOn(200);
-    const place = atMs();
+    const place = 3000 - LOOK_MS;
     cleanup();
     expect(server.reports().at(-1)?.args.positionMs).toBe(place);
     leave();
