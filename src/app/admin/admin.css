@@ -5516,6 +5516,14 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   margin-top: var(--adm-space-4);
 }
 
+.ob-opened {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .admin-row__meta.ob-state {
   display: flex;
   align-items: center;
@@ -5526,9 +5534,33 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   flex: none;
 }
 
+/* A name and an address, or an answer and its words: each on its own line. */
+.adm-paper .admin-field__value > span {
+  display: block;
+}
+
 .adm-paper .admin-field__value,
+.adm-paper .adm-email,
+.adm-paper .admin-note,
 .adm-paper .ob-note {
   overflow-wrap: anywhere;
+}
+
+.adm-paper .admin-gate__error {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A thumb's height, one under the other. */
+@media (max-width: 639.98px) {
+  .adm-paper .admin-actions {
+    display: grid;
+  }
+
+  .adm-paper .tsws-btn {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 
 /* Safari draws its own arrow. */
