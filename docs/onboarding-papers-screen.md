@@ -39,9 +39,9 @@ was published, whether it is in use, and who has it. The answer is the same for 
 
 ## Files that need attention
 
-This part of the list's page shows signed copies that are late, or whose file is gone or
-changed. It is there only when there is one. The rows, their order and the button's rules
-come from `signedCopyOpens.list` and `startAgain`: "Copies that need a look" in
+This part of the list's page shows signed copies that are late, or whose file an opening
+found gone or changed. It is there only when there is one. The rows, their order and the
+button's rules come from `signedCopyOpens.list` and `startAgain`: "Copies that need a look" in
 `docs/onboarding-papers.md`.
 
 | Row                                 | What it says                               | "Try again" |
@@ -55,6 +55,11 @@ come from `signedCopyOpens.list` and `startAgain`: "Copies that need a look" in
 The list depends on the time, and Convex tells an open page only about changed data. So the
 page asks again every minute (`ASK_EVERY`) and keeps the last answer on the screen meanwhile.
 Whether a copy can be started is always the server's answer, never this computer's clock.
+
+A row that was just pressed changes back once the list has said that the site tries again,
+and then that it has stopped. If the answer to the press comes only after all of that, for
+example because the computer was offline for hours, the row stays as it is until the page is
+loaded again.
 
 If a button or a row goes away while the focus is in it, the focus goes to the row's
 sentence, to the heading of this part, or to the page's heading when the last row is gone.
