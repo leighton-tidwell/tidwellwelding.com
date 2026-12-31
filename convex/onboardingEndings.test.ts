@@ -212,8 +212,8 @@ function canBe(checker: Checker, type: Type | undefined, text: string) {
  * one that isn't open. It goes by type and not by name, so an id or a value the
  * types say nothing about counts too. So does an `insert` that doesn't name its
  * table. Not found, so for the reviewer to see: a field that a type or a cast
- * leaves out, `patch` itself kept in a variable or in brackets, arguments given
- * as a list (`...args`), and a `delete`.
+ * leaves out, `patch` itself kept in a variable or in parentheses, a `patch` or
+ * `replace` whose arguments are given as a list (`...args`), and a `delete`.
  */
 function endsOne(checker: Checker, node: Node): boolean {
   if (!isCallExpression(node) || !isWrite(node)) return false;
