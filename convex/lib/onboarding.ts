@@ -55,6 +55,8 @@ export type MessageKind = typeof messageKindValidator.type;
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
+/** What ending a task changes on it. */
+type Ended = Pick<Assignment, "state" | "finishedAt" | "ended">;
 /** The assignment's own version: nothing was given or signed before it was
  * made. */
 type Version = Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
@@ -150,7 +152,8 @@ export type Ending =
 
 /**
  * What to write on an assignment to end it, or an error for an end that can't
- * be true. Every end state is made here. It does not check who may do it.
+ * be true. Every end state is made here, and `saveEnding` saves it. It does not
+ * check who may do it.
  */
 export function endAssignment(
   assignment: Pick<
@@ -159,7 +162,7 @@ export function endAssignment(
   >,
   ending: Ending,
   now: number,
-): Pick<Assignment, "state" | "finishedAt" | "ended"> {
+): Ended {
   if (assignment.state !== "open") {
     throw new ConvexError("That task has already ended.");
   }
@@ -195,6 +198,17 @@ export function endAssignment(
       : "this task is waived",
   );
   return { state, ended: { by, at: now, reason } };
+}
+
+/** Saves what `endAssignment` made of this assignment. The only code that saves
+ * an ending (onboardingEndings.test.ts). It checks nothing and writes no audit
+ * row: the caller does. */
+export async function saveEnding(
+  ctx: MutationCtx,
+  assignment: Assignment,
+  ended: Ended,
+): Promise<void> {
+  await ctx.db.patch(assignment._id, ended);
 }
 
 /** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
@@ -317,8 +331,9 @@ export async function finishAssignment(
   // Read again: the one passed in may be from before it ended.
   const current = await requireOwnOpen(ctx, access, assignment._id, kind);
   if (kind === "taxform") await requireW9CanBeSigned(ctx);
-  await ctx.db.patch(
-    current._id,
+  await saveEnding(
+    ctx,
+    current,
     endAssignment(current, { state: "done" }, Date.now()),
   );
   await writeAudit(ctx, {
