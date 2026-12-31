@@ -17,13 +17,14 @@ type Mark = {
   checkedBy: string;
 };
 
-/** Never change the wording of a version: new wording gets a new version. Once a
+/** Never change the wording of a version: new wording gets a new version. "1" was
+ * a draft that nothing was signed with, and is never used again. Once a
  * document is published, change neither: nothing can approve it again with other
  * wording yet, and it can be given, opened and signed only with this one. */
 const CURRENT: Text = {
-  version: "1",
+  version: "2",
   wording:
-    "I agree to receive and sign this document electronically. My typed name and pressing Sign will count as my signature. I can ask for a paper copy or sign on paper instead by telling the office. Choosing paper costs me nothing and is not held against me. I can stop using electronic signing for future documents at any time by telling the office. That does not undo what I already signed. I need a phone or computer that can open PDF files. I can open, save and print this document before I sign it. After I sign, I can save a copy of what I signed. I can also get a free copy from the office, even after I stop working with the company.",
+    "I agree to receive this document electronically, and to sign it, or a receipt for it, electronically. My typed name and pressing Sign will count as my signature. I can ask for a paper copy or sign on paper instead by telling the office. Choosing paper costs me nothing and is not held against me. I can stop using electronic signing for future documents at any time by telling the office. That does not undo what I already signed. I need a phone or computer that can open PDF files. I can open, save and print this document before I sign. After I sign, I can save a copy of what I signed. If I signed a receipt, I can also save the document it names. I can also get free copies of these from the office, even after I stop working with the company.",
 };
 
 /** Empty, so `CURRENT` is a draft. Nothing else can stand in for it: no setting,
