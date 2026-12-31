@@ -145,9 +145,11 @@ const filesNaming = (word: string) =>
 describe("only the job in paperLoading.ts loads a paper, and nothing gives one out", () => {
   const job = sources["../paperLoading.ts"] ?? "";
 
+  // That ../paperWithdrawing.ts writes none is in the next block.
   test("only the job writes drafts, and the cleanup only sees whether there is one", () => {
     expect(filesNaming("signDrafts")).toEqual([
       "../paperLoading.ts",
+      "../paperWithdrawing.ts",
       "../schema.ts",
       "../uploads.ts",
     ]);
@@ -159,12 +161,12 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(uploads).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
-  test("only the job adds a record of a try and reads the lists", () => {
+  test("only the job adds a record of a try, and only the jobs read the lists", () => {
     expect(filesNaming("signLoads")).toEqual([
       "../paperLoading.ts",
       "../schema.ts",
     ]);
-    const lists = ["../paperLoading.ts", "./signPapers.ts"];
+    const lists = ["../paperLoading.ts", "./paperJobs.ts", "./signPapers.ts"];
     expect(filesNaming("REAL_PAPERS")).toEqual(lists);
     expect(filesNaming("TEST_PAPERS")).toEqual(lists);
   });
@@ -200,5 +202,60 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(job.match(/\b(const|let|var) storageId\b.*/g)).toEqual([
       "const storageId = await ctx.storage.store(",
     ]);
+  });
+});
+
+describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing undoes it", () => {
+  const job = sources["../paperWithdrawing.ts"] ?? "";
+
+  test("only the job writes a withdrawal, and one helper reads it", () => {
+    expect(filesNaming("signWithdrawals")).toEqual([
+      "../paperWithdrawing.ts",
+      "../schema.ts",
+      "./paperJobs.ts",
+    ]);
+    expect(sources["./paperJobs.ts"]).not.toMatch(
+      /\b(insert|patch|replace|delete)\b|db\[/,
+    );
+    expect(filesNaming("signWithdrawTries")).toEqual([
+      "../paperWithdrawing.ts",
+      "../schema.ts",
+    ]);
+  });
+
+  test("loading, giving, opening and signing all ask that helper", () => {
+    expect(filesNaming("isWithdrawn(")).toEqual([
+      "../paperLoading.ts",
+      "../paperWithdrawing.ts",
+      "./onboardingAssign.ts",
+      "./paperJobs.ts",
+      "./signing.ts",
+    ]);
+  });
+
+  test("no other backend code names the job", () => {
+    expect(filesNaming("withdrawPaper")).toEqual(["../paperWithdrawing.ts"]);
+    expect(filesNaming("paperWithdrawing")).toEqual([
+      "../_generated/api.d.ts",
+      "../schema.ts",
+    ]);
+  });
+
+  test("the withdrawing job adds one withdrawal and one record, and does nothing else", () => {
+    let rest = job;
+    for (const form of [
+      'ctx.db.insert("signWithdrawals", ',
+      'ctx.db.insert("signWithdrawTries", ',
+    ]) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(2);
+      rest = parts.join("");
+    }
+    expect(rest).not.toMatch(
+      /\b(insert|patch|replace|delete|storage|getUrl|generateUploadUrl)\b|db\[/,
+    );
+    expect(rest).not.toMatch(
+      /\b(console|scheduler|fetch|run(Query|Mutation|Action))\b/,
+    );
   });
 });

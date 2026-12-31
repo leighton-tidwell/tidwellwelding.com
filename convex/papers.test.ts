@@ -20,6 +20,8 @@ const TEXT = "A made-up paper. é";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
 const CANT_SIGN = "This document can't be signed here. Tell the office.";
+const WITHDRAWN =
+  "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const TOO_MANY =
   "You have opened documents too many times. Try again in 15 minutes.";
 const TOO_MANY_TODAY =
@@ -199,6 +201,17 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
     CANT_SIGN,
     ({ t, taskId }) =>
       t.run((ctx) => ctx.db.patch(taskId, { kind: "acknowledge" })),
+  ],
+  [
+    // Nor does it say more: its file is gone too.
+    "a paper that was withdrawn",
+    WITHDRAWN,
+    ({ t, sha256, userId, storageId }) =>
+      t.run(async (ctx) => {
+        const at = START;
+        await ctx.db.insert("signWithdrawals", { sha256, ownerId: userId, at });
+        await ctx.storage.delete(storageId);
+      }),
   ],
   [
     // Its file is gone too, which a refusal after looking for it would say.

@@ -91,6 +91,7 @@ export const signLoadReason = v.union(
   v.literal("no owner"),
   v.literal("bad list"),
   v.literal("not on the list"),
+  v.literal("withdrawn"),
   v.literal("wrong size"),
   v.literal("wrong file"),
   v.literal("other draft"),
@@ -99,4 +100,20 @@ export const signLoadReason = v.union(
   v.literal("not stored"),
   v.literal("not readable"),
   v.literal("wrong pages"),
+);
+
+/** How a try at withdrawing one ended. Fixed words only here too. */
+export const signWithdrawReason = v.union(
+  // Accepted.
+  v.literal("withdrawn"),
+  v.literal("already withdrawn"),
+  // Refused.
+  v.literal("unknown site"),
+  v.literal("bad name"),
+  v.literal("bad SHA-256"),
+  v.literal("no owner"),
+  v.literal("bad version"),
+  v.literal("other file"),
+  v.literal("version needed"),
+  v.literal("not known"),
 );
