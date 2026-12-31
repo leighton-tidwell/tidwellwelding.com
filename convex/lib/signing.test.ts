@@ -363,9 +363,11 @@ describe("signVersions and signOpens", () => {
 
   test("only `keep` in signedCopies.ts adds a finished file, and nothing changes or removes one", () => {
     // What signedCopies.ts writes is held by the test after this one.
+    // testHolders.setup.ts is for tests only.
     expect(filesNaming("signFiles")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "../testHolders.setup.ts",
       "../uploads.ts",
       "./growOnly.ts",
     ]);
@@ -583,6 +585,7 @@ describe("signRecords and signCorrections", () => {
       "../schema.ts",
       "../signedCopies.ts",
       "../signing.ts",
+      "../testHolders.setup.ts", // For tests only.
       "./growOnly.ts",
       "./signing.ts",
     ]);
