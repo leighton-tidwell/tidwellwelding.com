@@ -19,11 +19,15 @@ history.
   owner's or developer's own task it says nothing. For a document that only the
   two accounts that run signing can close
   ([onboarding-give-paper.md](onboarding-give-paper.md)), everybody else reads
-  "You can't close this task." `onboarding.forPerson` doesn't send `mayEnd` yet,
-  and without it the page offers nothing and says nothing.
-- **When only the owner can close it.** For a document to sign, the page adds
-  that the person can still sign it here themselves, but not when one of the
-  notes above applies.
+  "Only the accounts that run signing can close this task."
+  `onboarding.forPerson` doesn't send `mayEnd` yet, and without it the page
+  offers nothing and says nothing.
+- **After a refusal, or "I don't want to sign".** The page says that only the
+  site's owner account can close it. That is the account in `ADMIN_OWNER_ID`, so
+  another owner can read it too. It also shows when nobody can: while that
+  setting is missing or its account isn't an Owner. Nobody can ever close such a
+  task of an owner or a developer, so there a developer reads "You can't close
+  this task."
 - **History.** When the task was given and when it ended, with who. Your own
   page doesn't say who gave it. The reason for closing isn't in the server's
   answer, so it doesn't show.
@@ -34,8 +38,8 @@ history.
 sends the reason to `onboarding.closeTask`. A closed task never counts as signed
 or done.
 
-- The reason needs a few words and has at most 500 characters. A longer one
-  stays in the box, with how many are too many. It isn't cut.
+- The reason needs at least 3 letters or digits and has at most 500 characters.
+  A longer one stays in the box, with how many are too many. It isn't cut.
 - The hint says what to leave out. For a W-9 it says not to type a tax number.
 - When the server refuses or doesn't answer, the dialog stays with the text.
 - While it saves, a second press does nothing and Escape doesn't close the
@@ -53,9 +57,5 @@ or done.
 - Once open tasks lock the admin ([onboarding-lock.md](onboarding-lock.md)),
   closing the last one can open it again. The dialog doesn't say so yet, and the
   server doesn't send it.
-- The page doesn't know whether signing is on or the document was withdrawn, so
-  it can say "They can still sign it here themselves." when they can't.
-- On a task of an owner or a developer, a developer can read "Only the owner can
-  close this task." when nobody can.
 - An owner who may close a task isn't told here that a refusal or "I don't want
   to sign" is on record, and doesn't see the person's message.
