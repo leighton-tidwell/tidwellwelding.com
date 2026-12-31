@@ -274,7 +274,7 @@ describe("a quote that somebody else accepts while it is open", () => {
     );
     await act(async () => refuse(new ConvexError("Not updated.")));
     expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-      "“Set to Draft” may not have gone through. Open it again to check.",
+      "The new status of the quote TSWS-010827 may not have been saved. Open it again to check.",
     );
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
   });
