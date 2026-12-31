@@ -7,7 +7,7 @@ import { drawnText, readPdf, readRows } from "../src/lib/signed-pdf/read-back";
 import { internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import crons from "./crons";
-import { TURN_LASTS } from "./paperTurn";
+import { TURN_LASTS, takeTurnNow } from "./paperTurn";
 import { isCopyLate } from "./signedCopies";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./signedCopyPdf";
@@ -616,6 +616,68 @@ describe("tries", () => {
     const turn = await s.newTurn();
     await s.t.mutation(internal.signedCopies.note, { ...late, turn });
     expect(await s.job()).toEqual(before);
+  });
+});
+
+describe("taking turns", () => {
+  /** Another signature of the same paper, with its job. */
+  async function another(s: Signed, change: Partial<Doc<"signCopyJobs">> = {}) {
+    const [first] = await s.all("signRecords");
+    if (!first) throw new Error("no record");
+    const { _id, _creationTime, ...again } = first;
+    const recordId = await s.add("signRecords", again);
+    const row = { recordId, queuedAt: SIGNED, tries: 0, ...change };
+    return await s.add("signCopyJobs", row);
+  }
+
+  test("copies started at the same moment are made one after the other, each once", async () => {
+    const s = await signed();
+    const jobs = [s.jobId, await another(s), await another(s)];
+    const runs = { now: 0, most: 0, all: 0 };
+    fake.finish = async () => {
+      runs.now += 1;
+      runs.all += 1;
+      runs.most = Math.max(runs.most, runs.now);
+      // Long enough for another run to begin, if one could.
+      await new Promise((resolve) => setImmediate(resolve));
+      runs.now -= 1;
+      return undefined;
+    };
+    await Promise.all(
+      jobs.map((jobId) =>
+        s.t.mutation(internal.signedCopies.start, { jobId, tries: 0 }),
+      ),
+    );
+    for (let i = 0; i < jobs.length; i++) await s.pass();
+    expect(await s.all("signFiles")).toHaveLength(3);
+    expect(runs).toEqual({ now: 0, most: 1, all: 3 });
+  });
+
+  test("one that takes longer than its next try is planned for is made once, and nothing waits after it", async () => {
+    const s = await signed();
+    fake.finish = async () => {
+      vi.setSystemTime(Date.now() + 2 * MINUTE);
+      const next = { jobId: s.jobId, tries: 1 };
+      await s.t.mutation(internal.signedCopies.start, next);
+      expect(await s.job()).toMatchObject({ waits: true });
+      return undefined;
+    };
+    await s.start();
+    await s.copy();
+    expect(await s.job()).toMatchObject({ tries: 1 });
+    expect(await s.job()).not.toHaveProperty("waits");
+    // A look or publishing can have the turn now.
+    await s.t.run((ctx) => takeTurnNow(ctx));
+  });
+
+  test("a start that isn't first starts the one that is, also when nothing was planned for it", async () => {
+    const s = await signed();
+    await s.set(s.jobId, { waits: true });
+    const later = { tries: 4, startedAt: SIGNED - DAY };
+    const jobId = await another(s, later);
+    await s.t.mutation(internal.signedCopies.start, { jobId, tries: 4 });
+    for (let i = 0; i < 2; i++) await s.pass();
+    expect(await s.all("signFiles")).toHaveLength(2);
   });
 });
 

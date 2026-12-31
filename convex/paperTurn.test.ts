@@ -181,7 +181,7 @@ const begin = (turn: number) => t.mutation(internal.paperTurn.begin, { turn });
 const end = (turn: number) => t.mutation(internal.paperTurn.end, { turn });
 
 describe("one at a time", () => {
-  test("two looks at the same moment: one gets both files, the other is told to try again shortly", async () => {
+  test("two looks at the same moment: one gets both files, the other is told to try again in a few minutes", async () => {
     const both = await Promise.allSettled([look(), look(owner.token)]);
     expect(both.map(({ status }) => status).toSorted()).toEqual([
       "fulfilled",
@@ -190,7 +190,7 @@ describe("one at a time", () => {
     const refused = both.find((one) => one.status === "rejected");
     expect(refused?.reason).toMatchObject(busy);
     expect(TURN_TAKEN).toBe(
-      "Another document is being prepared. Try again shortly.",
+      "Only one document can be prepared at a time. Try again in a few minutes.",
     );
     expect([fake.made, fake.most]).toEqual([1, 1]);
     expect(await isFree()).toBe(true);

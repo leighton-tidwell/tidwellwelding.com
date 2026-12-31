@@ -789,7 +789,7 @@ export default defineSchema({
     /** When the last try began. */
     startedAt: v.optional(v.number()),
     tries: v.number(),
-    /** The newest answer since the last try began, also from an older try. */
+    /** Why the last try made no copy. A try that lost its turn says nothing here. */
     problem: v.optional(signCopyProblem),
     doneAt: v.optional(v.number()),
     /** When an opening first found the finished file gone or another one. Taken

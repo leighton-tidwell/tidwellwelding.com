@@ -27,7 +27,7 @@ export const TURN_LASTS = 30 * MINUTE;
 export const BEGINS_WITHIN = 2 * MINUTE;
 
 export const TURN_TAKEN =
-  "Another document is being prepared. Try again shortly.";
+  "Only one document can be prepared at a time. Try again in a few minutes.";
 
 /** Of the copies that are due and wait, the first to go: one that never had a
  * try, then the one whose last try is longest ago. So one that fails every time

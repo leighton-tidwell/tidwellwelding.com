@@ -54,10 +54,10 @@ trying again.
    SHA-256, at most 30 minutes old. Then it counts the try and takes the turn.
 2. `publish` makes the sample again, which reads the stored file and compares its
    size and SHA-256. The sample has to be the same as the one that was looked at.
-3. `save` checks everything from step 1 again, except the count, and compares the
-   size and SHA-256 that storage has for the file. The consent wording in the new
-   sample has to be the checked one. The password comes last, so a
-   refusal neither compares it nor uses up one of its tries.
+3. `save` checks everything from step 1 again, without counting or taking a turn, and
+   compares the size and SHA-256 that storage has for the file. The consent wording in
+   the new sample has to be the checked one. The password comes last, so a refusal
+   neither compares it nor uses up one of its tries.
 
 One person can try 20 times in 15 minutes. Being refused in step 1 doesn't count.
 Wrong passwords have the same limits as everywhere else.
