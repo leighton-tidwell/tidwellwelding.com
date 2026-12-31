@@ -2,7 +2,7 @@
 
 Open onboarding tasks lock the console for a person until they are done, but only while the lock setting is on. **The setting is off, and nothing sets it.** So nobody is locked, and `people.me` answers `locked: false` for everybody. This page says who the lock is for, how one function answers that about one person, which calls it stops and which few go on.
 
-## Who it will be for
+## Who it is for
 
 `closesFor` in `convex/lib/onboardingLock.ts` says whether open tasks close the console for a person, and from when. It reads nothing itself: the caller gives it the person, their tasks, the kinds of the starter tasks they are missing (see below), the two switches for signing and the server's time. Whether the lock is on at all is a question of its own, `lockIsOn` in the same file.
 
@@ -33,7 +33,7 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 
 ## Whether somebody is locked now
 
-`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. The gates below and `people.me` ask it on every call, and the time clock when the answer matters ([below](#on-the-time-clock)), so a finished task counts from the next call on. At midnight, when a due date has passed, a call that saves something is refused at once. A question asked again with the same arguments can still get its earlier answer from Convex for some seconds (eight in one try on the local stack). An open page gets no new answer until it asks again or something it shows changes. `isLockedNow` asks in this order:
+`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. `requireSession` and `people.me` ask it on every call, and the time clock when the answer matters ([below](#on-the-time-clock)), so a finished task counts from the next call on. At midnight, when a due date has passed, a call that saves something is refused at once. A question asked again with the same arguments can still get its earlier answer from Convex for some seconds (eight in one try on the local stack). An open page gets no new answer until it asks again or something it shows changes. `isLockedNow` asks in this order:
 
 1. `lockIsOn`. With the setting off the answer is no, and nothing else is read.
 2. `lockCanCover`, and whether the account is off. The answer is no for somebody the lock can't cover and for an account that is off.
@@ -45,10 +45,10 @@ The caller gives it the person's account as it is stored now. A mutation that ch
 
 Both are in `convex/lib/access.ts`. With the setting off they let the same people in.
 
-| Gate                                                  | A locked person                                                                         |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `requireSession`, `requireAccess`, `requireWidest`    | Is refused with `LOCKED_MESSAGE` (`convex/lib/onboardingLock.ts`), before anything else |
-| `requireSessionEvenLocked`, `requireAccessEvenLocked` | Is let in                                                                               |
+| Gate                                                  | A locked person                                                                                     |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `requireSession`, `requireAccess`, `requireWidest`    | Is refused with `LOCKED_MESSAGE` (`convex/lib/onboardingLock.ts`), before any permission is checked |
+| `requireSessionEvenLocked`, `requireAccessEvenLocked` | Is let in                                                                                           |
 
 `requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that.
 
@@ -94,9 +94,9 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ### The tests
 
-`convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, and `src/app/admin/resources/lock.test.ts` the file routes.
+`convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. `people.myProfile` and `resources.openFile` answer `null` for a locked person, as they do without a session. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, and `src/app/admin/resources/lock.test.ts` the file routes.
 
-`convex/lib/access.test.ts` finds the functions in the table above in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
+`convex/lib/access.test.ts` finds the functions in the table above, and `timeClock.clockIn`, in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
 
 - a function called by its name as plain text, for example through `makeFunctionReference` or `anyApi`
 - a call through a value typed `any`

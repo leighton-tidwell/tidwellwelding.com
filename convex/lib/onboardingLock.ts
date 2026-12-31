@@ -12,7 +12,7 @@ import { isRequired, type TaskKind, workTypeOf } from "./onboarding";
  * refuses whoever is locked.
  */
 
-/** What a locked person gets from every call that isn't open to them. */
+/** What `requireSession` refuses a locked person with. */
 export const LOCKED_MESSAGE = "Finish your required tasks first.";
 
 /** The setting's key in `shopSettings`. */

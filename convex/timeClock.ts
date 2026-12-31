@@ -534,7 +534,7 @@ export const switchTo = mutation({
     await assertWeekOpen(ctx, user._id, now);
     const open = await openEntryOf(ctx, shift._id);
     if (open?.kind === kind && open.jobId === onJob) return null;
-    // Leaving a job for shop time always works.
+    // The lock never stops leaving a job for shop time.
     const leavesJob = kind === "shop" && open?.kind === "job";
     if (kind !== "job" && !leavesJob && (await isLockedNow(ctx, user))) {
       refuse(kind === "break" ? NO_BREAK : NO_RETURN);
