@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already.
 
-**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked last, right before one would be saved. Everything below is built and is what happens once that refusal is gone. No screen gives tasks yet.
+**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. The server doesn't read a video's files yet either: until it does, every video to be required comes back as `waiting`. No screen gives tasks yet.
 
 ## What to send
 
@@ -30,7 +30,7 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 7. **What the person has open** (see below), then the rest of what every task needs, such as being in use.
 8. **Whether each video to be required is ready**: the server has read all its files (`filesStateOf`). An optional one can be given while its files wait, or when one couldn't be read.
 
-When one is refused in 1 to 7, the call ends with an error and nothing in it is saved. A video that isn't ready is no error but an answer, `notReady`: its files are asked for (`askToReadFiles`), and that has to stay saved. Nothing else is.
+Steps 1 to 6 are done for the whole call first. Then each task goes through 7 and 8, one after the other. When one is refused in 1 to 7, the call ends with an error and nothing in it is saved, also when a video before it wasn't ready. A video that isn't ready is no error but an answer, `notReady`: its files are asked for (`askToReadFiles`), and that has to stay saved. The same goes for an open video in the list that is skipped and isn't started. Nothing else is saved.
 
 `assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too.
 

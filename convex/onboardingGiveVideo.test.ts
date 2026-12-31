@@ -898,39 +898,60 @@ describe("an open optional video asked for as required", () => {
     });
   });
 
-  test("started, with a newer version since: they keep theirs, and only its files count", async () => {
-    const { resourceId, taskId, id } = await optional();
-    await start(id);
-    const mine = await currentVersion(taskId);
-    const [key] = await keysOfNow(taskId);
-    await replaceFiles(resourceId);
-    await read(taskId, "video");
+  test.each([
+    ["started", true],
+    ["started before a start was written on the task", false],
+  ])(
+    "%s, with a newer version since: they keep theirs, and only its files count",
+    async (_, onTheTask) => {
+      const { resourceId, taskId, id } = await optional();
+      if (onTheTask) await start(id);
+      else {
+        await t.run((ctx) =>
+          ctx.db.insert("onboardingWatches", {
+            assignmentId: id,
+            userId: worker.id,
+            playing: true,
+            furthestMs: 0,
+            play: 1,
+            report: 0,
+            positionMs: 0,
+            reportedAt: 0,
+          }),
+        );
+      }
+      const mine = await currentVersion(taskId);
+      const [key] = await keysOfNow(taskId);
+      await replaceFiles(resourceId);
+      await read(taskId, "video");
 
-    const setState = (state: "waiting" | "ready") =>
-      t.run(async (ctx) => {
-        const row = await ctx.db
-          .query("onboardingFiles")
-          .withIndex("by_key", (q) => q.eq("key", key as string))
-          .unique();
-        await ctx.db.patch(row?._id as Id<"onboardingFiles">, { state });
+      const setState = (state: "waiting" | "ready") =>
+        t.run(async (ctx) => {
+          const row = await ctx.db
+            .query("onboardingFiles")
+            .withIndex("by_key", (q) => q.eq("key", key as string))
+            .unique();
+          await ctx.db.patch(row?._id as Id<"onboardingFiles">, { state });
+        });
+      await setState("waiting");
+      await notReady(
+        () => give([{ resourceId }]),
+        [{ taskId, state: "waiting" }],
+        [mine],
+      );
+      await setState("ready");
+      await forgetAsked();
+      expect(await give([{ resourceId }])).toEqual({
+        given: 0,
+        madeRequired: 1,
       });
-    await setState("waiting");
-    await notReady(
-      () => give([{ resourceId }]),
-      [{ taskId, state: "waiting" }],
-      [mine],
-    );
-    await setState("ready");
-    await forgetAsked();
-    expect(await give([{ resourceId }])).toEqual({ given: 0, madeRequired: 1 });
-    expect(await asked()).toEqual([]);
-    const { assignments, audit } = await stored();
-    expect(assignments[1]).toMatchObject({
-      versionId: mine,
-      startedAt: expect.any(Number),
-    });
-    expect(audit.at(-1)?.after).toMatchObject({ versionId: mine });
-  });
+      expect(await asked()).toEqual([]);
+      const { assignments, audit } = await stored();
+      expect(assignments[1]?.versionId).toBe(mine);
+      expect(assignments[1]?.startedAt !== undefined).toBe(onTheTask);
+      expect(audit.at(-1)?.after).toMatchObject({ versionId: mine });
+    },
+  );
 
   test("retired, withdrawn or deleted since: refused, and it stays optional", async () => {
     const { resourceId, taskId, id } = await optional();
