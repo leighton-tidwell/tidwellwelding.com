@@ -240,7 +240,7 @@ describe("the band of a sample", () => {
     `${"[".repeat(33)}${"]".repeat(33)} TJ`,
     `[${"<</A [".repeat(16)}${"]>>".repeat(16)}] TJ`,
   ])(
-    "a page that closes more than it opened, or has an unclear piece, is refused: %s",
+    "a page that closes more than it opened, or has an unclear piece, is refused: case %$",
     async (code) => {
       for (const place of PLACES) {
         await expect(drawing(code, place), place).rejects.toThrow(
@@ -268,7 +268,7 @@ describe("the band of a sample", () => {
     `${"[".repeat(32)}${"]".repeat(32)} TJ`,
     `${"<</A [".repeat(16)}${"]>>".repeat(16)} TJ`,
     "[[1] [2]] TJ ".repeat(40),
-  ])("a Q that closes nothing else is fine: %s", async (code) => {
+  ])("a Q that closes nothing else is fine: case %$", async (code) => {
     for (const place of PLACES) {
       const [page] = (await readPdf(await drawing(code, place))).getPages();
       if (!page) throw new Error("no page");
@@ -297,7 +297,7 @@ describe("the band of a sample", () => {
     [{ CS: NOWHERE }],
     [NOWHERE],
   ])(
-    "a page that doesn't mix its colors as plain gray, RGB or CMYK is refused: %j",
+    "a page that doesn't mix its colors as plain gray, RGB or CMYK is refused: case %$",
     async (group) => {
       await expect(mixing(group)).rejects.toThrow(
         "A page mixes its colors in another way",
@@ -311,7 +311,7 @@ describe("the band of a sample", () => {
     [{ CS: "DeviceGray" }],
     [{ CS: "DeviceRGB", I: true }],
     [{ CS: "DeviceCMYK" }],
-  ])("a page that mixes its colors plainly is fine: %j", async (group) => {
+  ])("a page that mixes its colors plainly is fine: case %$", async (group) => {
     const [page] = (await readPdf(await mixing(group))).getPages();
     if (!page) throw new Error("no page");
     expect(bandText(page)).toEqual([SAMPLE_TEXT]);
@@ -659,7 +659,7 @@ describe("a page's own drawing in a sample", () => {
     },
   );
 
-  it("a page keeps the paper's lists, for a part inside that lacks one", async () => {
+  it("a page keeps the paper's lists", async () => {
     const { before, after } = await wholeChain((pdf, font) => {
       const { context } = pdf;
       const part = (drawn: string, dict: object) =>
@@ -668,7 +668,6 @@ describe("a page's own drawing in a sample", () => {
       const tiles = { PaintType: 1, TilingType: 1, XStep: 20, YStep: 20 };
       const box = { BBox: [0, 0, 20, 20], Resources: {} };
       const inner = part(WORDS, { ...form, Resources: {} });
-      // Chrome looks in the page's lists for F1 and for B, not in the block's.
       const outer = part("/B Do", { ...form, Resources: { Font: {} } });
       const pattern = { PatternType: 1, ...tiles, ...box };
       const lists = {
@@ -716,7 +715,6 @@ describe("a page's own drawing in a sample", () => {
         Font: { F1: font },
         ExtGState: { G: { ca: 0.4 }, D: { BM: "Difference" } },
         ColorSpace: {
-          // Black becomes white with this one.
           DefaultGray: ink("DeviceGray", [1], [1]),
           Green: ink("DeviceRGB", [1, 1, 1], [0, 0.6, 0]),
         },
@@ -727,10 +725,10 @@ describe("a page's own drawing in a sample", () => {
       node.set(PDFName.of("Contents"), code(pdf, drawn));
     });
     const { own, block, lists } = listsOf(only(after));
-    // The band is drawn with plain black, so the page itself can't have it.
+    // The page leaves out DefaultGray, the block keeps it.
     expect(keysIn(lists, "ColorSpace")).toEqual(["/DefaultGray", "/Green"]);
     expect(keysIn(own, "ColorSpace")).toEqual(["/Green"]);
-    // macOS mixes them right only when the page lists them and has its group.
+    // The page keeps these lists and its group.
     const STATES = PDFName.of("ExtGState");
     expect(String(own.lookup(STATES))).toBe(String(lists.lookup(STATES)));
     const groups = [only(before), only(after)].map(({ node }) =>

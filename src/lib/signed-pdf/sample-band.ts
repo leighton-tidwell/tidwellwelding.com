@@ -295,9 +295,8 @@ export async function addSampleBand(
       Resources: paper ?? context.obj({}),
     };
 
-    // The page keeps the paper's lists too: Chrome looks there for a list that a part
-    // inside the block lacks, and macOS before it mixes see-through colors. Other pages
-    // can share these lists, so this page gets its own.
+    // The page keeps the paper's lists too. Other pages can share them, so this page
+    // gets its own copy.
     const lists = node.Resources()?.clone() ?? context.obj({});
     const listOf = (name: string) => {
       const key = PDFName.of(name);
@@ -308,8 +307,7 @@ export async function addSampleBand(
     const fonts = listOf("Font");
     const bandFont = fonts.uniqueKey("SampleBand");
     fonts.set(bandFont, font.ref);
-    // The band keeps its own colors. In Chrome a part with lists of its own, but none
-    // for colors, doesn't get the paper's default ones either.
+    // The paper's default colors stay in the block only.
     const colors = listOf("ColorSpace");
     for (const name of DEFAULT_COLORS) colors.delete(PDFName.of(name));
     const forms = listOf("XObject");

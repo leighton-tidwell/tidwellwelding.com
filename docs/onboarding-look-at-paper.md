@@ -45,7 +45,7 @@ its `q`). It is refused too when that code has one of these:
 - more than 32 lists inside each other
 - a name without a value in a list between `<<` and `>>`, or a value without a name
 - a `q` or `Q` inside a list
-- a word or sign that isn't clear, such as `QQ`
+- a word or sign that isn't clear
 - a name with a `#` that isn't followed by two hex digits
 - the byte 128 or 255 outside a text or comment
 - an inline picture, one written into the drawing code itself (`BI`)
@@ -69,10 +69,8 @@ Pictures and font files stay as they are.
 In the sample a page's own drawing is one closed block (a form named `/SamplePage-…`)
 with the page's own fonts, colors and pictures. It draws nothing outside the page's old
 box. The page itself draws only the band and then that block. The page keeps its links
-and a copy of the paper's lists, because Chrome and macOS look for some things there.
-Only the paper's own meaning of plain gray, RGB and CMYK is left out of that copy, so
-that the band keeps its colors. The block still has it. In Chrome a form inside the page
-that has lists of its own, but none for colors, then gets the plain colors.
+and a copy of the paper's lists (fonts, colors, pictures and the rest). Only the paper's
+own meaning of plain gray, RGB and CMYK is left out of that copy. The block still has it.
 
 A refused paper can't be published. The answer is then an error without a sentence of
 ours.
