@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
-import { isRequired, isStarted } from "./lib/onboardingAssign";
+import { isRequired } from "./lib/onboarding";
+import { isStarted } from "./lib/onboardingAssign";
 import {
   addVersion,
   makeTask,
