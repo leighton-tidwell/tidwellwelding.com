@@ -242,6 +242,7 @@ describe("nothing can turn signing on", () => {
       "src/lib/signed-pdf/finish-signed-pdf",
       "src/lib/signed-pdf/limits",
       "src/lib/signed-pdf/page-texts",
+      "src/lib/signed-pdf/sample-band",
       "src/lib/signed-pdf/signature-page",
     ]);
     for (const [code, outside] of [
