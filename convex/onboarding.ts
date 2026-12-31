@@ -19,9 +19,12 @@ import {
   startVideo,
 } from "./lib/onboardingAssign";
 import {
+  isInUse,
+  isVideoGone,
   requireNotFromResource,
   requireTask,
   requireTitle,
+  saveActive,
 } from "./lib/onboardingCatalog";
 import { closeAssignment } from "./lib/onboardingClose";
 import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
@@ -86,7 +89,7 @@ export const tasks = query({
           taskId: task._id,
           kind: task.kind,
           title: task.title,
-          active: task.active,
+          active: await isInUse(ctx, task),
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
           edition: null,
@@ -151,7 +154,12 @@ async function setActive(
 ): Promise<null> {
   const access = await requireAccess(ctx, token, "onboarding.manage");
   const task = await requireTask(ctx, taskId);
-  if (task.active === active) return null;
+  if ((await isInUse(ctx, task)) === active) return null;
+  if (active && (await isVideoGone(ctx, task))) {
+    throw new ConvexError(
+      `${task.title} can't be brought back. Its video was deleted in Resources.`,
+    );
+  }
   if (active && task.replacedBy) {
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
@@ -166,14 +174,7 @@ async function setActive(
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
-  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
-  await writeAudit(ctx, {
-    actorId: access.user._id,
-    action: "onboarding.task.updated",
-    recordId: taskId,
-    before: { active: task.active },
-    after: { active },
-  });
+  await saveActive(ctx, access.user._id, taskId, active);
   return null;
 }
 
@@ -186,7 +187,8 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced or withdrawn stays retired. */
+ * that was replaced or withdrawn, or whose video was deleted in Resources,
+ * stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

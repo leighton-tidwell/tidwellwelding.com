@@ -90,6 +90,48 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
   }
 }
 
+/** The one task of a video in Resources. */
+export const taskOfResource = (
+  ctx: Pick<QueryCtx, "db">,
+  resourceId: Id<"resources">,
+) =>
+  ctx.db
+    .query("onboardingTasks")
+    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
+    .first();
+
+/** Whether it is the task of a video that was deleted in Resources. */
+export const isVideoGone = async (
+  ctx: Pick<QueryCtx, "db">,
+  { resourceId }: Pick<Doc<"onboardingTasks">, "resourceId">,
+): Promise<boolean> =>
+  resourceId !== undefined && (await ctx.db.get(resourceId)) === null;
+
+/** False for a retired task, and for one whose video is gone from Resources,
+ * whatever its row says. */
+export const isInUse = async (
+  ctx: Pick<QueryCtx, "db">,
+  task: Pick<Doc<"onboardingTasks">, "active" | "resourceId">,
+): Promise<boolean> => task.active && !(await isVideoGone(ctx, task));
+
+/** Retires a task that is in use, or brings a retired one back. Checks nothing:
+ * that is up to the caller. */
+export async function saveActive(
+  ctx: MutationCtx,
+  savedBy: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<void> {
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: savedBy,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: !active },
+    after: { active },
+  });
+}
+
 async function latestVersion(
   ctx: MutationCtx,
   taskId: Id<"onboardingTasks">,
@@ -142,7 +184,8 @@ async function requireFiles(
     if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {
       throw new Error("Only a video can be a video task");
     }
-    // Loose files are deleted once their time is up.
+    // Loose files are deleted once their time is up, unless they are needed by
+    // then.
     const loose = await ctx.db.query("looseFiles").collect();
     const theirs = [
       ...resources.flatMap((r) => [r.file, r.captions, r.cover]),
@@ -408,10 +451,7 @@ export async function saveResourceTask(
   if (resource?.kind !== "video" || !resource.file) return;
   const { name: title, file, captions, cover, seconds } = resource;
   const createdBy = savedBy ?? resource.createdBy;
-  const task = await ctx.db
-    .query("onboardingTasks")
-    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
-    .first();
+  const task = await taskOfResource(ctx, resourceId);
   const latest = task && (await latestVersion(ctx, task._id));
   if (
     latest?.title === title &&
