@@ -311,7 +311,11 @@ async function requireSubordinate(
  * than an error once the session is gone (signed out, deactivated, role
  * changed), so the console can drop back to the sign-in screen. */
 export const me = query({
-  args: { token: v.string() },
+  args: {
+    token: v.string(),
+    /** Not read. A page that sends another number asks anew. */
+    asked: v.optional(v.number()),
+  },
   handler: async (ctx, { token }) => {
     const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
