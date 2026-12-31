@@ -190,6 +190,20 @@ describe("asking for a read", () => {
     expect(await ask(owner, made)).not.toBeNull();
   });
 
+  test("a run that left the line before its first try doesn't count", async () => {
+    const made = await asked("a");
+    const active = (is: boolean) =>
+      t.run((ctx) => ctx.db.patch(made.taskId, { active: is }));
+    for (let i = 0; i < 4; i++) {
+      later();
+      await active(false);
+      expect(await start()).toEqual([]);
+      await active(true);
+      expect(await ask(owner, made)).not.toBeNull();
+    }
+    expect(await attempts()).toEqual([first(made)]);
+  });
+
   test("never again for a fault in the file itself", async () => {
     const made = await asked("a");
     await start();

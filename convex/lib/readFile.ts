@@ -37,7 +37,7 @@ const MAX = {
 /**
  * Reads what there is to know of one file from the site, a piece at a time: the
  * etag and size, and a video's length. Null when a ticket is refused: this attempt
- * isn't the one going on any more, or the resource no longer has the file.
+ * isn't the one going on any more, or the file may not be read any more.
  */
 export async function readFile(
   ctx: Ctx,

@@ -32,8 +32,8 @@ afterEach(() => {
 const MINUTE = 60_000;
 
 let videos = 0;
-/** A video with captions and a cover, in the made-up bucket and saved. */
-async function video() {
+/** A video in the made-up bucket and saved, with captions and a cover unless `alone`. */
+async function video(alone = false) {
   const name = `video-${++videos}`;
   const keys = { file: name, captions: `${name}-vtt`, cover: `${name}-jpg` };
   store(keys.file, mp4());
@@ -52,8 +52,10 @@ async function video() {
     const id = await ctx.db.insert("onboardingVersions", {
       ...{ taskId, number: 1, title: name, bucket: "resources", resourceId },
       file: { key: keys.file },
-      captions: { key: keys.captions },
-      cover: { key: keys.cover },
+      ...(!alone && {
+        captions: { key: keys.captions },
+        cover: { key: keys.cover },
+      }),
       ...{ createdBy: owner, createdAt: NOW },
     });
     return await ctx.db.get(id);
@@ -63,14 +65,12 @@ async function video() {
 }
 type Version = Doc<"onboardingVersions">;
 
-/** A version with only its video. */
-const alone = (version: Version): Version => ({
-  ...version,
-  captions: undefined,
-  cover: undefined,
-});
-const ask = (version: Version, by: Id<"adminUsers"> = owner) =>
+/** Asks as a save or a give does, which only plans `lineUp`. */
+const plan = (version: Version, by: Id<"adminUsers"> = owner) =>
   t.run((ctx) => askToReadFiles(ctx, version, by));
+/** Asks, and what that plans is done. */
+const ask = ({ _id: versionId }: Version, askedBy = owner) =>
+  t.mutation(internal.fileJobs.lineUp, { versionId, askedBy });
 const startNext = () => t.mutation(internal.fileJobs.startNext, {});
 /** What was planned and hasn't run yet, by function. */
 const planned = (name: string) =>
@@ -104,7 +104,7 @@ async function pass(ms: number) {
 describe("a video that is asked for", () => {
   test("is read, with its captions and cover", async () => {
     const { version, ...keys } = await video();
-    await ask(version);
+    await plan(version);
     await settle();
     expect(await rowOf(keys.file)).toMatchObject({
       ...{ state: "ready", etag: `etag-${keys.file}`, lengthMs: 120_000 },
@@ -117,6 +117,24 @@ describe("a video that is asked for", () => {
     });
   });
 
+  test("gets its places in a job of its own, which knows who asked", async () => {
+    const other = (await person(t, "developer")).id;
+    const { version, file } = await video();
+    await plan(version, other);
+    expect(await rowOf(file)).toBeNull();
+    expect(await planned("startNext")).toEqual([]);
+    expect(await planned("lineUp")).toHaveLength(1);
+    await settle();
+    expect(await rowOf(file)).toMatchObject({ state: "ready", askedBy: other });
+  });
+
+  test("and is gone when the job runs: nothing is put in line", async () => {
+    const { version } = await video();
+    await t.run((ctx) => ctx.db.delete(version._id));
+    await ask(version);
+    expect(await planned("startNext")).toEqual([]);
+  });
+
   test("plans one start for all files due at the same moment", async () => {
     const { version } = await video();
     await ask(version);
@@ -124,7 +142,7 @@ describe("a video that is asked for", () => {
   });
 
   test("with later places: a start for each of their moments", async () => {
-    for (let i = 0; i < 28; i++) await ask(alone((await video()).version));
+    for (let i = 0; i < 28; i++) await ask((await video(true)).version);
     const before = await planned("startNext");
     await ask((await video()).version);
     const more = (await planned("startNext")).slice(before.length);
@@ -136,8 +154,8 @@ describe("a video that is asked for", () => {
 describe("a read that gives no facts", () => {
   test("is tried again after 1 and 10 minutes, then has failed", async () => {
     answerWith(status(500));
-    const { version, file } = await video();
-    await ask(alone(version));
+    const { version, file } = await video(true);
+    await ask(version);
     await settle();
     expect(await rowOf(file)).toMatchObject({ state: "waiting", attempt: 1 });
     await pass(MINUTE);
@@ -151,9 +169,9 @@ describe("a read that gives no facts", () => {
   });
 
   test("and never ended gives its place away at its end time", async () => {
-    const { version, file } = await video();
+    const { version, file } = await video(true);
     // As after a job that broke off: its attempt goes on, and nobody ends it.
-    await ask(alone(version));
+    await ask(version);
     await t.run(async (ctx) => {
       const row = await ctx.db.query("onboardingFiles").first();
       if (!row) throw new Error("No row");
@@ -226,9 +244,12 @@ test("as it is now, no file is read: nothing in line, no ticket, nothing planned
     tickets: await ctx.db.query("fileReadTickets").collect(),
   }));
   expect(all).toEqual({ versions: 1, files: [], tickets: [] });
+  expect(await planned("lineUp")).toEqual([]);
 
-  // Also when a file is in line all the same.
+  // Also when the job runs or a file is in line all the same.
   const { version, file } = await video();
+  await ask(version);
+  expect(await rowOf(file)).toBeNull();
   const waiting = {
     ...({ key: file, state: "waiting", part: "file" } as const),
     ...{ askedBy: owner, run: 1, versionId: version._id, inLineSince: NOW },

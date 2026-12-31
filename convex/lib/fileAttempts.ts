@@ -103,7 +103,8 @@ function canBeAsked(row: Row | null) {
 }
 
 /**
- * Puts one file of a version in line to be read, in a new run, and gives from when.
+ * Puts one file of a version in line to be read, and gives from when. That is a new
+ * run, unless its last one left the line before its first try.
  * Null, with nothing changed, when it may not be read or asked for, or when the
  * limits have no place left. `askedBy` is the person whose places it counts for.
  */
@@ -120,13 +121,14 @@ export async function putInLine(
   const wait = await limitFileRead(ctx, askedBy);
   if (wait === null) return null;
   const inLineSince = Date.now() + wait;
+  const { run = 0, attempt } = row ?? {};
   const asked = {
     state: "waiting" as const,
     askedBy,
     versionId: version._id,
     part,
     inLineSince,
-    run: (row?.run ?? 0) + 1,
+    run: run > 0 && attempt === undefined ? run : run + 1,
     attempt: undefined,
     reason: undefined,
     failedAt: undefined,

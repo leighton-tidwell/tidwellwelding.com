@@ -12,9 +12,9 @@ const TICKET_MS = 60_000;
 const PAGE = 500;
 
 /** Gives the piece of a file that a ticket is for, and uses the ticket up. The
- * ticket's attempt has to be the one going on, and the resource has to have the
- * file still. The site calls this (src/app/admin/resources/read). Every refusal is
- * the same null. */
+ * ticket's attempt has to be the one going on, and the file still has to be one that
+ * may be read (`mayBeRead`). The site calls this (src/app/admin/resources/read).
+ * Every refusal is the same null. */
 export const takeReadTicket = mutation({
   args: { ticket: v.string() },
   returns: v.union(

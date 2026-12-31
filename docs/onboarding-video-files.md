@@ -27,16 +27,16 @@ gives `null` when a ticket is `refused` ([Making one](#making-one)): the attempt
 the one going on, or the file may not be read any more. When making a ticket throws
 five times in a row, `readFile` throws too.
 
-| Reason                | What it means                                           |
-| --------------------- | ------------------------------------------------------- |
-| `missing`             | `404`. That alone doesn't mean that the file is gone    |
-| `timeout`             | A request took more than 30 seconds                     |
-| `empty`               | The file has no bytes                                   |
-| `overLimit`           | The file is larger than an upload may be                |
-| `changedWhileReading` | The etag isn't the one the first answer had             |
-| `notSetUp`            | This backend has no site to ask (see the next part)     |
-| `badAnswer`           | No answer, or its status, headers or bytes aren't right |
-| `noResult`            | The attempt reached its end time without a result       |
+| Reason                | What it means                                                                |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `missing`             | `404`. That alone doesn't mean that the file is gone                         |
+| `timeout`             | A request took more than 30 seconds, or was still going at the attempt's end |
+| `empty`               | The file has no bytes                                                        |
+| `overLimit`           | The file is larger than an upload may be                                     |
+| `changedWhileReading` | The etag isn't the one the first answer had                                  |
+| `notSetUp`            | This backend has no site to ask (see the next part)                          |
+| `badAnswer`           | No answer, or its status, headers or bytes aren't right                      |
+| `noResult`            | The attempt reached its end time without a result                            |
 
 `readFile` never gives `noResult`: `endLate` saves it. Like `timeout`, it says nothing
 about the file.
@@ -45,14 +45,20 @@ A video can also get one of the reasons on the page about its length.
 
 ## Whose turn it is
 
-`convex/lib/fileAttempts.ts` decides which files are read when. Each file has one row
-in `onboardingFiles`, which also says who asked for the read.
+`convex/lib/fileAttempts.ts` decides which files are read when. A file gets its one row
+in `onboardingFiles` when it is first put in line. The row also says who asked for the
+read. A file without a row counts as `waiting`.
 
-- **Asked for**: saving a video in Resources and giving it call `askToReadFiles`
-  (`convex/lib/onboardingFiles.ts`). The person who does that is the one who asked.
+- **Asked for**: `askToReadFiles` (`convex/lib/onboardingFiles.ts`) is called when a
+  save in Resources makes a new version of a video. A save that leaves its name and
+  files as they are doesn't call it. Giving the video calls it too, but
+  [no video can be given yet](onboarding-giving-videos.md). Whoever saves or gives the
+  video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
+  the person who added the video. The call only plans the job `lineUp`.
 - **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
-  the file can be read. It does nothing for a file that is read, in line or being
-  read, whoever asks, or for one that may not be read. A file in line holds no place.
+  the file can be read. A run that left the line before its first try goes on instead.
+  `putInLine` does nothing for a file that is read, in line or being read, whoever
+  asks, or for one that may not be read. A file in line holds no place.
 - **Being read**: `startReads` goes through the files that are due, the oldest first,
   and gives each one it starts an attempt of at most 5 minutes. A file that may not be
   read any more leaves the line.
@@ -85,13 +91,15 @@ the first number gets a later time in line.
 | One person | 30      | 60 an hour  | 120                    |
 | In all     | 60      | 120 an hour | 240                    |
 
-When no later time is left either, the video is saved or given all the same. The file's
-row stays as it was, and the file can be asked for again later.
+When no later time is left either, the video is saved or given all the same.
+Nothing changes for the file then, and it can be asked for again later.
 
 ## The jobs
 
-`convex/fileJobs.ts` has three internal functions:
+`convex/fileJobs.ts` has four internal functions:
 
+- `lineUp` calls `putInLine` for each file of a version, and plans a `startNext` for
+  each time from which one can be read.
 - `startNext` calls `endLate` and `startReads`, and plans a `read` for each attempt. It
   is planned for each time a read can start: when a file is due, when a read ended, and
   at the end time of each attempt. It also runs every hour (`convex/crons.ts`). With

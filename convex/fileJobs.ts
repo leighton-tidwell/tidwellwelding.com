@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { endLate, endRead, startReads } from "./lib/fileAttempts";
+import { endLate, endRead, putInLine, startReads } from "./lib/fileAttempts";
 import { filesAreRead } from "./lib/filesAreRead";
 import { fileFailure, filePart } from "./lib/onboarding";
 import { readFile } from "./lib/readFile";
@@ -12,6 +12,27 @@ const attemptFields = {
   run: v.number(),
   attempt: v.number(),
 };
+
+/** Puts the files of a version in line and plans their starts. `askToReadFiles`
+ * plans it, with who asked. A file that gets no place stays as it was. */
+export const lineUp = internalMutation({
+  args: { versionId: v.id("onboardingVersions"), askedBy: v.id("adminUsers") },
+  returns: v.null(),
+  handler: async (ctx, { versionId, askedBy }): Promise<null> => {
+    const version = await ctx.db.get(versionId);
+    if (!version || !filesAreRead()) return null;
+    // One start for all that are due at the same moment.
+    const due = new Set<number>();
+    for (const part of ["file", "captions", "cover"] as const) {
+      const at = await putInLine(ctx, askedBy, version, part);
+      if (at !== null) due.add(at);
+    }
+    for (const at of due) {
+      await ctx.scheduler.runAt(at, internal.fileJobs.startNext, {});
+    }
+    return null;
+  },
+});
 
 /** Ends the attempts that are past their end time and starts the reads that are due.
  * Planned for every moment a read can start: when a file is due, and when an attempt
