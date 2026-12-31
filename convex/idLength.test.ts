@@ -24,6 +24,8 @@ const TAKE_TEXT: [string, unknown, (id: string) => object][] = [
   ["packingSlips.get", packingSlips.get, only],
   ["resources.fileFor", resources.fileFor, file],
   ["resources.get", resources.get, only],
+  ["resources.openFile", resources.openFile, file],
+  ["resources.openUpload", resources.openUpload, only],
   ["resources.uploadFor", resources.uploadFor, only],
   ["shopQuotes.get", shopQuotes.get, only],
 ];
