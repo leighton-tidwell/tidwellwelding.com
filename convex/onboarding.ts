@@ -272,9 +272,14 @@ export const fileFor = query({
   ),
   handler: async (ctx, { token, id, part }) => {
     const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
-    const assignmentId = ctx.db.normalizeId("onboardingAssignments", id);
-    const assignment = assignmentId && (await ctx.db.get(assignmentId));
-    if (!access || assignment?.userId !== access.user._id) return null;
+    if (!access) return null;
+    // Only looked for among their own, never by the ID that was sent.
+    const own = await ctx.db
+      .query("onboardingAssignments")
+      .withIndex("by_user_state", (q) => q.eq("userId", access.user._id))
+      .collect();
+    const assignment = own.find(({ _id }) => _id === id);
+    if (!assignment) return null;
     if (assignment.state !== "open" && assignment.state !== "done") return null;
     const task = await ctx.db.get(assignment.taskId);
     if (task?.kind !== "video" || !task.resourceId) return null;
