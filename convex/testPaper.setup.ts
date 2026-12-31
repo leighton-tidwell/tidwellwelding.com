@@ -20,3 +20,6 @@ export function testPaper(name: string, pages: number) {
   text += `trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
   return new TextEncoder().encode(text);
 }
+
+/** The name that makes a test paper with one page exactly 4 MiB. */
+export const BIGGEST = "x".repeat(4_193_975);

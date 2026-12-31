@@ -4,9 +4,9 @@ import type { Id } from "./_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
-  type MutationCtx,
   mutation,
-} from "./_generated/server";
+  type QueryCtx,
+} from "./lib/server";
 import { assertSessionId, limitUploadUrl } from "./rateLimits";
 
 /** One-shot upload URL for a quote photo or CNC drawing. Rate limited per
@@ -27,6 +27,21 @@ export const fileMeta = internalQuery({
   handler: async (ctx, { storageId }) => {
     const doc = await ctx.db.system.get(storageId);
     return doc ? { size: doc.size, contentType: doc.contentType ?? "" } : null;
+  },
+});
+
+/** Whether every one of these files was stored and no record holds one. */
+export const allFree = internalQuery({
+  args: { storageIds: v.array(v.id("_storage")) },
+  returns: v.boolean(),
+  handler: async (ctx, { storageIds }) => {
+    const files = await storedFiles(ctx, storageIds);
+    const inUse = await filesInUse(ctx, files);
+    // `inUse` also names files of other recent requests.
+    return (
+      files.length === new Set(storageIds).size &&
+      !files.some(({ _id }) => inUse.has(_id))
+    );
   },
 });
 
@@ -55,7 +70,7 @@ export const discardFiles = internalMutation({
 
 /** What storage knows about these files, oldest first, without those that are
  * gone. */
-export async function storedFiles(ctx: MutationCtx, ids: Id<"_storage">[]) {
+export async function storedFiles(ctx: QueryCtx, ids: Id<"_storage">[]) {
   const files = await Promise.all(
     [...new Set(ids)].map((id) => ctx.db.system.get(id)),
   );
@@ -67,7 +82,7 @@ export async function storedFiles(ctx: MutationCtx, ids: Id<"_storage">[]) {
 /** Which of these files, oldest first, a record points at. Read by index, so
  * the work does not grow with the records. */
 export async function filesInUse(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   files: { _id: Id<"_storage">; _creationTime: number }[],
 ): Promise<Set<Id<"_storage">>> {
   const inUse = new Set<Id<"_storage">>();
