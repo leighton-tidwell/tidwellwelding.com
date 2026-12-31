@@ -1659,6 +1659,37 @@ describe("reports", () => {
     expect(paused.places()).toEqual([8 * SECOND, 2 * SECOND + TICK_MS]);
   });
 
+  test("a place it left stays out while the server is close, not further on", () => {
+    // It leaves 10.35 while 10.25 is on its way, and plays on from 9.
+    const page = (seconds: number) => {
+      const near = watch();
+      near.play();
+      near.pass(10 * SECOND);
+      near.server = () => null;
+      near.pass(TICK_MS);
+      near.unheard(100);
+      near.tell();
+      near.moveTo(9 * SECOND);
+      near.pass(seconds * SECOND);
+      return near;
+    };
+    const answer = (near: Page, says: Server) => {
+      const asked = near.reports().at(-1);
+      const said = says(asked as never) as Answer;
+      const call = asked?.call as number;
+      near.emit({ type: "reported", call, answer: said });
+    };
+    const close = page(2.25);
+    answer(close, close.saves);
+    expect(close.places()).toEqual([10_250, 11_250]);
+    const further = page(2.5);
+    answer(further, further.saves);
+    expect(further.places()).toEqual([10_250, 10_350]);
+    // Sent, and not taken: it goes out again.
+    answer(further, further.ahead(8 * SECOND));
+    expect(further.places().slice(2)).toEqual([10_350]);
+  });
+
   test("a jump on a busy page sends the place it leaves too", () => {
     const page = watch();
     page.server = page.says("repeat");
@@ -1840,7 +1871,7 @@ describe("reports", () => {
     expect(page.leave()).toBe(5 * SECOND);
   });
 
-  test("a slow line that gets faster: what a jump sends once can cost", () => {
+  test("a slow line that gets faster: a jump back costs little", () => {
     const page = farAway((now) => {
       if (now < 18.5 * SECOND) return 4500;
       if (now < 20.5 * SECOND) return 2200;
@@ -1853,8 +1884,29 @@ describe("reports", () => {
     page.moveTo(18.5 * SECOND);
     page.pass(14.5 * SECOND);
     expect(page.played()).toBe(33 * SECOND);
-    // Known, and rare: with the place it left not sent, this keeps 30.9.
-    expect(page.leave()).toBe(20.4 * SECOND);
+    // The place it left was sent before. Once more would leave only 20.4.
+    expect(page.leave()).toBe(30.9 * SECOND);
+  });
+
+  test("little is lost by a pause and a short step back, twice", () => {
+    // How long a trip to the server and back takes, and how long it plays on.
+    for (const [roundTrip, seconds] of [
+      [2, 16],
+      [4, 12],
+      [6, 24],
+    ] as const) {
+      const page = farAway(() => (roundTrip * SECOND) / 2);
+      page.play();
+      page.pass(10 * SECOND);
+      for (let i = 0; i < 2; i++) {
+        page.pause();
+        page.pass(SECOND / 2);
+        page.moveTo(page.video.atMs - 300);
+        page.play();
+        page.pass(seconds * SECOND);
+      }
+      expect(page.leave()).toBe(page.played() - LEAD);
+    }
   });
 
   test("little is lost by short steps back, five times", () => {
