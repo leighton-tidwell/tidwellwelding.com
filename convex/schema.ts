@@ -498,8 +498,9 @@ export default defineSchema({
   }).index("by_role_type", ["role", "workType"]),
 
   // Which task stands behind each starter key, at most one row for each. Only
-  // `starterTasks.setTask`, run by hand, writes it, and nothing else reads it
-  // yet (docs/onboarding-starter-tasks.md).
+  // `starterTasks.setTask`, run by hand, writes it. Besides that, only
+  // `requireNotStarter` (lib/onboardingCatalog.ts) reads it yet, for a task that
+  // is retired, replaced or loses its video (docs/onboarding-starter-tasks.md).
   onboardingStarterTasks: defineTable({
     key: starterKeyValidator,
     taskId: v.id("onboardingTasks"),
