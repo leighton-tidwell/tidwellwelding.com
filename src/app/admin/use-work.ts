@@ -13,6 +13,8 @@ export function useWork() {
   const running = useRef(false);
   const [doing, setDoing] = useState<string | null>(null);
   const [error, setError] = useState("");
+  /** The latest failure at once, for code that goes on before `error` is drawn. */
+  const failure = useRef("");
   const [failed, setFailed] = useState("");
 
   /** Resolves true when the work was done, false when it failed or another
@@ -24,6 +26,7 @@ export function useWork() {
       // Not from a click, as the question covers the page: a form can send
       // itself once a picked file has been read.
       if (signOutWaits()) {
+        failure.current = fallback;
         setError(fallback);
         return false;
       }
@@ -37,7 +40,8 @@ export function useWork() {
         });
         return true;
       } catch (err) {
-        setError(failureText(err, fallback));
+        failure.current = failureText(err, fallback);
+        setError(failure.current);
         setFailed(name);
         return false;
       } finally {
@@ -52,6 +56,7 @@ export function useWork() {
     busy: doing !== null,
     doing,
     error,
+    failure,
     /** The name of the button that `error` is about. */
     failed: error ? failed : null,
     setError,

@@ -22,7 +22,7 @@ const LINE = {
   taxable: false,
 };
 
-/** Runs an action that gets each query answered once. */
+/** Runs an action with the real database functions. */
 function runner(t: T) {
   const said = new Map<string, unknown>();
   const ctx = {
@@ -114,7 +114,7 @@ const askedOnce = sources.flatMap(([file, source]) => {
 
 test("the queries that actions, routes and pages ask, and which of them take a token", async () => {
   const names = askedOnce.map(({ file, name }) => `${file} ${name}`);
-  // A query that checks a session doesn't belong here: make it a mutation.
+  // A query that checks a staff session doesn't belong here: make it a mutation.
   expect([...new Set(names)].sort()).toEqual([
     "../src/app/admin/resources/session/route.ts people.signedIn",
     "../src/app/admin/set-password/page.tsx auth.checkSetupToken",
@@ -140,8 +140,8 @@ test("the queries that actions, routes and pages ask, and which of them take a t
     if (!made) throw new Error(`No function ${name}`);
     if (/"token"/.test(argsOf(made))) withToken.add(name);
   }
-  // `signedIn` is for the cookie, which only says who asks. The other two run
-  // in the browser.
+  // `signedIn` is for the cookie, which only says who asks. `checkSetupToken`
+  // only picks the page to show, and `onboarding.mine` runs in the browser.
   expect([...withToken].sort()).toEqual([
     "auth.checkSetupToken",
     "onboarding.mine",
