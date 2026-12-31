@@ -22,7 +22,12 @@ const RECORD_ID = "SAMPLE-nobody-signed-this";
 const SAMPLE_TIME = Date.UTC(2026, 0, 2, 18);
 
 const made = v.union(
-  v.object({ file: v.bytes(), sample: v.bytes() }),
+  v.object({
+    file: v.bytes(),
+    sample: v.bytes(),
+    /** The wording in it. */
+    consent: v.object({ version: v.string(), sha256: v.string() }),
+  }),
   v.literal("changed"),
 );
 
@@ -55,7 +60,7 @@ export const make = internalAction({
     const { title, editionLabel, act, statement } = words;
     const editionDate = dayAt(words.editionDate);
     if (editionDate === undefined) throw new Error("Not a day");
-    const { version, wording } = await currentWording();
+    const { version, wording, sha256: wordingSha256 } = await currentWording();
     const facts: SignatureFacts = {
       recordId: RECORD_ID,
       ...{ title, editionLabel, editionDate, sha256, act, statement },
@@ -73,6 +78,9 @@ export const make = internalAction({
       LAYOUT_VERSION,
       facts,
     );
-    return { file, sample: sample.buffer };
+    return {
+      ...{ file, sample: sample.buffer },
+      consent: { version, sha256: wordingSha256 },
+    };
   },
 });

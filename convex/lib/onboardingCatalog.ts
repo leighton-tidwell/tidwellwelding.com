@@ -279,7 +279,8 @@ export async function makeW9Task(
 
 /**
  * The document to sign, made from a loaded paper: the task and its version 1, what
- * signing it means, and the row that lets it be given. Needs `onboarding.manage`.
+ * signing it means with the consent wording in the approved sample, and the row
+ * that lets it be given. Needs `onboarding.manage`.
  *
  * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
  * mutation: that the caller looked at both files, that there is no document to
@@ -289,11 +290,16 @@ export async function makePaperTask(
   ctx: MutationCtx,
   access: Access,
   paper: ReadyDraft,
-  sampleSha256: string,
+  approved: {
+    sampleSha256: string;
+    consentVersion: string;
+    consentSha256: string;
+  },
 ): Promise<Id<"onboardingTasks">> {
   requirePermission(access, "onboarding.manage");
   const { storageId, sha256, bytes, pages, words } = paper;
   const { act, statement, editionLabel } = words;
+  const { sampleSha256, consentVersion, consentSha256 } = approved;
   const editionDate = dayAt(words.editionDate);
   if (editionDate === undefined) throw new Error("Not a day");
   const by = access.user._id;
@@ -311,10 +317,12 @@ export async function makePaperTask(
       ...{ sha256, sampleSha256, act, editionLabel },
       editionDate: words.editionDate,
       statementSha256: await sha256Hex(statement),
+      ...{ consentVersion, consentSha256 },
     },
   });
   await ctx.db.insert("signVersions", {
     ...{ versionId, act, statement, editionLabel, editionDate, pages },
+    ...{ consentVersion, consentSha256 },
   });
   await ctx.db.insert("signTrialPapers", { taskId, by, at: Date.now() });
   return taskId;

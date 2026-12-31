@@ -10,7 +10,7 @@ import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
 import { NO_PAPER, WRONG_FILE } from "./paperLook";
-import { person, setup, type T } from "./testing.setup";
+import { approvedConsent, person, setup, type T } from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
@@ -22,7 +22,22 @@ const fake = vi.hoisted(() => ({
   extra: 0,
   /** How many samples were made. */
   samples: 0,
+  /** The current consent wording. Nothing: the real one. */
+  consent: undefined as { version: string; wording: string } | undefined,
+  /** Whether to go by the real mark, which says that it is a draft. */
+  isDraft: false,
 }));
+vi.mock("./lib/consent", async (original) => {
+  const real = await original<typeof import("./lib/consent")>();
+  const currentWording = async () => {
+    const { consent } = fake;
+    if (!consent) return await real.currentWording();
+    return { ...consent, sha256: await sha256Hex(consent.wording) };
+  };
+  const checkedWording = async () =>
+    fake.isDraft ? await real.checkedWording() : await currentWording();
+  return { ...real, currentWording, checkedWording };
+});
 vi.mock("./lib/signPapers", async (original) => ({
   ...(await original<typeof import("./lib/signPapers")>()),
   get TEST_PAPERS() {
@@ -76,6 +91,7 @@ beforeEach(async () => {
   // makes it start now, so that it can't end during a test.
   vi.spyOn(Math, "random").mockReturnValue(0);
   Object.assign(fake, { meanwhile: undefined, extra: 0, samples: 0 });
+  Object.assign(fake, { consent: undefined, isDraft: false });
   fake.papers = [
     await listed(one, ONE, 2, "b"),
     await listed(two, TWO, 3, "c"),
@@ -285,7 +301,7 @@ describe("what is published", () => {
     expect(await rows("signVersions")).toEqual([
       expect.objectContaining({
         ...{ versionId: version?._id, act, statement, pages: 2 },
-        ...{ editionLabel, editionDate },
+        ...{ editionLabel, editionDate, ...(await approvedConsent()) },
       }),
     ]);
     expect(await rows("signTrialPapers")).toEqual([
@@ -299,10 +315,23 @@ describe("what is published", () => {
       ...{ versionId: version?._id, number: 1, sha256: ONE, act, editionLabel },
       ...{ sampleSha256: seen.sampleSha256, editionDate: "2027-01-02" },
       statementSha256: await sha256Hex(statement),
+      ...(await approvedConsent()),
     });
     // Nobody has it yet.
     expect(await rows("onboardingAssignments")).toEqual([]);
     expect(await triesLeft()).toEqual([5, 19]);
+  });
+
+  test("the history says who published it and who stopped it", async () => {
+    const taskId = await published(await look());
+    const history = () => t.query(api.paperHistory.list, { token: hr.token });
+    const byHr = { by: "hr", at: expect.any(Number) };
+    const row = { taskId, published: byHr };
+    expect(await history()).toEqual([{ ...row, stopped: null }]);
+    const { token } = owner;
+    await t.mutation(api.onboarding.retireTask, { token, taskId });
+    const stopped = { by: "owner", at: expect.any(Number) };
+    expect(await history()).toEqual([{ ...row, stopped }]);
   });
 
   test("only the two that run signing can give it, not whoever published it", async () => {
@@ -418,6 +447,25 @@ describe("what was looked at", () => {
     expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
+  test.each([
+    ["version", { version: "2", wording: "TEST consent" }],
+    ["wording alone", { version: "1", wording: "TEST consent" }],
+  ])(
+    "another consent %s since the look is a change, until both files are opened again",
+    async (_, consent) => {
+      const seen = await look();
+      fake.consent = consent;
+      await expectAnswer(seen, "changed");
+      await published(await look());
+      expect(await rows("signVersions")).toMatchObject([
+        {
+          consentVersion: consent.version,
+          consentSha256: await sha256Hex(consent.wording),
+        },
+      ]);
+    },
+  );
+
   test("other words since the look are a change, until both files are opened again", async () => {
     const seen = await look();
     await changeWords();
@@ -465,6 +513,21 @@ describe("a paper that can't be published", () => {
     expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
+  test("any, while the consent wording is a draft, but both files can be opened", async () => {
+    fake.isDraft = true;
+    const seen = await look();
+    fake.samples = 0;
+    await expectAnswer(seen, "draftWording");
+    // Refused before the sample is made again and before the password.
+    expect(fake.samples).toBe(0);
+    await expectAnswer({ ...seen, password: "wrong" }, "draftWording");
+    expect(await counts()).toEqual(NONE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+    // The same look counts once that wording is checked.
+    fake.isDraft = false;
+    await published(seen);
+  });
+
   test.each<[string, Uint8Array<ArrayBuffer> | undefined]>([
     ["is gone", undefined],
     ["has another size", new Uint8Array([...one, 32])],
@@ -506,6 +569,28 @@ test.each<
   ["the paper is withdrawn", { data: NO_PAPER }, () => withdraw()],
   ["the words change, on the list too", "changed", changeWords],
   ["signing is turned off", "signingOff", () => signing(false)],
+  [
+    "the consent wording becomes a draft",
+    "draftWording",
+    async () => {
+      fake.isDraft = true;
+    },
+  ],
+  [
+    "the consent wording changes",
+    "changed",
+    async () => {
+      fake.consent = { version: "1", wording: "TEST consent" };
+    },
+  ],
+  [
+    "the consent wording gets another version",
+    "changed",
+    async () => {
+      const { currentWording } = await import("./lib/consent");
+      fake.consent = { ...(await currentWording()), version: "2" };
+    },
+  ],
   [
     "the stored file goes",
     { data: WRONG_FILE },

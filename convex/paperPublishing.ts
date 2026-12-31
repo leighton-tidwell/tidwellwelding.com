@@ -3,6 +3,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { recheckPassword, sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
+import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
 import { readyDraft } from "./lib/paperDrafts";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
@@ -32,6 +33,8 @@ const refusal = v.object({
     /** A document is published already, in use or not. */
     v.literal("already"),
     v.literal("signingOff"),
+    /** The consent wording is still a draft (lib/consent.ts). */
+    v.literal("draftWording"),
     /** Not what was looked at any more. */
     v.literal("changed"),
     /** No look at it by this account in this session in the last 30 minutes. */
@@ -55,6 +58,17 @@ async function hasPublished(ctx: MutationCtx): Promise<boolean> {
   return tasks.some(({ kind }) => kind === "sign");
 }
 
+/** The consent wording, or nothing while it is a draft. An answer and not an error,
+ * so that the page can say it. */
+async function wordingToUse() {
+  try {
+    return await checkedWording();
+  } catch (error) {
+    if (error instanceof ConvexError) return;
+    throw error;
+  }
+}
+
 /** Everything that publishing asks, apart from the password and the files. */
 async function review(ctx: MutationCtx, asked: Asked) {
   const { token, sha256, sampleSha256, wordsSha256 } = asked;
@@ -64,6 +78,8 @@ async function review(ctx: MutationCtx, asked: Asked) {
   if (!draft) throw new ConvexError(NO_PAPER);
   if (await hasPublished(ctx)) return refuse("already");
   if (!(await signingIsOn(ctx))) return refuse("signingOff");
+  const wording = await wordingToUse();
+  if (!wording) return refuse("draftWording");
   if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
 
   const looks = await ctx.db
@@ -82,7 +98,7 @@ async function review(ctx: MutationCtx, asked: Asked) {
       look.sampleSha256 === sampleSha256 && look.wordsSha256 === wordsSha256,
   );
   return isSame
-    ? { result: "ready" as const, access, draft }
+    ? { result: "ready" as const, access, draft, wording }
     : refuse("changed");
 }
 
@@ -126,7 +142,7 @@ export const publish = action({
     }
     return await ctx.runMutation(internal.paperPublishing.save, {
       ...asked,
-      password,
+      ...{ password, consent: made.consent },
     });
   },
 });
@@ -171,12 +187,23 @@ export const start = internalMutation({
  * that belongs to it, or nothing. Only for `publish`, which has just read the
  * file and made the same sample again. */
 export const save = internalMutation({
-  args: { ...args, password: v.string() },
+  args: {
+    ...args,
+    password: v.string(),
+    /** The consent wording in the sample that was just made. */
+    consent: v.object({ version: v.string(), sha256: v.string() }),
+  },
   returns: answer,
-  handler: async (ctx, { password, ...asked }) => {
+  handler: async (ctx, { password, consent, ...asked }) => {
     const found = await review(ctx, asked);
     if (found.result !== "ready") return found;
-    const { access, draft } = found;
+    const { access, draft, wording } = found;
+    if (
+      consent.version !== wording.version ||
+      consent.sha256 !== wording.sha256
+    ) {
+      return { result: "changed" as const };
+    }
     const { storageId, bytes, sha256 } = draft;
     const file = { key: storageId, bytes, sha256 };
     if ((await storedState(ctx, file)) !== "fine") {
@@ -185,7 +212,11 @@ export const save = internalMutation({
     const checked = await recheckPassword(ctx, access.user, password);
     if (checked.result === "wrong") return { result: "wrong" as const };
     if (checked.result === "limited") return checked;
-    const taskId = await makePaperTask(ctx, access, draft, asked.sampleSha256);
+    const taskId = await makePaperTask(ctx, access, draft, {
+      sampleSha256: asked.sampleSha256,
+      consentVersion: consent.version,
+      consentSha256: consent.sha256,
+    });
     return { result: "published" as const, taskId };
   },
 });

@@ -12,7 +12,7 @@ import { ARGS_REFUSED } from "./lib/server";
 import { prepareSignature } from "./lib/signing";
 import { sign } from "./papers";
 import schema from "./schema";
-import { argsOf, person, setup } from "./testing.setup";
+import { approvedConsent, argsOf, person, setup } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./lib/access", async (original) => ({
@@ -60,6 +60,8 @@ const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 const NOT_YOU =
   "You can't open or sign this document with this account. Tell the office.";
+const APPROVE_AGAIN =
+  "This document has to be approved again before it can be opened or signed. Tell the office.";
 const WITHDRAWN =
   "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const OTHER_WORK_TYPE =
@@ -125,6 +127,7 @@ async function start(content: BlobPart = "A made-up paper. é") {
     const signVersion = await ctx.db.insert("signVersions", {
       ...{ versionId, act: "received", statement: STATEMENT },
       ...{ editionLabel: "1.0", editionDate: START, pages: 3 },
+      ...(await approvedConsent()),
     });
     const task = {
       ...{ taskId, versionId, order: 0, assignedBy: giver },
@@ -309,6 +312,20 @@ test("a signature from before the file was withdrawn stays, and signing again gi
     data: WITHDRAWN,
   });
   expect(await s.saved()).toEqual(before);
+});
+
+test("a signature from before the consent wording changed stays, and signing again gives it", async () => {
+  const s = await start();
+  const answer = await s.sign();
+  await s.set(s.signVersion, { consentVersion: "0" });
+  const before = await s.saved();
+  expect(await s.sign()).toEqual(answer);
+  expect(await s.saved()).toEqual(before);
+  // Nobody else can open that document now.
+  const theirs = { token: s.other.token, assignmentId: s.theirs };
+  await expect(s.t.action(api.papers.open, theirs)).rejects.toMatchObject({
+    data: APPROVE_AGAIN,
+  });
 });
 
 test("two at the same time make one signature", async () => {

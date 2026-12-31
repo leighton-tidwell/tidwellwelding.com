@@ -10,7 +10,7 @@ import crons from "./crons";
 import { isCopyLate } from "./signedCopies";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./signedCopyPdf";
-import { person, setup } from "./testing.setup";
+import { approvedConsent, person, setup } from "./testing.setup";
 
 /** How Convex's own `ctx.storage` reaches the files, here in convex-test. */
 declare const Convex: { readonly jsSyscall: object };
@@ -117,6 +117,7 @@ async function signed(change: Partial<Doc<"signRecords">> = {}) {
   };
   const signVersionId = await add("signVersions", {
     ...{ versionId, ...signVersion, pages: 1 },
+    ...(await approvedConsent()),
   });
   const [session] = await all("adminSessions");
   if (!session) throw new Error("not signed in");
