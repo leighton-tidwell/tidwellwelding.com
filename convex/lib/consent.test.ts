@@ -7,19 +7,20 @@ const DRAFT = {
   data: "The wording to agree to before signing is still a draft. Ask the office for paper.",
 };
 
-test("version 1 is exactly the expected wording, character for character", async () => {
+test("version 2 is exactly the expected wording, character for character", async () => {
   // From `shasum -a 256`, not from our own code.
   const sha256 =
-    "e762af3a17164efe8ae7e0a872a5e837e09ec6fbc106c230f1938ed8936cf969";
-  expect(await currentWording()).toMatchObject({ version: "1", sha256 });
+    "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6";
+  expect(await currentWording()).toMatchObject({ version: "2", sha256 });
 });
 
-test("the real wording is a draft, whatever is passed in", async () => {
-  await expect(checkedWording()).rejects.toMatchObject(DRAFT);
-  // Fits as the wording and as its mark, in either place.
-  const mark = { ...MARK, ...(await currentWording()) };
+test("the current wording counts as checked, whatever is passed in", async () => {
+  const current = await currentWording();
+  expect(await checkedWording()).toEqual(current);
   // @ts-expect-error It takes no arguments.
-  await expect(checkedWording(mark, mark)).rejects.toMatchObject(DRAFT);
+  expect(await checkedWording(TEXT, MARK)).toEqual(current);
+  // @ts-expect-error It takes no arguments.
+  expect(await checkedWording(TEXT, null)).toEqual(current);
 });
 
 const TEXT = {
@@ -92,9 +93,11 @@ describe("refuseDraft", () => {
       "../../scripts/consent-wording.test.ts",
       "../../scripts/test-wording.mjs",
       "../_generated/api.d.ts",
+      "../lockGate.test.ts",
       "../paperPublishing.test.ts",
       "../paperPublishing.ts",
       "../paperSample.ts",
+      "../paperTurn.test.ts",
       "../papersSign.test.ts",
       "../signing.ts",
       "../testing.setup.ts",

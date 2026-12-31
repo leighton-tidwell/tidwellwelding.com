@@ -13,7 +13,8 @@ crons.daily(
   {},
 );
 
-// Most copies are made right after signing. This takes up the ones that weren't.
+// Most copies are made right after signing. This takes up the ones that weren't,
+// until they have no tries left.
 crons.hourly(
   "make missing signed copies",
   { minuteUTC: SWEEP_MINUTE },
@@ -26,6 +27,14 @@ crons.daily(
   "check signed files",
   { hourUTC: 10, minuteUTC: 0 },
   internal.signedFileCheck.start,
+  {},
+);
+
+// A used ticket is gone at once. These are the ones nobody used.
+crons.hourly(
+  "delete ended read tickets",
+  { minuteUTC: 15 },
+  internal.fileReads.deleteEnded,
   {},
 );
 

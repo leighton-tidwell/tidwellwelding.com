@@ -728,9 +728,9 @@ test("the consent wording, also while locked and with signing off: three fields,
   const { t, token } = await start();
   expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   expect(await t.query(api.signing.currentConsent, { token })).toEqual({
-    version: "1",
+    version: "2",
     wording: expect.stringMatching(/^I agree to receive .* the company\.$/),
-    sha256: "e762af3a17164efe8ae7e0a872a5e837e09ec6fbc106c230f1938ed8936cf969",
+    sha256: "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6",
   });
 });
 

@@ -553,7 +553,7 @@ test("with the lock off, or not clearly on, it is only counted", async () => {
   }
 });
 
-test("only the function run by hand writes the table or uses the rules, and only one check also reads it", () => {
+test("only the function run by hand writes the table, and only the lock and one check also read it", () => {
   const sources = import.meta.glob<string>(
     [
       "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
@@ -570,7 +570,7 @@ test("only the function run by hand writes the table or uses the rules, and only
     } as { query: "?raw"; import: "default"; eager: true },
   );
   const files = Object.keys(sources).filter(
-    (file) => !/\.test\.tsx?$/.test(file),
+    (file) => !/\.(test|setup)\.tsx?$/.test(file),
   );
   // The places that are easy to miss are really looked at.
   for (const file of [
@@ -585,6 +585,8 @@ test("only the function run by hand writes the table or uses the rules, and only
   );
   expect(naming.sort()).toEqual([
     "./lib/onboardingCatalog.ts",
+    "./lib/onboardingLockNow.ts",
+    "./lib/starterNow.ts",
     "./lib/starterTasks.ts",
     "./schema.ts",
     "./starterTasks.ts",
@@ -597,6 +599,9 @@ test("only the function run by hand writes the table or uses the rules, and only
   );
   expect(reading.sort()).toEqual(["./lib/onboardingLock.ts", "./schema.ts"]);
   expect(sources["./lib/starterTasks.ts"]).not.toMatch(/\bctx\b/);
+  for (const file of ["./lib/onboardingLockNow.ts", "./lib/starterNow.ts"]) {
+    expect(sources[file]).not.toMatch(/\.(insert|patch|replace|delete)\(/);
+  }
   // It writes only its own table.
   const writes = sources["./starterTasks.ts"]?.match(
     /\.(insert|patch|replace|delete)\(.*/g,
@@ -668,6 +673,12 @@ describe("while a key points at a task", () => {
       typedName: "Made-up video",
     });
   const find = (taskId: TaskId) => t.run((ctx) => ctx.db.get(taskId));
+  /** Never locked. */
+  const hrOnPayroll = async () => {
+    const account = await person(t, "hr");
+    await t.run((ctx) => ctx.db.patch(account.id, { workType: "employee" }));
+    return account;
+  };
 
   test.each([false, true])(
     "it can't be put out of use, for HR or an owner, with the lock on: %s",
@@ -678,7 +689,7 @@ describe("while a key points at a task", () => {
       const free = await task("video");
       await twoRows("pay", [form]);
       await twoRows("6A", [film]);
-      const hr = await person(t, "hr");
+      const hr = await hrOnPayroll();
       for (const { token } of [hr, owner]) {
         for (const taskId of [form, film]) {
           await refused(() => retire(token, taskId));
@@ -707,7 +718,7 @@ describe("while a key points at a task", () => {
     "it can't be replaced, in use or retired, with the lock on: %s",
     async (on) => {
       await lock(on);
-      const { token } = await person(t, "hr");
+      const { token } = await hrOnPayroll();
       const old = await paper("sign");
       const next = await paper("sign");
       await twoRows("safety", [old]);
@@ -730,7 +741,7 @@ describe("while a key points at a task", () => {
     "its video can't be deleted, in use or retired, with the lock on: %s",
     async (on) => {
       await lock(on);
-      const { token } = await person(t, "hr");
+      const { token } = await hrOnPayroll();
       const resourceId = await video();
       const taskId = await task("video", { resourceId });
       const free = await video();
@@ -751,7 +762,7 @@ describe("while a key points at a task", () => {
   );
 
   test("a key with two rows holds both tasks, and two keys hold one", async () => {
-    const { token } = await person(t, "hr");
+    const { token } = await hrOnPayroll();
     const both = [await task("video"), await task("video")];
     await twoRows("6A", both);
     await twoRows("6B", both);
@@ -759,7 +770,7 @@ describe("while a key points at a task", () => {
   });
 
   test("one that is out of use can be brought back, and then stays", async () => {
-    const { token } = await person(t, "hr");
+    const { token } = await hrOnPayroll();
     const taskId = await task("video", { active: false });
     await twoRows("6A", [taskId]);
     await t.mutation(api.onboarding.unretireTask, { token, taskId });
@@ -768,7 +779,7 @@ describe("while a key points at a task", () => {
   });
 
   test("a video takes a newer file and a document a new edition, and the keys stay", async () => {
-    const { token } = await person(t, "hr");
+    const { token } = await hrOnPayroll();
     const resourceId = await video();
     const film = await task("video", { resourceId });
     const form = await paper("sign");

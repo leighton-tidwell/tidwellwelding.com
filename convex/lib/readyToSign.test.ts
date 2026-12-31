@@ -1,4 +1,5 @@
 import type { FunctionArgs, WithoutSystemFields } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fingerprint, pageTexts } from "../../src/lib/signed-pdf/page-texts";
 import { api, internal } from "../_generated/api";
@@ -26,7 +27,7 @@ vi.mock("./access", async (original) => ({
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  /** The checked wording. Nothing: the real one, which is a draft. */
+  /** The checked wording. Nothing: it is a draft. */
   wording: undefined as { version: string; wording: string } | undefined,
   /** What `checkedWording` was given, for each call. */
   given: [] as unknown[][],
@@ -37,7 +38,7 @@ vi.mock("./consent", async (original) => {
   const real = await original<typeof import("./consent")>();
   const checkedWording = async (...given: []) => {
     fake.given.push(given);
-    if (!fake.wording) return await real.checkedWording(...given);
+    if (!fake.wording) throw new ConvexError("Still a draft.");
     return { ...fake.wording, sha256: await sha256Hex(fake.wording.wording) };
   };
   return { ...real, checkedWording };
@@ -835,9 +836,7 @@ describe("saveSignature", () => {
     const textsSha256 = await s.texts();
     const before = await s.rows();
     fake.wording = undefined;
-    await expect(s.send({ textsSha256 })).rejects.toThrow(
-      "The wording to agree to before signing is still a draft.",
-    );
+    await expect(s.send({ textsSha256 })).rejects.toThrow("Still a draft.");
     expect(await s.rows()).toEqual(before);
     expect(fake.given).toEqual([[]]);
   });

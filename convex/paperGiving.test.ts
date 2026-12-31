@@ -464,6 +464,35 @@ describe("when it can be given", () => {
       await refused(NOT_A_PAPER, { taskId });
     },
   );
+
+  test("a video they can't see is refused like one that is gone or was never there", async () => {
+    const video = async () => {
+      const taskId = await make("Example video", "both", "acknowledge");
+      const resourceId = await t.run((ctx) =>
+        ctx.db.insert("resources", {
+          ...{ kind: "video", name: "Example video", description: "" },
+          ...{ topic: "Time clock", credit: "", roles: [], people: [] },
+          ...{ createdBy: owner.id, updatedAt: NOW },
+        }),
+      );
+      await t.run((ctx) => ctx.db.patch(taskId, { kind: "video", resourceId }));
+      return { taskId, resourceId };
+    };
+    const [seen, gone, never] = [await video(), await video(), await video()];
+    await t.run((ctx) => ctx.db.delete(gone.resourceId));
+    await t.run((ctx) => ctx.db.delete(never.taskId));
+    await refused(NOT_A_PAPER, { taskId: seen.taskId });
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: owner.id, permission: "resources.manage" },
+        ...{ effect: "deny", reason: "test", grantedBy: developer.id },
+        createdAt: NOW,
+      }),
+    );
+    for (const { taskId } of [seen, gone, never]) {
+      await refused("That task doesn't exist.", { taskId });
+    }
+  });
 });
 
 describe("one person", () => {

@@ -11,6 +11,7 @@ import {
 import {
   assignTasks,
   canBeGiven,
+  notReadyValidator,
   ownTasks,
   ownTaskValidator,
   personTasks,
@@ -250,7 +251,9 @@ export const forPerson = query({
 
 /** Gives a person 1 to 50 tasks, all of them or none: `taskIds`, and the videos
  * in `resources`, which can be optional. `given` doesn't count the ones they
- * already had open. */
+ * already had open. The other two are there only when there are any:
+ * `madeRequired` counts the open optional videos that are required now, and with
+ * `notReady`, the videos that can't be required yet, nothing was given. */
 export const assign = mutation({
   args: {
     token: v.string(),
@@ -258,13 +261,25 @@ export const assign = mutation({
     taskIds: v.array(v.id("onboardingTasks")),
     resources: v.optional(v.array(videoToGiveValidator)),
   },
-  returns: v.object({ given: v.number() }),
+  returns: v.object({
+    given: v.number(),
+    madeRequired: v.optional(v.number()),
+    notReady: v.optional(v.array(notReadyValidator)),
+  }),
   handler: async (ctx, { token, userId, taskIds, resources }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    const given = await assignTasks(ctx, access, userId, taskIds, {
-      resources,
-    });
-    return { given };
+    const { given, madeRequired, notReady } = await assignTasks(
+      ctx,
+      access,
+      userId,
+      taskIds,
+      { resources },
+    );
+    return {
+      given: given.length,
+      ...(madeRequired.length > 0 && { madeRequired: madeRequired.length }),
+      ...(notReady.length > 0 && { notReady }),
+    };
   },
 });
 

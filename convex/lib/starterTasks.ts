@@ -7,9 +7,10 @@ import type { Role } from "./permissions";
 /**
  * The starter tasks: what everybody who is covered has to be given
  * (docs/onboarding-starter-tasks.md). Which task stands behind a key is in
- * `onboardingStarterTasks`. Only plain rules here, and only
- * `starterTasks.setTask`, run by hand, uses them yet. That such a task stays in
- * use is up to `requireNotStarter` (lib/onboardingCatalog.ts).
+ * `onboardingStarterTasks`. Only plain rules here: lib/starterNow.ts reads what
+ * they are told. Only `starterTasks.setTask`, run by hand, and
+ * lib/onboardingLockNow.ts use them yet. That such a task stays in use is up to
+ * `requireNotStarter` (lib/onboardingCatalog.ts).
  */
 
 export const starterKeyValidator = v.union(
@@ -82,7 +83,7 @@ export function starterMisfit(key: StarterKey, task: Task): string | null {
   return active ? null : "is no longer in use";
 }
 
-type Row = Pick<Doc<"onboardingStarterTasks">, "key" | "taskId">;
+export type StarterRow = Pick<Doc<"onboardingStarterTasks">, "key" | "taskId">;
 export type Behind = ReadonlyMap<StarterKey, Id<"onboardingTasks">>;
 
 /** The task behind each key. A key is left out when it has no row, or two, or
@@ -90,7 +91,7 @@ export type Behind = ReadonlyMap<StarterKey, Id<"onboardingTasks">>;
  * and `tasks` the tasks they name, each with `active` as `isInUse`
  * (lib/onboardingCatalog.ts) says. */
 export function tasksBehind(
-  rows: readonly Row[],
+  rows: readonly StarterRow[],
   tasks: readonly (Task & { _id: Id<"onboardingTasks"> })[],
 ): Behind {
   const behind = new Map<StarterKey, Id<"onboardingTasks">>();
@@ -119,21 +120,31 @@ function wasGiven(key: StarterKey, behind: Behind, given: readonly Given[]) {
   );
 }
 
-/** Which starter tasks count today and were never given to this person as
- * required, in the set's order. `given` is all of their assignments, ended ones
- * too. A key with nothing behind it is missing like any other. Nothing is
- * missing for somebody who isn't covered or whose account is off. */
+/** Which starter tasks count with these switches and were never given to this
+ * person as required, in the set's order. `given` is all of their assignments,
+ * ended ones too. A key with nothing behind it is missing like any other.
+ * Nothing is missing for somebody who isn't covered. It doesn't ask whether the
+ * account is off. */
+export function missingWith(
+  person: Doc<"adminUsers">,
+  behind: Behind,
+  given: readonly Given[],
+  switches: SwitchesNow,
+): StarterKey[] {
+  return (setOf(person) ?? []).filter(
+    (key) => countsToday(key, switches) && !wasGiven(key, behind, given),
+  );
+}
+
+/** `missingWith` for today. Nothing is missing for an account that is off. */
 export function missingToday(
   person: Doc<"adminUsers">,
   behind: Behind,
   given: readonly Given[],
   now: SwitchesNow,
 ): StarterKey[] {
-  const set = setOf(person);
-  if (!set || statusOf(person) === "deactivated") return [];
-  return set.filter(
-    (key) => countsToday(key, now) && !wasGiven(key, behind, given),
-  );
+  if (statusOf(person) === "deactivated") return [];
+  return missingWith(person, behind, given, now);
 }
 
 /** Whether this person was given their whole set as required, also what doesn't

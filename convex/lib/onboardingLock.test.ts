@@ -6,6 +6,7 @@ import type { TaskKind, WorkType } from "./onboarding";
 import {
   AS_IF_ON,
   closesFor,
+  LOCKED_MESSAGE,
   type LockFacts,
   lockCanCover,
   lockIsOn,
@@ -294,7 +295,7 @@ describe("due dates", () => {
   });
 });
 
-test("nobody is locked yet, whatever the setting and the rule say", async () => {
+test("somebody the rule names is locked once the setting is on", async () => {
   const t = setup();
   const worker = await person(t, "employee");
   const by = { createdBy: worker.id };
@@ -348,7 +349,9 @@ test("nobody is locked yet, whatever the setting and the rule say", async () => 
   expect(closes(row, { neverGiven: KINDS })).toEqual(NOW);
 
   const { token } = worker;
-  expect((await t.query(api.people.me, { token }))?.locked).toBe(false);
-  await t.mutation(api.timeClock.clockIn, { token });
+  expect((await t.query(api.people.me, { token }))?.locked).toBe(true);
+  await expect(t.query(api.timeClock.myJobs, { token })).rejects.toMatchObject({
+    data: LOCKED_MESSAGE,
+  });
   expect(await t.query(api.timeClock.myDay, { token })).not.toBeNull();
 });

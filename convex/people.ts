@@ -45,6 +45,9 @@ import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
+import { mayDecideRefusal } from "./lib/onboardingClose";
+import { lockIsOn } from "./lib/onboardingLock";
+import { isLockedNow, isLockedNowOrLater } from "./lib/onboardingLockNow";
 import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
@@ -327,8 +330,8 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
-      /** Whether open tasks lock the console for them. Nothing does yet. */
-      locked: false as boolean,
+      /** Whether open tasks lock the console for them. */
+      locked: await isLockedNow(ctx, access.user),
     };
   },
 });
@@ -632,7 +635,9 @@ export const setName = mutation({
 });
 
 /** Records it and nothing more: what they have to do, may do and are paid all
- * stay as they were. */
+ * stay as they were. While the onboarding lock is on, only the account that
+ * decides about a refused task sets On payroll for somebody with a required task
+ * to do, and nobody sets it for an owner or developer (docs/onboarding-lock.md). */
 export const setWorkType = mutation({
   args: {
     token: v.string(),
@@ -644,6 +649,21 @@ export const setWorkType = mutation({
     const target = await requireSubordinate(ctx, actor, userId);
     const before = target.workType ?? null;
     if (before === workType) return;
+    if (workType === "employee" && !mayDecideRefusal(actor)) {
+      // The lock is never for these two roles, so their tasks say nothing about
+      // the role they had or get next.
+      const role = roleOf(target);
+      if (role && mayLackWorkType(role) && (await lockIsOn(ctx))) {
+        throw new ConvexError(
+          "An owner or developer can't be set to On payroll while the onboarding lock is on. Change their role first.",
+        );
+      }
+      if (await isLockedNowOrLater(ctx, target)) {
+        throw new ConvexError(
+          "Only the owner can set this person to On payroll, because they still have required tasks.",
+        );
+      }
+    }
     await ctx.db.patch(userId, { workType });
     await audit(ctx, actor, "user.workType", userId, before, workType);
   },

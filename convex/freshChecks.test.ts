@@ -2,6 +2,8 @@ import { type FunctionReference, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import * as invoicePdfAction from "./invoicePdfAction";
+import { LOCKED_MESSAGE } from "./lib/onboardingLock";
+import { newHire, setLock } from "./lock.setup";
 import * as packingSlipPdfAction from "./packingSlipPdfAction";
 import { argsOf, person, setup, type T } from "./testing.setup";
 
@@ -45,41 +47,48 @@ function runner(t: T) {
   };
 }
 
-test.each([
+/** One of each paper that can be a PDF. */
+async function papers(t: T, token: string) {
+  const customerId = await t.mutation(api.customers.create, {
+    token,
+    customer: { kind: "company", name: "Example Grocers" },
+  });
+  const jobId = await t.mutation(api.jobs.create, {
+    token,
+    customerId,
+    title: "Dock rail",
+  });
+  const quote = await t.mutation(api.shopQuotes.create, { token, jobId });
+  await t.mutation(api.shopQuotes.update, {
+    token,
+    id: quote,
+    lineItems: [LINE],
+  });
+  const invoice = await t.mutation(api.invoices.createFromQuote, {
+    token,
+    quoteId: quote,
+  });
+  const slip = await t.mutation(api.packingSlips.create, {
+    token,
+    for: { jobId },
+  });
+  return { quote, invoice, slip };
+}
+
+const PDFS = [
   ["invoice", invoicePdfAction.generate],
   ["quote", invoicePdfAction.generateQuote],
   ["slip", packingSlipPdfAction.generate],
-] as const)(
+] as const;
+
+test.each(PDFS)(
   "a PDF (%s) needs a session that counts, each time",
   async (paper, action) => {
     const t = setup();
     const { token } = await person(t, "owner");
-    const customerId = await t.mutation(api.customers.create, {
-      token,
-      customer: { kind: "company", name: "Example Grocers" },
-    });
-    const jobId = await t.mutation(api.jobs.create, {
-      token,
-      customerId,
-      title: "Dock rail",
-    });
-    const quote = await t.mutation(api.shopQuotes.create, { token, jobId });
-    await t.mutation(api.shopQuotes.update, {
-      token,
-      id: quote,
-      lineItems: [LINE],
-    });
-    const invoice = await t.mutation(api.invoices.createFromQuote, {
-      token,
-      quoteId: quote,
-    });
-    const slip = await t.mutation(api.packingSlips.create, {
-      token,
-      for: { jobId },
-    });
+    const ids = await papers(t, token);
     const run = runner(t);
-    const make = () =>
-      run(action, { token, id: { quote, invoice, slip }[paper] });
+    const make = () => run(action, { token, id: ids[paper] });
 
     const pdf = await make();
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
@@ -88,6 +97,34 @@ test.each([
     );
     vi.setSystemTime((session?.expiresAt ?? 0) + 1);
     await expect(make()).rejects.toThrow("Not signed in.");
+  },
+);
+
+test.each(PDFS)(
+  "a PDF (%s) is refused from the minute that open tasks lock its reader",
+  async (paper, action) => {
+    // An hour before midnight in Granbury.
+    vi.setSystemTime(Date.UTC(2027, 0, 16, 5));
+    const t = setup();
+    const ids = await papers(t, (await person(t, "owner")).token);
+    const me = await newHire(t, { role: "hr", dueOn: "2027-01-15" });
+    await me.account({ onboardedAt: 1 });
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: me.id, permission: "financials.read", effect: "grant" },
+        ...{ grantedBy: me.by, createdAt: 1, reason: "A made-up reason" },
+      }),
+    );
+    await setLock(t, true);
+    const run = runner(t);
+    const make = () => run(action, { token: me.token, id: ids[paper] });
+
+    vi.setSystemTime(Date.UTC(2027, 0, 16, 5, 59));
+    await make();
+    vi.setSystemTime(Date.UTC(2027, 0, 16, 6, 1));
+    await expect(make()).rejects.toMatchObject({ data: LOCKED_MESSAGE });
+    await me.finish("6A");
+    await make();
   },
 );
 
