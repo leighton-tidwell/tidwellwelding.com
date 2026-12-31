@@ -283,7 +283,9 @@ describe("nothing can turn signing on", () => {
     expect(withoutComments(texts)).toBe("a(`image/*`); b(`*/`); ");
 
     const allowed = ["../schema.ts", "./signSwitches.ts"];
-    expect(filesNaming("signSettings")).toEqual(allowed);
+    // lock.setup.ts is for tests only.
+    const naming = ["../lock.setup.ts", ...allowed];
+    expect(filesNaming("signSettings")).toEqual(naming);
     // A replace with a pattern is one on text.
     const write = /\b(insert|patch|delete)\b|\breplace\b(?!\(\/)/;
     for (const form of ["const { patch } = ctx.db", 'ctx.db["patch"](id)']) {
@@ -352,6 +354,7 @@ describe("signVersions and signOpens", () => {
     // document it belongs to. paperState.ts reads the edition's words to show
     // them, and writes nothing (see below).
     expect(filesNaming("signVersions")).toEqual([
+      "../lock.setup.ts", // For tests only.
       "../paperState.ts",
       "../schema.ts",
       "../signedCopies.ts",
@@ -765,6 +768,7 @@ describe("signRecords and signCorrections", () => {
     );
     expect(importing.sort()).toEqual([
       "../_generated/dataModel.d.ts",
+      "../lock.setup.ts", // For tests only.
       "../testing.setup.ts",
     ]);
   });

@@ -8,16 +8,19 @@ import { isRequired, type TaskKind, workTypeOf } from "./onboarding";
  * The onboarding lock (docs/onboarding-lock.md): whether it is on (`lockIsOn`),
  * and for whom open tasks close the console then, and from when (`closesFor`).
  * That second one is a plain rule that reads nothing itself: `isLockedNow`
- * (lib/onboardingLockNow.ts) reads for it. Nothing calls that one yet, so nobody
- * is locked.
+ * (lib/onboardingLockNow.ts) reads for it, and `requireSession` (lib/access.ts)
+ * refuses whoever is locked.
  */
+
+/** What `requireSession` refuses a locked person with. */
+export const LOCKED_MESSAGE = "Finish your required tasks first.";
 
 /** The setting's key in `shopSettings`. */
 const KEY = "onboardingLock";
 
 /** Whether open onboarding tasks lock the console. Only when there is exactly
- * one row for it and that says true. The one reading of this setting: nothing
- * locks yet, and nothing sets it. */
+ * one row for it and that says true. The one reading of this setting, and
+ * nothing sets it yet. */
 export async function lockIsOn(ctx: Pick<QueryCtx, "db">): Promise<boolean> {
   const rows = await ctx.db
     .query("shopSettings")
