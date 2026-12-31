@@ -24,7 +24,7 @@ const HOUR = 60 * 60 * 1000;
 export const TOLD_AFTER = 24 * HOUR;
 /** The most emails one run sends. */
 export const MOST_EMAILS = 5;
-/** How long a copy belongs to the run that took it: longer than an action can go
+/** How long a copy belongs to the run that took it: as long as an action can go
  * on, and shorter than the hour until the next run. */
 export const TAKEN_FOR = HOUR / 2;
 
