@@ -96,6 +96,9 @@ function HasIt({
             {message.text ? (
               <span className="admin-quote-desc">“{message.text}”</span>
             ) : null}
+            {message.textRemoved ? (
+              <span className="admin-note">The owner removed this text.</span>
+            ) : null}
           </Field>
           <p className="admin-note">
             <Dotted

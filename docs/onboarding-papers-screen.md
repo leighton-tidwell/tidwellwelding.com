@@ -73,7 +73,7 @@ them for the person who had it last.
 | `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
 | `refused`             | The two accounts             | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
 | `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
-| `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), when, who dealt with it, and its `messageId`                                     |
+| `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
 
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
 for every holder. It does count for `mayGive` and `mayClose`.

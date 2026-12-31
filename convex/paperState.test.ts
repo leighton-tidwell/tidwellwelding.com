@@ -234,7 +234,10 @@ describe("one published document", () => {
       ...{ ...shown(id), email: "pat@example.com" },
       refused: { said: "wontSign", earlier: false, at: LATER },
     };
-    const message = { messageId, text: TEXT, at: LATER, handled: null };
+    const message = {
+      ...{ messageId, text: TEXT, textRemoved: false },
+      ...{ at: LATER, handled: null },
+    };
     expect(await holder(owner)).toEqual({ ...run, mayClose: true, message });
     expect(await holder(developer)).toEqual({ ...run, mayClose: false });
     for (const by of Object.values(others())) {
@@ -276,7 +279,10 @@ describe("one published document", () => {
       ...{ token: own.token, assignmentId: id, kind: "wontSign" },
     });
     const refused = { earlier: false, at: NEARLY_NOW };
-    const message = { text: null, at: NEARLY_NOW, handled: null };
+    const message = {
+      ...{ text: null, textRemoved: false },
+      ...{ at: NEARLY_NOW, handled: null },
+    };
     expect(await holder(owner)).toMatchObject({
       ...{ ...shown(id), email: "pat@example.com" },
       ...{ refused, mayClose: true, message },
@@ -288,21 +294,25 @@ describe("one published document", () => {
     }
   });
 
-  test("a refusal whose text was taken out later keeps when it was and who dealt with it", async () => {
+  test("a refusal whose text was removed says so to the owner account, and nothing changes for others", async () => {
     const id = await given();
     const messageId = await refuse(id);
     await t.mutation(api.onboardingMessages.markHandled, {
       ...{ token: owner.token, messageId },
     });
-    await t.run((ctx) => ctx.db.patch(messageId, { text: undefined }));
+    const everybodyElse = [developer, ...Object.values(others())];
+    const before = await Promise.all(everybodyElse.map((by) => read(by)));
+    await t.mutation(api.onboardingMessages.removeText, {
+      ...{ token: owner.token, messageId },
+    });
     const handled = { by: "owner", at: NEARLY_NOW };
     expect((await holder(owner))?.message).toEqual({
-      ...{ messageId, text: null, at: LATER, handled },
+      ...{ messageId, text: null, textRemoved: true, at: LATER, handled },
     });
-    expect(await holder(developer)).not.toHaveProperty("message");
-    for (const by of Object.values(others())) {
-      expect(await holder(by)).toEqual(shown(id));
-    }
+    expect(await Promise.all(everybodyElse.map((by) => read(by)))).toEqual(
+      before,
+    );
+    expect(JSON.stringify(before)).not.toMatch(/textRemoved|"message"/);
   });
 
   test("a refusal of an earlier time still counts, and only the owner account decides", async () => {

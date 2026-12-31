@@ -395,7 +395,8 @@ describe("who has it", () => {
           ...refused(false),
           message: {
             messageId: "message-1" as never,
-            ...{ text: "Not this one.", at: day(7), handled: null },
+            ...{ text: "Not this one.", textRemoved: false },
+            ...{ at: day(7), handled: null },
           },
         }),
       },
@@ -456,16 +457,19 @@ describe("who has it", () => {
     expect(notes()[0]).toMatch(/^Nobody can close this task right now/);
   });
 
-  test("shows a refusal that has no text without empty quotes", () => {
+  test.each([
+    ["never had a text shows no empty quotes", false, ""],
+    ["lost its text says so", true, "The owner removed this text."],
+  ])("a refusal that %s", (_, textRemoved, shown) => {
     const message = { messageId: "message-1" as never, text: null, at: day(7) };
     page({
       holder: run({
         ...refused(false),
-        message: { ...message, handled: null },
+        message: { ...message, textRemoved, handled: null },
       }),
     });
     expect(card()).toContain(
-      "What they told you“I don't want to sign”Jan 7, 2027, 12:00 PMPat Example can still sign it here.",
+      `What they told you“I don't want to sign”${shown}Jan 7, 2027, 12:00 PMPat Example can still sign it here.`,
     );
   });
 
@@ -473,7 +477,10 @@ describe("who has it", () => {
     const handled = { by: "Robin Example", at: day(8) };
     const message = { messageId: "message-1" as never, text: "", at: day(7) };
     page({
-      holder: run({ ...refused(false), message: { ...message, handled } }),
+      holder: run({
+        ...refused(false),
+        message: { ...message, textRemoved: false, handled },
+      }),
     });
     expect(card()).toContain(
       "“I don't want to sign”Jan 7, 2027, 12:00 PM · Dealt with by Robin Example, Jan 8, 2027, 12:00 PM",
