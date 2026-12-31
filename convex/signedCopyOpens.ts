@@ -9,6 +9,7 @@ import { shownName, unnamed } from "./lib/names";
 import {
   internalMutation,
   internalQuery,
+  mutation,
   type QueryCtx,
   query,
 } from "./lib/server";
@@ -17,7 +18,9 @@ import { storedState } from "./lib/storedFile";
 import { shopWallTime } from "./lib/timesheet";
 import {
   finishedFile,
+  giveMoreTries,
   isCopyLate,
+  isCopyStopped,
   saveFileFound,
   signedTitle,
 } from "./signedCopies";
@@ -44,6 +47,7 @@ export const LIST_ROWS = 100;
 /** Two names, so that a list can read only the openings by somebody else. */
 const OPENED = "onboarding.signedCopyOpened";
 const OWN_OPENED = "onboarding.ownSignedCopyOpened";
+const STARTED_AGAIN = "onboarding.signedCopyStartedAgain";
 /** The most letters of the document's title in a file's name. */
 const TITLE_LENGTH = 60;
 
@@ -158,6 +162,10 @@ const problems = v.object({
       tries: v.number(),
       /** Not there an hour after signing, or its file is gone or another one. */
       problem: v.union(v.literal("late"), v.literal("wrong file")),
+      /** Only for a late one: its ID for `startAgain`, and whether it has stopped. */
+      job: v.optional(
+        v.object({ id: v.id("signCopyJobs"), stopped: v.boolean() }),
+      ),
     }),
   ),
   more: v.boolean(),
@@ -196,10 +204,36 @@ export const list = query({
           signedAt: job.queuedAt,
           tries: job.tries,
           problem: job.doneAt ? "wrong file" : "late",
+          job: job.doneAt
+            ? undefined
+            : { id: job._id, stopped: isCopyStopped(job, now) },
         });
       }
     }
     return { rows: rows.slice(0, LIST_ROWS), more: rows.length > LIST_ROWS };
+  },
+});
+
+/** For whoever manages onboarding: gives a copy that has stopped a few more tries.
+ * While something else is being prepared it waits for its turn, without another
+ * call. Any other copy stays as it is, and the answer says so. The signature never
+ * changes. */
+export const startAgain = mutation({
+  args: { token: v.string(), jobId: v.id("signCopyJobs") },
+  returns: v.object({ started: v.boolean() }),
+  handler: async (ctx, { token, jobId }) => {
+    const { user } = await requireAccess(ctx, token, "onboarding.manage");
+    const job = await ctx.db.get(jobId);
+    const record = job && (await ctx.db.get(job.recordId));
+    if (!record || !(await giveMoreTries(ctx, jobId)))
+      return { started: false };
+    await writeAudit(ctx, {
+      actorId: user._id,
+      action: STARTED_AGAIN,
+      targetId: record.userId,
+      after: { recordId: record._id },
+    });
+    return { started: true };
   },
 });
 

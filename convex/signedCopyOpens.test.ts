@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { PERMISSIONS, type Permission } from "./lib/permissions";
 import { requireSignedCopy } from "./lib/signing";
-import { LATE_AFTER } from "./signedCopies";
+import { LATE_AFTER, MAX_TRIES } from "./signedCopies";
 import * as made from "./signedCopyOpens";
 import { person, setup } from "./testing.setup";
 
@@ -682,7 +682,24 @@ describe("the list of copies that need a look", () => {
       {
         ...{ person: "employee", paper: "Example paper" },
         ...{ signedAt: SIGNED, tries: 1, problem: "late" },
+        job: { id: s.jobId, stopped: false },
       },
+    ]);
+  });
+
+  test("says which late ones have stopped, and gives a wrong file no job to start", async () => {
+    const s = await start();
+    const { token } = await person(s.t, "owner");
+    await s.pointTo(await s.store("Short"));
+    await expect(s.open()).rejects.toMatchObject({ data: WRONG });
+    const { jobId } = await s.sign(s.userId, SIGNED + 1);
+    const last = { tries: MAX_TRIES, problem: "not made" } as const;
+    await s.t.run((ctx) => ctx.db.patch(jobId, last));
+    vi.setSystemTime(SIGNED + 2 * LATE_AFTER);
+    const { rows } = await s.t.query(api.signedCopyOpens.list, { token });
+    expect(rows.map(({ problem, job }) => [problem, job])).toEqual([
+      ["wrong file", undefined],
+      ["late", { id: jobId, stopped: true }],
     ]);
   });
 
@@ -703,6 +720,76 @@ describe("the list of copies that need a look", () => {
     expect(full.rows[0]?.problem).toBe("wrong file");
     await s.sign(s.userId, SIGNED + LIST_ROWS);
     expect(await list()).toEqual({ rows: full.rows, more: true });
+  });
+});
+
+describe("starting a copy again", () => {
+  const STOPPED = { tries: MAX_TRIES, problem: "not made" } as const;
+  /** A stopped copy, and what an ask changed: the job, and who is in the log. */
+  async function stop() {
+    const s = await start({ copy: false });
+    await s.t.run((ctx) => ctx.db.patch(s.jobId, STOPPED));
+    const ask = (token: string, jobId = s.jobId) =>
+      s.t.mutation(api.signedCopyOpens.startAgain, { token, jobId });
+    const lines = () =>
+      s.t.run(async (ctx) => {
+        const lines = await ctx.db.query("auditLog").collect();
+        return lines.filter(({ action }) => action.endsWith("StartedAgain"));
+      });
+    return { ...s, ask, asked: lines };
+  }
+  beforeEach(() => {
+    // The try it plans never runs here.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    vi.setSystemTime(START);
+  });
+
+  test("is for whoever has the permission and isn't locked", async () => {
+    const s = await stop();
+    const no = { data: "You do not have access to that." };
+    const hr = await person(s.t, "hr");
+    const manager = await person(s.t, "manager");
+    for (const token of [manager.token, s.token]) {
+      await expect(s.ask(token)).rejects.toMatchObject(no);
+    }
+    await s.setPermission(s.userId, "signedpapers.read", "grant");
+    await expect(s.ask(s.token)).rejects.toMatchObject(no);
+    fake.locked = true;
+    await expect(s.ask(hr.token)).rejects.toThrow("Locked.");
+    expect(await s.job()).toMatchObject(STOPPED);
+    expect(await s.asked()).toEqual([]);
+    fake.locked = false;
+    expect(await s.ask(hr.token)).toEqual({ started: true });
+    expect(await s.asked()).toHaveLength(1);
+  });
+
+  test("changes nothing for a copy that still has tries, one that is there and one whose file is wrong", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    const there = await s.sign();
+    await s.finish(there);
+    const wrong = await s.sign();
+    await s.finish(wrong);
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.jobId, { tries: MAX_TRIES - 1 });
+      await ctx.db.patch(there.jobId, { tries: MAX_TRIES });
+      await ctx.db.patch(wrong.jobId, { ...STOPPED, wrongFileAt: START });
+    });
+    const rows = () => s.t.run((ctx) => ctx.db.query("signCopyJobs").collect());
+    const before = await rows();
+    for (const jobId of [s.jobId, there.jobId, wrong.jobId]) {
+      expect(await s.ask(token, jobId)).toEqual({ started: false });
+    }
+    expect(await rows()).toEqual(before);
+    expect(await s.asked()).toEqual([]);
+  });
+
+  test("isn't done when the line can't be written", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    fake.noAuditLine = true;
+    await expect(s.ask(token)).rejects.toThrow("No row in auditLog");
+    expect(await s.job()).toMatchObject(STOPPED);
   });
 });
 
@@ -795,11 +882,11 @@ describe("the openings, run by hand", () => {
   });
 });
 
-test("only the list of copies that need a look is public", () => {
+test("only the list of copies that need a look and starting one again are public", () => {
   const open = Object.entries(made).filter(
     ([, fn]) => "isPublic" in Object(fn),
   );
-  expect(open.map(([name]) => name)).toEqual(["list"]);
+  expect(open.map(([name]) => name).toSorted()).toEqual(["list", "startAgain"]);
 });
 
 test.each([

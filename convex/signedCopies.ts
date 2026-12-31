@@ -7,12 +7,26 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./lib/server";
-import { firstWaiting, hasTurn, startWaiting, takeTurn } from "./paperTurn";
+import {
+  firstWaiting,
+  hasTurn,
+  startWaiting,
+  TURN_LASTS,
+  takeTurn,
+} from "./paperTurn";
 
 const MINUTE = 60 * 1000;
 /** How long after each of the first tries the next one comes. After the last of
  * them, `sweep` takes over. */
 export const RETRY_AFTER = [1 * MINUTE, 5 * MINUTE, 15 * MINUTE];
+/** How many tries `sweep` gives after those: a day of them. */
+const HOURLY_TRIES = 24;
+/** A copy stops after this many tries, so that one whose run is cut off every time
+ * can't keep the turn from everybody else for ever. */
+export const MAX_TRIES = 1 + RETRY_AFTER.length + HOURLY_TRIES;
+/** How many tries a stopped copy gets when somebody starts it again: enough to see
+ * that the cause is gone, and too few to block looks for most of a day. */
+export const TRIES_AGAIN = 3;
 /** `sweep` leaves a job alone this long after its last try began. */
 export const SWEEP_AFTER = 30 * MINUTE;
 /** The most jobs one `sweep` starts. */
@@ -39,6 +53,17 @@ export const isCopyLate = (
   { doneAt, queuedAt }: Pick<Doc<"signCopyJobs">, "doneAt" | "queuedAt">,
   now: number,
 ) => doneAt === undefined && now - queuedAt >= LATE_AFTER;
+
+/** The one answer to whether a copy has stopped: it had all its tries, and the last
+ * one failed or was cut off. Until `TURN_LASTS` after it was started, that one may
+ * still run. */
+export const isCopyStopped = (
+  row: Pick<Doc<"signCopyJobs">, "doneAt" | "tries" | "problem" | "startedAt">,
+  now: number,
+) =>
+  row.doneAt === undefined &&
+  row.tries >= MAX_TRIES &&
+  (row.problem !== undefined || now - (row.startedAt ?? 0) >= TURN_LASTS);
 
 /** For the mutation that saves a signature, so both are saved or neither is. */
 export async function queueCopy(
@@ -79,13 +104,23 @@ export const finishedFile = (ctx: QueryCtx, recordId: Id<"signRecords">) =>
  *
  * While the turn is taken, or another job goes first, it only notes that the job
  * waits. That is no try. Whoever frees the turn starts the first that waits.
+ *
+ * A job that is done or had all its tries never waits, or it would go first for
+ * ever. After the last try this runs once more, only to log that the copy stopped.
  */
 export const start = internalMutation({
   args: { ...job, tries: v.number() },
   returns: v.null(),
   handler: async (ctx, { jobId, tries }) => {
     const row = await ctx.db.get(jobId);
-    if (row?.tries !== tries || (await finishedFile(ctx, row.recordId))) {
+    const isDone = row && (await finishedFile(ctx, row.recordId));
+    if (row?.tries !== tries || isDone || tries >= MAX_TRIES) {
+      if (row?.waits && (isDone || row.tries >= MAX_TRIES)) {
+        await ctx.db.patch(jobId, { waits: undefined });
+      }
+      if (row?.tries === tries && !isDone && isCopyStopped(row, Date.now())) {
+        console.error("Signed copy stopped", jobId);
+      }
       // It may have been started as the first that waits.
       await startWaiting(ctx);
       return null;
@@ -103,7 +138,8 @@ export const start = internalMutation({
       problem: undefined,
       waits: undefined,
     });
-    const next = RETRY_AFTER[tries];
+    const isLast = tries + 1 === MAX_TRIES;
+    const next = isLast ? TURN_LASTS : RETRY_AFTER[tries];
     if (next !== undefined) {
       await ctx.scheduler.runAfter(next, internal.signedCopies.start, {
         jobId,
@@ -151,7 +187,7 @@ const ownTurn = { turn: v.optional(v.number()) };
 
 /** Adds the row that names the finished file, the only code that does. When the
  * try's turn is over or another try was first, the cleanup in uploads.ts removes
- * this file. */
+ * this file, and the log says why. */
 export const keep = internalMutation({
   args: {
     ...job,
@@ -162,9 +198,15 @@ export const keep = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, { jobId, turn, ...file }) => {
-    if (!(await hasTurn(ctx, turn))) return null;
+    const drop = (why: "turn over" | "not needed") => {
+      console.error("Signed copy dropped", jobId, why);
+      return null;
+    };
+    if (!(await hasTurn(ctx, turn))) return drop("turn over");
     const row = await ctx.db.get(jobId);
-    if (!row || (await finishedFile(ctx, row.recordId))) return null;
+    if (!row || (await finishedFile(ctx, row.recordId))) {
+      return drop("not needed");
+    }
     const { recordId } = row;
     const madeAt = Date.now();
     await ctx.db.insert("signFiles", { recordId, ...file, madeAt });
@@ -189,6 +231,23 @@ export const note = internalMutation({
   },
 });
 
+/** Gives a stopped copy a few more tries, the first at once or when it is its turn.
+ * Says whether it did: any other job stays as it is, also one just started again. */
+export async function giveMoreTries(
+  ctx: MutationCtx,
+  jobId: Id<"signCopyJobs">,
+) {
+  const row = await ctx.db.get(jobId);
+  if (!row || !isCopyStopped(row, Date.now())) return false;
+  const tries = MAX_TRIES - TRIES_AGAIN;
+  await ctx.db.patch(jobId, { tries, problem: undefined });
+  await ctx.scheduler.runAfter(0, internal.signedCopies.start, {
+    jobId,
+    tries,
+  });
+  return true;
+}
+
 /** For an opening of the copy: says on the job since when its file is wrong, or
  * that it is the right one. */
 export async function saveFileFound(
@@ -206,9 +265,10 @@ export async function saveFileFound(
   await ctx.db.patch(jobId, { wrongFileAt });
 }
 
-/** Every hour, starts the jobs that still have no copy: first those that never
- * had a try, then those whose last try is longest ago. Each starts on its own,
- * so one that fails doesn't stop another. */
+/** Every hour, starts the jobs that still have no copy and some tries left: first
+ * those that never had a try, then those whose last try is longest ago. Each starts
+ * on its own, so one that fails doesn't stop another. Whoever frees the turn starts
+ * the ones that wait. In case nobody did, this starts the first. */
 export const sweep = internalMutation({
   args: {},
   returns: v.null(),
@@ -218,6 +278,12 @@ export const sweep = internalMutation({
       .withIndex("by_done_started", (q) =>
         q.eq("doneAt", undefined).lte("startedAt", Date.now() - SWEEP_AFTER),
       )
+      .filter((q) =>
+        q.and(
+          q.eq(q.field("waits"), undefined),
+          q.lt(q.field("tries"), MAX_TRIES),
+        ),
+      )
       .take(SWEEP_ROWS);
     for (const { _id, tries } of rows) {
       await ctx.scheduler.runAfter(0, internal.signedCopies.start, {
@@ -225,6 +291,7 @@ export const sweep = internalMutation({
         tries,
       });
     }
+    await startWaiting(ctx);
     return null;
   },
 });
