@@ -44,18 +44,18 @@ vi.mock("./lib/signPapers", async (original) => ({
     return fake.papers;
   },
 }));
-vi.mock("../src/lib/signed-pdf/finish-signed-pdf", async (original) => {
+vi.mock("../src/lib/signed-pdf/sample-band", async (original) => {
   const real =
-    await original<typeof import("../src/lib/signed-pdf/finish-signed-pdf")>();
-  const finishSignedPdf: typeof real.finishSignedPdf = async (...args) => {
-    const made = await real.finishSignedPdf(...args);
+    await original<typeof import("../src/lib/signed-pdf/sample-band")>();
+  const addSampleBand: typeof real.addSampleBand = async (...args) => {
+    const made = await real.addSampleBand(...args);
     fake.samples += 1;
     await fake.meanwhile?.();
     const longer = new Uint8Array(made.byteLength + fake.extra);
     longer.set(made);
     return longer;
   };
-  return { ...real, finishSignedPdf };
+  return { ...real, addSampleBand };
 });
 
 const MINUTE = 60_000;

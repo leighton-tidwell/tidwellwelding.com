@@ -640,6 +640,9 @@ describe("a document that took another's place", () => {
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      // What `document` returns, and its validator.
+      "./paperState.ts audience: v.union(audienceValidator, v.null())",
+      "./paperState.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
       // What `setTask` returns, its validator, and what it is given.
