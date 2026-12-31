@@ -35,8 +35,8 @@ const MAX = {
 
 /**
  * Reads what there is to know of one file from the site, a piece at a time: the
- * etag and size, and a video's length. Null when this attempt isn't the one going
- * on any more, so nothing of it counts.
+ * etag and size, and a video's length. Null when a ticket is refused: this attempt
+ * isn't the one going on any more, or the resource no longer has the file.
  */
 export async function readFile(
   ctx: Ctx,
@@ -96,8 +96,9 @@ async function readPiece(
     throw error instanceof Stopped ? error : new Stopped("badAnswer");
   } finally {
     clearTimeout(timer);
-    // Also ends an answer whose body wasn't read to its end.
-    request.abort();
+    // Also ends an answer whose body wasn't read to its end. Only once: in Convex's
+    // runtime a second abort ends the whole action.
+    if (!isLate) request.abort();
   }
 }
 
@@ -137,8 +138,9 @@ function factsOf(
     throw new Stopped("empty");
   }
   const size = Number(/^bytes \d+-\d+\/(\d+)$/.exec(range)?.[1]);
-  // An etag that starts with W/ doesn't promise the same bytes.
-  const etag = /^"([^"]+)"$/.exec(headers.get("ETag") ?? "")?.[1];
+  // An etag that starts with W/ doesn't promise the same bytes. R2's have 38
+  // characters at most.
+  const etag = /^"([^"]{1,60})"$/.exec(headers.get("ETag") ?? "")?.[1];
   if (
     status !== 206 ||
     !etag ||

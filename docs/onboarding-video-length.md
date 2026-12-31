@@ -18,8 +18,9 @@ The answer is a length in milliseconds, or one reason.
   second can come before that part.
 - A length of 10 seconds to 60 minutes.
 
-The headers and the tables of a track have to agree to within half a second, and so do
-the tracks and the movie's header. The length is the longest of them.
+The headers and the tables of a track have to agree to within half a second. So do the
+movie's header and the longest track; another track can be shorter. The length is the
+longest that any of them gives, and at most half a second after the end of what plays.
 
 ## The reasons
 

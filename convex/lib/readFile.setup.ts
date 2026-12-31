@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { person, setup, type T } from "../testing.setup";
-import { mp4 } from "./mp4.setup";
 
 export const NOW = 1_800_000_000_000;
 export const SITE = "https://preview.example.com";
@@ -48,6 +47,16 @@ export function setUpSite() {
     const plan = globalThis.setTimeout;
     vi.stubGlobal("setTimeout", (run: () => void, ms = 0) =>
       ms > LATE ? plan(run, ms) : soon(run),
+    );
+    // As in Convex's runtime: a request can't be broken off twice.
+    vi.stubGlobal(
+      "AbortController",
+      class extends AbortController {
+        override abort(reason?: unknown) {
+          if (this.signal.aborted) throw new TypeError("Already aborted");
+          super.abort(reason);
+        }
+      },
     );
     vi.stubEnv("ADMIN_SITE_URL", SITE);
     t = setup();
@@ -97,38 +106,9 @@ export function give(
   });
 }
 
-let videos = 0;
-/** A video in Resources with its version. It has only a file, unless told. */
-export async function video(
-  file: Uint8Array | null = mp4(),
-  { extra = false, createdBy = owner } = {},
-) {
-  const name = `video-${++videos}`;
-  if (file) files.set(name, file);
-  const more = extra ? { captions: `${name}-vtt`, cover: `${name}-jpg` } : {};
-  for (const key of Object.values(more)) files.set(key, new Uint8Array(50));
-  const keys = { file: name, ...more };
-  return await t.run(async (ctx) => {
-    const base = { createdBy, updatedAt: NOW };
-    const resourceId = await ctx.db.insert("resources", {
-      ...{ kind: "video", name, topic: "Other", roles: [], people: [] },
-      ...keys,
-      ...base,
-    });
-    const taskId = await ctx.db.insert("onboardingTasks", {
-      ...{ kind: "video", title: name, resourceId, active: true },
-      ...base,
-    });
-    const versionId = await ctx.db.insert("onboardingVersions", {
-      ...{ taskId, number: 1, title: name, bucket: "resources", resourceId },
-      file: { key: name },
-      captions: more.captions ? { key: more.captions } : undefined,
-      cover: more.cover ? { key: more.cover } : undefined,
-      createdBy,
-      createdAt: NOW,
-    });
-    return { versionId, resourceId, key: name, ...more };
-  });
+/** Puts a file in the made-up bucket. */
+export function store(key: string, file: Uint8Array) {
+  files.set(key, file);
 }
 
 export const rowOf = (key: string) =>

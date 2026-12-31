@@ -18,14 +18,15 @@ import {
   give,
   later,
   NOW,
+  owner,
   type Part,
   type Say,
   SITE,
   setRow,
   setUpSite,
   status,
+  store,
   t,
-  video,
 } from "./readFile.setup";
 import { RESOURCE_FILES } from "./resources";
 
@@ -45,6 +46,40 @@ const readPart = (
   attempt = going,
 ) => readFile(action, { versionId, part, ...attempt });
 
+let videos = 0;
+/** A video in Resources with its version. It has only a file, unless told. */
+async function video(
+  file: Uint8Array | null = mp4(),
+  { extra = false, createdBy = owner } = {},
+) {
+  const name = `video-${++videos}`;
+  if (file) store(name, file);
+  const more = extra ? { captions: `${name}-vtt`, cover: `${name}-jpg` } : {};
+  for (const key of Object.values(more)) store(key, new Uint8Array(50));
+  const keys = { file: name, ...more };
+  return await t.run(async (ctx) => {
+    const base = { createdBy, updatedAt: NOW };
+    const resourceId = await ctx.db.insert("resources", {
+      ...{ kind: "video", name, topic: "Other", roles: [], people: [] },
+      ...keys,
+      ...base,
+    });
+    const taskId = await ctx.db.insert("onboardingTasks", {
+      ...{ kind: "video", title: name, resourceId, active: true },
+      ...base,
+    });
+    const versionId = await ctx.db.insert("onboardingVersions", {
+      ...{ taskId, number: 1, title: name, bucket: "resources", resourceId },
+      file: { key: name },
+      captions: more.captions ? { key: more.captions } : undefined,
+      cover: more.cover ? { key: more.cover } : undefined,
+      createdBy,
+      createdAt: NOW,
+    });
+    return { versionId, resourceId, key: name, ...more };
+  });
+}
+
 /** A video whose file is waiting to be read. */
 async function waiting(file?: Uint8Array) {
   const made = await video(file);
@@ -63,6 +98,12 @@ describe("what it finds", () => {
       size: file.length,
       lengthMs: 120_000,
     });
+  });
+
+  test("an etag as long as R2 makes them", async () => {
+    const etag = `${"0123456789abcdef".repeat(2)}-10000`;
+    answerWith((piece) => give(piece, { ETag: `"${etag}"` }));
+    expect(await read()).toMatchObject({ etag, lengthMs: 120_000 });
   });
 
   test("captions and a cover: only the etag and size, in one request", async () => {
@@ -197,6 +238,11 @@ describe("the reason for each other answer", () => {
     ["no etag", "badAnswer", (piece) => give(piece, { ETag: "" })],
     ["an empty etag", "badAnswer", (piece) => give(piece, { ETag: '""' })],
     ["a weak etag", "badAnswer", (piece) => give(piece, { ETag: 'W/"e"' })],
+    [
+      "an etag that is too long",
+      "badAnswer",
+      (piece) => give(piece, { ETag: `"${"e".repeat(61)}"` }),
+    ],
     [
       "another piece",
       "badAnswer",

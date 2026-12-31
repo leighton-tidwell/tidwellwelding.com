@@ -16,23 +16,24 @@ asks for the pieces it needs and works out the length:
 [Which videos have a length](onboarding-video-length.md).
 
 A request is broken off after 30 seconds, its body included. The reader follows no
-redirect, reads no body unless the headers are right, and counts the bytes. If a read
-fails after `206` begins, discard the incomplete piece. While too many tickets are
-open, the reader waits.
+redirect, reads no body unless the headers are right, and counts the bytes. A piece
+that breaks off after `206` is thrown away. While too many tickets are open, the
+reader waits.
 
 It gives the etag, the size and a video's length, or one of the reasons below. It
-gives `null` for an attempt that isn't the one going on: that one gets no ticket. When
-making a ticket throws five times in a row, `readFile` throws too.
+gives `null` when a ticket is `refused` ([Making one](#making-one)): the attempt isn't
+the one going on, or the resource no longer has this file. When making a ticket throws
+five times in a row, `readFile` throws too.
 
-| Reason                | What it means                                            |
-| --------------------- | -------------------------------------------------------- |
-| `missing`             | `404`. That alone doesn't mean that the file is gone     |
-| `timeout`             | A request took more than 30 seconds                      |
-| `empty`               | The file has no bytes                                    |
-| `overLimit`           | The file is larger than an upload may be                 |
-| `changedWhileReading` | The etag isn't the one the first answer had              |
-| `notSetUp`            | This backend has no site to ask (see the next part)      |
-| `badAnswer`           | No answer, or one that isn't exactly the piece asked for |
+| Reason                | What it means                                           |
+| --------------------- | ------------------------------------------------------- |
+| `missing`             | `404`. That alone doesn't mean that the file is gone    |
+| `timeout`             | A request took more than 30 seconds                     |
+| `empty`               | The file has no bytes                                   |
+| `overLimit`           | The file is larger than an upload may be                |
+| `changedWhileReading` | The etag isn't the one the first answer had             |
+| `notSetUp`            | This backend has no site to ask (see the next part)     |
+| `badAnswer`           | No answer, or its status, headers or bytes aren't right |
 
 A video can also get one of the reasons on the page about its length.
 
