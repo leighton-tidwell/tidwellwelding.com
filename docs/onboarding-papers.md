@@ -144,7 +144,8 @@ hour, and the daily cleanup does once it is over a day old.
 
 `paperWithdrawing.withdrawPaper` blocks one file for good, by the SHA-256 of the
 cleaned file. Like the loading job, it is an internal mutation that only the command
-line can run. Nothing undoes it. It takes the SHA-256, the name of who is at the
+line can run. Nothing undoes it. `docs/onboarding-withdraw-paper.md` says how to run
+it. It takes the SHA-256, the name of who is at the
 command line, and the ID of a version with that file. The version is left out only for
 a paper that was never published.
 

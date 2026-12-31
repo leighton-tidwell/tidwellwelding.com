@@ -58,6 +58,7 @@ file again?".
 - The fastest stop is deleting the key.
 - To stop loading a paper, take it off the list for the live site (`REAL_PAPERS`), or
   empty that list. Never do it by reverting code.
+- To block a paper that was loaded, withdraw it: `docs/onboarding-withdraw-paper.md`.
 - Once a paper is loaded, the live site never goes back to code older than what was
   live at the first load. That code has everything that keeps the paper's file. Nobody
   deploys older code by hand.
