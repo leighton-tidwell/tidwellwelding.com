@@ -11,7 +11,7 @@ import {
 import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { cannotFocus } from "./focus";
+import { cannotFocus, useFailureInView } from "./focus";
 import { ErrorState } from "./shell";
 import { LEAD_MS, useRequiredVideo } from "./use-required-video";
 
@@ -111,6 +111,12 @@ function Player(props: Props) {
     loadsAgain ||
     over ||
     (!broken && (ending || shown.stopped || shown.short || blocked));
+  const showsBroken = settled && !trying && canWatch;
+  const showsStopped = says && !trying && !loadsAgain && !over && !ending;
+  /** Both are under the video, which can fill the screen by itself. */
+  const failure = useFailureInView<HTMLDivElement>(
+    (showsBroken ? broken : showsStopped && shown.stopped) || "",
+  );
   const showsLeft =
     shown.measured &&
     !toStart &&
@@ -212,11 +218,15 @@ function Player(props: Props) {
     if (navigator.userActivation?.isActive) player.current?.play();
   }, [unready, player]);
   /** A message can go while the focus is on its button. */
-  const keepFocus = useCallback(
-    (message: HTMLDivElement) => () => {
-      if (message.contains(document.activeElement)) playButton.current?.focus();
+  const message = useCallback(
+    (box: HTMLDivElement) => {
+      failure.current = box;
+      return () => {
+        failure.current = null;
+        if (box.contains(document.activeElement)) playButton.current?.focus();
+      };
     },
-    [],
+    [failure],
   );
   const goOn = () => {
     // It can fail at once, and then the same message is back.
@@ -367,7 +377,7 @@ function Player(props: Props) {
               ) : ending ? (
                 <Ending {...shown} />
               ) : shown.stopped ? (
-                <div ref={keepFocus}>
+                <div ref={message}>
                   <Stopped {...shown} unready={unready} onGoOn={goOn} />
                 </div>
               ) : shown.short ? (
@@ -400,8 +410,8 @@ function Player(props: Props) {
             </div>
           )}
         </div>
-        {settled && !trying && canWatch && (
-          <div ref={keepFocus}>
+        {showsBroken && (
+          <div ref={message}>
             {broken === "load" ? (
               <ErrorState title="This video didn't load." onRetry={tryAgain}>
                 Check the connection, then try again.

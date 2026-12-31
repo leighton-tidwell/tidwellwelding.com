@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { useFailureInView } from "./focus";
 import { hrefOf } from "./links";
 import { Note, Points, RequiredVideo, StartOnPicture } from "./required-video";
 import { useResourceFiles } from "./resource-files";
@@ -35,6 +36,7 @@ function VideoTask({ token, task, start }: Props) {
   const files = useResourceFiles(token);
   const [started, setStarted] = useState(false);
   const { busy, error, run } = useWork();
+  const refusal = useFailureInView<HTMLDivElement>(error);
   const done = state === "done";
 
   // Also while the task was just finished or closed: the player says so.
@@ -110,7 +112,11 @@ function VideoTask({ token, task, start }: Props) {
             Start video
           </Button>
         </div>
-        {error && <ErrorState title={error} />}
+        {error && (
+          <div ref={refusal}>
+            <ErrorState title={error} />
+          </div>
+        )}
       </div>
     </div>
   );

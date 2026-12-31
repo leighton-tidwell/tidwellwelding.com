@@ -2977,6 +2977,63 @@ describe("when saving stops", () => {
     expect(document.body).toHaveTextContent(LEFT);
   });
 
+  test("the reason comes into view each time it is new, and changes nothing else", async () => {
+    await watchTo(9000);
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    loseFromHere();
+    await wait(300);
+    await wait(100);
+    const box = () => said().firstElementChild;
+    expect(lines()[0]).toBe("We didn't get an answer.");
+    expect(scrolled.mock.contexts).toEqual([box()]);
+    player.log = [];
+    const at = document.activeElement;
+    await wait(60_000);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(at);
+    expect(played()).toEqual([]);
+    expect(theVideo().paused).toBe(true);
+    press("Try again");
+    await wait(1000);
+    await wait(100);
+    expect(lines()[0]).toBe("We didn't get an answer.");
+    expect(scrolled).toHaveBeenCalledTimes(2);
+    expect(scrolled.mock.contexts.at(-1)).toBe(box());
+    scrolled.mockRestore();
+  });
+
+  test("so does the one about the file, and Play gets the focus once it goes", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    // The buttons are off the screen once the reason is on it.
+    const placed = vi
+      .spyOn(HTMLButtonElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, -100, 100, 50));
+    await startAndPlay(3000);
+    button("Pause").focus();
+    press("Pause");
+    await wait(200);
+    player.reachable = false;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    await wait(100);
+    const box = screen.getByRole("alert").parentElement;
+    expect(box).toHaveTextContent("This video didn't load.");
+    expect(scrolled.mock.contexts).toEqual([box]);
+    expect(box).toHaveFocus();
+    player.log = [];
+    await wait(60_000);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(played()).toEqual([]);
+    player.reachable = true;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Play")).toHaveFocus();
+    expect(played()).not.toContain("play");
+    placed.mockRestore();
+    scrolled.mockRestore();
+  });
+
   test("it says offline only when the browser does", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await watchTo(9000);

@@ -275,6 +275,62 @@ describe("when it can't start", () => {
     expect(log).toContain("play");
   });
 
+  test.each([
+    ["the button on the picture", "a refusal", 0],
+    ["the button on the picture", "no answer", 10_000],
+    ["the lower button", "a refusal", 0],
+    ["the lower button", "no answer", 10_000],
+  ])("%s, then %s: the reason comes into view", async (which, why, afterMs) => {
+    start.mockImplementationOnce(() =>
+      why === "no answer"
+        ? new Promise(() => {})
+        : Promise.reject(new ConvexError("Not yet.")),
+    );
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    // The buttons are off the screen once the reason is on it.
+    vi.spyOn(
+      HTMLButtonElement.prototype,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(0, -100, 100, 50));
+    await open();
+    const [onPicture, lower] = screen.getAllByRole("button", {
+      name: "Start video",
+    });
+    const pressed = which === "the lower button" ? lower : onPicture;
+    pressed?.focus();
+    fireEvent.click(pressed as HTMLElement);
+    await wait(afterMs);
+    await wait(100);
+    const reason = screen.getByRole("alert");
+    expect(scrolled.mock.contexts).toEqual([reason.parentElement]);
+    expect(reason.parentElement).toHaveFocus();
+    // Once: it doesn't pull them back later.
+    pressed?.focus();
+    await wait(60_000);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(pressed).toHaveFocus();
+    expect(theVideo()).toBeNull();
+    expect(log).toEqual([]);
+  });
+
+  test("a late reason leaves the focus where the person went meanwhile", async () => {
+    start.mockImplementationOnce(() => new Promise(() => {}));
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    vi.spyOn(
+      HTMLButtonElement.prototype,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(0, -100, 100, 50));
+    await open();
+    const [onPicture] = screen.getAllByRole("button", { name: "Start video" });
+    onPicture?.focus();
+    fireEvent.click(onPicture as HTMLElement);
+    startButton().focus();
+    await wait(10_000);
+    await wait(100);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(startButton()).toHaveFocus();
+  });
+
   test("no access to the files says that the video didn't load", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"));
     await open();
