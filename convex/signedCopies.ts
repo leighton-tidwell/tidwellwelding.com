@@ -65,7 +65,7 @@ export async function signedTitle(
 }
 
 /** The row that names a signature's finished file. */
-export const finishedFile = (ctx: MutationCtx, recordId: Id<"signRecords">) =>
+export const finishedFile = (ctx: QueryCtx, recordId: Id<"signRecords">) =>
   ctx.db
     .query("signFiles")
     .withIndex("by_record", (q) => q.eq("recordId", recordId))
