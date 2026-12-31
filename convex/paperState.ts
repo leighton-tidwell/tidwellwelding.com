@@ -21,7 +21,7 @@ import { designatedOwner, withdrawnAt } from "./lib/paperJobs";
 import { canHavePaper, hasCurrentConsent } from "./lib/paperTrial";
 import { OTHERS_COPIES } from "./lib/permissions";
 import { type QueryCtx, query } from "./lib/server";
-import { ownRecord, signingIsOn } from "./lib/signing";
+import { ownRecord } from "./lib/signing";
 import { signAct } from "./lib/signPapers";
 import { done, doneValidator, publishedOf, stoppedOf } from "./paperHistory";
 import { finishedFile, isCopyStopped } from "./signedCopies";
@@ -119,7 +119,6 @@ const documentValidator = v.object({
   active: v.boolean(),
   stopped: v.union(doneValidator, v.null()),
   withdrawnAt: v.union(v.number(), v.null()),
-  signingOn: v.boolean(),
   /** Whether this account runs signing. "nobody": no account can now, which only
    * owners and developers are told. */
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
@@ -342,7 +341,6 @@ export const document = query({
       active: task.active,
       stopped: await stoppedOf(ctx, task),
       withdrawnAt: withdrawn,
-      signingOn: await signingIsOn(ctx),
       runsSigning: await runsSigning(ctx, access),
       change: await changeOf(ctx, task, withdrawn !== null),
       mayGive: await mayGivePaper(ctx, access, task, given?.userId),

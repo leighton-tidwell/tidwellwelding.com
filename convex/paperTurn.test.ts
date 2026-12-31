@@ -101,11 +101,6 @@ beforeEach(async () => {
     ...{ words: testWords(ONE), yesOn: "2027-01-10" },
   });
   hr = await person(t, "hr");
-  await t.run((ctx) =>
-    ctx.db.insert("signSettings", {
-      ...{ signingOn: true, updatedBy: owner.id, updatedAt: NOW },
-    }),
-  );
 });
 afterEach(() => {
   vi.restoreAllMocks();

@@ -29,7 +29,6 @@ document can be published for now, and an archived one counts.
 | -------------- | -------------------------------------------------------------------------- |
 | `published`    | It is published. With its `taskId`                                         |
 | `already`      | A document is published already, this one or another                       |
-| `signingOff`   | Signing is off                                                             |
 | `draftWording` | The consent wording is still a draft                                       |
 | `changed`      | The words, the sample or the consent wording aren't what was looked at     |
 | `lookAgain`    | This account didn't open both files in this session in the last 30 minutes |
@@ -47,11 +46,11 @@ trying again.
 
 ## What it checks
 
-1. `start` checks the permission, that the paper still matches the list for the site
-   and wasn't withdrawn, that no document is published, that signing is on, that the
-   consent wording is checked (`checkedWording` in `convex/lib/consent.ts`), and the
-   look: a row in `signLooks` with the same account, the same session and all three
-   SHA-256, at most 30 minutes old. Then it counts the try and takes the turn.
+1. `start` checks the permission, that the paper still matches the list for the site and
+   wasn't withdrawn, that no document is published, that the consent wording is checked
+   (`checkedWording` in `convex/lib/consent.ts`), and the look: a row in `signLooks`
+   with the same account, the same session and all three SHA-256, at most 30 minutes
+   old. Then it counts the try and takes the turn.
 2. `publish` makes the sample again, which reads the stored file and compares its
    size and SHA-256. The sample has to be the same as the one that was looked at.
 3. `save` checks everything from step 1 again, without counting or taking a turn, and

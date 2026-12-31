@@ -185,10 +185,9 @@ describe("only the owner's account sets it", () => {
   });
 
   describe.each([
-    ["no row for the switches", null],
-    ["signing off", { signingOn: false, w9On: true }],
-    ["W-9s off", { signingOn: true, w9On: false }],
-    ["both on", { signingOn: true, w9On: true }],
+    ["no row for the switch", null],
+    ["W-9s off", { w9On: false }],
+    ["W-9s on", { w9On: true }],
   ])("%s", (_, on) => {
     test.each<StarterKey>(["w9", "pay", "safety"])(
       "only %s is open",
@@ -239,17 +238,14 @@ test("turning the account off first and on again changes nothing", async () => {
   expect(await lockedNow(hire)).toBe(true);
 });
 
-test.each<StarterKey>(["w9", "pay"])(
-  "after a refused try, turning the switches on locks a person with only %s open",
-  async (key) => {
-    await setSwitches(t, owner.id, { signingOn: false, w9On: false });
-    const hire = await newHire(t, { open: [key] });
-    await refused(setType(hr, hire), REFUSAL);
-    expect(await lockedNow(hire)).toBe(false);
-    await setSwitches(t, owner.id, { signingOn: true, w9On: true });
-    expect(await lockedNow(hire)).toBe(true);
-  },
-);
+test("after a refused try, turning W-9s on locks a person with only the W-9 open", async () => {
+  await setSwitches(t, owner.id, { w9On: false });
+  const hire = await newHire(t, { open: ["w9"] });
+  await refused(setType(hr, hire), REFUSAL);
+  expect(await lockedNow(hire)).toBe(false);
+  await setSwitches(t, owner.id, { w9On: true });
+  expect(await lockedNow(hire)).toBe(true);
+});
 
 test("whoever may not set it at all gets that answer first", async () => {
   const peer = await newHire(t, { role: "hr" });
@@ -364,7 +360,7 @@ describe.each<Role>(["owner", "developer"])(
     ])(
       "changing the role and back leaves them locked by %s",
       async (_, key, isRefused) => {
-        await setSwitches(t, owner.id, { signingOn: true, w9On: true });
+        await setSwitches(t, owner.id, { w9On: true });
         const hire = await newHire(t, { open: [key] });
         if (isRefused) {
           const refusal = {

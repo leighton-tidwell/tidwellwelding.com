@@ -1,6 +1,6 @@
 import type { QueryCtx } from "../_generated/server";
 import { isInUse } from "./onboardingCatalog";
-import { signingIsOn, w9IsOn } from "./signSwitches";
+import { w9CanBeSigned } from "./signSwitches";
 import {
   type Behind,
   type StarterRow,
@@ -14,8 +14,7 @@ import {
 type Ctx = Pick<QueryCtx, "db">;
 
 export const switchesNow = async (ctx: Ctx): Promise<SwitchesNow> => ({
-  signingOn: await signingIsOn(ctx),
-  w9On: await w9IsOn(ctx),
+  w9On: await w9CanBeSigned(ctx),
 });
 
 /** The task behind each key, by these rows. */

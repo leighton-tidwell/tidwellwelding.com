@@ -85,7 +85,6 @@ in the server's files, so rewording one of those there fails it.
 | The document or its statement has changed                               | Goes to step 2. It has to be opened and ticked   |
 | The document's file has changed                                         | Stays on step 3 and says to tell the office      |
 | The consent wording has changed                                         | Goes to step 1. It has to be ticked              |
-| Signing is off, or its wording is a draft                               | "Signing here is paused."                        |
 | The task isn't open                                                     | Says that the task was closed meanwhile          |
 | Something went wrong                                                    | "Not signed yet." It can be pressed again        |
 | Anything else                                                           | Shows the server's sentence above the red button |
@@ -101,17 +100,6 @@ After such an unclear answer, the page also leaves "Nothing was signed." out of 
 server's own reasons. It says to open the document again to see whether it was signed,
 with a button to the list. When the task couldn't be read again, it says the same after
 "Something went wrong" and after the answer that the task isn't open.
-
-## While signing is paused
-
-`signing.isOn` tells the page whether signing is on, for the person's own open task only.
-
-- Off as they arrive: "Signing here is paused." stands in place of the steps. The
-  document still opens.
-- Turned off later: the same, with "Not signed. No signature was saved." once they
-  have ticked something or gone on. Turned on again, they are back at their step.
-- While a signature is on its way, or its answer is unclear, that stays on screen.
-- A signed paper shows "Signed" or "Received", whatever the switch says.
 
 ## Signed
 

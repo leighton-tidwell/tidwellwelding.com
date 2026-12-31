@@ -19,7 +19,7 @@ No public function takes any of the three fields or gives it back. `convex/onboa
 - Their starter tasks are recorded in `starterList`, for the role and the work type they have now. Without a stored work type, `workTypeOf` says which one counts.
 - That work type is contractor. Somebody on payroll isn't marked.
 - Their account isn't turned off. Closing the last task of somebody who left doesn't mark them, and turning the account on again doesn't either.
-- They have no other open task that is required. One that can't be done yet because a signing switch is off counts as open too.
+- They have no other open task that is required. One that can't be done yet because W-9s are off counts as open too.
 
 The end of an optional task never marks anybody. The mark is set once: a later task, another role, another work type or turning the account off doesn't change or clear it. It has no audit row of its own. The row about the end of the task is written in the same step.
 

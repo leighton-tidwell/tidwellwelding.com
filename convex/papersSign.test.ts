@@ -58,7 +58,6 @@ const PASSWORD = "a-long-enough-password";
 const STATEMENT = "I received the example.";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
-const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 const NOT_YOU =
   "You can't open or sign this document with this account. Tell the office.";
@@ -113,10 +112,6 @@ async function start(content: BlobPart = "A made-up paper. é") {
     for (const id of [userId, other.id]) {
       await ctx.db.patch(id, { workType: "contractor" });
     }
-    const updated = { updatedBy: other.id, updatedAt: START };
-    const settings = await ctx.db.insert("signSettings", {
-      ...{ signingOn: true, ...updated },
-    });
     const by = { createdBy: other.id, title: "Example paper" };
     const taskId = await ctx.db.insert("onboardingTasks", {
       ...{ ...by, kind: "sign", audience: "both", active: true },
@@ -147,7 +142,7 @@ async function start(content: BlobPart = "A made-up paper. é") {
       ...{ ...task, userId },
     });
     await ctx.db.delete(gone);
-    const ids = { storageId, settings, taskId, versionId, signVersion };
+    const ids = { storageId, taskId, versionId, signVersion };
     return { ...ids, assignmentId, theirs, gone };
   });
   const { assignmentId, versionId } = rows;
@@ -307,9 +302,7 @@ test("a locked person signs once, and signing again gives the first time", async
   const after = await s.saved();
   expect(after.jobs).toHaveLength(1);
 
-  // Also with signing off, a draft wording and other texts. It counts nothing and
-  // reads no file, so more than 20 times is fine.
-  await s.set(s.settings, { signingOn: false });
+  // Also with a draft wording and other texts. It counts nothing and reads no file, so more than 20 times is fine.
   fake.wording = undefined;
   vi.setSystemTime(Date.now() + 60 * MINUTE);
   const before = await s.saved();
@@ -472,7 +465,6 @@ test("an ID that is too long is refused before it is looked up", async () => {
 });
 
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
-  ["signing off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["a file withdrawn since it was opened", WITHDRAWN, (s) => s.withdraw()],
   ["an owner by now", NOT_YOU, (s) => s.set(s.userId, { role: "owner" })],
   [
@@ -747,7 +739,6 @@ test.each<
       }),
   ],
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
-  ["signing turned off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["file withdrawn", WITHDRAWN, (s) => s.withdraw()],
   ["made a developer", NOT_YOU, (s) => s.set(s.userId, { role: "developer" })],
   [

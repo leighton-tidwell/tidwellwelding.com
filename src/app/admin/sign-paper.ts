@@ -62,7 +62,7 @@ export const sameName = (a: string, b: string) => plain(a) === plain(b);
 
 /** Why it isn't signed, and where the person can put that right. */
 export type Refusal = PdfFault & {
-  at: "here" | "password" | "name" | "paper" | "consent" | "paused";
+  at: "here" | "password" | "name" | "paper" | "consent";
   /** It may be signed after all. */
   unclear?: boolean;
   /** Only the list can tell them, so they get a button to it. */
@@ -98,13 +98,6 @@ const KNOWN: Record<string, Refusal> = {
     at: "consent",
     title: "",
   },
-  "Signing here is off. Ask the office for paper.": {
-    at: "paused",
-    title: "Signing here is paused.",
-    help: NOT_SIGNED,
-  },
-  "The wording to agree to before signing is still a draft. Ask the office for paper.":
-    { at: "paused", title: "Signing here is paused.", help: NOT_SIGNED },
   "The document's file has changed. Tell the office.": {
     at: "here",
     title: NOT_SIGNED,

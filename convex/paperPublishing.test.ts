@@ -107,7 +107,6 @@ beforeEach(async () => {
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   await load(one, ONE);
   hr = await person(t, "hr");
-  await signing(true);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -126,13 +125,6 @@ async function load(
   });
   expect(answer).toBe(expected);
 }
-const signing = (signingOn: boolean) =>
-  t.run(async (ctx) => {
-    const row = await ctx.db.query("signSettings").unique();
-    if (row) return await ctx.db.patch(row._id, { signingOn });
-    const by = { updatedBy: owner.id, updatedAt: NOW };
-    await ctx.db.insert("signSettings", { signingOn, ...by });
-  });
 const rows = (table: TableNames) =>
   t.run((ctx) => ctx.db.query(table).collect());
 
@@ -535,6 +527,40 @@ describe("what was looked at", () => {
   });
 });
 
+test("with no row for a switch it is published, given, opened and signed", async () => {
+  const taskId = await published(await look());
+  const { id: userId, token } = await person(t, "employee");
+  await t.run((ctx) => ctx.db.patch(userId, { workType: "contractor" }));
+  const given = await t.mutation(api.paperGiving.give, {
+    ...{ token: owner.token, userId, taskId, password: PASSWORD },
+  });
+  expect(given).toMatchObject({ result: "given" });
+  const [assignment] = await t.run((ctx) =>
+    ctx.db.query("onboardingAssignments").collect(),
+  );
+  if (!assignment) throw new Error("not given");
+  const mine = { token, assignmentId: assignment._id };
+  await t.action(api.papers.open, mine);
+  vi.setSystemTime(Date.now() + 1000);
+  expect(
+    await t.mutation(api.signing.confirmPassword, {
+      ...{ ...mine, password: PASSWORD },
+    }),
+  ).toEqual({ ok: true });
+  const { act, statement } = testWords(ONE);
+  const { version, wording } = await currentWording();
+  await t.action(api.papers.sign, {
+    ...{ ...mine, typedName: "Wanda Example", shownSha256: ONE, act },
+    statementSha256: await sha256Hex(statement),
+    ...{ consentVersion: version, consentSha256: await sha256Hex(wording) },
+  });
+  expect(await rows("signRecords")).toMatchObject([{ userId, sha256: ONE }]);
+  expect(await rows("onboardingAssignments")).toMatchObject([
+    { state: "done" },
+  ]);
+  expect(await rows("signSettings")).toEqual([]);
+});
+
 describe("a paper that can't be published", () => {
   test.each<[string, () => unknown]>([
     ["was withdrawn", () => withdraw()],
@@ -547,13 +573,6 @@ describe("a paper that can't be published", () => {
 
   test("one that isn't loaded", async () => {
     await expectError({ ...(await look()), sha256: TWO }, NO_PAPER);
-  });
-
-  test("any, while signing is off", async () => {
-    const seen = await look();
-    await signing(false);
-    await expectAnswer(seen, "signingOff");
-    expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
   test("any, while the consent wording is a draft, but both files can be opened", async () => {
@@ -611,7 +630,6 @@ test.each<
   ],
   ["the paper is withdrawn", { data: NO_PAPER }, () => withdraw()],
   ["the words change, on the list too", "changed", changeWords],
-  ["signing is turned off", "signingOff", () => signing(false)],
   [
     "the consent wording becomes a draft",
     "draftWording",
@@ -698,9 +716,9 @@ test("20 tries in 15 minutes for each person, over all sessions, and refusals do
     }
     return answer;
   };
-  await signing(false);
-  for (let i = 0; i < 5; i++) await expectAnswer(seen, "signingOff");
-  await signing(true);
+  fake.isDraft = true;
+  for (let i = 0; i < 5; i++) await expectAnswer(seen, "draftWording");
+  fake.isDraft = false;
   const other = await look(await signInAgain());
   for (let i = 0; i < 10; i++) {
     for (const sent of [seen, other]) {
