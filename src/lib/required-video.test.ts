@@ -1888,7 +1888,7 @@ describe("reports", () => {
     expect(page.leave()).toBe(30.9 * SECOND);
   });
 
-  test("little is lost by a pause and a short step back, twice", () => {
+  test("little is lost by pauses and short steps back", () => {
     // How long a trip to the server and back takes, and how long it plays on.
     for (const [roundTrip, seconds] of [
       [2, 16],
@@ -1907,6 +1907,32 @@ describe("reports", () => {
       }
       expect(page.leave()).toBe(page.played() - LEAD);
     }
+
+    // It closes with a report on its way, past every place it left. This part
+    // passed before `needless` left more out, too: it guards against sending an
+    // older place last.
+    const page = watch();
+    const stepBack = (ticks: number) => {
+      page.pause();
+      page.pass(2 * TICK_MS);
+      page.moveTo(page.video.atMs - 900);
+      page.play();
+      page.pass(ticks * TICK_MS);
+    };
+    page.play();
+    page.pass(TICK_MS);
+    page.server = () => null;
+    page.pass(32 * TICK_MS);
+    stepBack(6);
+    stepBack(5);
+    const [first] = page.reports();
+    const answer = page.saves(first as never) as Answer;
+    page.emit({ type: "reported", call: first?.call as number, answer });
+    page.pass(TICK_MS);
+    stepBack(6);
+    page.emit({ type: "hidden" });
+    expect(page.played()).toBe(10_050);
+    expect(page.places().at(-1)).toBe(10_050);
   });
 
   test("little is lost by short steps back, five times", () => {

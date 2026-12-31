@@ -153,8 +153,8 @@ export const open = ({ furthestMs, lengthMs }: Got, now: number) => ({
   /** The furthest point: as the server has it, and as played here. */
   savedMs: furthestMs,
   reachedMs: furthestMs,
-  /** The last place that was sent and taken, also when the server had less time
-   * for it and kept only a part. */
+  /** The place of the last report that was saved. After "ahead" a lower one went
+   * out, and the server can have kept only a part. */
   lastMs: furthestMs,
   atMs: furthestMs,
   /** Since the last report or jump: where it began, when, and how far it got. */
@@ -305,7 +305,10 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
         if (leave && placeOf(s) < placeMs) leaving(s, placeMs);
         // Once it is past every place it left, where it is now says more. Also
         // no further than the server takes.
-        else if (leave && (s.leaveMs ?? 0) <= placeOf(s)) {
+        else if (
+          (leave || s.leaveMs !== null) &&
+          (s.leaveMs ?? 0) <= placeOf(s)
+        ) {
           s.leaveMs = Math.min(placeOf(s), placeMs + most);
         }
         s.call = null;
@@ -540,10 +543,11 @@ function leaving(s: WatchState, placeMs: number) {
   s.leaveMs = Math.max(s.leaveMs ?? 0, placeMs);
 }
 
-/** Whether the place a jump left can stay out: it was sent before, the server
- * has it, or the server is close to where the video is now. Sending it would
- * mostly just take one more trip, and that time is lost. Places go out in whole
- * ms. When the video is before it now, it goes out all the same. */
+/** Whether the place a jump left can stay out: the last saved report was for
+ * that place or a later one, the server has it, or the server is close to where
+ * the video is now. Sending it would mostly just take one more trip, and that
+ * time is lost. Places go out in whole ms. When the video is before it now, it
+ * goes out all the same. */
 function needless(s: WatchState, leaveMs: number) {
   const placeMs = placeOf(s);
   if (leaveMs > placeMs) return false;
