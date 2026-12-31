@@ -11,6 +11,7 @@ import { signPaperWords } from "./lib/signPapers";
 import { signingIsOn } from "./lib/signSwitches";
 import { storedState } from "./lib/storedFile";
 import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { takeTurnNow } from "./paperTurn";
 
 /** How old a look may be when the paper is published. */
 const LOOK_LASTS = 30 * MINUTE;
@@ -147,8 +148,8 @@ export const publish = action({
   },
 });
 
-/** Checks everything but the password, counts the try, and says what the sample
- * needs. Only for `publish`. A refusal doesn't count. */
+/** Checks everything but the password, counts the try, takes the turn, and says
+ * what the sample needs. Only for `publish`. A refusal doesn't count. */
 export const start = internalMutation({
   args,
   returns: v.union(
@@ -161,6 +162,7 @@ export const start = internalMutation({
         bytes: v.number(),
         words: signPaperWords,
         wordsSha256: v.string(),
+        turn: v.number(),
       }),
     }),
   ),
@@ -176,9 +178,10 @@ export const start = internalMutation({
       );
     }
     const { storageId, sha256, bytes, words, wordsSha256 } = found.draft;
+    const turn = await takeTurnNow(ctx);
     return {
       result: "ready" as const,
-      paper: { storageId, sha256, bytes, words, wordsSha256 },
+      paper: { storageId, sha256, bytes, words, wordsSha256, turn },
     };
   },
 });

@@ -9,6 +9,7 @@ import { fingerprint, pageTexts } from "../src/lib/signed-pdf/page-texts";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, internalAction } from "./lib/server";
+import { duringTurn } from "./paperTurn";
 import type { signCopyProblem } from "./signedCopies";
 
 /** The biggest file that can be opened (convex/papers.ts). */
@@ -16,6 +17,8 @@ export const MAX_COPY_BYTES = 15 * 1024 * 1024;
 
 type CopyProblem = Infer<typeof signCopyProblem>;
 type File = { sha256: string; bytes: number };
+/** One try, with the turn that `start` took for it. */
+type Try = { jobId: Id<"signCopyJobs">; turn?: number };
 
 /** The stored file, if it is exactly this one. */
 async function read(
@@ -33,7 +36,7 @@ async function read(
 /** Makes the copy and keeps it, or says why not. */
 async function makeCopy(
   ctx: ActionCtx,
-  jobId: Id<"signCopyJobs">,
+  { jobId, turn }: Try,
 ): Promise<CopyProblem | undefined> {
   const loaded = await ctx.runQuery(internal.signedCopies.load, { jobId });
   if (!loaded) return "rows missing";
@@ -56,10 +59,25 @@ async function makeCopy(
     return "not stored";
   }
   await ctx.runMutation(internal.signedCopies.keep, {
-    jobId,
+    ...{ jobId, turn },
     storageId,
     ...made,
   });
+}
+
+/** Makes the copy, or saves and logs why there is none. */
+async function tryOnce(ctx: ActionCtx, one: Try) {
+  let problem: CopyProblem | undefined;
+  try {
+    problem = await makeCopy(ctx, one);
+  } catch {
+    // Never the error's own words: they could hold what was typed.
+    problem = "not made";
+  }
+  if (problem) {
+    console.error("No signed copy", one.jobId, problem);
+    await ctx.runMutation(internal.signedCopies.note, { ...one, problem });
+  }
 }
 
 /**
@@ -67,22 +85,14 @@ async function makeCopy(
  * signature pages after it. It is made only when the document's file and every
  * text are still what was signed. Node, because the original, the copy and the
  * font don't fit in the memory Convex's own runtime has.
+ *
+ * Without its turn it does nothing. Another try comes.
  */
 export const make = internalAction({
-  args: { jobId: v.id("signCopyJobs") },
+  args: { jobId: v.id("signCopyJobs"), turn: v.optional(v.number()) },
   returns: v.null(),
-  handler: async (ctx, { jobId }) => {
-    let problem: CopyProblem | undefined;
-    try {
-      problem = await makeCopy(ctx, jobId);
-    } catch {
-      // Never the error's own words: they could hold what was typed.
-      problem = "not made";
-    }
-    if (problem) {
-      console.error("No signed copy", jobId, problem);
-      await ctx.runMutation(internal.signedCopies.note, { jobId, problem });
-    }
+  handler: async (ctx, one) => {
+    await duringTurn(ctx, one.turn, () => tryOnce(ctx, one));
     return null;
   },
 });
