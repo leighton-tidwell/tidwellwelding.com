@@ -17,7 +17,9 @@ type Mark = {
   checkedBy: string;
 };
 
-/** Never change the wording of a version: new wording gets a new version. */
+/** Never change the wording of a version: new wording gets a new version. Once a
+ * document is published, change neither: nothing can approve it again with other
+ * wording yet, and it can be given, opened and signed only with this one. */
 const CURRENT: Text = {
   version: "1",
   wording:

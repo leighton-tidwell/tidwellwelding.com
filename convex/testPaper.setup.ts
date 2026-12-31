@@ -23,3 +23,13 @@ export function testPaper(name: string, pages: number) {
 
 /** The name that makes a test paper with one page exactly 4 MiB. */
 export const BIGGEST = "x".repeat(4_193_975);
+
+/** The made-up words of a test paper. Their SHA-256 is on the same list. */
+export const testWords = (name: string) => ({
+  title: `Test paper ${name.slice(0, 10)}`,
+  editionLabel: "1.0",
+  editionDate: "2027-01-02",
+  act: "received" as const,
+  statement: "I received this test paper.\nIt isn't a real one.",
+  audience: "contractor" as const,
+});

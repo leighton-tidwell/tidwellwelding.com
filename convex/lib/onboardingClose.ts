@@ -1,12 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, isAdminOwnerId, roleOf } from "./access";
+import { type Access, isAdminOwnerId, mayRunSigning, roleOf } from "./access";
 import { writeAudit } from "./audit";
-import { endAssignment } from "./onboarding";
+import { endAssignment, saveEnding } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
 import { outranks } from "./permissions";
 import { refusePrivateNumbers } from "./privateNumbers";
+import { requireRunsSigning } from "./signRights";
 
 /**
  * Closing somebody's onboarding task without it being done: who may, and the
@@ -16,12 +17,13 @@ import { refusePrivateNumbers } from "./privateNumbers";
 type Ctx = Pick<QueryCtx, "db">;
 type Assignment = Doc<"onboardingAssignments">;
 
-/** `at` is when the refusal was recorded, or their message "I don't want to
+/** `signing`: a document to sign, which only the two accounts that run signing
+ * close. `at` is when the refusal was recorded, or their message "I don't want to
  * sign" was sent (`wontSign`). "Earlier": about another time this person had the
  * same task. */
 export type MayClose =
   | { may: true }
-  | { may: false; cause: "own" | "rank" }
+  | { may: false; cause: "signing" | "own" | "rank" }
   | {
       may: false;
       cause: "ownerDecides";
@@ -60,7 +62,7 @@ async function wontSignAt(
 /** The refusal on this assignment, or else the newest one this person ever gave
  * for the same task: in any version, however it ended, and also when they
  * signed it in between. Without one, "I don't want to sign" by the same rule. */
-async function refusalOf(ctx: Ctx, assignment: Assignment) {
+export async function refusalOf(ctx: Ctx, assignment: Assignment) {
   if (assignment.refusal) {
     return { why: "refused", at: assignment.refusal.at } as const;
   }
@@ -93,7 +95,11 @@ export async function mayClose(
   access: Access,
   assignment: Assignment,
 ): Promise<MayClose> {
-  // First: a developer outranks everyone, themselves included.
+  // Before everything: to anybody else no other cause may show.
+  if (assignment.kind === "sign" && !(await mayRunSigning(ctx, access.user))) {
+    return { may: false, cause: "signing" };
+  }
+  // Before the rank: a developer outranks everyone, themselves included.
   if (assignment.userId === access.user._id)
     return { may: false, cause: "own" };
   const person = await ctx.db.get(assignment.userId);
@@ -117,7 +123,9 @@ export async function requireMayEndFor(
   requirePermission(access, "onboarding.manage");
   const answer = await mayClose(ctx, access, assignment);
   if (answer.may) return;
-  if (answer.cause === "rank") throw new ConvexError(NO_ACCESS);
+  if (answer.cause === "signing" || answer.cause === "rank") {
+    throw new ConvexError(NO_ACCESS);
+  }
   if (answer.cause === "ownerDecides") {
     const refused = answer.why === "refused" || answer.why === "refusedEarlier";
     throw new ConvexError(
@@ -141,13 +149,17 @@ export async function closeAssignment(
   const assignment = await ctx.db.get(assignmentId);
   if (!assignment) throw new ConvexError(NO_ACCESS);
   await requireMayEndFor(ctx, access, assignment);
+  const by =
+    assignment.kind === "sign"
+      ? { role: access.role, right: await requireRunsSigning(ctx, access) }
+      : {};
   const closed = endAssignment(
     assignment,
     { state: "waived", by: access.user._id, reason },
     Date.now(),
   );
   refusePrivateNumbers(reason);
-  await ctx.db.patch(assignmentId, closed);
+  await saveEnding(ctx, assignment, closed);
   await writeAudit(ctx, {
     actorId: access.user._id,
     action: "onboarding.waived",
@@ -157,6 +169,7 @@ export async function closeAssignment(
       assignmentId,
       taskId: assignment.taskId,
       versionId: assignment.versionId,
+      ...by,
     },
   });
 }
