@@ -255,6 +255,9 @@ export default defineSchema({
     // role change to employee, manager or hr fills in contractor
     // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
+    // Server time at which they first had no required task left, after having
+    // had one. Nothing writes or reads it yet (docs/onboarding-due-dates.md).
+    onboardedAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
     // When the current password was chosen. A set-password link works only while
@@ -477,8 +480,8 @@ export default defineSchema({
   // One person has to do one version of one task. Only an open one can change. The
   // first start of a resource's video sets its version and start time
   // (`startVideo` in lib/onboardingAssign.ts), and a refusal can be recorded while
-  // it is open, so the row can change more than once. It ends once, through
-  // endAssignment (lib/onboarding.ts).
+  // it is open, so the row can change more than once. It ends once: endAssignment
+  // makes the ending and saveEnding saves it (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
@@ -498,6 +501,10 @@ export default defineSchema({
     /** Missing means required. Read only by `isRequired`
      * (lib/onboardingAssign.ts). */
     required: v.optional(v.boolean()),
+    /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
+     * means no date. Nothing writes or reads it yet
+     * (docs/onboarding-due-dates.md). */
+    dueOn: v.optional(v.string()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
     finishedAt: v.optional(v.number()),
