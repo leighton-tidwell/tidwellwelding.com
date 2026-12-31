@@ -803,6 +803,10 @@ describe("the reason", () => {
       "123456789\u00bd",
       "12345\u00016789",
       "123\u0001-45-6789",
+      "123-45-678\u2079 5",
+      "12345678\u2079 5",
+      "123-45-6789\u00015",
+      "123456789\u00015",
     ]) {
       const call = () => close(by.hr.token, id, `They gave us ${number}`);
       await refused(call, NUMBER);

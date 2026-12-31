@@ -296,6 +296,10 @@ describe("sending a message", () => {
       "123456789\u00bd",
       "12345\u00016789",
       "123\u0001-45-6789",
+      "123-45-678\u2079 5",
+      "12345678\u2079 5",
+      "123-45-6789\u00015",
+      "123456789\u00015",
     ]) {
       for (const kind of KINDS) {
         const call = () => send(id, kind, `Mine is ${number}, right?`);

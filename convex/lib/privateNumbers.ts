@@ -81,20 +81,28 @@ function asciiDigit(digit: string): string {
 }
 
 /** One kind of dash, slash, dot, digit and space, one at a time, and nothing
- * that draws nothing. A sign that NFKC turns into digits stays apart from the
- * number beside it. */
-const plain = (text: string): string =>
+ * that draws nothing. */
+const oneKind = (text: string): string =>
   text
-    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]|[^\P{Cc}\s]/gu, "")
-    .replace(/(?<=\p{Nd})(?=[\u00bc-\u00be\u2150-\u215f\u2189])/gu, "-")
-    .replace(/(?<=\p{Nd})(?=\p{No})|(?<=\p{No})(?=\p{Nd})/gu, "_")
     .normalize("NFKC")
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
     .replace(/(?![0-9])\p{Nd}/gu, asciiDigit)
     .replace(/\s+/g, " ")
     .replace(/[\p{Pd}\u2212]+/gu, "-")
     .replace(/[/\\\u2044\u2215]+/g, "/")
     .replace(/[.\u00b7\u2022\u2219]+/g, ".")
     .replace(/_+/g, "_");
+
+/** One kind of dash, slash, dot, digit and space, one at a time, and nothing
+ * that draws nothing. A raised, lowered or circled digit or a fraction
+ * (`\p{No}`) stays apart from the number beside it. */
+const plain = (text: string): string =>
+  oneKind(
+    text
+      .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}]|[^\P{Cc}\s]/gu, "")
+      .replace(/(?<=\p{Nd})(?=[\u00bc-\u00be\u2150-\u215f\u2189])/gu, "-")
+      .replace(/(?<=\p{Nd})(?=\p{No})|(?<=\p{No})(?=\p{Nd})/gu, "_"),
+  );
 
 /** Without the spaces around a dash, slash or underscore, or before a dot. A
  * dot with a space after it ends a sentence. */
@@ -187,22 +195,32 @@ function hasNineInGroups(run: string): boolean {
 const runsIn = (text: string): string[] =>
   text.match(/\d(?:[ ./_-]?\d)*/g) ?? [];
 
-export function hasPrivateNumber(text: string): boolean {
-  const spaced = withoutBrackets(plain(text));
+/** Without its dates and phone numbers in brackets. Before the spaces go, which
+ * tell a date from a number beside it. */
+const undated = (spaced: string): string =>
+  spaced.replace(LONE_DATE, "x").replace(BRACKET_PHONE, "x");
+
+/** A card, or nine digits in the groups of a Social Security or tax number. */
+function hasUsualGroups(spaced: string): boolean {
   const line = acrossSentences(spaced);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
   // First, because part of a card can look like a date or a phone number.
   if ([...line.matchAll(CARD_GROUPS)].some(([, card = ""]) => hasCard(card))) {
     return true;
   }
-  // Dates before the spaces go, which tell them from a number beside them.
-  const undated = spaced.replace(LONE_DATE, "x").replace(BRACKET_PHONE, "x");
-  const across = acrossSentences(undated);
+  const rest = undated(spaced);
+  const across = acrossSentences(rest);
   if (NINE_IN_GROUPS.test(across) || SPLIT_SOCIAL.test(spaced)) return true;
-  if (runsIn(across).some(hasCard)) return true;
-  return runsIn(joined(undated)).some(
-    (run) => hasCard(run) || hasNineInGroups(run),
-  );
+  return [...runsIn(across), ...runsIn(joined(rest))].some(hasCard);
+}
+
+export function hasPrivateNumber(text: string): boolean {
+  const spaced = withoutBrackets(plain(text));
+  // Also as it was typed: a sign can be part of the number, or end it.
+  if ([spaced, withoutBrackets(oneKind(text))].some(hasUsualGroups)) {
+    return true;
+  }
+  return runsIn(joined(undated(spaced))).some(hasNineInGroups);
 }
 
 /** For text that is about to be saved. */
@@ -213,5 +231,7 @@ export function refusePrivateNumbers(text: string): void {
 /** The same, and nine digits in a row are refused too. */
 export function refusePrivateNumbersAndNineDigits(text: string): void {
   refusePrivateNumbers(text);
-  if (NINE_DIGITS.test(plain(text))) throw new ConvexError(FOUND);
+  if ([plain(text), oneKind(text)].some((one) => NINE_DIGITS.test(one))) {
+    throw new ConvexError(FOUND);
+  }
 }

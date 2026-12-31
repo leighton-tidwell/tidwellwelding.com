@@ -458,6 +458,16 @@ test("more ways to write a private number are refused, and everyday sizes still 
     "1234\u2075\u2076\u2077\u2078\u2079",
     "12345\u2076\u2077\u2078\u2079",
     "123\u2074\u20756789",
+    // Refused before too, with another number beside it.
+    "123-45-678\u2079 5",
+    "Item 12 123-4\u2075-6789",
+    "Item 12 12-345678\u2079",
+    "12345678\u2079 5",
+    "123-45-6789\u00855 people",
+    "Item 5\u0085123-45-6789",
+    "123456789\u001e5",
+    "5\u0001123456789",
+    "4111111111111111\u00015",
   ]) {
     expect(() => refusePrivateNumbersAndNineDigits(text), text).toThrow(
       "Take it out, then send again.",
