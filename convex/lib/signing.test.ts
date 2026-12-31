@@ -343,12 +343,14 @@ describe("signVersions and signOpens", () => {
     // "no backend code writes the switch" holds that signing.ts adds only
     // consent wording and signatures.
     const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
-    // signedCopies.ts and paperTrial.ts read one. What the first writes is
-    // held below, and the second in paperGiving.test.ts. onboardingCatalog.ts
-    // adds one with the document it belongs to.
+    // signedCopies.ts, starterTasks.ts and paperTrial.ts read one. What the
+    // first writes is held below, the second in starterTasks.test.ts and the
+    // third in paperGiving.test.ts. onboardingCatalog.ts adds one with the
+    // document it belongs to.
     expect(filesNaming("signVersions")).toEqual([
       "../schema.ts",
       "../signedCopies.ts",
+      "../starterTasks.ts",
       "./growOnly.ts",
       "./onboardingCatalog.ts",
       "./paperTrial.ts",

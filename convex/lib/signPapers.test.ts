@@ -298,12 +298,13 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     ]);
   });
 
-  test("loading, showing, publishing, bringing back, giving, opening and signing all ask that helper", () => {
+  test("loading, showing, publishing, bringing back, giving, opening, signing and a starter key all ask that helper", () => {
     // Showing and publishing do it in paperDrafts.ts.
     expect(filesNaming("isWithdrawn(")).toEqual([
       "../onboarding.ts",
       "../paperLoading.ts",
       "../paperWithdrawing.ts",
+      "../starterTasks.ts",
       "./onboardingAssign.ts",
       "./paperDrafts.ts",
       "./paperJobs.ts",
