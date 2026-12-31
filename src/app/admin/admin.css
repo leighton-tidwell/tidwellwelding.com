@@ -3289,6 +3289,11 @@ li + li > .ob-row {
   margin-top: var(--adm-space-4);
 }
 
+/* There the gap of the column is enough. */
+:where(.adm-split__main) > .ob-message + p {
+  margin-top: 0;
+}
+
 .adm .ob-step__name {
   margin: 0;
   font-family: var(--adm-serif);
