@@ -184,6 +184,7 @@ export function RecordHeader({
   token,
   record,
   noun,
+  title,
   archived,
   canArchive,
   status,
@@ -196,6 +197,8 @@ export function RecordHeader({
   record: RecordRef;
   /** "quote", "packing slip" */
   noun: string;
+  /** Its number, such as TSWS-Q-1. */
+  title: string;
   archived: boolean;
   canArchive: boolean;
   status?: ReactNode;
@@ -206,7 +209,7 @@ export function RecordHeader({
   onDiscard?: () => void;
   /** Opens the archived customer or job it went with. */
   onOpenRoot: (root: Root) => void;
-} & Omit<ComponentProps<typeof PageHeader>, "aside">) {
+} & Omit<ComponentProps<typeof PageHeader>, "aside" | "title">) {
   const set = useMutation(api.archive.set);
   // Undefined until it is known, and null when it can be restored by itself.
   const parent = useQuery(
@@ -246,6 +249,8 @@ export function RecordHeader({
       text: `Why are you ${archived ? "restoring" : "archiving"} this ${noun}?`,
       yes: archived ? "Restore" : "Archive",
       holds: () => archivedNow.current === archived,
+      failedAway: (failure) =>
+        `You tried to ${archived ? "restore" : "archive"} the ${noun} ${title}. ${failure}`,
       why: {
         ...(archived
           ? { kind: "words", example: "archived the wrong one" }
@@ -302,6 +307,7 @@ export function RecordHeader({
     <>
       <PageHeader
         {...header}
+        title={title}
         aside={
           status || canArchive || archived ? (
             <>

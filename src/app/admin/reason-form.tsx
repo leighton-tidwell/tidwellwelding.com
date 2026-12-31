@@ -136,13 +136,17 @@ export function ReasonForm({
   why: Why;
   yes: string;
   no: string;
-  /** Runs the work, which resolves true once it is done. */
-  onSend: (work: () => Promise<boolean>) => void;
+  /** Runs the work, which resolves true once it is done. If not, `failure`
+   * says why. */
+  onSend: (
+    work: () => Promise<boolean>,
+    failure: { readonly current: string },
+  ) => void;
   onCancel: () => void;
 }) {
   const id = useId();
   const gate = useDateGate();
-  const { busy, error, run } = useWork();
+  const { busy, error, failure, run } = useWork();
   const slow = useSlow(busy);
   const [draft, setDraft] = useState(() => why.draft.current);
   // A note asked for only since Other was picked has not been tried without.
@@ -170,11 +174,13 @@ export function ReasonForm({
     ) {
       return;
     }
-    onSend(() =>
-      run(async () => {
-        if (why.kind === "words") await why.send(words);
-        else if (pick) await why.send({ kind: pick, note: words });
-      }, why.fallback),
+    onSend(
+      () =>
+        run(async () => {
+          if (why.kind === "words") await why.send(words);
+          else if (pick) await why.send({ kind: pick, note: words });
+        }, why.fallback),
+      failure,
     );
   };
 

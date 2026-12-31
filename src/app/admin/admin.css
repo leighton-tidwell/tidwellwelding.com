@@ -523,6 +523,7 @@
 
 .adm-ask p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .adm-ask h2 {

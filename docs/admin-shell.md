@@ -312,6 +312,11 @@ The structure:
   press Cancel, check it, then set the status again; Cancel clears the reason, so
   it has to be typed again. The question goes away when its screen is left, or
   when somebody else changes the status, archives or restores the record first.
+  If its screen is left while the reason is being saved, the question stays
+  until the server answers. When that save fails, a notice says so on the screen
+  they are on by then, and the typed reason is gone. After signing out, the
+  notice doesn't show, or only says that a change may not have been saved.
+  `failedAway` words the notice, so give it the name of what was being changed.
   The one about a status also goes when this person loses the right to change the
   record.
   The page then says what changed, and if anything was typed, that the reason

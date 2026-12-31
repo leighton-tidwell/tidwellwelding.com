@@ -642,6 +642,10 @@ describe("a document that took another's place", () => {
       "./onboarding.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
+      // What `setTask` returns, its validator, and what it is given.
+      "./starterTasks.ts audience",
+      "./starterTasks.ts audience: task.audience ?? null",
+      "./starterTasks.ts audience: v.optional(audience)",
       // The words of the test papers. Convex doesn't deploy that file.
       './testPaper.setup.ts audience: "contractor" as const',
     ]);
@@ -1437,17 +1441,17 @@ describe("every public function Convex deploys", () => {
     ).toEqual([]);
   });
 
-  test("none of onboarding returns a key", () => {
+  test("none of onboarding returns a key, but for openFile", () => {
     // "null" is a function that doesn't say what it returns.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+          /^null$|"(any|key|etag|size|from|to|file|captions|cover|bucket)"/.test(
             fn.exportReturns(),
           ),
       ),
-    ).toEqual([]);
+    ).toEqual(["./onboardingOpenFile.ts openFile"]);
   });
 });
 

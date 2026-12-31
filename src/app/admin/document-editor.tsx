@@ -784,6 +784,8 @@ export default function DocumentEditor({
       yes: voiding ? `Void ${noun}` : `Set to ${labelOf(nextStatus)}`,
       holds: () =>
         stands.current.status === status.value && !stands.current.frozen,
+      failedAway: () =>
+        `The new status of the ${noun} ${doc.number} may not have been saved. Open it again to check.`,
       why: {
         kind: "words",
         example: voiding ? "billed the wrong job" : "picked the wrong one",

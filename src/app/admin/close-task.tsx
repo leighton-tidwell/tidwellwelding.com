@@ -51,7 +51,7 @@ export function CloseTaskForm({
 } & FormProps) {
   const box = useId();
   const gate = useDateGate();
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, failure, setError, run } = useWork();
   const slow = useSlow(busy);
   const [reason, setReason] = useState("");
   const [typedAt, setTypedAt] = useState(0);
@@ -67,7 +67,7 @@ export function CloseTaskForm({
       const done = await run(() => close(reason), NO_ANSWER);
       if (!done) document.getElementById(box)?.focus();
       return done;
-    });
+    }, failure);
   };
 
   return (

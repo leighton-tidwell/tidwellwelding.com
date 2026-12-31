@@ -44,6 +44,10 @@ or done.
 - When the server refuses or doesn't answer, the dialog stays with the text.
 - While it saves, a second press does nothing and Escape doesn't close the
   dialog.
+- Back drops a reason that was typed but not sent, without asking first: the
+  text is short, and nothing was saved or lost on the server. Back while it
+  saves is different: when the server then refuses or doesn't answer, a notice
+  on the next screen says so.
 - When the task ends some other way meanwhile, the dialog goes and a notice says
   that the task has ended already.
 - After closing, the page shows the new state and says "Closed."

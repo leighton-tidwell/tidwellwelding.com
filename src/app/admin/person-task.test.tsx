@@ -470,6 +470,54 @@ describe("closing", () => {
     expect(server.closings).toHaveLength(1);
   });
 
+  test.each([
+    [
+      "refused",
+      new ConvexError("You do not have access to that."),
+      "You do not have access to that.",
+    ],
+    ["left without an answer", new Error("socket"), NO_ANSWER],
+  ])("a reason %s after Back is told in a notice", async (_, failure, said) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.tasks = [task()];
+    window.history.replaceState(null, "", "/admin?screen=people&id=eli");
+    render(<AdminConsole />);
+    /** Closes it, goes back while it saves, and gives what ends the save. */
+    const goBackWhileSaving = async () => {
+      let end = (_?: Error) => {};
+      server.close = () =>
+        new Promise((resolve, reject) => {
+          end = (err) => (err ? reject(err) : resolve(null));
+        });
+      fireEvent.click(await screen.findByRole("link", { name: /^Shop rules/ }));
+      await waitFor(() => expect(choice()).toBeVisible());
+      fireEvent.click(choice() as HTMLElement);
+      type("Signed on paper");
+      send();
+      act(() => window.history.back());
+      await screen.findByRole("link", { name: /^Shop rules/ });
+      expect(dialog()).toHaveTextContent("Saving…");
+      return (err?: Error) => act(async () => end(err));
+    };
+
+    const save = await goBackWhileSaving();
+    await save();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const fail = await goBackWhileSaving();
+    await fail(failure);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const notice = screen.getByRole("alertdialog");
+    expect(notice).toHaveAccessibleName(
+      `You tried to close “Shop rules”. ${said}`,
+    );
+    expect(within(notice).getByText(/^You tried/)).toHaveFocus();
+    fireEvent.click(within(notice).getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.body).not.toHaveFocus();
+  });
+
   test("Keep the task changes nothing", () => {
     start();
     type("Signed on paper");
