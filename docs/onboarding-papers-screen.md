@@ -18,6 +18,7 @@ that run signing read that in a note on top instead.
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
 link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
+An account that can't open "Tasks and documents" gets Settings, or no link back at all.
 
 The server has three calls, `list`, `document` and `openedBy`. All three need
 `onboarding.manage`. Who asks decides what else is in an answer. What an account may not know

@@ -185,13 +185,35 @@ describe("the ways in", () => {
     expect(link("Tasks and documents")).toBeTruthy();
   });
 
+  test("a typed address leads back only to a screen they may open", async () => {
+    as("onboarding.manage", "settings.shop");
+    list();
+    await enter(link("Settings"));
+    await waitFor(() => expect(heading()).toBe("Settings"));
+    cleanup();
+    as("onboarding.manage");
+    list();
+    expect(heading()).toBe("Documents for signing");
+    expect(
+      within(screen.getByRole("main")).queryByRole("link", {
+        name: /Settings|Tasks and documents/,
+      }),
+    ).toBeNull();
+  });
+
   test("they open without People, and the tasks still don't", () => {
     as("onboarding.manage", "settings.shop");
     list();
     expect(heading()).toBe("Documents for signing");
     cleanup();
-    show("?screen=task-list");
-    expect(heading()).not.toBe("Tasks and documents");
+    for (const search of [
+      "?screen=task-list",
+      "?screen=person-task&id=a1&person=eli",
+    ]) {
+      show(search);
+      expect(heading()).toBe("Settings");
+      cleanup();
+    }
   });
 
   test("without the permission there is no way in, and nothing is asked for", () => {

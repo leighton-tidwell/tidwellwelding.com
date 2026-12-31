@@ -48,7 +48,8 @@ export function PaperList({
   onOpen,
 }: {
   token: string;
-  back: Back;
+  /** Nothing when no screen that leads here is open to them. */
+  back?: Back;
   onOpen: Open;
 }) {
   const papers = useQuery(api.paperState.list, { token });
