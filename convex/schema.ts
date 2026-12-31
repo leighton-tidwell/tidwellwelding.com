@@ -7,6 +7,7 @@ import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   assignmentStateValidator,
   audienceValidator,
+  fileFailure,
   filePart,
   messageKindValidator,
   taskKindValidator,
@@ -44,24 +45,6 @@ const fileCount = v.object({
   missing: v.number(),
   changed: v.number(),
 });
-
-const fileFailure = v.union(
-  v.literal("notMp4"),
-  v.literal("unsupported"),
-  v.literal("damaged"),
-  v.literal("unclear"),
-  v.literal("tooShort"),
-  v.literal("tooLong"),
-  v.literal("tooLarge"),
-  v.literal("overLimit"),
-  v.literal("empty"),
-  v.literal("missing"),
-  v.literal("changed"),
-  v.literal("changedWhileReading"),
-  v.literal("notSetUp"),
-  v.literal("timeout"),
-  v.literal("badAnswer"),
-);
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
