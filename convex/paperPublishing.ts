@@ -5,7 +5,7 @@ import { recheckPassword, sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
 import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
-import { NO_PAPER, WRONG_FILE } from "./lib/paperAnswers";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
@@ -138,6 +138,7 @@ export const publish = action({
     // The code that makes the sample may have changed since the look.
     const made = await ctx.runAction(internal.paperSample.make, started.paper);
     if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if (made === "noSample") throw new ConvexError(NO_SAMPLE);
     if ((await sha256Hex(made.sample)) !== asked.sampleSha256) {
       return { result: "changed" };
     }

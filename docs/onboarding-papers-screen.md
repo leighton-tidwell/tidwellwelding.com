@@ -132,7 +132,7 @@ changed since the document was approved, and with other words it can't be opened
 The page of a paper that waits calls `paperLook.check` once, when it opens. The server
 saves every such call as a look and counts it, so the page keeps both files for as long as
 it is open and never asks at each press. After an error "Try again" asks again. There is no
-such button when the file isn't the one that was loaded.
+such button when the file isn't the one that was loaded, or when its sample can't be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
 the browser blocks the tab, the file can be downloaded, which counts the same: a browser

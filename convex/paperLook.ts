@@ -3,7 +3,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
-import { NO_PAPER, WRONG_FILE } from "./lib/paperAnswers";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { type ReadyDraft, readyDraft, readyDrafts } from "./lib/paperDrafts";
 import { isPublished } from "./lib/paperJobs";
 import {
@@ -87,6 +87,7 @@ export const check = action({
     const paper = await ctx.runMutation(internal.paperLook.find, asked);
     const made = await ctx.runAction(internal.paperSample.make, paper);
     if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if (made === "noSample") throw new ConvexError(NO_SAMPLE);
     const { file, sample } = made;
     if (file.byteLength + sample.byteLength > MAX_BYTES) {
       throw new ConvexError(

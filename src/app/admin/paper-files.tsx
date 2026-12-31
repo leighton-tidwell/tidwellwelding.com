@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
-import { WRONG_FILE } from "../../../convex/lib/paperAnswers";
+import { NO_SAMPLE, WRONG_FILE } from "../../../convex/lib/paperAnswers";
 import { failureText } from "./failure-text";
 import { useOpenPdf } from "./use-open-pdf";
 
@@ -15,6 +15,18 @@ type Seen = Partial<Record<Part, "Opened" | "Downloaded">>;
 
 const FAILED =
   "We couldn't get the files. Check the connection, then try again.";
+
+/** What no other try can change: its title, and what comes after whom to tell. */
+const FINAL: Record<string, { title: string; next: string }> = {
+  [WRONG_FILE]: {
+    title: "This isn't the file that was loaded",
+    next: "Don't delete anything.",
+  },
+  [NO_SAMPLE]: {
+    title: "We can't make the sample of this document",
+    next: "The document has to be saved in another way and loaded again.",
+  },
+};
 
 const PARTS: { part: Part; title: string; open: string; about: string }[] = [
   {
@@ -96,7 +108,7 @@ export function PaperFiles({
       {waiting && look.problem ? (
         <>
           <Problem text={look.problem} />
-          {look.problem === WRONG_FILE ? null : (
+          {look.problem in FINAL ? null : (
             <div className="admin-actions admin-actions--flush">
               <Button
                 variant="secondary"
@@ -216,14 +228,15 @@ function Problem({
   text: string;
   published?: boolean;
 }) {
+  const final = FINAL[text];
   return (
     <div className="admin-gate__error" role="alert">
-      {text === WRONG_FILE ? (
+      {final ? (
         <>
-          <strong>This isn't the file that was loaded</strong>
+          <strong>{final.title}</strong>
           <p>
             It can't be opened{published ? "" : " or published"}. Tell whoever
-            looks after the site. Don't delete anything.
+            looks after the site. {final.next}
           </p>
         </>
       ) : (

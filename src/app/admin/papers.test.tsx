@@ -12,7 +12,7 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
-import { WRONG_FILE } from "../../../convex/lib/paperAnswers";
+import { NO_SAMPLE, WRONG_FILE } from "../../../convex/lib/paperAnswers";
 import AdminConsole from "./admin-console";
 import { startSession } from "./unsaved-changes";
 
@@ -871,14 +871,23 @@ describe("looking at both files", () => {
     await button(/^Try again/);
   });
 
-  test("another file than the one loaded can't be opened or tried again", async () => {
+  test.each([
+    [
+      "another file than the one loaded",
+      WRONG_FILE,
+      "This isn't the file that was loadedIt can't be opened or published. Tell whoever looks after the site. Don't delete anything.",
+    ],
+    [
+      "one whose sample can't be made",
+      NO_SAMPLE,
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+    ],
+  ])("%s can't be opened or tried again", async (_, answer, shown) => {
     server.run = async () => {
-      throw new ConvexError(WRONG_FILE);
+      throw new ConvexError(answer);
     };
     waiting(draft());
-    expect(words(await screen.findByRole("alert"))).toBe(
-      "This isn't the file that was loadedIt can't be opened or published. Tell whoever looks after the site. Don't delete anything.",
-    );
+    expect(words(await screen.findByRole("alert"))).toBe(shown);
     expect(screen.queryByRole("button", { name: /^(Open|Try)/ })).toBeNull();
   });
 
