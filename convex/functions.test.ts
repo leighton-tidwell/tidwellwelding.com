@@ -128,7 +128,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   },
   "./lib/onboardingCatalog.ts": {
     "patch(oldId": [1, "onboardingTasks"],
-    "patch(taskId": [3, "onboardingTasks"],
+    "patch(taskId": [4, "onboardingTasks"],
   },
   "./lib/onboardingMessages.ts": {
     "patch(messageId": [1, "onboardingMessages"],
@@ -137,7 +137,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
     "delete(row._id": [1, "marketSnapshots"],
     "patch(latest._id": [1, "marketSnapshots"],
   },
-  "./onboarding.ts": { "patch(taskId": [2, "onboardingTasks"] },
+  "./onboarding.ts": { "patch(taskId": [1, "onboardingTasks"] },
   "./onboardingVideos.ts": {
     "patch(last._id": [1, "onboardingWatches"],
     "patch(watch._id": [2, "onboardingWatches"],
@@ -152,6 +152,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   "./quotes.ts": { "delete(row._id": [1, "failedQuotes"] },
   "./resources.ts": {
     "delete(id": [3, "looseFiles, looseFiles, resources"],
+    "delete(loose._id": [1, "looseFiles"],
     "patch(id": [3, "looseFiles, looseFiles, resources"],
   },
   "./sessions.ts": { "delete(row._id": [1, "verifiedSessions"] },
