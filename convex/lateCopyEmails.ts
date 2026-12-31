@@ -32,7 +32,8 @@ const job = { jobId: v.id("signCopyJobs") };
 
 /** The one place that says who gets it: the account in
  * `ADMIN_SIGNING_DEVELOPER_ID`, while it is an active Developer. Nobody else
- * stands in for it. */
+ * stands in for it. `ADMIN_OWNER_ID` plays no part, so a mistake there can't
+ * stop the email. */
 async function reader(ctx: QueryCtx): Promise<Doc<"adminUsers"> | null> {
   const setting = process.env.ADMIN_SIGNING_DEVELOPER_ID ?? "";
   const id = ctx.db.normalizeId("adminUsers", setting);

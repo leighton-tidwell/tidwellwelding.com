@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import crons from "./crons";
 import { MOST_EMAILS, TAKEN_FOR } from "./lateCopyEmails";
 import { MAX_TRIES } from "./signedCopies";
 import { setup } from "./testing.setup";
@@ -321,6 +322,28 @@ describe("who", () => {
       ]);
     },
   );
+});
+
+test("runs every hour, a quarter of an hour after the missing copies are made", () => {
+  expect(crons.crons["tell about late signed copies"]).toMatchObject({
+    name: "lateCopyEmails:send",
+    schedule: { type: "hourly", minuteUTC: 45 },
+  });
+});
+
+test("a mistake in ADMIN_OWNER_ID doesn't stop the email", async () => {
+  const shop = await start();
+  for (const owner of [undefined, "nobody", shop.readerId]) {
+    await shop.copy();
+    vi.stubEnv("ADMIN_OWNER_ID", owner);
+    expect(await shop.run()).toBe(1);
+    later(HOUR);
+  }
+  expect(sendMock.mock.calls.map(([{ to }]) => to)).toEqual([
+    READER,
+    READER,
+    READER,
+  ]);
 });
 
 test("the exact words, and nothing about whose copy it is, also not in the log", async () => {
