@@ -38,6 +38,9 @@ given to anyone yet.
 - **A replaced document** can't be brought back. Its row names the newest one in
   its place. A document whose file was withdrawn can't be brought back either
   (`docs/onboarding-withdraw-paper.md`).
+- **A video deleted in Resources** is under "No longer in use" and can't be
+  brought back either. Its row still has "Bring it back"; the server refuses and
+  says why ([The files of a video that is a task](onboarding-task-files.md)).
 - **After a change** the row moves to its other group. The focus goes with it: to
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.

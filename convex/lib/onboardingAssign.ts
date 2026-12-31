@@ -17,7 +17,7 @@ import {
   taskKindValidator,
   workTypeOf,
 } from "./onboarding";
-import { requirePermission, requireTask } from "./onboardingCatalog";
+import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
 import { filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
 import { inviterOf, requireTrial, requireTrialPerson } from "./paperTrial";
@@ -26,11 +26,12 @@ import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
- * Giving a person onboarding tasks, starting a video, and what the two lists of
- * somebody's tasks show. Nothing here returns a reason, a refusal, a sign that
- * there is one, or anything about a file. Only the error of a refused start
- * tells whether the files are still waiting or one failed. The public functions
- * are in ../onboarding.ts.
+ * Giving a person onboarding tasks, starting a video, what the two lists of
+ * somebody's tasks show, and whether anybody started a file or has a task open.
+ * Nothing here returns a reason, a refusal, a sign that there is one, or
+ * anything about a file but whether it was started. Only the error of a refused
+ * start tells whether the files are still waiting or one failed. The public
+ * functions are in ../onboarding.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -102,6 +103,48 @@ export async function isStarted(
   { _id, startedAt }: Pick<Assignment, "_id" | "startedAt">,
 ): Promise<boolean> {
   return startedAt !== undefined || (await watchOf(ctx, _id)) !== null;
+}
+
+/** Whether anybody ever started a version with this file as its video, captions
+ * or cover, also when it has ended since. Their record keeps the file. */
+export async function isFileStarted(ctx: Ctx, key: string): Promise<boolean> {
+  const versions = await Promise.all([
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_file", (q) => q.eq("file.key", key))
+      .collect(),
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_captions", (q) => q.eq("captions.key", key))
+      .collect(),
+    ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_cover", (q) => q.eq("cover.key", key))
+      .collect(),
+  ]);
+  for (const { _id, taskId } of versions.flat()) {
+    const rows = ctx.db
+      .query("onboardingAssignments")
+      .withIndex("by_task_version", (q) =>
+        q.eq("taskId", taskId).eq("versionId", _id),
+      );
+    for await (const row of rows) if (await isStarted(ctx, row)) return true;
+  }
+  return false;
+}
+
+/** How many people have the task open, in any version, started or not, and
+ * required or not. */
+export async function countOpen(
+  ctx: Ctx,
+  taskId: Id<"onboardingTasks">,
+): Promise<number> {
+  const rows = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_task_version", (q) => q.eq("taskId", taskId))
+    .collect();
+  const open = rows.filter((row) => row.state === "open");
+  return new Set(open.map((row) => row.userId)).size;
 }
 
 /** Whether the person has to do it. */
@@ -179,7 +222,7 @@ async function requireGivable(
       `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
     );
   }
-  if (!task.active) {
+  if (!(await isInUse(ctx, task))) {
     throw new ConvexError(`${task.title} is no longer in use.${untick}`);
   }
   if (isW9) {
