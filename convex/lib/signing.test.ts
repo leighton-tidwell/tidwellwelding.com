@@ -856,7 +856,7 @@ describe("signRecords and signCorrections", () => {
     expect(sources[own]?.match(/await writeAudit\(/g)).toHaveLength(2);
     expect(sources[own]?.match(/await giveMoreTries\(/g)).toHaveLength(1);
     expect(sources[own]?.match(/.*v\.id\("signCopyJobs"\).*/g)).toEqual([
-      '        v.object({ id: v.id("signCopyJobs"), stopped: v.boolean() }),',
+      '          id: v.id("signCopyJobs"),',
       '  args: { token: v.string(), jobId: v.id("signCopyJobs") },',
     ]);
     for (const file of [own, "./storedFile.ts"]) {
