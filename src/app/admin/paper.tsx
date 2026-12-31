@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
+import { useAsking, useKept } from "./ask-again";
 import { formatDay, formatEditionDay } from "./figures";
 import { Note } from "./note";
 import { WhoHasIt } from "./paper-holder";
@@ -30,7 +31,11 @@ export function PaperPage({
   id: string;
   back: Back;
 }) {
-  const paper = useQuery(api.paperState.document, { token, taskId: id });
+  // Whether a copy has stopped depends on the time.
+  const asking = useAsking();
+  const paper = useKept(
+    useQuery(api.paperState.document, asking ? { token, taskId: id } : "skip"),
+  );
   if (paper === undefined) return <LoadingState rows={5} />;
   if (paper === null) return <RecordGone noun="document" back={back} />;
   const { title, editionLabel, editionDate, published } = paper;
