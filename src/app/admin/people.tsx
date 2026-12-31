@@ -29,7 +29,7 @@ import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
-import { PersonTasks } from "./person-tasks";
+import { type OpenTask, PersonTasks } from "./person-tasks";
 import {
   type Back,
   Dotted,
@@ -61,7 +61,13 @@ type Actor = { role: Role; permissions: Set<Permission> };
 
 /** Their name, or their role until one is added. The email always stands beside
  * or under it, so two unnamed people can be told apart. */
-const displayName = (person: Person) => person.name ?? unnamed(person.role);
+export const displayName = (person: Person) =>
+  person.name ?? unnamed(person.role);
+
+/** Their own required tasks, and those of people below them. */
+export const canSeeTasksOf = (me: Me, person: Person) =>
+  me.permissions.includes("onboarding.manage") &&
+  (person.id === me.id || outranks(me.role, person.role));
 
 const personFacts = (person: Person): Omit<Facts, "row"> => ({
   text: textOf([
@@ -87,6 +93,7 @@ export default function People({
   back,
   onGone,
   onOpenTasks,
+  onOpenTask,
   ...filtering
 }: FilterProps & {
   token: string;
@@ -101,6 +108,7 @@ export default function People({
   onGone: () => void;
   /** Undefined for someone who may not manage the tasks. */
   onOpenTasks?: () => void;
+  onOpenTask: OpenTask;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
@@ -119,6 +127,7 @@ export default function People({
         token={token}
         me={me}
         actor={actor}
+        onOpenTask={onOpenTask}
         person={open}
         people={people}
         back={back}
@@ -646,6 +655,7 @@ function PersonDetail({
   person,
   people,
   back,
+  onOpenTask,
 }: {
   token: string;
   me: Me;
@@ -653,6 +663,7 @@ function PersonDetail({
   person: Person;
   people: Person[];
   back: Back;
+  onOpenTask: OpenTask;
 }) {
   const setRole = useMutation(api.people.setRole);
   const setSupervisor = useMutation(api.people.setSupervisor);
@@ -670,8 +681,6 @@ function PersonDetail({
   );
   const supervisor = people.find((p) => p.id === person.supervisorId);
   const canRename = can("users.manage") && (below || person.id === me.id);
-  const canSeeTasks =
-    can("onboarding.manage") && (below || person.id === me.id);
   const canChangeRole = can("roles.assign") && below;
   const canSupervise = can("supervision.manage");
   const canSetWorkType = below && can("users.manage");
@@ -725,8 +734,13 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
-          {canSeeTasks ? (
-            <PersonTasks token={token} person={person} me={me} />
+          {canSeeTasksOf(me, person) ? (
+            <PersonTasks
+              token={token}
+              person={person}
+              me={me}
+              onOpen={onOpenTask}
+            />
           ) : null}
           {canRename ? <NameCard token={token} person={person} /> : null}
           {canChangeRole || canSupervise ? (

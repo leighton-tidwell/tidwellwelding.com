@@ -213,6 +213,32 @@ describe("the document in place of an entry", () => {
   });
 });
 
+test("a video that was deleted in Resources is not in use, whatever its row says", async () => {
+  const film = await video("Welcome");
+  await save("employee", "employee", [film]);
+  const resourceId = await t.run((ctx) =>
+    ctx.db.insert("resources", {
+      kind: "video",
+      name: "Welcome",
+      topic: "Time clock",
+      file: "welcome",
+      roles: [],
+      people: [],
+      createdBy: hr.id,
+      updatedAt: 1,
+    }),
+  );
+  await t.run((ctx) => ctx.db.patch(film, { resourceId }));
+  const shows = async (active: boolean) =>
+    expect(await entries("employee", "employee")).toMatchObject([
+      { taskId: film, active },
+    ]);
+  await shows(true);
+  // Without retiring the task, as a delete did before `resources.remove` retired it.
+  await t.run((ctx) => ctx.db.delete(resourceId));
+  await shows(false);
+});
+
 describe("who sees which lists", () => {
   const BELOW_OWNER = ["employee", "manager", "hr"];
   /** Every list there is has an entry that was replaced. */
