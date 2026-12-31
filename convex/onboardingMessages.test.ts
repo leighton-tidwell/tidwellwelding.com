@@ -54,7 +54,7 @@ const BLANK_W9 = {
 
 /** A new task of this kind on somebody's list, saved by hand. */
 const give = (
-  kind: TaskKind = "sign",
+  kind: TaskKind = "acknowledge",
   userId = worker.id,
 ): Promise<AssignmentId> =>
   t.run(async (ctx) => {
@@ -430,6 +430,7 @@ describe("the list", () => {
       taskKind: "video",
       title: "Example video",
       state: "open",
+      handledAt: null,
     };
     // Field for field: another field would show here too.
     expect(await list(hr.token)).toEqual({ messages: [expected], more: false });

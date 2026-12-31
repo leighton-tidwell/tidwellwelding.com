@@ -83,7 +83,7 @@ async function withBothOn(): Promise<TaskId> {
   await turn(ON);
   return taskId;
 }
-const makePage = (title = "Page", kind: TaskKind = "sign") =>
+const makePage = (title = "Page", kind: TaskKind = "acknowledge") =>
   t.run(async (ctx) => {
     if (kind === "sign" || kind === "acknowledge") {
       const document = { kind, title, audience: "both", files: PAGE } as const;
@@ -465,9 +465,10 @@ describe("ending it", () => {
 describe.each(["video", "acknowledge", "sign"] as const)(
   "a task to %s is as before",
   (kind) => {
-    /** By hand for a video, so this doesn't lean on how videos are given. */
+    /** By hand for a video and a document to sign: `assign` gives neither to
+     * just anybody. */
     const give = async (taskId: TaskId) => {
-      if (kind !== "video") return assign(taskId);
+      if (kind === "acknowledge") return assign(taskId);
       await t.run(async (ctx) => {
         const task = await ctx.db.get(taskId);
         await ctx.db.insert("onboardingAssignments", {
