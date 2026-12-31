@@ -468,6 +468,14 @@ test("more ways to write a private number are refused, and everyday sizes still 
     "123456789\u001e5",
     "5\u0001123456789",
     "4111111111111111\u00015",
+    "123-45-6789\u0663",
+    "\u0663123-45-6789",
+    "12-3456789\u0967",
+    "123456789\u0663",
+    "\u0663123456789",
+    "4111 1111 1111 1111\u0e55",
+    "\u0661\u0662\u0663-\u0664\u0665-\u0666\u0667\u0668\u0669\u00015",
+    "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u00015",
   ]) {
     expect(() => refusePrivateNumbersAndNineDigits(text), text).toThrow(
       "Take it out, then send again.",

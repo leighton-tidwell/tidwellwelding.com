@@ -322,8 +322,8 @@ export default defineSchema({
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
   // version, given to a person, started, finished or closed, every message
-  // about one sent, handled or whose text was removed, and every change of the
-  // task behind a starter key.
+  // about one sent or handled, or whose text was removed, and every change of
+  // the task behind a starter key.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.

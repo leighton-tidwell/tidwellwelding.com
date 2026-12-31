@@ -80,13 +80,13 @@ function asciiDigit(digit: string): string {
   return String((code - zero) % 10);
 }
 
-/** One kind of dash, slash, dot, digit and space, one at a time, and nothing
- * that draws nothing. */
-const oneKind = (text: string): string =>
+/** One kind of dash, slash, dot, digit and space, one at a time. Control signs
+ * stay: `plain` takes them out first. */
+const oneKind = (text: string, digit = asciiDigit): string =>
   text
     .normalize("NFKC")
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .replace(/(?![0-9])\p{Nd}/gu, asciiDigit)
+    .replace(/(?![0-9])\p{Nd}/gu, digit)
     .replace(/\s+/g, " ")
     .replace(/[\p{Pd}\u2212]+/gu, "-")
     .replace(/[/\\\u2044\u2215]+/g, "/")
@@ -103,6 +103,13 @@ const plain = (text: string): string =>
       .replace(/(?<=\p{Nd})(?=[\u00bc-\u00be\u2150-\u215f\u2189])/gu, "-")
       .replace(/(?<=\p{Nd})(?=\p{No})|(?<=\p{No})(?=\p{Nd})/gu, "_"),
   );
+
+/** As it was typed: a sign can be part of the number, or end it. So can a digit
+ * of another script, which the second one reads as a letter. */
+const typed = (text: string): string[] => [
+  oneKind(text),
+  oneKind(text, () => "x"),
+];
 
 /** Without the spaces around a dash, slash or underscore, or before a dot. A
  * dot with a space after it ends a sentence. */
@@ -216,8 +223,7 @@ function hasUsualGroups(spaced: string): boolean {
 
 export function hasPrivateNumber(text: string): boolean {
   const spaced = withoutBrackets(plain(text));
-  // Also as it was typed: a sign can be part of the number, or end it.
-  if ([spaced, withoutBrackets(oneKind(text))].some(hasUsualGroups)) {
+  if ([spaced, ...typed(text).map(withoutBrackets)].some(hasUsualGroups)) {
     return true;
   }
   return runsIn(joined(undated(spaced))).some(hasNineInGroups);
@@ -231,7 +237,7 @@ export function refusePrivateNumbers(text: string): void {
 /** The same, and nine digits in a row are refused too. */
 export function refusePrivateNumbersAndNineDigits(text: string): void {
   refusePrivateNumbers(text);
-  if ([plain(text), oneKind(text)].some((one) => NINE_DIGITS.test(one))) {
+  if ([plain(text), ...typed(text)].some((one) => NINE_DIGITS.test(one))) {
     throw new ConvexError(FOUND);
   }
 }
