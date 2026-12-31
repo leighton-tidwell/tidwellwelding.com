@@ -409,8 +409,9 @@ describe("signVersions and signOpens", () => {
     );
     expect(keeping).toEqual(["../signedCopyPdf.ts"]);
     // Another file could take `keep` out of the module first, so the files that
-    // name the module are held too. paperState.ts takes only `finishedFile`, to
-    // say whether the copy is ready, and paperTurn.ts only plans a `start`.
+    // name the module are held too. paperState.ts takes only `finishedFile` and
+    // `isCopyStopped`, to say whether the copy is ready or no longer being made,
+    // and paperTurn.ts only plans a `start`.
     expect(filesNaming("signedCopies")).toEqual([
       "../_generated/api.d.ts",
       "../crons.ts",
