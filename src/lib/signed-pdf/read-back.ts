@@ -6,6 +6,7 @@ import {
   PDFName,
   type PDFPage,
   PDFRawStream,
+  PDFStream,
 } from "pdf-lib";
 
 /** For the tests: what a finished file really says, read from its bytes. */
@@ -20,7 +21,10 @@ const decode = (stream: unknown) => {
 /** Each drawn piece of text, its letters found as a PDF reader finds them. Only
  * text in the page's two dark colors counts: white text is as good as missing. */
 export function drawnText(page: PDFPage) {
-  const fonts = page.node.Resources()?.lookup(PDFName.of("Font"), PDFDict);
+  const block = pageBlock(page)?.dict;
+  const lists = block?.lookup(PDFName.of("Resources"), PDFDict);
+  const resources = lists ?? page.node.Resources();
+  const fonts = resources?.lookup(PDFName.of("Font"), PDFDict);
   const [, font] = fonts?.entries()[0] ?? [];
   const letters = new Map<string, string>();
   const { context } = page.doc;
@@ -47,13 +51,27 @@ export function drawnText(page: PDFPage) {
   );
 }
 
-/** What the page draws, piece by piece, as code. */
+/** In a sample: the page's own drawing, which is one closed block there. */
+export function pageBlock(page: PDFPage) {
+  const parts = page.node
+    .Resources()
+    ?.lookupMaybe(PDFName.of("XObject"), PDFDict);
+  const names = parts?.keys().filter((key) => /^\/SamplePage-/.test(`${key}`));
+  const name = names?.at(-1);
+  const block = name && parts?.lookupMaybe(name, PDFStream);
+  return block ? { name, dict: block.dict, code: decode(block) } : undefined;
+}
+
+/** What the page draws, piece by piece, as code. In a sample the band is the first
+ * piece and the page's own drawing the second. */
 export function drawnCode(page: PDFPage) {
   const contents = page.node.Contents();
-  if (!(contents instanceof PDFArray)) throw new Error("no contents");
-  return contents
-    .asArray()
-    .map((part) => decode(page.doc.context.lookup(part)));
+  const parts = contents instanceof PDFArray ? contents.asArray() : [contents];
+  const block = pageBlock(page);
+  return [
+    ...parts.map((part) => decode(page.doc.context.lookup(part))),
+    ...(block ? [block.code] : []),
+  ];
 }
 
 /** The text of each sample band on the page. */

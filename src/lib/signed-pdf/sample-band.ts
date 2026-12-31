@@ -64,6 +64,10 @@ const plain = (...numbers: number[]) =>
 
 const FILTER = PDFName.of("Filter");
 const PLAIN_PACKING = PDFName.of("FlateDecode");
+const RESOURCES = PDFName.of("Resources");
+const FORM = PDFName.of("Form");
+/** What a paper can put in place of plain black, for example. */
+const DEFAULT_COLORS = ["DefaultGray", "DefaultRGB", "DefaultCMYK"];
 
 /** What a part of a page says, one letter for each byte. Only a part that every
  * reader unpacks in the same way is taken. */
@@ -91,8 +95,8 @@ const UNCLEAR = /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID))/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
 
 /** Whether this code never closes, with Q, more than it opened itself, with q.
- * Only the real ones count: not a Q in a text, a name or a comment. Code that
- * readers could follow in different ways isn't taken. */
+ * Only the real ones count: not a Q in a text, a name or a comment. Code with an
+ * unclear piece, or with a text or list that isn't closed right, isn't taken. */
 function keepsToItself(code: string): boolean {
   let open = 0;
   let texts = 0;
@@ -132,10 +136,11 @@ function drawnLetters(part: PDFObject): PDFObject[] {
  * The same PDF with a band above every page that says it is a sample. Each page
  * gets taller at the top that a reader sees, so the band covers nothing, and what
  * was cut off stays cut off. The same input always gives the same bytes. Throws a
- * SignedPdfError when a page or a part of one closes more than it opened, or when
- * readers could unpack it or follow its code in different ways, because its drawing
- * could then cover the band. What was checked is packed again, so that a reader
- * gets exactly that. Only for the sample: a signed copy never goes through here.
+ * SignedPdfError when a page or a part of one closes more than it opened, has
+ * an unclear piece, or is packed in any way but the plain one. What was checked is
+ * packed again, so that a reader gets exactly that, and each page draws it as one
+ * closed block with the page's own fonts, colors and pictures. The band uses none of
+ * those. Only for the sample: a signed copy never goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,
@@ -174,15 +179,18 @@ export async function addSampleBand(
   for (const [ref, part] of context.enumerateIndirectObjects()) {
     for (const letter of drawnLetters(part)) check(repack(letter));
     if (!(part instanceof PDFStream)) continue;
-    const isForm = part.dict.get(PDFName.of("Subtype")) === PDFName.of("Form");
+    const isForm = part.dict.get(PDFName.of("Subtype")) === FORM;
     if (isForm || part.dict.has(PDFName.of("PatternType"))) check(repack(ref));
   }
 
   const added = new Map<string, PDFRef>();
-  /** A part with this code. Pages with the same code share it. */
-  const add = (code: string) => {
-    const ref = added.get(code) ?? context.register(context.flateStream(code));
-    added.set(code, ref);
+  /** A part with this code. Pages with the same code and lists share it. */
+  const add = (code: string, dict: Record<string, PDFObject> = {}) => {
+    const lists = Object.entries(dict).map(([key, value]) => `${key} ${value}`);
+    const key = [...lists, code].join("\n");
+    const ref =
+      added.get(key) ?? context.register(context.flateStream(code, dict));
+    added.set(key, ref);
     return ref;
   };
   for (const page of pdf.getPages()) {
@@ -195,27 +203,7 @@ export async function addSampleBand(
     );
     const height = BAND * size;
 
-    // Other pages can share these lists, so this page gets its own.
     const { node } = page;
-    const resources = node.Resources()?.clone() ?? context.obj({});
-    const fonts =
-      resources.lookupMaybe(PDFName.of("Font"), PDFDict)?.clone() ??
-      context.obj({});
-    const name = fonts.uniqueKey("SampleBand");
-    fonts.set(name, font.ref);
-    resources.set(PDFName.of("Font"), fonts);
-    node.set(PDFName.of("Resources"), resources);
-
-    // The band comes first, and what the page draws stays inside its old box.
-    const before = [
-      "q",
-      `${plain(...along, ...up, ...start)} cm`,
-      `0 g 0 0 ${plain(width, LINE * size)} re f`,
-      `BT ${name} ${plain(size)} Tf ${plain((width - widthOfOne * size) / 2, BASELINE * size)} Td ${letters} Tj ET`,
-      "Q",
-      `q ${plain(left, low, right - left, top - low)} re W n`,
-      "",
-    ].join("\n");
     const contents = node.Contents();
     const own = node.get(PDFName.of("Contents"));
     const parts = contents instanceof PDFArray ? contents.asArray() : [];
@@ -223,11 +211,49 @@ export async function addSampleBand(
     // One part, so that the page draws exactly what `check` was given.
     const code = parts.map((part) => `${repack(part)}\n`).join("");
     check(code);
-    const drawn = code ? [add(code)] : [];
-    node.set(
-      PDFName.of("Contents"),
-      context.obj([add(before), ...drawn, add("Q\n")]),
-    );
+
+    // It draws nothing outside its box, which is the page's old one.
+    const paper = node.Resources() && node.getInheritableAttribute(RESOURCES);
+    const block = {
+      Type: PDFName.of("XObject"),
+      Subtype: FORM,
+      BBox: context.obj(box.map((side) => Number(plain(side)))),
+      Resources: paper ?? context.obj({}),
+    };
+
+    // The page keeps the paper's lists too: Chrome looks there for a list that a part
+    // inside the block lacks, and macOS before it mixes see-through colors. Other pages
+    // can share these lists, so this page gets its own.
+    const lists = node.Resources()?.clone() ?? context.obj({});
+    const listOf = (name: string) => {
+      const key = PDFName.of(name);
+      const list = lists.lookupMaybe(key, PDFDict)?.clone() ?? context.obj({});
+      lists.set(key, list);
+      return list;
+    };
+    const fonts = listOf("Font");
+    const bandFont = fonts.uniqueKey("SampleBand");
+    fonts.set(bandFont, font.ref);
+    // The band keeps its own colors. In Chrome a part with lists of its own, but none
+    // for colors, doesn't get the paper's default ones either.
+    const colors = listOf("ColorSpace");
+    for (const name of DEFAULT_COLORS) colors.delete(PDFName.of(name));
+    const forms = listOf("XObject");
+    const blockName = forms.uniqueKey("SamplePage");
+    if (code) forms.set(blockName, add(code, block));
+    node.set(RESOURCES, lists);
+
+    // The band comes first. Then the page's own drawing, as one closed block.
+    const drawing = [
+      "q",
+      `${plain(...along, ...up, ...start)} cm`,
+      `0 g 0 0 ${plain(width, LINE * size)} re f`,
+      `BT ${bandFont} ${plain(size)} Tf ${plain((width - widthOfOne * size) / 2, BASELINE * size)} Td ${letters} Tj ET`,
+      "Q",
+      ...(code ? [`${blockName} Do`] : []),
+      "",
+    ].join("\n");
+    node.set(PDFName.of("Contents"), add(drawing));
 
     const [upX, upY] = up;
     const x = left + Math.min(0, upX * height);

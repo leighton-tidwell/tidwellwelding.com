@@ -1,19 +1,21 @@
 import { createHash } from "node:crypto";
 import { deflateSync, inflateSync } from "node:zlib";
 import {
-  PDFArray,
   PDFDict,
   PDFDocument,
   PDFName,
   type PDFObject,
+  type PDFPage,
   PDFRawStream,
+  type PDFRef,
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { cleanOriginal } from "./clean-original";
 import { finishSignedPdf } from "./finish-signed-pdf";
 import { LAYOUT_VERSION } from "./page-texts";
-import { bandText, drawnCode, readPdf } from "./read-back";
+import { bandText, drawnCode, pageBlock, readPdf } from "./read-back";
 import { addSampleBand, SAMPLE_TEXT } from "./sample-band";
 import { facts } from "./sample-facts";
 
@@ -40,6 +42,42 @@ async function makePaper(rotate: number) {
   tree.set(PDFName.of("CropBox"), context.obj([20, 30, 632, 642]));
   tree.set(PDFName.of("Rotate"), context.obj(rotate));
   return new Uint8Array(await pdf.save({ useObjectStreams: false }));
+}
+
+/** What a page of a sample has: its own lists, and the block with its drawing. */
+function listsOf(page: PDFPage) {
+  const own = page.node.get(PDFName.of("Resources"));
+  const block = pageBlock(page);
+  if (!(own instanceof PDFDict && block)) throw new Error("no block");
+  const parts = own.lookup(PDFName.of("XObject"), PDFDict);
+  const lists = block.dict.lookup(PDFName.of("Resources"), PDFDict);
+  return { own, block: block.dict, lists, ref: parts.get(block.name) };
+}
+
+/** The names in a list inside these lists. */
+const keysIn = (lists: PDFDict, name: string) =>
+  lists.lookup(PDFName.of(name), PDFDict).keys().map(String);
+
+/** A made-up paper after the whole chain, without and with the band: cleaned,
+ * finished, and then the band. */
+async function wholeChain(make: (pdf: PDFDocument, font: PDFRef) => void) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  make(pdf, (await pdf.embedFont(StandardFonts.Helvetica)).ref);
+  const { bytes, sha256 } = await cleanOriginal(
+    new Uint8Array(await pdf.save({ addDefaultPage: false })),
+  );
+  const all = { ...facts, sha256 };
+  const copy = await finishSignedPdf(bytes, LAYOUT_VERSION, all);
+  const sample = await addSampleBand(copy);
+  // The same bytes every time.
+  expect(await addSampleBand(copy)).toEqual(sample);
+  const own = pdf.getPageCount();
+  const pages = (await readPdf(sample)).getPages();
+  for (const page of pages) expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+  return {
+    before: (await readPdf(copy)).getPages().slice(0, own),
+    after: pages.slice(0, own),
+  };
 }
 
 async function pageOf(width: number, height: number) {
@@ -75,17 +113,16 @@ describe("the band of a sample", () => {
         expect(bandText(page)).toEqual([SAMPLE_TEXT]);
         const [band = "", ...rest] = drawnCode(page);
         expect(band.split("\n").slice(0, 2)).toEqual(["q", place]);
-        // The band is closed, then only the old box can be drawn in.
-        expect(band).toMatch(/\nQ\nq 20 30 612 612 re W n\n$/);
-        expect(rest).toEqual([
-          "BT /F1 20 Tf 100 300 Td (Invented) Tj ET q\n",
-          "Q\n",
-        ]);
-        const fonts = page.node
-          .Resources()
-          ?.lookup(PDFName.of("Font"), PDFDict);
-        expect(fonts?.keys()).toHaveLength(2);
+        // The band is closed, then comes one block that draws only in the old box.
+        expect(band).toMatch(/\nQ\n\/SamplePage-\d+ Do\n$/);
+        expect(rest).toEqual(["BT /F1 20 Tf 100 300 Td (Invented) Tj ET q\n"]);
+        const { block, lists } = listsOf(page);
+        expect(String(block.get(PDFName.of("BBox")))).toBe("[ 20 30 632 642 ]");
+        expect(keysIn(lists, "Font")).toEqual(["/F1"]);
       }
+      // The two pages draw the same, so they share one block.
+      const [one, two] = pages.map((page) => listsOf(page).ref);
+      expect(one).toBe(two);
     },
   );
 
@@ -186,7 +223,7 @@ describe("the band of a sample", () => {
     "BI /W 4 /H 1 /BPC 8 /CS /G ID x EI q BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q",
     "q BI /W 1 /H 1 ID x EI Q",
   ])(
-    "a page that closes more than it opened, or can't be followed, is refused: %s",
+    "a page that closes more than it opened, or has an unclear piece, is refused: %s",
     async (code) => {
       for (const place of PLACES) {
         await expect(drawing(code, place), place).rejects.toThrow(
@@ -362,19 +399,16 @@ describe("the band of a sample", () => {
     expect([form, pattern, letter].map(plain)).toEqual(
       said("form", "pattern", "letter"),
     );
-    const pages = sample.getPages().map(({ node }) => {
-      const contents = node.Contents();
-      if (!(contents instanceof PDFArray)) throw new Error("no contents");
-      return contents.asArray();
-    });
+    const pages = sample.getPages();
+    const blocks = pages.map((page) => listsOf(page).ref);
     const both = `${said("first", "second").join("\n")}\n`;
-    expect(pages.map((parts) => parts.slice(1).map(plain))).toEqual([
-      [both, "Q\n"],
-      [both, "Q\n"],
-      [`${said("second")}\n`, "Q\n"],
-    ]);
+    expect(blocks.map(plain)).toEqual([both, both, `${said("second")}\n`]);
+    // What the page itself draws is packed in the same way.
+    for (const { node } of pages) {
+      expect(plain(node.get(PDFName.of("Contents")))).toMatch(/^q\n/);
+    }
     // Two pages with the same code still share it.
-    expect(pages[0]?.slice(1)).toEqual(pages[1]?.slice(1));
+    expect(blocks[0]).toBe(blocks[1]);
 
     // Only how it is packed changed, and nothing in a picture or a font file.
     const before = await readPdf(paper);
@@ -400,7 +434,7 @@ describe("the band of a sample", () => {
     ).getPages();
     if (!page) throw new Error("no page");
     const [, ...rest] = drawnCode(page);
-    expect(rest.join("")).toBe("0 g % \nq\nQ 0 0 9 9 re f\nQ\n");
+    expect(rest.join("")).toBe("0 g % \nq\nQ 0 0 9 9 re f\n");
   });
 
   it("writes no number that a PDF doesn't have", async () => {
@@ -420,5 +454,225 @@ describe("the band of a sample", () => {
     const wide = await pageOf(1224, 792);
     expect(wide.size).toBe(24);
     expect(wide.page.getHeight()).toBe(792 + 57);
+  });
+});
+
+describe("a page's own drawing in a sample", () => {
+  const WORDS = "BT /F1 24 Tf 60 600 Td (Made-up page) Tj ET";
+  const code = (pdf: PDFDocument, ...parts: string[]) =>
+    pdf.context.obj(
+      parts.map((part) => pdf.context.register(pdf.context.flateStream(part))),
+    );
+  const only = <T>([one, ...more]: T[]) => {
+    if (!one || more.length > 0) throw new Error("not one");
+    return one;
+  };
+  const rowsOf = (dict: PDFDict | undefined, ...path: string[]) =>
+    path
+      .reduce(
+        (list, name) => list?.lookupMaybe(PDFName.of(name), PDFDict),
+        dict,
+      )
+      ?.entries()
+      .map(([key, value]) => `${key} ${value}`);
+
+  it.each(["of its own", "from the page tree", "shared", "none"])(
+    "one closed block has all of it, with the page's own lists: %s",
+    async (from) => {
+      const { before, after } = await wholeChain((pdf, font) => {
+        const { context } = pdf;
+        const lists = context.obj({ Font: { F1: font, SampleBand: font } });
+        const shared = context.register(lists);
+        for (const width of [612, 500]) {
+          const { node } = pdf.addPage([width, 792]);
+          node.delete(PDFName.of("Resources"));
+          if (from === "of its own") {
+            node.set(PDFName.of("Resources"), lists.clone());
+          }
+          if (from === "shared") node.set(PDFName.of("Resources"), shared);
+          const drawn = from === "none" ? "0 0 9 9 re f" : WORDS;
+          node.set(PDFName.of("Contents"), code(pdf, drawn));
+        }
+        if (from === "from the page tree") {
+          pdf.catalog.Pages().set(PDFName.of("Resources"), lists);
+        }
+      });
+      expect(after).toHaveLength(2);
+      const blocks = after.map((page, i) => {
+        const [band, drawn, ...more] = drawnCode(page);
+        expect(band).toMatch(
+          /^q\n\S+ \S+ \S+ \S+ \S+ \S+ cm\n0 g 0 0 \S+ \S+ re f\nBT \/SampleBand-\d+ [^\n]* ET\nQ\n\/SamplePage-\d+ Do\n$/,
+        );
+        expect(drawn).toBe(`${from === "none" ? "0 0 9 9 re f" : WORDS}\n`);
+        expect(more).toEqual([]);
+        const { own, lists, ref } = listsOf(page);
+        const paper = before[i]?.node.Resources();
+        expect(rowsOf(lists)).toEqual(rowsOf(paper));
+        // The page has the paper's fonts too, and ours under a name of its own.
+        expect(rowsOf(own, "Font")).toEqual([
+          ...(rowsOf(paper, "Font") ?? []),
+          expect.stringMatching(/^\/SampleBand-\d+ /),
+        ]);
+        return ref;
+      });
+      // The same drawing in another box is a block of its own.
+      expect(blocks[0]).not.toBe(blocks[1]);
+    },
+  );
+
+  it("a page keeps the paper's lists, for a part inside that lacks one", async () => {
+    const { before, after } = await wholeChain((pdf, font) => {
+      const { context } = pdf;
+      const part = (drawn: string, dict: object) =>
+        context.register(context.flateStream(drawn, { ...dict }));
+      const form = { Type: "XObject", Subtype: "Form", BBox: [0, 0, 612, 792] };
+      const tiles = { PaintType: 1, TilingType: 1, XStep: 20, YStep: 20 };
+      const box = { BBox: [0, 0, 20, 20], Resources: {} };
+      const inner = part(WORDS, { ...form, Resources: {} });
+      // Chrome looks in the page's lists for F1 and for B, not in the block's.
+      const outer = part("/B Do", { ...form, Resources: { Font: {} } });
+      const pattern = { PatternType: 1, ...tiles, ...box };
+      const lists = {
+        Font: { F1: font },
+        XObject: { A: outer, B: inner, SamplePage: inner },
+        Pattern: { P: part("0 0 9 9 re f", pattern) },
+        ExtGState: { G: { ca: 0.4 } },
+      };
+      const shared = context.register(context.obj(lists));
+      const other = context.obj({ ...lists, XObject: { A: inner } });
+      for (const resources of [shared, shared, other]) {
+        const { node } = pdf.addPage([612, 792]);
+        node.set(PDFName.of("Resources"), resources);
+        node.set(PDFName.of("Contents"), code(pdf, `${WORDS} /A Do`));
+      }
+    });
+    const blocks = after.map((page, i) => {
+      const { own, lists, ref } = listsOf(page);
+      const paper = before[i]?.node.Resources();
+      expect(rowsOf(lists)).toEqual(rowsOf(paper));
+      for (const name of ["Pattern", "ExtGState"]) {
+        expect(rowsOf(own, name)).toEqual(rowsOf(paper, name));
+      }
+      expect(rowsOf(own, "XObject")).toEqual([
+        ...(rowsOf(paper, "XObject") ?? []),
+        `${pageBlock(page)?.name} ${ref}`,
+      ]);
+      expect(rowsOf(own, "Font")).toHaveLength(2);
+      return ref;
+    });
+    // The same drawing with other lists is a block of its own.
+    expect(blocks[0]).toBe(blocks[1]);
+    expect(blocks[2]).not.toBe(blocks[0]);
+  });
+
+  it("the paper's own black stays in the block, and see-through colors mix as before", async () => {
+    const group = { S: "Transparency", CS: "DeviceCMYK", I: true };
+    const { before, after } = await wholeChain((pdf, font) => {
+      const { node } = pdf.addPage([612, 792]);
+      const ink = (space: string, C0: number[], C1: number[]) => [
+        ...["Separation", "Ink", space],
+        { FunctionType: 2, Domain: [0, 1], C0, C1, N: 1 },
+      ];
+      const lists = {
+        Font: { F1: font },
+        ExtGState: { G: { ca: 0.4 }, D: { BM: "Difference" } },
+        ColorSpace: {
+          // Black becomes white with this one.
+          DefaultGray: ink("DeviceGray", [1], [1]),
+          Green: ink("DeviceRGB", [1, 1, 1], [0, 0.6, 0]),
+        },
+      };
+      node.set(PDFName.of("Resources"), pdf.context.obj(lists));
+      node.set(PDFName.of("Group"), pdf.context.obj(group));
+      const drawn = `q /G gs /D gs 0 0 99 99 re f Q ${WORDS}`;
+      node.set(PDFName.of("Contents"), code(pdf, drawn));
+    });
+    const { own, block, lists } = listsOf(only(after));
+    // The band is drawn with plain black, so the page itself can't have it.
+    expect(keysIn(lists, "ColorSpace")).toEqual(["/DefaultGray", "/Green"]);
+    expect(keysIn(own, "ColorSpace")).toEqual(["/Green"]);
+    // macOS mixes them right only when the page lists them and has its group.
+    const STATES = PDFName.of("ExtGState");
+    expect(String(own.lookup(STATES))).toBe(String(lists.lookup(STATES)));
+    const groups = [only(before), only(after)].map(({ node }) =>
+      String(node.lookup(PDFName.of("Group"))),
+    );
+    expect(groups[0]).toContain("/DeviceCMYK");
+    expect(groups[1]).toBe(groups[0]);
+    expect(block.has(PDFName.of("Group"))).toBe(false);
+  });
+
+  it("links, tagged text and parts inside the page stay as they were", async () => {
+    const drawn = `/P << /MCID 0 >> BDC ${WORDS} EMC /Pattern cs /P scn 0 0 99 99 re f /A Do`;
+    const { before, after } = await wholeChain((pdf, font) => {
+      const { context } = pdf;
+      const { node, ref } = pdf.addPage([612, 792]);
+      const box = { BBox: [0, 0, 20, 20], Resources: {} };
+      const part = (dict: object) =>
+        context.register(context.flateStream("0 0 9 9 re f", { ...dict }));
+      const tiles = { PaintType: 1, TilingType: 1, XStep: 20, YStep: 20 };
+      const lists = {
+        Font: { F1: font },
+        Pattern: { P: part({ PatternType: 1, ...tiles, ...box }) },
+        XObject: { A: part({ Type: "XObject", Subtype: "Form", ...box }) },
+      };
+      node.set(PDFName.of("Resources"), context.obj(lists));
+      node.set(PDFName.of("Contents"), code(pdf, drawn));
+      const link = {
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [60, 590, 300, 630],
+      };
+      node.set(
+        PDFName.of("Annots"),
+        context.obj([{ ...link, Dest: [ref, "Fit"] }]),
+      );
+    });
+    const pages = [only(before), only(after)];
+    const [old, now] = pages.map((page) => {
+      const annots = page.node.Annots()?.asArray() ?? [];
+      return annots.map((annot) => String(page.doc.context.lookup(annot)));
+    });
+    expect(old).toHaveLength(1);
+    expect(now).toEqual(old);
+    expect(drawnCode(only(after))[1]).toBe(`${drawn}\n`);
+    const { lists } = listsOf(only(after));
+    expect(rowsOf(lists)).toEqual(rowsOf(only(before).node.Resources()));
+  });
+
+  it.each([
+    ["very small", [0, 0, 4, 4], "[ 0 0 4 4 ]"],
+    ["very large", [0, 0, 14400, 14400], "[ 0 0 14400 14400 ]"],
+    [
+      "in fractions",
+      [0.37, 0.61, 595.276, 841.89],
+      "[ 0.37 0.61 595.276 841.89 ]",
+    ],
+  ])("a page keeps its box: %s", async (_, box, shown) => {
+    const { after } = await wholeChain((pdf) => {
+      const { node } = pdf.addPage();
+      node.set(PDFName.of("MediaBox"), pdf.context.obj(box));
+      node.set(PDFName.of("Contents"), code(pdf, "-50 -50 20000 20000 re f"));
+    });
+    const { block } = listsOf(only(after));
+    expect(String(block.get(PDFName.of("BBox")))).toBe(shown);
+  });
+
+  it("several parts are one block, and an empty page has only the band", async () => {
+    const { after } = await wholeChain((pdf, font) => {
+      const lists = pdf.context.obj({ Font: { F1: font } });
+      for (const parts of [["q 0 0 99 ", "99 re f ", "Q "], [""], []]) {
+        const { node } = pdf.addPage([612, 792]);
+        node.set(PDFName.of("Resources"), lists);
+        if (parts.length > 0) {
+          node.set(PDFName.of("Contents"), code(pdf, ...parts));
+        }
+      }
+    });
+    const [several, blank, none] = after.map((page) => drawnCode(page));
+    expect(several?.slice(1)).toEqual(["q 0 0 99 \n99 re f \nQ \n"]);
+    expect(blank?.slice(1).join("").trim()).toBe("");
+    expect(none).toHaveLength(1);
+    expect(none?.[0]).toMatch(/ ET\nQ\n$/);
   });
 });

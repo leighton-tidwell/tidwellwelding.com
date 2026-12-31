@@ -40,14 +40,22 @@ a signed copy has no band.
 
 A paper is refused here when a page's drawing code closes more than it opened (`Q`
 without its `q`), because some readers could then draw the page over the band. It is
-refused too when readers could follow that code in different ways. That includes every
-paper with an inline picture, one written into the drawing code itself (`BI`). A picture
-stored as its own part of the file is fine.
+refused too when that code has a text or list that isn't closed right, or an inline
+picture, one written into the drawing code itself (`BI`). A picture stored as its own
+part of the file is fine.
 
 A paper is also refused when a part with drawing code (a page, a form, a pattern or a
 drawn letter) is packed in any way but the plain one: not packed, or `/FlateDecode`
-alone and without `/DecodeParms`. In the sample the checked parts are packed again, and
-the code of each page is one part. Pictures and font files stay as they are.
+alone and without `/DecodeParms`. In the sample the checked parts are packed again.
+Pictures and font files stay as they are.
+
+In the sample a page's own drawing is one closed block (a form named `/SamplePage-…`)
+with the page's own fonts, colors and pictures. It draws nothing outside the page's old
+box. The page itself draws only the band and then that block. The page keeps its links
+and a copy of the paper's lists, because Chrome and macOS look for some things there.
+Only the paper's own meaning of plain gray, RGB and CMYK is left out of that copy, so
+that the band keeps its colors. The block still has it. In Chrome a form inside the page
+that has lists of its own, but none for colors, then gets the plain colors.
 
 A refused paper can't be published. The answer is then an error without a sentence of
 ours. Save the original again with another program, one that packs the pages in the

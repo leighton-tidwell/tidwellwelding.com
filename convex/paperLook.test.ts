@@ -221,9 +221,9 @@ describe("what a look gives", () => {
       expect(page.getSize()).toEqual({ width: 612, height: 792 + 28.5 });
       expect(bandText(page)).toEqual(["SAMPLE. Nobody signed this."]);
     }
-    // This paper draws nothing, so its pages have only the band and its end.
+    // This paper draws nothing, so its pages have only the band.
     for (const page of pages.slice(0, own.length)) {
-      expect(drawnCode(page)).toHaveLength(2);
+      expect(drawnCode(page)).toHaveLength(1);
     }
     for (const page of pages.slice(own.length)) {
       const text = drawnText(page).map((piece) => piece.text);
