@@ -7,6 +7,7 @@ import {
   type PDFObject,
   type PDFPage,
   PDFRawStream,
+  PDFRef,
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
@@ -61,11 +62,25 @@ function topOf([left, low, right, top]: Sides, angle: number) {
 const plain = (...numbers: number[]) =>
   numbers.map((number) => Number(number.toFixed(5))).join(" ");
 
-const codeOf = (stream: unknown) => {
-  if (!(stream instanceof PDFRawStream))
-    throw new SignedPdfError("A page has a part that can't be read");
-  return new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
-};
+const FILTER = PDFName.of("Filter");
+const PLAIN_PACKING = PDFName.of("FlateDecode");
+
+/** What a part of a page says, one letter for each byte. Only a part that every
+ * reader unpacks in the same way is taken. */
+function codeOf(part: PDFRawStream): string {
+  const { dict } = part;
+  const filter = dict.lookup(FILTER);
+  const isAlone = filter instanceof PDFArray && filter.size() === 1;
+  const packing = isAlone ? filter.lookup(0) : filter;
+  const keys = dict.keys(); // `has` doesn't see a key that is null.
+  if (
+    keys.includes(PDFName.of("DecodeParms")) ||
+    (keys.includes(FILTER) && packing !== PLAIN_PACKING)
+  ) {
+    throw new SignedPdfError("A page has a part that is packed in another way");
+  }
+  return Buffer.from(decodePDFRawStream(part).decode()).toString("latin1");
+}
 
 /** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
@@ -118,8 +133,9 @@ function drawnLetters(part: PDFObject): PDFObject[] {
  * gets taller at the top that a reader sees, so the band covers nothing, and what
  * was cut off stays cut off. The same input always gives the same bytes. Throws a
  * SignedPdfError when a page or a part of one closes more than it opened, or when
- * readers could follow its code in different ways, because its drawing could then
- * cover the band. Only for the sample: a signed copy never goes through here.
+ * readers could unpack it or follow its code in different ways, because its drawing
+ * could then cover the band. What was checked is packed again, so that a reader
+ * gets exactly that. Only for the sample: a signed copy never goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,
@@ -137,17 +153,38 @@ export async function addSampleBand(
       throw new SignedPdfError("A page closes more than it opened");
     }
   };
-  for (const [, part] of context.enumerateIndirectObjects()) {
-    for (const letter of drawnLetters(part)) {
-      check(codeOf(context.lookup(letter)));
+  const codes = new Map<PDFObject, string>();
+  /** What this part says. The same words, packed again, take its place. */
+  const repack = (ref: PDFObject): string => {
+    const known = codes.get(ref);
+    if (known !== undefined) return known;
+    const part = context.lookup(ref);
+    if (!(ref instanceof PDFRef && part instanceof PDFRawStream)) {
+      throw new SignedPdfError("A page has a part that can't be read");
     }
+    const code = codeOf(part);
+    // Each letter becomes the one byte that it stands for.
+    const packed = context.flateStream(code).getContents();
+    const dict = part.dict.clone(context);
+    dict.set(FILTER, PLAIN_PACKING);
+    context.assign(ref, PDFRawStream.of(dict, packed));
+    codes.set(ref, code);
+    return code;
+  };
+  for (const [ref, part] of context.enumerateIndirectObjects()) {
+    for (const letter of drawnLetters(part)) check(repack(letter));
     if (!(part instanceof PDFStream)) continue;
     const isForm = part.dict.get(PDFName.of("Subtype")) === PDFName.of("Form");
-    if (isForm || part.dict.has(PDFName.of("PatternType"))) check(codeOf(part));
+    if (isForm || part.dict.has(PDFName.of("PatternType"))) check(repack(ref));
   }
 
-  const add = (code: string) => context.register(context.flateStream(code));
-  const lineEnd = add("\n");
+  const added = new Map<string, PDFRef>();
+  /** A part with this code. Pages with the same code share it. */
+  const add = (code: string) => {
+    const ref = added.get(code) ?? context.register(context.flateStream(code));
+    added.set(code, ref);
+    return ref;
+  };
   for (const page of pdf.getPages()) {
     const box = shownBox(page);
     const [left, low, right, top] = box;
@@ -183,12 +220,13 @@ export async function addSampleBand(
     const own = node.get(PDFName.of("Contents"));
     const parts = contents instanceof PDFArray ? contents.asArray() : [];
     if (contents instanceof PDFStream && own) parts.push(own);
-    check(parts.map((part) => codeOf(context.lookup(part))).join("\n"));
-    // Each part ends its line, the same as in the text `check` was given.
-    const apart = parts.flatMap((part) => [part, lineEnd]);
+    // One part, so that the page draws exactly what `check` was given.
+    const code = parts.map((part) => `${repack(part)}\n`).join("");
+    check(code);
+    const drawn = code ? [add(code)] : [];
     node.set(
       PDFName.of("Contents"),
-      context.obj([add(before), ...apart, add("Q\n")]),
+      context.obj([add(before), ...drawn, add("Q\n")]),
     );
 
     const [upX, upY] = up;

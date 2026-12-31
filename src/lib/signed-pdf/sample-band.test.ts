@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { PDFDict, PDFDocument, PDFName, StandardFonts } from "pdf-lib";
+import { deflateSync, inflateSync } from "node:zlib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  type PDFObject,
+  PDFRawStream,
+  PDFStream,
+  StandardFonts,
+} from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { finishSignedPdf } from "./finish-signed-pdf";
 import { LAYOUT_VERSION } from "./page-texts";
@@ -68,8 +78,7 @@ describe("the band of a sample", () => {
         // The band is closed, then only the old box can be drawn in.
         expect(band).toMatch(/\nQ\nq 20 30 612 612 re W n\n$/);
         expect(rest).toEqual([
-          "BT /F1 20 Tf 100 300 Td (Invented) Tj ET q",
-          "\n",
+          "BT /F1 20 Tf 100 300 Td (Invented) Tj ET q\n",
           "Q\n",
         ]);
         const fonts = page.node
@@ -102,14 +111,22 @@ describe("the band of a sample", () => {
 
   const PLACES = ["page", "form", "pattern", "letter"] as const;
 
+  type Context = PDFDocument["context"];
+  type Pack = (code: string, context: Context, dict: object) => PDFObject;
+  const asUsual: Pack = (code, context, dict) =>
+    context.register(context.flateStream(code, { ...dict }));
+
   /** A page that draws this code, or a part of it that does. */
-  async function drawing(text: string, place: (typeof PLACES)[number]) {
+  async function drawing(
+    text: string,
+    place: (typeof PLACES)[number],
+    pack = asUsual,
+  ) {
     const code = place === "page" ? text : text.replaceAll("|", "\n");
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const { context } = pdf;
     const { node } = pdf.addPage([612, 792]);
-    const add = (dict = {}) =>
-      context.register(context.flateStream(code, dict));
+    const add = (dict = {}) => pack(code, context, dict);
     const box = { BBox: [0, 0, 612, 792] };
     const lists = {
       page: () => ({}),
@@ -124,7 +141,11 @@ describe("the band of a sample", () => {
     const parts = (place === "page" ? code : "q Q").split("|");
     node.set(
       PDFName.of("Contents"),
-      context.obj(parts.map((part) => context.register(context.stream(part)))),
+      context.obj(
+        parts.map((part) =>
+          (place === "page" ? pack : asUsual)(part, context, {}),
+        ),
+      ),
     );
     return addSampleBand(await pdf.save());
   }
@@ -189,6 +210,187 @@ describe("the band of a sample", () => {
       const [page] = (await readPdf(await drawing(code, place))).getPages();
       if (!page) throw new Error("no page");
       expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+    }
+  });
+
+  /** Two bytes in a row, and before each row a 2: add the row above. */
+  const inRows = (code: string) => {
+    const bytes = Buffer.from(code.padEnd(code.length + (code.length % 2)));
+    return Buffer.from(
+      Array.from({ length: bytes.length / 2 }, (_, row) => [
+        2,
+        ...[0, 1].map((i) => {
+          const at = 2 * row + i;
+          return (bytes[at] ?? 0) - (bytes[at - 2] ?? 0);
+        }),
+      ]).flat(),
+    );
+  };
+  const ROWS = { Predictor: 12, Columns: 2 };
+  const flat = (code: string) => deflateSync(code);
+  const PACKINGS: [string, (code: string) => Buffer, (c: Context) => object][] =
+    [
+      [
+        "in rows",
+        (code) => deflateSync(inRows(code)),
+        () => ({ Filter: "FlateDecode", DecodeParms: ROWS }),
+      ],
+      [
+        "in rows, as a list",
+        (code) => deflateSync(inRows(code)),
+        () => ({ Filter: ["FlateDecode"], DecodeParms: [ROWS] }),
+      ],
+      [
+        "in rows, kept elsewhere",
+        (code) => deflateSync(inRows(code)),
+        (context) => ({
+          Filter: "FlateDecode",
+          DecodeParms: context.register(context.obj(ROWS)),
+        }),
+      ],
+      ["with null", flat, () => ({ Filter: "FlateDecode", DecodeParms: null })],
+      [
+        "with a list of null",
+        flat,
+        () => ({ Filter: ["FlateDecode"], DecodeParms: [null] }),
+      ],
+      ["not packed, with null", Buffer.from, () => ({ DecodeParms: null })],
+      [
+        "twice",
+        (code) => deflateSync(deflateSync(code)),
+        () => ({ Filter: ["FlateDecode", "FlateDecode"] }),
+      ],
+      [
+        "as digits",
+        (code) => Buffer.from(`${Buffer.from(code).toString("hex")}>`),
+        () => ({ Filter: "ASCIIHexDecode" }),
+      ],
+      ["with an empty list", Buffer.from, () => ({ Filter: [] })],
+      ["with no name", Buffer.from, () => ({ Filter: null })],
+      ["with a short name", flat, () => ({ Filter: "Fl" })],
+    ];
+
+  it.each(PACKINGS)(
+    "a part that is packed %s is refused, also when its code is fine",
+    async (_, data, keys) => {
+      const pack: Pack = (code, context, dict) =>
+        context.register(
+          context.stream(data(code).toString("latin1"), {
+            ...{ ...dict, ...keys(context) },
+          }),
+        );
+      for (const place of PLACES) {
+        for (const code of ["q 0 0 9 9 re f Q", "  Q 0 0 612 900 re f "]) {
+          await expect(drawing(code, place, pack), place).rejects.toThrow(
+            "A page has a part that is packed in another way",
+          );
+        }
+      }
+    },
+  );
+
+  it("a small drawing that stands inside its list is refused", async () => {
+    const inside: Pack = (code, context, dict) =>
+      context.flateStream(code, { ...dict });
+    await expect(drawing("q Q", "letter", inside)).rejects.toThrow(
+      "A page has a part that can't be read",
+    );
+  });
+
+  it("packs what it checked again, byte for byte, and changes nothing else", async () => {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { context } = pdf;
+    // Every byte that can stand in a text as it is.
+    const every = Array.from({ length: 256 }, (_, i) => i).filter(
+      (byte) => !Buffer.from("()\\").includes(byte),
+    );
+    const says = (name: string) =>
+      Buffer.concat([
+        Buffer.from(`% ${name}\n(`),
+        Buffer.from(every),
+        Buffer.from(") Tj"),
+      ]);
+    const box = { BBox: [0, 0, 9, 9], Matrix: [1, 0, 0, 1, 2, 3] };
+    const add = (code: Buffer, dict = {}) =>
+      context.register(context.stream(code.toString("latin1"), dict));
+    const packed = { Filter: "FlateDecode" };
+    const listed = { Filter: ["FlateDecode"] };
+    const form = add(deflateSync(says("form")), {
+      ...{ ...listed, ...box, Subtype: "Form", Resources: { Font: {} } },
+    });
+    const pattern = add(says("pattern"), { ...box, PatternType: 1 });
+    const letter = add(deflateSync(says("letter")), packed);
+    const other = {
+      picture: add(deflateSync(inRows("dots")), {
+        ...{ ...packed, Subtype: "Image", DecodeParms: ROWS },
+      }),
+      fontFile: add(says("font file"), { Length1: 9 }),
+    };
+    const resources = context.obj({
+      XObject: { F: form, P: other.picture },
+      Pattern: { F: pattern },
+      // The form is a letter too: it stays one part.
+      Font: {
+        F: { Subtype: "Type3", CharProcs: { a: letter, b: form } },
+        G: { FontDescriptor: { FontFile2: other.fontFile } },
+      },
+    });
+    const first = add(says("first"));
+    const second = add(deflateSync(says("second")), packed);
+    for (const parts of [[first, second], [first, second], [second]]) {
+      const { node } = pdf.addPage([612, 792]);
+      node.set(PDFName.of("Resources"), resources);
+      node.set(PDFName.of("Contents"), context.obj(parts));
+    }
+    const paper = await pdf.save({ useObjectStreams: false });
+    const sample = await readPdf(await addSampleBand(paper));
+    const at = (part: PDFObject | undefined) => {
+      const stream = sample.context.lookup(part);
+      if (!(stream instanceof PDFRawStream)) throw new Error("not a stream");
+      return stream;
+    };
+    /** Unpacked by Node, not by pdf-lib. */
+    const plain = (part: PDFObject | undefined) => {
+      const { dict, contents } = at(part);
+      expect(dict.get(PDFName.of("Filter"))).toBe(PDFName.of("FlateDecode"));
+      expect(dict.keys()).not.toContain(PDFName.of("DecodeParms"));
+      return inflateSync(contents).toString("latin1");
+    };
+    const said = (...names: string[]) =>
+      names.map((name) => says(name).toString("latin1"));
+
+    expect([form, pattern, letter].map(plain)).toEqual(
+      said("form", "pattern", "letter"),
+    );
+    const pages = sample.getPages().map(({ node }) => {
+      const contents = node.Contents();
+      if (!(contents instanceof PDFArray)) throw new Error("no contents");
+      return contents.asArray();
+    });
+    const both = `${said("first", "second").join("\n")}\n`;
+    expect(pages.map((parts) => parts.slice(1).map(plain))).toEqual([
+      [both, "Q\n"],
+      [both, "Q\n"],
+      [`${said("second")}\n`, "Q\n"],
+    ]);
+    // Two pages with the same code still share it.
+    expect(pages[0]?.slice(1)).toEqual(pages[1]?.slice(1));
+
+    // Only how it is packed changed, and nothing in a picture or a font file.
+    const before = await readPdf(paper);
+    const keysOf = (dict: PDFDict) =>
+      dict
+        .entries()
+        .map(([key, value]) => `${key} ${value}`)
+        .filter((entry) => !/^\/(?:Filter|Length) /.test(entry))
+        .sort();
+    for (const part of [form, pattern, letter]) {
+      const old = before.context.lookup(part, PDFStream);
+      expect(keysOf(at(part).dict)).toEqual(keysOf(old.dict));
+    }
+    for (const part of Object.values(other)) {
+      const old = before.context.lookup(part, PDFStream);
+      expect(at(part).toString()).toBe(old.toString());
     }
   });
 

@@ -44,9 +44,14 @@ refused too when readers could follow that code in different ways. That includes
 paper with an inline picture, one written into the drawing code itself (`BI`). A picture
 stored as its own part of the file is fine.
 
+A paper is also refused when a part with drawing code (a page, a form, a pattern or a
+drawn letter) is packed in any way but the plain one: not packed, or `/FlateDecode`
+alone and without `/DecodeParms`. In the sample the checked parts are packed again, and
+the code of each page is one part. Pictures and font files stay as they are.
+
 A refused paper can't be published. The answer is then an error without a sentence of
-ours. Save the original again with another program, then clean and load it as a new
-paper.
+ours. Save the original again with another program, one that packs the pages in the
+plain way, then clean and load it as a new paper.
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made
