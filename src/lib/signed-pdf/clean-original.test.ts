@@ -970,6 +970,26 @@ describe("cleanOriginal", () => {
       font("/CharProcs <</N 8 0 R>>", stream("1")),
       font("/CharProcs <</N 8 0 R>>", "<<>>"),
     ],
+    [
+      "a small drawing named CharProcs",
+      font("/CharProcs <</CharProcs 8 0 R>>", stream("1")),
+      draws("<</CharProcs <</a 8 0 R>>>>", stream("1")),
+    ],
+    [
+      "a setting named N",
+      draws("<</ExtGState <</N <</LW 1>>>>>>"),
+      draws("<</ExtGState <</CharProcs <</a 8 0 R>>>>>>", stream("1")),
+    ],
+    [
+      "notes named N",
+      draws("<</Properties <</N <</Width (5in)>>>>>>"),
+      draws("<</Properties <</CharProcs <</a 8 0 R>>>>>>", stream("1")),
+    ],
+    [
+      "notes without small drawings",
+      noted("/Width (5in)"),
+      draws("<</Properties <</M <</CharProcs <</a 8 0 R>>>>>>>>", stream("1")),
+    ],
     ["names that mean something else elsewhere", names(""), names("/LW ()")],
     ["512 KB of texts in pairs of digits", digits(4), digits(5)],
     [
