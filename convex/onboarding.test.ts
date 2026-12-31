@@ -1400,8 +1400,8 @@ describe("every public function Convex deploys", () => {
     { eager: false, exhaustive: true } as { eager: false },
   );
   let modules: Record<string, Record<string, Registered>> = {};
-  // Without the files whose own name has a second dot, such as this test: those
-  // are never loaded. A dot in a folder's name doesn't count.
+  // Without the `.ts` files whose own name has a second dot, such as this test:
+  // those are never loaded. A dot in a folder's name doesn't count.
   beforeAll(async () => {
     const loaded = Object.entries(loaders)
       .filter(([file]) => !/\.[^/]*\.ts$/.test(file))
