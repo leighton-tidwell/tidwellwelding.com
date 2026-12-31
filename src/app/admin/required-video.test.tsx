@@ -170,6 +170,8 @@ const player = {
   hairMs: 0,
   /** It loads nothing before somebody presses play. */
   putsOff: false,
+  /** How much later than asked a move lands. */
+  lateMs: 0,
 };
 type Film = {
   at: number;
@@ -284,8 +286,8 @@ const FAKES: Record<string, PropertyDescriptor> = {
     set(this: HTMLMediaElement, to: number) {
       player.log.push(`seek ${to}`);
       const film = filmOf(this);
-      const atMs = Math.min(to * 1000, player.endMs) - player.hairMs;
-      film.at = Math.max(atMs, 0);
+      const landsMs = Math.min(to * 1000 + player.lateMs, player.endMs);
+      film.at = Math.max(landsMs - player.hairMs, 0);
       // Without a file it only remembers the place.
       if (!film.ready) return;
       const tooSoon = performance.now() - film.endedAt < player.tooSoonMs;
@@ -325,6 +327,8 @@ const FAKES: Record<string, PropertyDescriptor> = {
 };
 
 const STEP_MS = 50;
+/** In here the last look that counted is this old when a wait ends. */
+const LOOK_MS = 150;
 /** The videos play on, and the page hears nothing of it yet. */
 function playOn(ms: number) {
   for (const video of player.playing) {
@@ -387,6 +391,7 @@ beforeEach(() => {
     tooSoonMs: 0,
     hairMs: 0,
     putsOff: false,
+    lateMs: 0,
   });
   server = fakeServer();
 });
@@ -935,7 +940,8 @@ describe("the rules for the page", () => {
       expect(player.log).toEqual([]);
       vi.advanceTimersByTime(1);
     });
-    expect(player.log).toEqual(["read place", "read played"]);
+    // The second time just before it counts.
+    expect(player.log).toEqual(["read place", "read played", "read played"]);
   });
 
   test("2: a file that is emptied counts as leaving that place", async () => {
@@ -955,16 +961,18 @@ describe("the rules for the page", () => {
     const looks = async () => {
       player.log = [];
       await wait(2000);
-      return count("read played");
+      return count("read place");
     };
     expect(await looks()).toBe(8);
     // Nothing else tells here that the speed changed.
     hidePage(true);
     theVideo().playbackRate = 2;
     hidePage(false);
+    act(() => void vi.advanceTimersByTime(1));
     expect(theVideo().playbackRate).toBe(1);
     theVideo().playbackRate = 2;
     act(() => void window.dispatchEvent(new Event("pageshow")));
+    act(() => void vi.advanceTimersByTime(1));
     expect(theVideo().playbackRate).toBe(1);
   });
 
@@ -974,15 +982,15 @@ describe("the rules for the page", () => {
     act(() => {
       theVideo().currentTime = 15;
     });
-    await wait(100);
+    await wait(600);
     expect(player.log.filter((entry) => entry.startsWith("seek"))).toEqual([
       "seek 15",
-      expect.stringMatching(/^seek [23]\./),
+      expect.stringMatching(/^seek 2\./),
     ]);
     expect(atMs()).toBeLessThan(3500);
   });
 
-  test("5: hidden or left, it stops and reports where it really was", async () => {
+  test("5: hidden or left, it stops and reports what was counted", async () => {
     const leave = [
       () => hidePage(true),
       () => act(() => void window.dispatchEvent(new Event("pagehide"))),
@@ -991,9 +999,9 @@ describe("the rules for the page", () => {
       server.calls = [];
       hidden = false;
       await startAndPlay(3000);
-      // Since the last event.
+      const place = atMs() - LOOK_MS;
+      // Since the last look.
       playOn(200);
-      const place = atMs();
       away();
       // Both within the event: there may be no time after it.
       expect(theVideo().paused, `${i}`).toBe(true);
@@ -1014,8 +1022,7 @@ describe("the rules for the page", () => {
     expect(theVideo().paused).toBe(true);
     await wait(50);
     expect(theVideo().paused).toBe(true);
-    // The event itself came late: what did play is saved, also when an earlier
-    // report has no answer yet.
+    // What played before is saved, also when an earlier report has no answer yet.
     hidePage(false);
     press("Play");
     await wait(1000);
@@ -1024,8 +1031,8 @@ describe("the rules for the page", () => {
     await wait(50);
     server.calls = [];
     void theVideo().play();
-    playOn(600);
     const place = atMs();
+    playOn(600);
     theVideo().dispatchEvent(new Event("play"));
     await wait(50);
     expect(server.reports()[0]?.args.positionMs).toBe(place);
@@ -1359,8 +1366,8 @@ describe("the page goes while it plays", () => {
   ])("%s: the last report is sent again, the same", async (_, first) => {
     await startAndPlay(3000);
     server.answers = false;
+    const place = atMs() - LOOK_MS;
     playOn(200);
-    const place = atMs();
     first();
     leave();
     const { args } = server.reports().at(-1)!;
@@ -1382,7 +1389,7 @@ describe("the page goes while it plays", () => {
     server.answers = false;
     await wait(8000);
     expect(server.reports()).toHaveLength(1);
-    const place = atMs();
+    const place = atMs() - LOOK_MS;
     leave();
     expect(sent().map(({ args }) => args.positionMs)).toEqual([place]);
     expect(server.taskOf(FIRST).furthestMs).toBe(place);
@@ -1434,7 +1441,7 @@ describe("the page goes while it plays", () => {
     async (_, answers) => {
       await startAndPlay(3000);
       server.answers = answers;
-      const place = atMs();
+      const place = atMs() - LOOK_MS;
       leave();
       comeBack();
       act(() => server.held.forEach((arrive) => void arrive()));
@@ -1446,7 +1453,8 @@ describe("the page goes while it plays", () => {
           furthestMs: place,
         }),
       ]);
-      expect(server.taskOf(FIRST).furthestMs).toBe(place);
+      // The page stayed after all, so what played since that look counts too.
+      expect(server.taskOf(FIRST).furthestMs).toBe(place + LOOK_MS);
       expect(theVideo().paused).toBe(true);
       press("Play");
       await wait(LENGTH_MS);
@@ -1716,12 +1724,12 @@ describe("the watched line and going back", () => {
     press("Back 10 seconds");
     await wait(8000);
     expect(atMs()).toBe(10_000);
-    expect(kept()).toBe(12_000);
+    expect(kept()).toBe(12_000 - LOOK_MS);
     expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:12 of 0:20");
     expect(time()).toHaveTextContent("0:10 of 0:20");
     expect(document.body).toHaveTextContent("8 sec left");
     hidePage(true);
-    expect(kept()).toBe(12_000);
+    expect(kept()).toBe(12_000 - LOOK_MS);
     expect(
       server.reports().every(({ args }) => args.positionMs <= 12_000),
     ).toBe(true);
@@ -1948,7 +1956,7 @@ describe("the watched line and going back", () => {
   });
 
   test.each([15, 19.9])(
-    "a jump to %f right after a move ended goes back a moment later, and counts nothing",
+    "a jump to %f right after a move ended goes back at once, and counts nothing",
     async (to) => {
       await playAndLook(6000);
       player.tooSoonMs = 80;
@@ -1958,16 +1966,17 @@ describe("the watched line and going back", () => {
         theVideo().currentTime = to;
       });
       const watched = () => line().getAttribute("aria-valuetext");
-      await wait(150);
-      expect(seeks()).toEqual(["seek 0", `seek ${to}`]);
-      expect(note()).toHaveTextContent(YET);
-      expect(watched()).toBe("Watched 0:06 of 0:20");
-      await wait(150);
-      expect(seeks()).toEqual([
+      const all = [
         "seek 0",
         `seek ${to}`,
-        expect.stringMatching(/^seek 5\.7/),
-      ]);
+        expect.stringMatching(/^seek 5\.[34]/),
+      ];
+      await wait(50);
+      expect(seeks()).toEqual(all);
+      expect(watched()).toBe("Watched 0:06 of 0:20");
+      await wait(550);
+      expect(note()).toHaveTextContent(YET);
+      expect(seeks()).toEqual(all);
       expect(atMs()).toBeLessThan(6000);
       expect(watched()).toBe("Watched 0:06 of 0:20");
       expect(kept()).toBeLessThanOrEqual(6000);
@@ -2291,7 +2300,7 @@ describe("the watched line and going back", () => {
     act(() => {
       theVideo().currentTime = 15;
     });
-    await wait(100);
+    await wait(500);
     expect(note()).toHaveTextContent(YET);
     expect(line()).toHaveAttribute("aria-valuetext", "Watched 0:06 of 0:20");
     expect(kept()).toBeLessThan(7000);
@@ -2379,7 +2388,7 @@ describe("the watched line and going back", () => {
     await playAndLook(12_000);
     // In here everything is at 0, so 1 is past its right side.
     fireEvent.input(slider(), { target: { value: "12" } });
-    await wait(1000);
+    await wait(1250);
     expect(note()).toBeEmptyDOMElement();
     fireEvent.pointerUp(slider(), { clientX: 1 });
     fireEvent.change(slider());
@@ -2417,7 +2426,7 @@ describe("the watched line and going back", () => {
   test("another sign-in lets go of the slider", async () => {
     const { rerender } = await openPage();
     press("Start video");
-    await wait(6000);
+    await wait(6250);
     fireEvent.input(slider(), { target: { value: "2" } });
     expect(time()).toHaveTextContent("0:02 of 0:20");
     // Until the answer nothing was watched, so the slider goes.
@@ -2620,14 +2629,231 @@ describe("the watched line and going back", () => {
       press("Back 10 seconds");
       await wait(later);
       act(() => void window.dispatchEvent(new Event("pagehide")));
-      expect(kept()).toBe(12_000);
+      expect(kept()).toBe(12_000 - LOOK_MS);
       // The earlier ones arrive after it.
       act(() => server.held.forEach((arrive) => void arrive()));
-      expect(kept()).toBe(12_000);
+      expect(kept()).toBe(12_000 - LOOK_MS);
       server.answers = true;
       cleanup();
       await openPage();
-      expect(atMs()).toBe(11_750);
+      expect(atMs()).toBe(11_750 - LOOK_MS);
+    },
+  );
+});
+
+describe("following the place of the video", () => {
+  const press10Back = () =>
+    void fireEvent.keyDown(screen.getByRole("group"), { key: "ArrowLeft" });
+  const moveTo = (seconds: number) =>
+    act(() => {
+      theVideo().currentTime = seconds;
+    });
+  const speed = (rate: number) =>
+    act(() => {
+      theVideo().playbackRate = rate;
+      theVideo().dispatchEvent(new Event("ratechange"));
+    });
+  const film = (now: Partial<Film>) =>
+    void Object.assign(filmOf(theVideo()), now);
+  const leave = () =>
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+  /** How far it counted, as the server hears it when the page is left. */
+  const counted = () => {
+    leave();
+    return Math.max(...server.reports().map(({ args }) => args.positionMs));
+  };
+
+  test.each<[what: string, happens: () => void]>([
+    [
+      "the phone's own slider",
+      () => {
+        film({ at: 10_000, seeking: true });
+        act(() => void theVideo().dispatchEvent(new Event("seeking")));
+      },
+    ],
+    ["another setting", () => speed(1)],
+    ["a move of the page", press10Back],
+    ["a file that loads again", () => theVideo().load()],
+    ["a record that begins again", () => film({ parts: [[0, 3190]] })],
+    ["a file that is gone", () => film({ ready: 0 })],
+    ["hiding the page", () => hidePage(true)],
+    ["leaving the page", leave],
+  ])(
+    "%s: the report has the place of the look before it",
+    async (_, happens) => {
+      await startAndPlay(3000);
+      playOn(200);
+      theVideo().dispatchEvent(new Event("progress"));
+      // It looks here, and tells the rules in the next one.
+      act(() => void vi.advanceTimersToNextTimer());
+      happens();
+      act(() => void vi.advanceTimersToNextTimer());
+      expect(counted()).toBe(3000 - LOOK_MS);
+    },
+  );
+
+  test("while no file is loaded, the report has the last place", async () => {
+    await startAndPlay(3000);
+    film({ ready: 0, at: 3500, parts: [[0, 3500]] });
+    await wait(500);
+    expect(counted()).toBe(3000 - LOOK_MS);
+  });
+
+  test("a control that is held: it goes on normally after it, and finishes", async () => {
+    await startAndPlay(3000);
+    for (let i = 0; i < 10; i++) {
+      // The control is held.
+      speed(2);
+      speed(1);
+      await wait(200);
+    }
+    expect(counted()).toBe(3000 - LOOK_MS);
+    hidePage(false);
+    press("Play");
+    await wait(LENGTH_MS - 3000 + 1000);
+    expect(screen.getByRole("status")).toHaveTextContent("Done.");
+  });
+
+  test.each([0, 60, 120, 180, 240])(
+    "a press %i ms after the phone's own slider waits until the video had a rest",
+    async (ms) => {
+      await startAndPlay(6000);
+      player.tooSoonMs = 80;
+      player.log = [];
+      moveTo(15);
+      await act(() => vi.advanceTimersByTimeAsync(ms));
+      press10Back();
+      await act(() => vi.advanceTimersByTimeAsync(245 - ms));
+      const back = expect.stringMatching(/^seek 5\.3/);
+      expect(seeks()).toEqual(["seek 15", back]);
+      await wait(100);
+      expect(seeks()).toEqual(["seek 15", back, "seek 0"]);
+      // It was half a second before what it counted when the press came.
+      expect(counted()).toBe(6000 - LOOK_MS - 500);
+    },
+  );
+
+  test("the phone's own slider during a move of the page: it goes on normally after both", async () => {
+    await startAndPlay(6000);
+    player.log = [];
+    press10Back();
+    // Both at the same moment.
+    film({ at: 15_000 });
+    await wait(600);
+    expect(seeks()).toEqual(["seek 0", expect.stringMatching(/^seek 5\.3/)]);
+    expect(counted()).toBeLessThan(6000);
+  });
+
+  test.each([
+    ["on its own", false],
+    ["while a move of the page isn't there yet either", true],
+  ])(
+    "the phone's own slider to a part that never loads, %s: it goes back at once",
+    async (_, moving) => {
+      await startAndPlay(6000);
+      Object.assign(player, { move: "never ends", log: [] });
+      if (moving) press10Back();
+      moveTo(15);
+      player.move = "ends";
+      await act(() => vi.advanceTimersByTimeAsync(5));
+      expect(seeks().slice(moving ? 1 : 0)).toEqual([
+        "seek 15",
+        expect.stringMatching(/^seek 5\.3/),
+      ]);
+      await wait(LENGTH_MS - 5000);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+      expect(seeks()).toHaveLength(moving ? 3 : 2);
+    },
+  );
+
+  describe("a busy page hears of its own step back late", () => {
+    /** The step back begins, and the page is busy for 0.6 s. Meanwhile the video
+     * plays on for this long. */
+    const stepBackLate = async (onMs: number) => {
+      await startAndPlay(6000);
+      player.log = [];
+      moveTo(15);
+      player.move = "says nothing";
+      await act(() => vi.advanceTimersByTimeAsync(5));
+      expect(seeks()).toHaveLength(2);
+      player.move = "ends";
+      const now = performance.now.bind(performance);
+      vi.spyOn(performance, "now").mockImplementation(() => now() + 600);
+      playOn(onMs);
+      hearSeeking();
+    };
+    const hearSeeking = () =>
+      act(() => void theVideo().dispatchEvent(new Event("seeking")));
+
+    test("it doesn't go back again, and finishes", async () => {
+      await stepBackLate(600);
+      await wait(1000);
+      const once = ["seek 15", expect.stringMatching(/^seek 5\.3/)];
+      expect(seeks()).toEqual(once);
+      await wait(LENGTH_MS - 6000);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+      expect(seeks()).toEqual(once);
+    });
+
+    test("only once: the next move goes back at once", async () => {
+      await stepBackLate(600);
+      expect(seeks()).toHaveLength(2);
+      hearSeeking();
+      expect(seeks()).toHaveLength(3);
+    });
+
+    test("further than it can have played on, it goes back at once", async () => {
+      await stepBackLate(900);
+      expect(seeks()).toHaveLength(3);
+    });
+  });
+
+  test.each([150, 240])(
+    "moves of the page that land %i ms late still finish",
+    async (lateMs) => {
+      await startAndPlay(12_000);
+      Object.assign(player, { lateMs, log: [] });
+      press("Back 10 seconds");
+      await wait(1000);
+      fireEvent.keyDown(screen.getByRole("group"), { key: "ArrowRight" });
+      // It doesn't play on before it got there.
+      act(() => void vi.advanceTimersByTime(5));
+      await wait(1000);
+      expect(seeks()).toHaveLength(2);
+      // With the phone's own slider, the step back lands late too.
+      const place = atMs();
+      moveTo(17);
+      await wait(1000);
+      expect(seeks()).toHaveLength(4);
+      expect(Number(seeks()[3]?.slice(5)) * 1000).toBeLessThan(place - 499);
+      await wait(10_000);
+      expect(seeks()).toHaveLength(4);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+    },
+  );
+
+  test.each([
+    ["the end", 20, false],
+    ["the end, paused before", 20, true],
+    ["just past the furthest point", 6.3, false],
+    ["just before it", 5.7, false],
+  ])(
+    "the phone's own slider to %s: it goes on from just before the furthest point",
+    async (_, to, paused) => {
+      await startAndPlay(6000);
+      if (paused) press("Pause");
+      await wait(100);
+      const furthestMs = atMs();
+      player.log = [];
+      moveTo(to);
+      await wait(1000);
+      const [, back] = seeks();
+      expect(Number(back?.slice(5)) * 1000).toBeCloseTo(furthestMs - 500);
+      expect(seeks()).toHaveLength(2);
+      expect(theVideo().paused).toBe(paused);
+      if (paused) press("Play");
+      await wait(LENGTH_MS - 5000);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
     },
   );
 });
@@ -3119,7 +3345,7 @@ describe("around it", () => {
     player.log = [];
     expect(filmOf(video).paused).toBe(true);
     expect(server.reports()).toHaveLength(1);
-    expect(server.reports()[0]?.args.positionMs).toBe(3000);
+    expect(server.reports()[0]?.args.positionMs).toBe(3000 - LOOK_MS);
     expect(server.watchers.size).toBe(0);
     await wait(100);
     expect(vi.getTimerCount()).toBe(0);
@@ -3186,7 +3412,7 @@ describe("around it", () => {
     await startAndPlay(6000);
     cleanup();
     await openPage();
-    expect(atMs()).toBe(5750);
+    expect(atMs()).toBe(5750 - LOOK_MS);
     press("Start video");
     await wait(1000);
     expect(server.starts().map(({ args }) => args.assignmentId)).toEqual([
@@ -3608,6 +3834,24 @@ describe("a good answer after a no", () => {
     await wait(1000);
     expect(server.starts()).toHaveLength(1);
     expect(document.body).toHaveTextContent(LEFT);
+  });
+
+  test("a look from just before it doesn't start the video", async () => {
+    // Nothing moves the video while its file is on the way.
+    player.loadMs = 5000;
+    server.refusal = "This account is on hold.";
+    await openPage();
+    await wait(500);
+    act(() => void theVideo().play());
+    await wait(500);
+    expect(theVideo().paused).toBe(false);
+    theVideo().dispatchEvent(new Event("progress"));
+    // It looks here, and tells the rules in the next one.
+    act(() => void vi.advanceTimersToNextTimer());
+    goOn();
+    await wait(6000);
+    expect(theVideo().paused).toBe(true);
+    expect(server.starts()).toEqual([]);
   });
 });
 

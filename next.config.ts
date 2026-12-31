@@ -41,7 +41,12 @@ const nextConfig: NextConfig = {
         // A search in the admin's address can be a customer's name or phone, and
         // the server log keeps request headers. The last match wins.
         source: "/admin/:path*",
-        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+        // The opener policy goes on admin pages only. This path also covers the
+        // sign-in and set-password pages.
+        headers: [
+          { key: "Referrer-Policy", value: "strict-origin" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+        ],
       },
     ];
   },

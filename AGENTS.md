@@ -18,7 +18,7 @@ Next.js 16 on Cloudflare Workers (OpenNext), Convex backend. A merge to `main` d
 
 `make dev` runs the full stack locally in Docker with seed data and fakes for the paid APIs; see `docs/local-stack.md`. A broken `make dev` is a blocking bug.
 
-PR previews are opt-in and never automatic: the `deploy-environment` label builds one, and "Run workflow" on **PR preview** rebuilds it. Pushes don't. Each is seeded and has its own Convex backend. `docs/previews.md` covers how to build one and log in.
+Online PR previews are paused: no label or workflow builds one. Test on the local stack instead. `docs/previews.md` says how, and lists every deploy key.
 
 ## Rules
 
@@ -42,7 +42,8 @@ PR previews are opt-in and never automatic: the `deploy-environment` label build
 | `src/components/ds/` | Design-system components                                                                        |
 | `src/lib/`           | Shared helpers and business facts                                                               |
 | `convex/`            | Backend schema and functions, with their tests beside them                                      |
-| `tax/`               | Sealing W-9 files, for the later tax site. Never import it from `src/` or `convex/`             |
+| `tax/`               | Filling in and sealing W-9s, for the later tax site. Never import it from `src/` or `convex/`   |
+| `backup/`            | Encrypted backups, run by hand on a Mac. Never import it from `src/` or `convex/`               |
 | `tests/e2e/`         | Playwright specs                                                                                |
-| `scripts/`           | Build and deploy guards, PR checks                                                              |
+| `scripts/`           | Build and deploy guards, PR checks, and the scripts that load or withdraw a paper               |
 | `docs/`              | Specs and how-tos. Update them in the same PR as the code.                                      |

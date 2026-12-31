@@ -197,7 +197,8 @@ The structure:
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
-  its list (`RecordGone`). The two look the same on purpose. The link from a
+  its list (`RecordGone`). The two look the same on purpose. A required task
+  says "This task isn't on your list." instead, for both. The link from a
   record back to its list has the filters the list was left with, also when it
   is copied or opened in a new tab.
 - **Resources** (`resources.tsx`, `resource-form.tsx`, `resource-files.ts`). A
@@ -215,8 +216,8 @@ The structure:
   customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor and
-  override forms ask before the nav, Back, Sign out or closing
+  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor,
+  work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   If somebody else approves the week first, an open correction closes and the page
@@ -243,9 +244,10 @@ The structure:
   who can.
 - **A change still on its way** (`SlowSave` in `shell.tsx`). After two seconds
   every screen says "Not saved yet. Keep this page open." until the server has
-  it. Sending an invite or a sign-in link is not counted. The Time screen
-  has its own words for a punch, and says only "Adding your location." while a
-  location is added. With no connection a change waits only in the open page.
+  it. Sending an invite or a reset link, or turning an account on, is not
+  counted. The Time screen has its own words for a punch, and says only "Adding
+  your location." while a location is added. With no connection a change waits
+  only in the open page.
 - **A closed record** (`ClosedNotice` in `archive.tsx`). An archived record and
   a void invoice say so over the page, with what to do to change it again for
   someone who may. A quote, proposal, invoice or packing slip says it too when
@@ -530,7 +532,7 @@ it is open. The current section has
 1. In `nav.ts`, set the section's `ready: true` and list every permission it
    needs in `needs` (from `convex/lib/permissions.ts`). The console shows a
    section only when the viewer holds all of them. Hiding is a convenience:
-   the server checks every call through `requireAccess` regardless. Add the
+   the server checks every call itself regardless. Add the
    role's expected sections to `nav.test.ts`.
 2. In `links.tsx`, add its views to `View`, map them in `SECTION_OF`, which
    gives them an address, and list any one-record view in `RECORDS`. A view

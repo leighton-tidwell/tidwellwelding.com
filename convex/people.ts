@@ -1,6 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
-import { EMAIL, SITE_URL } from "../src/lib/business";
+import { EMAIL } from "../src/lib/business";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -11,26 +10,42 @@ import {
   query,
 } from "./_generated/server";
 import {
+  type EmailOutcome,
+  type Link,
+  linkEmail,
+  sendLinkEmail,
+} from "./accountEmails";
+import {
+  makeLink,
+  ownPasswordRefusal,
+  type PasswordRefused,
+  requireOther,
+} from "./accounts";
+import {
+  burnResetsSentBy,
   burnSetupTokens,
-  clearCredentials,
+  linkWait,
   mintSetupToken,
   revokeSessions,
-  SETUP_TOKEN_TTL_MS,
 } from "./auth";
-import { esc, isEmail } from "./emailTemplates";
+import { isEmail } from "./emailTemplates";
 import { FIELD_MAX, isQuotePhone } from "./fieldLimits";
 import {
   type Access,
   isInTeam,
+  isKeptAccount,
   requireAccess,
   requireSession,
+  requireSessionEvenLocked,
   roleOf,
   statusOf,
 } from "./lib/access";
+import { inHowLong } from "./lib/accountLinks";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
+import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
   neverGranted,
@@ -43,14 +58,14 @@ import {
   roleRank,
   roleValidator,
 } from "./lib/permissions";
-import { FROM, resend } from "./quotes";
 import { limitProfileSave } from "./rateLimits";
 import { hasResources } from "./resources";
 
 /**
  * People: accounts, roles, supervisors and per-user overrides. Every change
- * here writes auditLog. Rules about who may do what are in lib/permissions.ts;
- * this file applies them to rows.
+ * here writes auditLog. Rules about who may do what are in lib/permissions.ts
+ * and, for links and turning accounts off and on, in lib/accountRules.ts; this
+ * file applies them to rows.
  */
 
 export const MAX_NAME = 100;
@@ -298,7 +313,7 @@ async function requireSubordinate(
 export const me = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const access = await requireSession(ctx, token).catch(() => null);
+    const access = await requireSessionEvenLocked(ctx, token).catch(() => null);
     if (!access) return null;
     return {
       id: access.user._id,
@@ -308,7 +323,20 @@ export const me = query({
       permissions: [...access.permissions].sort(),
       /** Whether the Resources screen has anything for them. */
       seesResources: await hasResources(ctx, access),
+      /** Whether open tasks lock the console for them. Nothing does yet. */
+      locked: false as boolean,
     };
+  },
+});
+
+/** Refuses unless the session still counts, and says nothing else. The server
+ * asks before it gives a browser the cookie for files. */
+export const signedIn = query({
+  args: { token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { token }) => {
+    await requireSessionEvenLocked(ctx, token);
+    return null;
   },
 });
 
@@ -351,20 +379,36 @@ export const list = query({
           .query("setupTokens")
           .withIndex("by_user", (q) => q.eq("userId", u._id))
           .collect();
-        const pending = tokens.find(
-          (t) => t.usedAt === undefined && t.expiresAt > now,
-        );
+        const status = statusOf(u);
+        const turnedOff =
+          status === "deactivated"
+            ? await ctx.db
+                .query("auditLog")
+                .withIndex("by_target_action", (q) =>
+                  q.eq("targetId", u._id).eq("action", "user.status"),
+                )
+                .order("desc")
+                .first()
+            : null;
+        const open = tokens
+          .filter((t) => t.usedAt === undefined && t.expiresAt > now)
+          .map((t) => t.expiresAt);
         return {
           id: u._id,
           email: u.email,
           name: u.name ?? null,
           title: u.title ?? null,
           role: roleOf(u),
-          status: statusOf(u),
+          status,
+          /** An account that was turned back on has none until its link is used. */
+          hasPassword: u.passwordSetAt !== undefined,
+          /** Null when it is on, or when the audit log doesn't say. */
+          offSince: turnedOff?.at ?? null,
           supervisorId: u.supervisorId ?? null,
           /** Null when nobody has said. */
           workType: u.workType ?? null,
-          linkExpiresAt: pending?.expiresAt ?? null,
+          /** The end of the open link that lasts longest. */
+          linkExpiresAt: open.length > 0 ? Math.max(...open) : null,
           overrides: overrides
             .filter((o) => o.expiresAt === undefined || o.expiresAt > now)
             .map((o) => ({
@@ -394,13 +438,23 @@ const inviteArgs = {
   workType: v.optional(workTypeValidator),
 };
 
-type Link = {
-  userId: Id<"adminUsers">;
-  email: string;
-  name: string;
-  link: string;
-  purpose: "invite" | "reset";
-};
+/** Refuses while this person, or the sender, has had too many links. */
+async function requireLinkAllowed(
+  ctx: MutationCtx,
+  actor: Access,
+  userId: Id<"adminUsers">,
+) {
+  const at = await linkWait(ctx, userId, actor.user._id);
+  if (at !== null) {
+    throw new ConvexError(
+      `Not sent: there is a limit on how often links can go out. You can send the next one ${inHowLong(at, Date.now())}.`,
+    );
+  }
+}
+
+/** The only roles that can be invited or given with no work type stored. */
+const mayLackWorkType = (role: Role) =>
+  role === "owner" || role === "developer";
 
 export const prepareInvite = internalMutation({
   args: inviteArgs,
@@ -415,6 +469,13 @@ export const prepareInvite = internalMutation({
     if (args.role !== "employee") {
       const refusal = roleChangeRefusal(actor, null, args.role);
       if (refusal) throw new ConvexError(refusal);
+    }
+    // Optional in the arguments, so a page opened before the form had this
+    // choice gets this message and not a validation error.
+    if (!args.workType && !mayLackWorkType(args.role)) {
+      throw new ConvexError(
+        "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page.",
+      );
     }
     const existing = await ctx.db
       .query("adminUsers")
@@ -441,135 +502,110 @@ export const prepareInvite = internalMutation({
       createdAt: Date.now(),
     });
     await audit(ctx, actor, "user.invite", userId, undefined, profile);
-    const secret = await mintSetupToken(ctx, userId, "invite");
-    return { userId, email, name, link: setupLink(secret), purpose: "invite" };
+    await requireLinkAllowed(ctx, actor, userId);
+    const user = { ...profile, _id: userId };
+    const made = await mintSetupToken(ctx, user, "invite", actor.user._id);
+    return linkEmail(user, made, "invite", actor.user);
   },
 });
+
+const sendLinkArgs = {
+  token: v.string(),
+  userId: v.id("adminUsers"),
+  /** The sender's own, for a reset to somebody of the same or a higher role.
+   * Pages from before it send none and are told to reload. */
+  password: v.optional(v.string()),
+};
 
 /**
- * Re-send an invite to someone who has not set a password yet, or send a reset
- * to someone who has. Either way the older link stops working. A reset wipes
- * the old password and signs them out everywhere at once.
+ * Re-send an invite to someone who has not set a password yet, which stops the
+ * older one working, or send a reset to someone who has. A reset changes
+ * nothing until its link is used (auth:setPassword).
  */
 export const prepareLink = internalMutation({
-  args: { token: v.string(), userId: v.id("adminUsers") },
-  handler: async (ctx, { token, userId }): Promise<Link> => {
+  args: sendLinkArgs,
+  handler: async (
+    ctx,
+    { token, userId, password },
+  ): Promise<Link | PasswordRefused> => {
     const actor = await requireAccess(ctx, token, "users.invite");
-    const target = await requireSubordinate(ctx, actor, userId);
+    const target = await requireOther(ctx, actor, "invite", userId);
     const status = statusOf(target);
     if (status === "deactivated") {
-      throw new ConvexError("Reactivate them before sending a link.");
-    }
-    // A reset wipes a working password, which is managing the account.
-    if (status === "active" && !actor.permissions.has("users.manage")) {
-      throw new ConvexError("You do not have access to that.");
+      throw new ConvexError("Reactivate this account before you send a link.");
     }
     const purpose = status === "invited" ? "invite" : "reset";
-    if (purpose === "reset") await clearCredentials(ctx, userId);
-    const secret = await mintSetupToken(ctx, userId, purpose);
-    await audit(ctx, actor, `user.${purpose}.send`, userId);
-    return {
-      userId,
-      email: target.email,
-      name: target.name ?? target.email,
-      link: setupLink(secret),
-      purpose,
-    };
+    await requireOther(ctx, actor, purpose, userId);
+    await requireLinkAllowed(ctx, actor, userId);
+    if (purpose === "reset") {
+      const refused = await ownPasswordRefusal(ctx, actor, target, password);
+      if (refused) return refused;
+    }
+    return await makeLink(ctx, actor, target, purpose);
   },
 });
 
-function setupLink(secret: string): string {
-  // ADMIN_SITE_URL points local stacks at their own web server.
-  const base = process.env.ADMIN_SITE_URL ?? SITE_URL;
-  return `${base}/admin/set-password?token=${secret}`;
-}
-
-/** Email the link. Returns false when email is not configured, so the caller
- * can say so instead of claiming it went out. */
-async function sendLinkEmail(
-  ctx: Parameters<typeof resend.sendEmailManually>[0],
-  link: Link,
-): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY is unset. Skipping the account email.");
-    return false;
-  }
-  const subject =
-    link.purpose === "invite"
-      ? "Set up your TSWS admin account"
-      : "Reset your TSWS admin password";
-  const lead =
-    link.purpose === "invite"
-      ? "You have been given an account on the TSWS admin console."
-      : "A password reset was requested for your TSWS admin account.";
-  const hours = SETUP_TOKEN_TTL_MS / (60 * 60 * 1000);
-  const text = `Hi ${link.name},\n\n${lead} Choose a password here:\n\n${link.link}\n\nThe link works once and expires in ${hours} hours.`;
-  const html = `<p>Hi ${esc(link.name)},</p><p>${lead} Choose a password here:</p><p><a href="${esc(link.link)}">${esc(link.link)}</a></p><p>The link works once and expires in ${hours} hours.</p>`;
-  // Test mode redirects to Resend's sink until RESEND_TEST_MODE=false, the
-  // same as the quote emails.
-  const to =
-    process.env.RESEND_TEST_MODE !== "false"
-      ? "delivered@resend.dev"
-      : link.email;
-  const sdk = new ResendSdk(process.env.RESEND_API_KEY);
-  await resend.sendEmailManually(
-    ctx,
-    { from: FROM, to, subject },
-    async (emailId) => {
-      const { data, error } = await sdk.emails.send({
-        from: FROM,
-        to,
-        subject,
-        html,
-        text,
-        headers: { "Idempotency-Key": emailId },
-      });
-      if (error) throw new Error(`Resend send failed: ${error.message}`);
-      if (!data) throw new Error("Resend send returned no data");
-      return data.id;
-    },
-  );
-  return true;
-}
+/** `emailed` is for pages from before `email`. */
+type Sent = { emailed: boolean; email: EmailOutcome };
 
 // Actions so the plaintext link only ever exists in memory: a mutation would
 // have to persist it in a scheduled job's arguments to email it.
 export const invite = action({
   args: inviteArgs,
-  handler: async (ctx, args): Promise<{ emailed: boolean }> => {
+  handler: async (ctx, args): Promise<Sent> => {
     const link = await ctx.runMutation(internal.people.prepareInvite, args);
-    return { emailed: await sendLinkEmail(ctx, link) };
+    const email = await sendLinkEmail(ctx, link);
+    return { emailed: email === "sent", email };
   },
 });
 
 export const sendLink = action({
-  args: { token: v.string(), userId: v.id("adminUsers") },
-  handler: async (ctx, args): Promise<{ emailed: boolean }> => {
+  args: sendLinkArgs,
+  handler: async (ctx, args): Promise<Sent | PasswordRefused> => {
     const link = await ctx.runMutation(internal.people.prepareLink, args);
-    return { emailed: await sendLinkEmail(ctx, link) };
+    if ("password" in link) return link;
+    const email = await sendLinkEmail(ctx, link);
+    return { emailed: email === "sent", email };
   },
 });
 
 /* ------------------------------------------------------ status and role --- */
 
+/** Turns an account off. accounts:turnOn turns one on, because that sends an
+ * email. `active` is still here for pages from before that. */
 export const setActive = mutation({
-  args: { token: v.string(), userId: v.id("adminUsers"), active: v.boolean() },
-  handler: async (ctx, { token, userId, active }) => {
+  args: {
+    token: v.string(),
+    userId: v.id("adminUsers"),
+    active: v.boolean(),
+    /** As in sendLinkArgs. */
+    password: v.optional(v.string()),
+  },
+  handler: async (
+    ctx,
+    { token, userId, active, password },
+  ): Promise<PasswordRefused | null> => {
     const actor = await requireAccess(ctx, token, "users.manage");
-    const target = await requireSubordinate(ctx, actor, userId);
+    const target = await requireOther(ctx, actor, "off", userId);
+    if (active) throw new ConvexError("Reload the page and try again.");
     const before = statusOf(target);
-    const after = active
-      ? target.passwordSetAt
-        ? "active"
-        : "invited"
-      : "deactivated";
-    if (before === after) return;
-    await ctx.db.patch(userId, { status: after });
-    if (!active) {
-      await revokeSessions(ctx, userId);
-      await burnSetupTokens(ctx, userId);
-    }
-    await audit(ctx, actor, "user.status", userId, before, after);
+    if (before === "deactivated") return null;
+    const refused = await ownPasswordRefusal(ctx, actor, target, password);
+    if (refused) return refused;
+    await ctx.db.patch(userId, { status: "deactivated" });
+    await revokeSessions(ctx, userId);
+    await burnSetupTokens(ctx, userId);
+    await burnResetsSentBy(ctx, userId);
+    await audit(ctx, actor, "user.status", userId, before, {
+      status: "deactivated",
+      role: roleOf(target),
+      actorRole: actor.role,
+    });
+    await ctx.runMutation(internal.accountEmails.sendNotices, {
+      userId,
+      event: "off",
+    });
+    return null;
   },
 });
 
@@ -657,9 +693,24 @@ export const setRole = mutation({
     const before = roleOf(target);
     const refusal = roleChangeRefusal(actor, before, role);
     if (refusal) throw new ConvexError(refusal);
+    if (isKeptAccount(target)) {
+      throw new ConvexError("This account's role can't be changed here.");
+    }
     if (before === role) return;
-    await ctx.db.patch(userId, { role });
+    if (role === "owner" || role === "developer") {
+      await requireNoOpenPaper(ctx, userId);
+    }
+    if (!target.workType && !mayLackWorkType(role)) {
+      const workType = "contractor";
+      await ctx.db.patch(userId, { role, workType });
+      await audit(ctx, actor, "user.workType", userId, null, workType);
+    } else {
+      await ctx.db.patch(userId, { role });
+    }
     await revokeSessions(ctx, userId);
+    // Sent for the role they had. An invite sets nothing but a password, so it
+    // still works.
+    await burnSetupTokens(ctx, userId, "reset");
     // A grant that the old or the new role may not hold does nothing while
     // that role lasts, so it must not start to work at a later role change.
     const overrides = await ctx.db
@@ -753,8 +804,13 @@ export const setOverride = mutation({
     ).filter((o) => o.permission === rule.permission);
     for (const o of existing) {
       await assertCanUndo(ctx, actor, roleOf(target), o);
-      await ctx.db.delete(o._id);
     }
+    if (rule.effect === "deny" && isKeptAccount(target)) {
+      throw new ConvexError(
+        "This account's permissions can't be taken away here.",
+      );
+    }
+    for (const o of existing) await ctx.db.delete(o._id);
     const after = { ...rule, reason, grantedBy: actor.user._id };
     await ctx.db.insert("permissionOverrides", {
       userId,

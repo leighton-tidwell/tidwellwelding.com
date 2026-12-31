@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { holdFile } from "./testHolders.setup";
 import { setup, type T } from "./testing.setup";
 
 const HOUR = 3_600_000;
@@ -82,4 +83,64 @@ test("the daily run looks back a week, and a full run looks at every file", asyn
   expect(await stored()).toHaveLength(2);
   await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
   expect(await stored()).toEqual([pdf]);
+});
+
+test("a paper and a finished file stay, however old, and an abandoned upload goes", async () => {
+  const paper = await store();
+  const finished = await store();
+  await store();
+  await t.run(async (ctx) => {
+    await holdFile(ctx, "paper", paper);
+    await holdFile(ctx, "signed copy", finished);
+  });
+  // Still fresh, so only its row protects each of them here.
+  const storageIds = [paper, finished];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toHaveLength(3);
+  vi.setSystemTime(Date.now() + 7 * 24 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toEqual([paper, finished]);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([paper, finished]);
+});
+
+/** A paper that was loaded, as its two rows: the file and the draft. */
+const loadDraft = () =>
+  t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["x"]));
+    await holdFile(ctx, "draft", storageId);
+    return storageId;
+  });
+
+test("a draft's file stays, however old, and a file next to it goes", async () => {
+  const draft = await loadDraft();
+  const loose = await store();
+  // Still fresh, so only its row protects it here.
+  const storageIds = [draft, loose];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toEqual([draft]);
+  await store();
+  vi.setSystemTime(Date.now() + 7 * 24 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, {});
+  expect(await stored()).toEqual([draft]);
+  vi.setSystemTime(Date.now() + 60 * 24 * HOUR);
+  await store();
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([draft]);
+});
+
+test("a cleanup right before or right after a load leaves the draft's file", async () => {
+  await store();
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([]);
+  const draft = await loadDraft();
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  const storageIds = [draft];
+  await t.mutation(internal.uploads.discardFiles, { storageIds });
+  expect(await stored()).toEqual([draft]);
+  vi.setSystemTime(Date.now() + 25 * HOUR);
+  await t.mutation(internal.uploads.deleteAbandoned, { after: 0 });
+  expect(await stored()).toEqual([draft]);
 });

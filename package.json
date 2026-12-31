@@ -8,7 +8,7 @@
     "start": "next start",
     "test": "vitest run",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "build:cf": "npx convex deploy -y --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL",
+    "build:cf": "node scripts/check-consent-wording.mjs && npx convex deploy -y --cmd 'node scripts/assert-production-convex-url.mjs && pnpm exec opennextjs-cloudflare build' --cmd-url-env-var-name NEXT_PUBLIC_CONVEX_URL",
     "ci:build": "pnpm test && node scripts/ci-build.mjs"
   },
   "dependencies": {
@@ -48,6 +48,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "age-encryption": "0.3.1",
     "convex-test": "^0.0.76",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",

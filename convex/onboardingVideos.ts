@@ -1,12 +1,9 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import {
-  internalMutation,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, query } from "./_generated/server";
 import { finishAssignment, ownOpenAssignment } from "./lib/onboarding";
+import { isStarted, watchOf } from "./lib/onboardingAssign";
+import { lengthOf } from "./lib/onboardingFiles";
 
 /**
  * Watching an assigned video. The player reports where it is, and the server
@@ -46,35 +43,8 @@ function limitOf(watch: Watch, now: number): number {
   );
 }
 
-export const watchOf = (
-  ctx: Pick<QueryCtx, "db">,
-  assignmentId: Id<"onboardingAssignments">,
-) =>
-  ctx.db
-    .query("onboardingWatches")
-    .withIndex("by_assignment", (q) => q.eq("assignmentId", assignmentId))
-    .unique();
-
-const lengthRowOf = (
-  ctx: Pick<QueryCtx, "db">,
-  versionId: Id<"onboardingVersions">,
-) =>
-  ctx.db
-    .query("onboardingVideoLengths")
-    .withIndex("by_version", (q) => q.eq("versionId", versionId))
-    .unique();
-
-/** The measured length, or null. Never `onboardingVersions.seconds`, which a
- * browser made up. */
-export async function lengthOf(
-  ctx: Pick<QueryCtx, "db">,
-  versionId: Id<"onboardingVersions">,
-): Promise<number | null> {
-  return (await lengthRowOf(ctx, versionId))?.lengthMs ?? null;
-}
-
-/** Where to resume. More than the length can have been kept from before it was
- * measured. */
+/** Where to resume. More than the length can have been kept from a time when it
+ * wasn't known. */
 const resumeAt = (watch: Watch | null, lengthMs: number | null) =>
   Math.min(watch?.furthestMs ?? 0, lengthMs ?? Infinity);
 
@@ -105,7 +75,7 @@ export const get = query({
       "video",
     );
     const watch = await watchOf(ctx, assignmentId);
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     return {
       play: watch?.playing ? watch.play : 0,
       furthestMs: resumeAt(watch, lengthMs),
@@ -117,7 +87,8 @@ export const get = query({
 /** Makes the caller's player the only one that counts, from the furthest point.
  * The newest start wins over all their tabs, devices and other videos, so the
  * same time never counts twice; reports of the others are answered
- * "elsewhere". It earns nothing, and the time counts from now. */
+ * "elsewhere". It earns nothing, and the time counts from now. The task itself
+ * is started first, with `onboarding.start`. */
 export const start = mutation({
   args: ownVideo,
   returns: v.object({ play: v.number(), ...progress }),
@@ -128,6 +99,9 @@ export const start = mutation({
       assignmentId,
       "video",
     );
+    if (!(await isStarted(ctx, assignment))) {
+      throw new ConvexError("Start this task before you play its video.");
+    }
     const { userId } = assignment;
     const watch = await watchOf(ctx, assignmentId);
     // Of this video or another. Its time is never before that of the others.
@@ -138,7 +112,7 @@ export const start = mutation({
       )
       .unique();
     if (last) await ctx.db.patch(last._id, { playing: false });
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     const play = (watch?.play ?? 0) + 1;
     const furthestMs = resumeAt(watch, lengthMs);
     const started = {
@@ -208,7 +182,7 @@ export const report = mutation({
     ) {
       throw new ConvexError("That is not a place in the video.");
     }
-    const lengthMs = await lengthOf(ctx, version._id);
+    const lengthMs = await lengthOf(ctx, version);
     if (lengthMs !== null && args.positionMs > lengthMs + END_TOLERANCE_MS) {
       throw new ConvexError("That is past the end of the video.");
     }
@@ -247,33 +221,5 @@ export const report = mutation({
       furthestMs: Math.max(unchanged.furthestMs, positionMs),
       lengthMs,
     };
-  },
-});
-
-/** Keeps the length the server measured from a version's own file. Nothing
- * calls it yet, so no video can be finished yet. The file never changes, so
- * its length can't either. */
-export const setLength = internalMutation({
-  args: { versionId: v.id("onboardingVersions"), lengthMs: v.number() },
-  returns: v.null(),
-  handler: async (ctx, { versionId, lengthMs }) => {
-    if (!Number.isSafeInteger(lengthMs) || lengthMs <= 0) {
-      throw new Error(`Not a length: ${lengthMs}`);
-    }
-    const version = await ctx.db.get(versionId);
-    const task = version && (await ctx.db.get(version.taskId));
-    if (task?.kind !== "video") throw new Error(`Not a video: ${versionId}`);
-    const row = await lengthRowOf(ctx, versionId);
-    if (row && row.lengthMs !== lengthMs) {
-      throw new Error(`${versionId} already has another length`);
-    }
-    if (!row) {
-      await ctx.db.insert("onboardingVideoLengths", {
-        versionId,
-        lengthMs,
-        measuredAt: Date.now(),
-      });
-    }
-    return null;
   },
 });

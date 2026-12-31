@@ -12,7 +12,10 @@ import {
 
 /**
  * The one gate for admin data. Every admin query and mutation calls
- * requireAccess before it reads ctx.db; nothing else decides who may see what.
+ * requireAccess, or another of the checks below where no one permission fits,
+ * before it reads ctx.db. docs/onboarding-lock.md lists the few that call an
+ * "even locked" one instead. `takeReadTicket` (../fileReads.ts) has no session:
+ * it takes a ticket that works once.
  */
 
 export type Scope = "own" | "team" | "all";
@@ -22,6 +25,7 @@ export type Resource =
   { kind: "user"; id: Id<"adminUsers"> } | { kind: "job"; id: Id<"jobs"> };
 
 export type Access = Actor & {
+  sessionId: Id<"adminSessions">;
   user: Doc<"adminUsers">;
   scope: Scope;
 };
@@ -33,11 +37,55 @@ export function roleOf(user: Doc<"adminUsers">): Role | null {
   return user.role ?? null;
 }
 
+/** Whether this is the account whose id is in `ADMIN_OWNER_ID`, an env var on
+ * the Convex deployment. Only the id counts, not the role or status the account
+ * has now. Without the setting it is no account. */
+export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
+  userId === process.env.ADMIN_OWNER_ID;
+
+/** Whether a setting names this account as one of the two that may run signing,
+ * whatever its role and status are now. It gives no right: `mayRunSigning`
+ * does. */
+export const isSigningAccountId = (userId: Id<"adminUsers">): boolean =>
+  isAdminOwnerId(userId) || userId === process.env.ADMIN_SIGNING_DEVELOPER_ID;
+
+/** Whether this is the second account that may run signing (`mayRunSigning`):
+ * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. */
+const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+  user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
+  roleOf(user) === "developer";
+
+/** Whether People has to leave this account's role and permissions as they are:
+ * nobody can change its role or save a deny for it. */
+export const isKeptAccount = (user: Doc<"adminUsers">): boolean =>
+  isAdminOwnerId(user._id) || isSigningDeveloper(user);
+
 /** Rows written before status existed carry none; their password says which. */
 export function statusOf(
   user: Doc<"adminUsers">,
 ): "invited" | "active" | "deactivated" {
   return user.status ?? (user.passwordSetAt ? "active" : "invited");
+}
+
+/** The account in `ADMIN_OWNER_ID`, only while it is active and an owner. */
+const isSigningOwner = (user: Doc<"adminUsers">): boolean =>
+  isAdminOwnerId(user._id) &&
+  roleOf(user) === "owner" &&
+  statusOf(user) === "active";
+
+/** Whether this account may run signing. Two at most may: the owner account in
+ * `ADMIN_OWNER_ID` and the developer account in `ADMIN_SIGNING_DEVELOPER_ID`,
+ * each only while it is active and has that role, and the second only while the
+ * first may. No permission decides it. */
+export async function mayRunSigning(
+  ctx: Ctx,
+  user: Doc<"adminUsers">,
+): Promise<boolean> {
+  if (isSigningOwner(user)) return true;
+  if (!isSigningDeveloper(user) || statusOf(user) !== "active") return false;
+  const id = ctx.db.normalizeId("adminUsers", process.env.ADMIN_OWNER_ID ?? "");
+  const owner = id && (await ctx.db.get(id));
+  return !!owner && isSigningOwner(owner);
 }
 
 export async function permissionsFor(
@@ -147,6 +195,7 @@ export async function requireSessionEvenLocked(
   const role = roleOf(user);
   if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
   return {
+    sessionId: session._id,
     user,
     role,
     permissions: await permissionsFor(ctx, user, role),
@@ -173,6 +222,19 @@ export async function requireAccess(
 }
 
 /**
+ * requireAccess for what a locked person may still do, on their own rows only.
+ * See requireSessionEvenLocked.
+ */
+export async function requireAccessEvenLocked(
+  ctx: Ctx,
+  token: string,
+  permission: Permission,
+): Promise<Access> {
+  const session = await requireSessionEvenLocked(ctx, token);
+  return await requireOneOf(ctx, session, [permission]);
+}
+
+/**
  * Like requireAccess, for a family of permissions that differ only in scope,
  * such as jobs.read.all / .team / .assigned. Uses the widest one the caller
  * holds, so a deny on the wide one narrows them rather than locking them out.
@@ -184,6 +246,16 @@ export async function requireWidest(
   resource?: Resource,
 ): Promise<Access> {
   const session = await requireSession(ctx, token);
+  return await requireOneOf(ctx, session, widestFirst, resource);
+}
+
+/** The permission and scope check that these gates share. */
+async function requireOneOf(
+  ctx: Ctx,
+  session: Access,
+  widestFirst: readonly Permission[],
+  resource?: Resource,
+): Promise<Access> {
   const permission = widestFirst.find((p) => session.permissions.has(p));
   if (!permission) throw new ConvexError("You do not have access to that.");
   const access = { ...session, scope: scopeOf(permission) };

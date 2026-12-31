@@ -32,6 +32,7 @@ const TASK = {
   seconds: 20,
   secondsLeft: 20,
   askedAgain: null,
+  sent: [],
 } satisfies Task;
 const DONE = {
   ...TASK,

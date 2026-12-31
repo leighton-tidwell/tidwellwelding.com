@@ -2,7 +2,7 @@ import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { defineSchema } from "convex/server";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import * as auth from "./auth";
 import { requireSession } from "./lib/access";
@@ -23,6 +23,14 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. The limiter's first 15-minute window
+ * starts at a random moment in the last 15 minutes, so with a running clock it
+ * can end between two tries and give all 10 back. */
+function stopClock() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
 }
 
 /** Independent SHA-256 hex, computed in the test so we are not just echoing
@@ -98,6 +106,24 @@ async function expectThrows(p: Promise<unknown>, snippet: string) {
   expect(text).toContain(snippet);
 }
 
+describe("createAdminUser lengths", () => {
+  test("a name may have 100 characters and an email 200; one more writes nothing", async () => {
+    const t = setup();
+    const email = (length: number) => `@example.com`.padStart(length, "a");
+    const create = (args: { email: string; name?: string }) =>
+      t.mutation(internal.auth.createAdminUser, args);
+    await expectThrows(create({ email: email(201) }), "under 201 characters");
+    await expectThrows(
+      create({ email: EMAIL, name: "n".repeat(101) }),
+      "under 101 characters",
+    );
+    const users = () => t.run((ctx) => ctx.db.query("adminUsers").collect());
+    expect(await users()).toEqual([]);
+    await create({ email: email(200), name: "n".repeat(100) });
+    expect(await users()).toHaveLength(1);
+  });
+});
+
 describe("createAdminUser", () => {
   test("creates the account with no password material at all", async () => {
     const t = setup();
@@ -147,7 +173,7 @@ describe("no public registration path exists", () => {
     }
   });
 
-  test("the only public auth endpoints are the four the UI needs", async () => {
+  test("the only public auth endpoints are the five the UI needs", async () => {
     const mod = (await import("./auth")) as unknown as Record<
       string,
       { isPublic?: boolean } | undefined
@@ -162,6 +188,7 @@ describe("no public registration path exists", () => {
       "checkSetupToken",
       "login",
       "logout",
+      "requestSignInLink",
       "setPassword",
     ]);
   });
@@ -304,7 +331,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
   });
 
   test("a spent link that also expired still reads as spent", async () => {
-    // Burned is burned: the 72h window running out afterwards does not change
+    // Burned is burned: its hours running out afterwards does not change
     // what the holder needs to be told.
     const t = setup();
     const { token } = await userWithToken(t);
@@ -319,7 +346,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
     });
   });
 
-  test("reports a pristine token on an account that already has a password as already_set", async () => {
+  test("reports a pristine invite as spent once the account has a password", async () => {
     const t = setup();
     const { userId, token } = await userWithToken(t);
     // The password arrived by some other route, leaving the token unburned.
@@ -328,7 +355,7 @@ describe("checkSetupToken (so a spent link does not show a live form)", () => {
     });
 
     expect(await t.query(api.auth.checkSetupToken, { token })).toEqual({
-      state: "already_set",
+      state: "spent",
     });
   });
 
@@ -877,6 +904,7 @@ describe("issuePasswordReset (the only escape hatch)", () => {
 
 describe("login rate limiting", () => {
   test("the 11th login attempt for one email is blocked, and the block is per-email", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,
@@ -916,6 +944,7 @@ describe("login rate limiting", () => {
 
 describe("failed login attempts are actually counted", () => {
   test("a wrong-password attempt persists limiter state instead of rolling back", async () => {
+    stopClock();
     const t = setup();
     const userId = await t.mutation(internal.auth.createAdminUser, {
       email: EMAIL,
