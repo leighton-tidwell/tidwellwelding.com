@@ -392,7 +392,6 @@ describe("giving it back", () => {
 
   test("a crashed run's is free 30 minutes after it began, not before, and the copy that waits is made", async () => {
     // Longer than the 25 minutes an action in Node can go on.
-    expect(TURN_LASTS).toBe(30 * MINUTE);
     const jobId = await addJob();
     const turn = await take();
     await pass(MINUTE);

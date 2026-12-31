@@ -28,9 +28,10 @@ each time goes behind the others.
 
 A turn is first kept for 2 minutes (`BEGINS_WITHIN`). The run says that it begins just
 before its work, and has the turn for 30 minutes from then (`TURN_LASTS`). It gives the
-turn back after its work, also after an error. Each of these steps names the turn's number and does
-nothing when another turn has begun since. A run that lost its turn saves nothing: its
-copy isn't kept, and a look or publishing ends with the same sentence as above.
+turn back after its work, also after an error. Each of these steps names the turn's
+number and does nothing when another turn has begun since. A run that lost its turn
+saves nothing: its copy isn't kept, and a look or publishing ends with the same sentence
+as above.
 
 A run that was cut off gives nothing back. Its turn ends by itself after those 30
 minutes, and the first copy that waits starts then. That is longer than an action in
