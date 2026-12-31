@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, internal } from "./_generated/api";
+import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession, requireSessionEvenLocked } from "./lib/access";
-import { addVersion, makeTask } from "./lib/onboardingCatalog";
+import { makeTask } from "./lib/onboardingCatalog";
 import type { ResourceFile } from "./lib/resources";
-import { person, setup, type T } from "./testing.setup";
+import {
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 
 /** Starting a video task, and which version its person does. */
 
@@ -120,6 +126,22 @@ async function update(id: Id<"resources">, parts: Part[] = ["file"]) {
     captions: parts.includes("captions") ? await upload("captions") : undefined,
     cover: parts.includes("cover") ? await upload("cover") : undefined,
     seconds: 80,
+  });
+  return newest();
+}
+
+/** Gives the video another name and keeps its files, and gives the version that
+ * made. */
+async function rename(id: Id<"resources">, name: string) {
+  const { token } = hr;
+  const page = await t.query(api.resources.get, { token, id });
+  later();
+  await t.mutation(api.resources.update, {
+    token,
+    id,
+    seen: page?.manage?.updatedAt ?? 0,
+    ...FORM,
+    name,
   });
   return newest();
 }
@@ -279,13 +301,9 @@ describe("the version a person does", () => {
 
   test("an update after finishing opens nothing again", async () => {
     const { id, version } = await newVideo();
-    await readAll(version);
+    await readAll(version, { file: { ...READY, lengthMs: 30_000 } });
     const assignmentId = await give(version);
     await start(assignmentId);
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: version._id,
-      lengthMs: 30_000,
-    });
     const { play: number } = await play(assignmentId);
     later(30_000);
     await t.mutation(api.onboardingVideos.report, {
@@ -383,6 +401,12 @@ describe("a start needs every file read", () => {
     ["a video without an etag", { file: noEtag }, UPDATED],
     ["a video without a size", { file: noSize }, UPDATED],
     ["a video without a length", { file: noLength }, UPDATED],
+    ["a length below 0", { file: { ...READY, lengthMs: -500 } }, UPDATED],
+    [
+      "a length that isn't whole",
+      { file: { ...READY, lengthMs: 0.5 } },
+      UPDATED,
+    ],
     ["no row for the captions", { captions: null }, UPDATED],
     ["waiting captions", { captions: waiting }, UPDATED],
     ["failed captions", { captions: failed }, TELL_HR],
@@ -439,22 +463,26 @@ describe("whose task it is", () => {
     await readAll(version);
     const make = (kind: "video" | "sign") =>
       t.run(async (ctx) => {
-        const access = await requireSession(ctx, hr.token);
         const file = {
           key: `by-hand-${kind}`,
           sha256: "a".repeat(64),
           bytes: 9,
         };
-        const taskId = await makeTask(ctx, access, {
-          kind,
-          title: "Made by hand",
-          audience: kind === "sign" ? "both" : undefined,
-          files: {
-            bucket: kind === "sign" ? "signing" : "resources",
-            file,
-            ...(kind === "video" && { seconds: 9 }),
-          },
-        });
+        const title = "Made by hand";
+        const taskId =
+          kind === "sign"
+            ? await saveDocument(ctx, hr.id, {
+                kind,
+                title,
+                audience: "both",
+                files: { bucket: "signing", file },
+              })
+            : await makeTask(ctx, await requireSession(ctx, hr.token), {
+                kind,
+                title,
+                audience: undefined,
+                files: { bucket: "resources", file, seconds: 9 },
+              });
         const task = await ctx.db.get(taskId);
         return (await ctx.db.get(
           task?.currentVersion as VersionId,
@@ -487,8 +515,7 @@ describe("whose task it is", () => {
   test("a paper keeps the version it was given with, also after a refused start", async () => {
     const pin = (key: string) => ({ key, sha256: "a".repeat(64), bytes: 9 });
     const paper = await t.run(async (ctx) => {
-      const access = await requireSession(ctx, hr.token);
-      const taskId = await makeTask(ctx, access, {
+      const taskId = await saveDocument(ctx, hr.id, {
         kind: "acknowledge",
         title: "Handbook",
         audience: "both",
@@ -499,8 +526,8 @@ describe("whose task it is", () => {
       return first as Doc<"onboardingVersions">;
     });
     const assignmentId = await give(paper, { kind: "acknowledge" });
-    await t.run(async (ctx) =>
-      addVersion(ctx, await requireSession(ctx, hr.token), paper.taskId, {
+    await t.run((ctx) =>
+      saveDocumentVersion(ctx, hr.id, paper.taskId, {
         title: "Handbook, new edition",
         files: { bucket: "signing", file: pin("two") },
       }),
@@ -544,25 +571,12 @@ describe("before and after the start", () => {
 
     const second = await update(id, all);
     await readAll(second);
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: second._id,
-      lengthMs: 61_000,
-    });
     answers.push(await mine());
     const theirs = [{ title: "Clocking in and out", seconds: 61 }];
     expect(answers[1]).toMatchObject(theirs);
 
     const started = await start(assignmentId);
-    const page = await t.query(api.resources.get, { token: hr.token, id });
-    later();
-    await t.mutation(api.resources.update, {
-      token: hr.token,
-      id,
-      seen: page?.manage?.updatedAt ?? 0,
-      ...FORM,
-      name: "Third cut",
-    });
-    expect((await newest()).title).toBe("Third cut");
+    expect((await rename(id, "Third cut")).title).toBe("Third cut");
     answers.push(await mine());
     expect(answers[2]).toEqual(answers[1]);
 
@@ -575,6 +589,58 @@ describe("before and after the start", () => {
       expect(said).not.toContain(String(secret));
     }
   });
+
+  test("whoever gives the tasks sees the same title as the person", async () => {
+    const { id, version } = await newVideo();
+    await give(version);
+    await give(version, { order: 2, startedAt: 1 });
+    await update(id);
+    const { tasks } = await t.query(api.onboarding.forPerson, {
+      token: hr.token,
+      userId: worker.id,
+    });
+    const titles = ["Clocking in and out", "Clocking in"];
+    expect(tasks.map(({ title }) => title)).toEqual(titles);
+    expect((await mine()).map(({ title }) => title)).toEqual(titles);
+  });
+});
+
+test("a version is as long as its own video, for whoever started it", async () => {
+  const { id, version } = await newVideo();
+  const long = (lengthMs: number) => ({ file: { ...READY, lengthMs } });
+  await readAll(version, long(30_000));
+  /** Starts the newest version, and gives what plays it. */
+  const starts = async (who: Person) => {
+    const assignmentId = await give(version, { userId: who.id });
+    await start(assignmentId, who);
+    return { assignmentId, play: () => play(assignmentId, who) };
+  };
+  const first = await starts(worker);
+  const renamed = await rename(id, "Clocking in, renamed");
+  expect(renamed.file.key).toBe(version.file.key);
+  const second = await starts(hr);
+  await readAll(await update(id), long(45_000));
+  const third = await starts(await person(t, "manager"));
+
+  expect(await second.play()).toMatchObject({ lengthMs: 30_000 });
+  expect(await third.play()).toMatchObject({ lengthMs: 45_000 });
+
+  // The first ends at the end of their own video, not of the newest one.
+  const { play: number, lengthMs } = await first.play();
+  expect(lengthMs).toBe(30_000);
+  const theirs = { token: worker.token, assignmentId: first.assignmentId };
+  expect(await t.query(api.onboardingVideos.get, theirs)).toMatchObject({
+    lengthMs: 30_000,
+  });
+  later(30_000);
+  expect(
+    await t.mutation(api.onboardingVideos.report, {
+      ...theirs,
+      play: number,
+      report: 1,
+      positionMs: 30_000,
+    }),
+  ).toMatchObject({ finished: true, lengthMs: 30_000 });
 });
 
 test("the table of files takes only the known reasons", async () => {

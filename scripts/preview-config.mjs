@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Emits wrangler.preview.jsonc: a throwaway Worker config for one PR.
+// Online previews are paused, so no workflow runs it now (docs/previews.md).
 //
 // Previews get their OWN Worker (tidwellwelding-pr-N) rather than a version of
 // the production Worker, because a whole Worker can be deleted on PR close and

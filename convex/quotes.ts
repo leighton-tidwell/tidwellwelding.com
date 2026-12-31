@@ -1,6 +1,4 @@
-import { Resend } from "@convex-dev/resend";
 import { ConvexError, type ObjectType, v } from "convex/values";
-import { Resend as ResendSdk } from "resend";
 import { components, internal } from "./_generated/api";
 import {
   type ActionCtx,
@@ -22,6 +20,7 @@ import {
   MAX_PHOTO_NAMES,
 } from "./fieldLimits";
 import { buildCallbackIcs } from "./ics";
+import { emailSdk, ResendLog } from "./lib/email";
 import { assertSessionId, limitQuoteSubmit } from "./rateLimits";
 import { verifyTurnstile } from "./turnstile";
 import {
@@ -37,7 +36,7 @@ export const FROM = "TSWS Website <quotes@tidwellwelding.com>";
 
 // Test mode stays on until RESEND_TEST_MODE is explicitly set to "false", so
 // nothing real sends before the domain and API key are configured.
-export const resend: Resend = new Resend(components.resend, {
+export const resend: ResendLog = new ResendLog(components.resend, {
   testMode: process.env.RESEND_TEST_MODE !== "false",
 });
 
@@ -78,6 +77,9 @@ const storedFileValidator = v.object({
   kind: v.optional(v.literal("competitor")),
 });
 type StoredFile = typeof storedFileValidator.type;
+
+/** For a file that is not in storage, and for one that a record holds. */
+const NOT_UPLOADED = "A file did not upload. Try again.";
 
 /** The customer-facing request id format, as the client may also send it. */
 const REQUEST_ID_FORMAT = /^Q-\d{4}-\d{3,4}$/;
@@ -166,7 +168,7 @@ export const insertQuote = internalMutation({
     );
     const inUse = await filesInUse(ctx, uploads);
     if (uploads.some(({ _id }) => inUse.has(_id))) {
-      throw new ConvexError("A file did not upload. Try again.");
+      throw new ConvexError(NOT_UPLOADED);
     }
     const requestId = await claimRequestId(ctx, args.requestId);
     const id = await ctx.db.insert("quoteRequests", {
@@ -438,6 +440,14 @@ async function runSubmit(
         : competitorCount > 1
           ? "Send one competitor quote."
           : null;
+    // Asked for the whole set before any type or size, so that a file a record
+    // holds gets the answer of one that did not upload.
+    if (!problem) {
+      const free = await ctx.runQuery(internal.uploads.allFree, {
+        storageIds: uploads.map((upload) => upload.storageId),
+      });
+      if (!free) problem = NOT_UPLOADED;
+    }
     for (const upload of uploads) {
       if (problem) break;
       const name = clip(upload.name, 200);
@@ -446,7 +456,7 @@ async function runSubmit(
       });
       const url = meta ? await ctx.storage.getUrl(upload.storageId) : null;
       if (!meta || !url || !name) {
-        problem = "A file did not upload. Try again.";
+        problem = NOT_UPLOADED;
         break;
       }
       const file = { name, type: meta.contentType, size: meta.size };
@@ -539,16 +549,13 @@ async function runSubmit(
   if (fileLinks.length) payload.files = fileLinks;
   if (competitorLink) payload.competitorFile = competitorLink;
 
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY is unset. Skipping quote emails.");
-    return { ok: true, requestId };
-  }
+  const sdk = emailSdk("quote emails");
+  if (!sdk) return { ok: true, requestId };
 
   // Manual sends (not the component's batch queue) so the callback slot can
   // ride along as an .ics invite. Test mode redirects to Resend's sink
   // address until RESEND_TEST_MODE=false.
   const testMode = process.env.RESEND_TEST_MODE !== "false";
-  const sdk = new ResendSdk(process.env.RESEND_API_KEY);
   const ics = buildCallbackIcs({
     requestId,
     slot: payload.slot,

@@ -27,14 +27,15 @@ export const cookieName = (tab: string) => `tsws_files_${tab}`;
 export const cookieTokenOf = ({ nextUrl, cookies }: NextRequest) =>
   cookies.get(cookieName(nextUrl.searchParams.get("tab") ?? ""))?.value;
 
-/** The sign-in a request brings in its header, which no other site can make a
- * browser send. */
+/** The sign-in, or the ticket for `read`, that a request brings in its header,
+ * which no other site can make a browser send. */
 export const tokenOf = (request: Request) =>
   /^Bearer ([\da-f]{64})$/.exec(
     request.headers.get("Authorization") ?? "",
   )?.[1];
 
-/** The same for a wrong sign-in, a hidden file and one that is not there. */
+/** The same for a wrong sign-in or ticket, a hidden file and one that is not
+ * there. */
 export const notFound = () =>
   new Response("Not found", {
     status: 404,

@@ -1,12 +1,6 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  type MutationCtx,
-  mutation,
-  type QueryCtx,
-  query,
-} from "./_generated/server";
-import {
   type Access,
   permissionsFor,
   requireAccess,
@@ -16,7 +10,12 @@ import {
 } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
-import { saveResourceTask } from "./lib/onboardingCatalog";
+import { countOpen, isFileStarted } from "./lib/onboardingAssign";
+import {
+  saveActive,
+  saveResourceTask,
+  taskOfResource,
+} from "./lib/onboardingCatalog";
 import { ROLE_LABELS, roleValidator } from "./lib/permissions";
 import {
   fileRefusal,
@@ -28,6 +27,7 @@ import {
   SHAREABLE_ROLES,
   webAddress,
 } from "./lib/resources";
+import { type MutationCtx, mutation, type QueryCtx, query } from "./lib/server";
 
 /**
  * Resources: how-to videos, PDFs and links. Whoever holds `resources.manage`
@@ -233,9 +233,10 @@ export const fileFor = query({
   args: { token: v.string(), id: v.string(), part: fileValidator },
   handler: async (ctx, { token, id, part }) => {
     const access = await requireSession(ctx, token).catch(() => null);
+    if (!access) return null;
     const resourceId = ctx.db.normalizeId("resources", id);
     const resource = resourceId && (await ctx.db.get(resourceId));
-    if (!access || !resource || !canSee(access, resource)) return null;
+    if (!resource || !canSee(access, resource)) return null;
     const what = part === "file" ? fileOf(resource.kind) : part;
     const key = resource[part];
     if (!what || !key) return null;
@@ -315,8 +316,8 @@ export const beginUpload = mutation({
  * `looseFiles` themselves, not through the server, and so say that an upload
  * began, or that a file arrived or was deleted, when it was not. A made-up
  * upload can hold up the clean-up until a week after its time is up, and a file
- * they say was deleted can stay in the bucket. That is accepted: they can delete
- * every resource anyway, and it opens no file to anyone. */
+ * they say was deleted can stay in the bucket. That is accepted: it deletes no
+ * file that is still needed, and it opens no file to anyone. */
 export const finishUpload = mutation({
   args: { token: v.string(), id: v.id("looseFiles") },
   returns: v.boolean(),
@@ -329,8 +330,28 @@ export const finishUpload = mutation({
   },
 });
 
+/** Whether a resource has the file now, or somebody started a task with it. */
+async function isNeeded(ctx: MutationCtx, key: string): Promise<boolean> {
+  const resources = await Promise.all([
+    ctx.db
+      .query("resources")
+      .withIndex("by_file", (q) => q.eq("file", key))
+      .first(),
+    ctx.db
+      .query("resources")
+      .withIndex("by_captions", (q) => q.eq("captions", key))
+      .first(),
+    ctx.db
+      .query("resources")
+      .withIndex("by_cover", (q) => q.eq("cover", key))
+      .first(),
+  ]);
+  return resources.some(Boolean) || (await isFileStarted(ctx, key));
+}
+
 /** Forgets the files that are gone from the bucket and gives the next ones to
- * delete there, each with its upload if that may not be over yet. Nothing for
+ * delete there, each with its upload if that may not be over yet. One that is
+ * needed after all is forgotten too, and stays in the bucket. Nothing for
  * someone who doesn't look after resources. */
 export const looseFiles = mutation({
   args: { token: v.string(), gone: v.array(v.id("looseFiles")) },
@@ -342,10 +363,15 @@ export const looseFiles = mutation({
       const loose = await ctx.db.get(id);
       if (loose && loose.deleteAt <= now) await ctx.db.delete(id);
     }
-    const due = await ctx.db
+    const next = await ctx.db
       .query("looseFiles")
       .withIndex("by_deleteAt", (q) => q.lte("deleteAt", now))
       .take(100);
+    const due: typeof next = [];
+    for (const loose of next) {
+      if (await isNeeded(ctx, loose.key)) await ctx.db.delete(loose._id);
+      else due.push(loose);
+    }
     // The bucket's own rule ends an unfinished upload 7 days after it began, so
     // a week after `deleteAt` it should have ended every one of these.
     const over = now - 7 * DAY_MS;
@@ -455,10 +481,13 @@ const filesOf = (resource: Partial<Doc<"resources">>) =>
     (key) => key !== undefined,
   );
 
-/** Lets go of files. The next Resources screen that someone who looks after
- * them opens, which is where a change or a delete ends, deletes them. */
+/** Lets go of the files a resource had, except those still needed, so call it
+ * once the resource is changed or deleted. The next Resources screen that
+ * someone who looks after them opens, which is where a change or a delete ends,
+ * deletes them. */
 async function deleteFiles(ctx: MutationCtx, keys: string[]) {
   for (const key of keys) {
+    if (await isNeeded(ctx, key)) continue;
     await ctx.db.insert("looseFiles", { key, deleteAt: Date.now() });
   }
 }
@@ -528,11 +557,7 @@ export const update = mutation({
     }
     const fields = await checked(ctx, old.kind, form, old);
     await ctx.db.patch(id, fields);
-    const kept = new Set(filesOf(fields));
-    await deleteFiles(
-      ctx,
-      filesOf(old).filter((file) => !kept.has(file)),
-    );
+    await deleteFiles(ctx, filesOf(old));
     await writeAudit(ctx, {
       actorId: user._id,
       action: "resource.updated",
@@ -545,8 +570,10 @@ export const update = mutation({
   },
 });
 
-/** Deletes the resource and its files for good. Its name has to be typed, and
- * that is checked here too. The change history keeps who deleted what. */
+/** Deletes the resource and its files for good, and retires its task. Only the
+ * files of a version that somebody started stay. Refused while anybody has the
+ * task open. Its name has to be typed, and that is checked here too. The change
+ * history keeps who deleted what. */
 export const remove = mutation({
   args: { token: v.string(), id: v.id("resources"), typedName: v.string() },
   returns: v.null(),
@@ -560,14 +587,22 @@ export const remove = mutation({
         `Not deleted. Its name is now “${resource.name}”. Type that to delete it.`,
       );
     }
-    await deleteFiles(ctx, filesOf(resource));
+    const task = await taskOfResource(ctx, id);
+    const open = task ? await countOpen(ctx, task._id) : 0;
+    if (open > 0) {
+      throw new ConvexError(
+        `Not deleted. ${open === 1 ? "1 person still has" : `${open} people still have`} this video open in their tasks.`,
+      );
+    }
     await ctx.db.delete(id);
+    await deleteFiles(ctx, filesOf(resource));
     await writeAudit(ctx, {
       actorId: user._id,
       action: "resource.deleted",
       recordId: id,
       before: { kind: resource.kind, ...forAudit(resource) },
     });
+    if (task?.active) await saveActive(ctx, user._id, task._id, false);
     return null;
   },
 });

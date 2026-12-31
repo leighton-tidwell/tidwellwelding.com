@@ -1,5 +1,5 @@
 import { makeFunctionReference } from "convex/server";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -19,10 +19,18 @@ import {
 } from "./lib/onboardingCatalog";
 import type { Permission } from "./lib/permissions";
 import * as onboarding from "./onboarding";
-import { person, setup, type T } from "./testing.setup";
+import {
+  argsOf,
+  person,
+  saveDocument,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 
 const NO_ACCESS = "You do not have access to that.";
-const KINDS: TaskKind[] = ["video", "acknowledge", "sign"];
+const NO_DOCUMENT = "A document can't be made or changed here.";
+const KINDS = ["video", "acknowledge", "sign"] as const;
 const DOCUMENTS = ["acknowledge", "sign"] as const;
 const AUDIENCES: Audience[] = ["employee", "contractor", "both"];
 
@@ -52,33 +60,60 @@ beforeEach(async () => {
   hr = await person(t, "hr");
 });
 
-const makeFor = (
+/** The backend's own function, for every kind. It refuses a document. */
+const tryMakeFor = (
   audience: Audience | undefined,
   kind: TaskKind,
   title = "Welcome",
   files = filesFor(kind),
+  { token } = hr,
 ) =>
   t.run(async (ctx) =>
-    makeTask(ctx, await requireSession(ctx, hr.token), {
+    makeTask(ctx, await requireSession(ctx, token), {
       kind,
       title,
       audience,
       files,
     }),
   );
-const make = (kind: TaskKind, title?: string, files?: TaskFiles) =>
-  makeFor(kind === "video" ? undefined : "both", kind, title, files);
-const publish = (
+const tryMake = (kind: TaskKind, title?: string, files?: TaskFiles) =>
+  tryMakeFor(kind === "video" ? undefined : "both", kind, title, files);
+/** A document is saved by hand. */
+const makeFor = (
+  audience: Audience | undefined,
+  kind: (typeof KINDS)[number],
+  title = "Welcome",
+  files = filesFor(kind),
+) =>
+  kind === "video"
+    ? tryMakeFor(audience, kind, title, files)
+    : t.run((ctx) =>
+        saveDocument(ctx, hr.id, { kind, title, audience, files }),
+      );
+const make = (
+  kind: (typeof KINDS)[number],
+  title?: string,
+  files?: TaskFiles,
+) => makeFor(kind === "video" ? undefined : "both", kind, title, files);
+const tryPublish = (
   taskId: Id<"onboardingTasks">,
   title: string,
   files: TaskFiles,
+  { token } = hr,
 ) =>
   t.run(async (ctx) =>
-    addVersion(ctx, await requireSession(ctx, hr.token), taskId, {
-      title,
-      files,
-    }),
+    addVersion(ctx, await requireSession(ctx, token), taskId, { title, files }),
   );
+const publish = async (
+  taskId: Id<"onboardingTasks">,
+  title: string,
+  files: TaskFiles,
+) => {
+  const task = await t.run((ctx) => ctx.db.get(taskId));
+  return task?.kind === "video"
+    ? tryPublish(taskId, title, files)
+    : t.run((ctx) => saveDocumentVersion(ctx, hr.id, taskId, { title, files }));
+};
 const rename = (taskId: Id<"onboardingTasks">, title: string) =>
   t.mutation(api.onboarding.renameTask, { token: hr.token, taskId, title });
 const retire = (taskId: Id<"onboardingTasks">) =>
@@ -121,14 +156,21 @@ const override = (
 
 const deny = (permission: Permission) => override(hr.id, permission, "deny");
 
-/** The backend's own code, by file: every kind of file Convex deploys. */
-const sources = import.meta.glob<string>(
-  [
-    "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-    "!./**/*.test.ts",
-    "!./_generated/**",
-  ],
-  { query: "?raw", import: "default", eager: true },
+/** The backend's own code, by file: every kind of file Convex deploys. The
+ * file's own name says whether it is a test, not its folder's. */
+const sources = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(
+      ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
+      // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true },
+    ),
+  ).filter(([file]) => !/\.test\.ts$/.test(file)),
 );
 
 /** What the parser has to read a file as. */
@@ -151,7 +193,9 @@ function eachNode(source: string, file: string, visit: (node: Node) => void) {
 }
 
 /** Each call of a member `insert` that isn't written as `insert("table"`, the
- * one form a search for a table's name finds. */
+ * one form a search for a table's name finds. Not found, so for the reviewer to
+ * see: an `insert` in a wrapper of its own, and one taken off the database first
+ * and called by itself. */
 function unnamedInserts(source: string, file = "code.ts"): string[] {
   const found: Node[] = [];
   eachNode(source, file, (node) => {
@@ -224,7 +268,7 @@ async function assignTwice(taskId: Id<"onboardingTasks">) {
 }
 
 describe("making a task", () => {
-  test.each(KINDS)(
+  test.each(["video"] as const)(
     "%s: the task, its version 1 and one audit row",
     async (kind) => {
       const taskId = await make(kind, "  Welcome  ");
@@ -274,25 +318,38 @@ describe("making a task", () => {
   });
 });
 
+test.each(DOCUMENTS)(
+  "a document to %s is refused, a new one and a next version, and writes nothing",
+  async (kind) => {
+    const taskId = await make(kind);
+    const before = await stored();
+    for (const who of [hr, await person(t, "owner")]) {
+      for (const audience of AUDIENCES) {
+        const files = document("new");
+        await expect(
+          tryMakeFor(audience, kind, "New", files, who),
+        ).rejects.toMatchObject({ data: NO_DOCUMENT });
+      }
+      await expect(
+        tryPublish(taskId, "New", document("new"), who),
+      ).rejects.toMatchObject({ data: NO_DOCUMENT });
+    }
+    expect(await stored()).toEqual(before);
+  },
+);
+
 describe("who a document is for", () => {
   test.each(
     DOCUMENTS.flatMap((kind) => AUDIENCES.map((who) => [kind, who] as const)),
   )(
-    "a document to %s for %s says so on the task and in the audit row, and always will",
+    "a document to %s for %s still says so after a refused new name, and once retired and brought back",
     async (kind, audience) => {
       const taskId = await makeFor(audience, kind);
-      const made = await stored();
-      expect(made.tasks).toMatchObject([{ audience }]);
-      expect(made.audit).toMatchObject([
-        { action: "onboarding.task.created", after: { audience } },
-      ]);
-
-      await publish(taskId, "Second", document("two"));
-      await expect(rename(taskId, "Third")).rejects.toThrow("new version");
+      await expect(rename(taskId, "Other")).rejects.toThrow("new version");
       await retire(taskId);
       await unretire(taskId);
       expect((await stored()).tasks).toMatchObject([
-        { title: "Second", active: true, audience },
+        { title: "Welcome", active: true, audience },
       ]);
     },
   );
@@ -301,7 +358,7 @@ describe("who a document is for", () => {
     "a document to %s that doesn't say is refused and writes nothing",
     async (kind) => {
       const before = await stored();
-      await expect(makeFor(undefined, kind)).rejects.toThrow(
+      await expect(tryMakeFor(undefined, kind)).rejects.toThrow(
         "Choose who the document is for.",
       );
       expect(await stored()).toEqual(before);
@@ -312,7 +369,7 @@ describe("who a document is for", () => {
     "a video for %s is refused and writes nothing",
     async (audience) => {
       const before = await stored();
-      await expect(makeFor(audience, "video")).rejects.toThrow(
+      await expect(tryMakeFor(audience, "video")).rejects.toThrow(
         "A video is for everybody",
       );
       expect(await stored()).toEqual(before);
@@ -394,7 +451,7 @@ describe("a document that took another's place", () => {
   );
 
   type Pair = [Id<"onboardingTasks">, Id<"onboardingTasks">];
-  const retired = async (kind: TaskKind) => {
+  const retired = async (kind: (typeof KINDS)[number]) => {
     const taskId = await make(kind);
     await retire(taskId);
     return taskId;
@@ -461,7 +518,7 @@ describe("a document that took another's place", () => {
     }
     await retire(oldId);
     await expect(rename(oldId, "Other")).rejects.toThrow("new version");
-    await expect(publish(oldId, "Other", document("two"))).rejects.toThrow(
+    await expect(tryPublish(oldId, "Other", document("two"))).rejects.toThrow(
       "That task is retired",
     );
     expect(await stored()).toEqual(before);
@@ -490,27 +547,48 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource makes a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource, the job for older videos, the W-9's own function and publishing a paper make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
+    // The tests save a document by hand. Convex doesn't deploy that file.
+    const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
+    const resourceTasks = "./resourceTasks.ts";
+    const w9Task = "./w9Task.ts";
+    const publishing = "./paperPublishing.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\b(?!`)/g, [catalog]],
+      // Its import in w9Task.ts, then `make`.
+      [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
+      // Its import in paperPublishing.ts, then `save`.
+      [/\bmakePaperTask\b(?!`)/g, [catalog, publishing, publishing]],
+      // Where it is made, then the three above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
-      // Its import in resources.ts, then `create` and `update`.
+      // Its import in resourceTasks.ts, then `makeMissing`. Its import in
+      // resources.ts, then `create` and `update`.
       [
         /\bsaveResourceTask\b(?!`)/g,
-        [catalog, resources, resources, resources],
+        [
+          catalog,
+          resourceTasks,
+          resourceTasks,
+          resources,
+          resources,
+          resources,
+        ],
       ],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog]],
-      [/\binsert\(\s*"onboardingVersions"/g, [catalog, catalog, catalog]],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, tests]],
+      [
+        /\binsert\(\s*"onboardingVersions"/g,
+        [catalog, catalog, catalog, tests, tests],
+      ],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
       );
       // One entry for each time: where it is made or used, or where a row is
-      // saved (a task by makeTask and saveResourceTask, a version by addVersion
+      // saved (a task by saveTask and saveResourceTask, a version by addVersion
       // too).
       expect(found, String(name)).toEqual(files);
     }
@@ -545,16 +623,27 @@ describe("a document that took another's place", () => {
       written(source, file).map((code) => `${file} ${code}`),
     );
     expect(writes).toEqual([
-      // `makeTask` and `markReplaced`: the row, then the audit log.
+      // Saving a task: the row, then the audit log.
       "./lib/onboardingCatalog.ts audience",
       "./lib/onboardingCatalog.ts audience",
+      // What `makeTask` and `makeW9Task` have saved.
+      "./lib/onboardingCatalog.ts audience",
+      './lib/onboardingCatalog.ts audience: "contractor"',
+      // `makePaperTask` saves that of the loaded paper.
+      "./lib/onboardingCatalog.ts audience: words.audience",
+      // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
+      // The words of a paper that is loaded, on its draft.
+      "./lib/paperWords.ts audience: v.string()",
+      './lib/signPapers.ts audience: v.literal("contractor")',
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
+      // The words of the test papers. Convex doesn't deploy that file.
+      './testPaper.setup.ts audience: "contractor" as const',
     ]);
 
     // Replacing a whole row clears what it doesn't name, so nothing does that.
@@ -614,7 +703,7 @@ const resource = (kind: "video" | "pdf" = "video") =>
   );
 
 describe("the next version", () => {
-  test.each(KINDS)(
+  test.each(["video"] as const)(
     "%s: two in a row leave the earlier ones and every assignment as they were",
     async (kind) => {
       const taskId = await make(kind, "First");
@@ -668,13 +757,13 @@ describe("the next version", () => {
   );
 
   test("each task counts its own versions", async () => {
-    const one = await make("sign", "One");
-    await publish(one, "One", document("one-2"));
-    const two = await make("sign", "Two");
+    const one = await make("video", "One");
+    await publish(one, "One", video("one-2"));
+    const two = await make("video", "Two");
     // One more than the first task has, so that its count shows in the next.
-    await publish(two, "Two", document("two-2"));
-    await publish(two, "Two", document("two-3"));
-    await publish(one, "One", document("one-3"));
+    await publish(two, "Two", video("two-2"));
+    await publish(two, "Two", video("two-3"));
+    await publish(one, "One", video("one-3"));
     const { versions } = await stored();
     for (const taskId of [one, two]) {
       expect(
@@ -687,7 +776,7 @@ describe("the next version", () => {
     const taskId = await make("sign");
     await retire(taskId);
     const before = await stored();
-    await expect(publish(taskId, "New", document("new"))).rejects.toThrow(
+    await expect(tryPublish(taskId, "New", document("new"))).rejects.toThrow(
       "That task is retired",
     );
     expect(await stored()).toEqual(before);
@@ -695,10 +784,10 @@ describe("the next version", () => {
 });
 
 describe("files that can't belong to the kind", () => {
-  const wrong: [string, TaskKind, () => TaskFiles][] = [
+  const wrong: [string, (typeof KINDS)[number], () => TaskFiles][] = [
     ["a video in signing", "video", () => ({ ...video(), bucket: "signing" })],
     ...(["acknowledge", "sign"] as const).flatMap(
-      (kind): [string, TaskKind, () => TaskFiles][] => [
+      (kind): [string, typeof kind, () => TaskFiles][] => [
         [
           `${kind} in resources`,
           kind,
@@ -766,15 +855,17 @@ describe("files that can't belong to the kind", () => {
     async (_, kind, files) => {
       const taskId = await make(kind);
       const before = await stored();
-      await expect(make(kind, "New", files())).rejects.toThrow();
-      await expect(publish(taskId, "New", files())).rejects.toThrow();
+      // For its files, not for being a document.
+      const cause = /^(?!.*made or changed here)/;
+      await expect(tryMake(kind, "New", files())).rejects.toThrow(cause);
+      await expect(tryPublish(taskId, "New", files())).rejects.toThrow(cause);
       expect(await stored()).toEqual(before);
     },
   );
 
   test("a document that names a resource is refused", async () => {
     const files = { ...document(), resourceId: await resource() };
-    await expect(make("sign", "New", files)).rejects.toThrow("one file");
+    await expect(tryMake("sign", "New", files)).rejects.toThrow("one file");
   });
 
   test.each(["file", "captions", "cover"] as const)(
@@ -873,7 +964,7 @@ describe("renaming", () => {
     const taskId = await make("video");
     const before = await stored();
     await expect(rename(taskId, title)).rejects.toThrow(message);
-    await expect(make("sign", title)).rejects.toThrow(message);
+    await expect(tryMake("sign", title)).rejects.toThrow(message);
     await expect(publish(taskId, title, video("new"))).rejects.toThrow(message);
     expect(await stored()).toEqual(before);
   });
@@ -919,42 +1010,59 @@ test.each(KINDS)(
   },
 );
 
-test.each(KINDS)(
+/** Retires a new task and brings it back, twice: only the first one counts. */
+async function broughtBack(kind: (typeof KINDS)[number]) {
+  const taskId = await make(kind);
+  await assignTwice(taskId);
+  await retire(taskId);
+  const before = await stored();
+  expect(await unretire(taskId)).toBeNull();
+  const after = await stored();
+  expect(after.tasks).toEqual([
+    {
+      ...before.tasks[0],
+      active: true,
+      updatedAt: after.tasks[0]?.updatedAt,
+    },
+  ]);
+  expect(after.versions).toEqual(before.versions);
+  expect(after.assignments).toEqual(before.assignments);
+  expect(after.audit.slice(2)).toMatchObject([
+    {
+      actorId: hr.id,
+      action: "onboarding.task.updated",
+      recordId: taskId,
+      before: { active: false },
+      after: { active: true },
+    },
+  ]);
+
+  await unretire(taskId);
+  expect(await stored()).toEqual(after);
+  return taskId;
+}
+
+test.each(["video"] as const)(
   "a retired task (%s) comes back as it was and takes its next version",
   async (kind) => {
-    const taskId = await make(kind);
-    await assignTwice(taskId);
-    await retire(taskId);
-    const before = await stored();
-    expect(await unretire(taskId)).toBeNull();
-    const after = await stored();
-    expect(after.tasks).toEqual([
-      {
-        ...before.tasks[0],
-        active: true,
-        updatedAt: after.tasks[0]?.updatedAt,
-      },
-    ]);
-    expect(after.versions).toEqual(before.versions);
-    expect(after.assignments).toEqual(before.assignments);
-    expect(after.audit.slice(2)).toMatchObject([
-      {
-        actorId: hr.id,
-        action: "onboarding.task.updated",
-        recordId: taskId,
-        before: { active: false },
-        after: { active: true },
-      },
-    ]);
-
-    await unretire(taskId);
-    expect(await stored()).toEqual(after);
-
-    await publish(taskId, "Next", filesFor(kind, "next"));
+    const taskId = await broughtBack(kind);
+    await tryPublish(taskId, "Next", filesFor(kind, "next"));
     expect((await stored()).versions).toMatchObject([
       { taskId, number: 1 },
       { taskId, number: 2 },
     ]);
+  },
+);
+
+test.each(DOCUMENTS)(
+  "a retired document to %s comes back as it was and still refuses a next version",
+  async (kind) => {
+    const taskId = await broughtBack(kind);
+    const before = await stored();
+    await expect(
+      tryPublish(taskId, "Next", document("next")),
+    ).rejects.toMatchObject({ data: NO_DOCUMENT });
+    expect(await stored()).toEqual(before);
   },
 );
 
@@ -978,7 +1086,7 @@ test("a refusal still counts once its document was retired, brought back and giv
   });
 
   await retire(taskId);
-  await expect(publish(taskId, "New", document("new"))).rejects.toThrow(
+  await expect(tryPublish(taskId, "New", document("new"))).rejects.toThrow(
     "That task is retired",
   );
   await unretire(taskId);
@@ -1005,8 +1113,8 @@ describe("who may", () => {
     await deny("onboarding.manage");
     const before = await stored();
     for (const { kind, id } of tasks) {
-      await expect(make(kind), kind).rejects.toThrow(NO_ACCESS);
-      await expect(publish(id, "New", filesFor(kind)), kind).rejects.toThrow(
+      await expect(tryMake(kind), kind).rejects.toThrow(NO_ACCESS);
+      await expect(tryPublish(id, "New", filesFor(kind)), kind).rejects.toThrow(
         NO_ACCESS,
       );
       await expect(rename(id, "New"), kind).rejects.toThrow(NO_ACCESS);
@@ -1019,17 +1127,19 @@ describe("who may", () => {
   test("without onboarding.manage, a task that isn't there gets the same answer", async () => {
     const gone = await make("sign");
     await t.run((ctx) => ctx.db.delete(gone));
-    await expect(publish(gone, "New", document())).rejects.toThrow(
+    await expect(tryPublish(gone, "New", document())).rejects.toThrow(
       "That task doesn't exist.",
     );
     await deny("onboarding.manage");
-    await expect(publish(gone, "New", document())).rejects.toThrow(NO_ACCESS);
+    await expect(tryPublish(gone, "New", document())).rejects.toThrow(
+      NO_ACCESS,
+    );
     await expect(rename(gone, "New")).rejects.toThrow(NO_ACCESS);
     await expect(retire(gone)).rejects.toThrow(NO_ACCESS);
     await expect(unretire(gone)).rejects.toThrow(NO_ACCESS);
   });
 
-  test("without resources.manage, documents work and new videos don't", async () => {
+  test("without resources.manage, new videos don't work and documents stay refused", async () => {
     const film = await make("video");
     await deny("resources.manage");
     const before = await stored();
@@ -1039,6 +1149,10 @@ describe("who may", () => {
 
     const paper = await make("sign");
     await publish(paper, "Second", document("two"));
+    await expect(tryMake("sign")).rejects.toThrow(NO_DOCUMENT);
+    await expect(tryPublish(paper, "Third", document())).rejects.toThrow(
+      NO_DOCUMENT,
+    );
     await rename(film, "Renamed");
     await retire(film);
     expect((await stored()).tasks).toMatchObject([
@@ -1269,9 +1383,9 @@ test("no public function takes a file's key, size or hash, and only fileFor retu
   for (const [name, fn] of functions) {
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), `${name} says what it returns`).not.toBe("null");
-    expect(fn.exportArgs(), name).not.toMatch(secret);
+    expect(argsOf(fn), name).not.toMatch(secret);
     // They can show who a document is for, never set it.
-    expect(fn.exportArgs(), name).not.toMatch(/"audience"/);
+    expect(argsOf(fn), name).not.toMatch(/"audience"/);
   }
   const returning = functions.filter(([, fn]) =>
     secret.test(fn.exportReturns()),
@@ -1310,14 +1424,20 @@ describe("every public function Convex deploys", () => {
     exportArgs: () => string;
     exportReturns: () => string;
   };
-  const modules = import.meta.glob<Record<string, Registered>>(
-    [
-      "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-      "!./**/*.*.ts",
-      "!./_generated/**",
-    ],
-    { eager: true },
+  const loaders = import.meta.glob<Record<string, Registered>>(
+    ["./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "!./_generated/**"],
+    // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
+    { eager: false, exhaustive: true } as { eager: false },
   );
+  let modules: Record<string, Record<string, Registered>> = {};
+  // Without the `.ts` files whose own name has a second dot, such as this test:
+  // those are never loaded. A dot in a folder's name doesn't count.
+  beforeAll(async () => {
+    const loaded = Object.entries(loaders)
+      .filter(([file]) => !/\.[^/]*\.ts$/.test(file))
+      .map(async ([file, load]) => [file, await load()] as const);
+    modules = Object.fromEntries(await Promise.all(loaded));
+  });
   const matching = (test: (fn: Registered, file: string) => boolean) =>
     Object.entries(modules).flatMap(([file, exported]) =>
       Object.entries(exported)
@@ -1326,19 +1446,19 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("none takes a file's hash or stored size, and none of onboarding a key", () => {
+  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
+    // They only say which loaded paper is meant. The server compares it with the
+    // list and works it out again from the file.
     expect(
-      matching((fn) =>
-        /"(sha256|hash|fingerprint|bytes)"/.test(fn.exportArgs()),
-      ),
-    ).toEqual([]);
+      matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
+    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
     // An upload of a resource does announce its size.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /"(any|key|from|to|size|bucket)"/.test(fn.exportArgs()),
+          /"(any|key|from|to|size|bucket)"/.test(argsOf(fn)),
       ),
     ).toEqual([]);
   });

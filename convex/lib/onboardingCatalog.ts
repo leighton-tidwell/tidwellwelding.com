@@ -1,10 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
 import { askToReadFiles } from "./onboardingFiles";
+import type { ReadyDraft } from "./paperDrafts";
+import { dayAt } from "./paperWords";
 import type { Permission } from "./permissions";
 
 /**
@@ -13,7 +16,7 @@ import type { Permission } from "./permissions";
  */
 
 type Version = Doc<"onboardingVersions">;
-type PinnedFile = Extract<Version["file"], { sha256: string }>;
+export type PinnedFile = Extract<Version["file"], { sha256: string }>;
 
 /** What a version pins, other than a resource's (`saveResourceTask`). Only
  * server code may make one: a public function never passes on a key, size or
@@ -60,10 +63,22 @@ export function requirePermission(access: Access, permission: Permission) {
 }
 
 /** A video task opens a video to everyone it is given to, so making one also
- * takes the right to share videos. */
+ * takes the right to share videos. Nobody makes a W-9 task or gives it a
+ * version this way: only `makeW9Task` does. */
 function requireMayPublish(access: Access, kind: TaskKind) {
   requirePermission(access, "onboarding.manage");
+  if (kind === "taxform") {
+    throw new ConvexError("The W-9 can't be made or changed here.");
+  }
   if (kind === "video") requirePermission(access, "resources.manage");
+}
+
+/** Nobody makes a document or gives it a version this way. Asked last, right
+ * before a row is saved, so a mistake in the rest still gets its own answer. */
+function requireNotDocument(kind: TaskKind) {
+  if (kind === "sign" || kind === "acknowledge") {
+    throw new ConvexError("A document can't be made or changed here.");
+  }
 }
 
 /** Saving the resource makes its task's versions, so no one else may. */
@@ -73,6 +88,48 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
       "This task is a video in Resources. Change its name or its files there.",
     );
   }
+}
+
+/** The one task of a video in Resources. */
+export const taskOfResource = (
+  ctx: Pick<QueryCtx, "db">,
+  resourceId: Id<"resources">,
+) =>
+  ctx.db
+    .query("onboardingTasks")
+    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
+    .first();
+
+/** Whether it is the task of a video that was deleted in Resources. */
+export const isVideoGone = async (
+  ctx: Pick<QueryCtx, "db">,
+  { resourceId }: Pick<Doc<"onboardingTasks">, "resourceId">,
+): Promise<boolean> =>
+  resourceId !== undefined && (await ctx.db.get(resourceId)) === null;
+
+/** False for a retired task, and for one whose video is gone from Resources,
+ * whatever its row says. */
+export const isInUse = async (
+  ctx: Pick<QueryCtx, "db">,
+  task: Pick<Doc<"onboardingTasks">, "active" | "resourceId">,
+): Promise<boolean> => task.active && !(await isVideoGone(ctx, task));
+
+/** Retires a task that is in use, or brings a retired one back. Checks nothing:
+ * that is up to the caller. */
+export async function saveActive(
+  ctx: MutationCtx,
+  savedBy: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<void> {
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: savedBy,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: !active },
+    after: { active },
+  });
 }
 
 async function latestVersion(
@@ -127,7 +184,8 @@ async function requireFiles(
     if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {
       throw new Error("Only a video can be a video task");
     }
-    // Loose files are deleted once their time is up.
+    // Loose files are deleted once their time is up, unless they are needed by
+    // then.
     const loose = await ctx.db.query("looseFiles").collect();
     const theirs = [
       ...resources.flatMap((r) => [r.file, r.captions, r.cover]),
@@ -140,15 +198,61 @@ async function requireFiles(
   return { bucket, file, captions, cover, seconds, resourceId };
 }
 
+/** Saves a task with its version 1, already checked. No `actorId` when nobody is
+ * signed in. */
+async function saveTask(
+  ctx: MutationCtx,
+  task: Pick<
+    Doc<"onboardingTasks">,
+    "kind" | "title" | "audience" | "createdBy"
+  > & {
+    files: TaskFiles;
+    actorId?: Id<"adminUsers">;
+    /** What the audit log says on top of the rest. */
+    noted?: Record<string, string>;
+  },
+): Promise<{
+  taskId: Id<"onboardingTasks">;
+  versionId: Id<"onboardingVersions">;
+}> {
+  const { kind, title, audience, createdBy, files, actorId, noted } = task;
+  const now = Date.now();
+  const taskId = await ctx.db.insert("onboardingTasks", {
+    kind,
+    title,
+    audience,
+    active: true,
+    createdBy,
+    updatedAt: now,
+  });
+  const versionId = await ctx.db.insert("onboardingVersions", {
+    ...files,
+    taskId,
+    number: 1,
+    title,
+    createdBy,
+    createdAt: now,
+  });
+  await ctx.db.patch(taskId, { currentVersion: versionId });
+  await writeAudit(ctx, {
+    actorId,
+    action: "onboarding.task.created",
+    recordId: taskId,
+    after: { kind, title, audience, versionId, number: 1, ...noted },
+  });
+  return { taskId, versionId };
+}
+
 /**
  * A new task with its version 1. The caller needs `onboarding.manage`, and
- * `resources.manage` too for a video.
+ * `resources.manage` too for a video. Refuses every document, also one with
+ * nothing wrong with it.
  *
  * A document has to say who it is for, and a video can't. Nothing changes that
  * later: a document for other people is a new document.
  *
- * Never for a new edition of a document there is a task for: that is always
- * `addVersion` on the same task, brought back first if it is retired. A refusal
+ * A new edition of a document there is a task for is never a new task: it is a
+ * next version of the same one, brought back first if it is retired. A refusal
  * counts for the task it was given on, so a second task would lose it.
  */
 export async function makeTask(
@@ -171,41 +275,110 @@ export async function makeTask(
   }
   const title = requireTitle(task.title);
   const files = await requireFiles(ctx, kind, task.files);
-  const now = Date.now();
+  requireNotDocument(kind);
   const createdBy = access.user._id;
-  const taskId = await ctx.db.insert("onboardingTasks", {
+  const { taskId } = await saveTask(ctx, {
     kind,
     title,
     audience,
-    active: true,
     createdBy,
-    updatedAt: now,
-  });
-  const versionId = await ctx.db.insert("onboardingVersions", {
-    ...files,
-    taskId,
-    number: 1,
-    title,
-    createdBy,
-    createdAt: now,
-  });
-  await ctx.db.patch(taskId, { currentVersion: versionId });
-  await writeAudit(ctx, {
+    files,
     actorId: createdBy,
-    action: "onboarding.task.created",
-    recordId: taskId,
-    after: { kind, title, audience, versionId, number: 1 },
   });
+  return taskId;
+}
+
+/** SHA-256 of the IRS's blank Form W-9, revision March 2024. `W9_SHA256` in
+ * tax/w9-form.ts has to be the same value. Nothing in tax/ may be imported
+ * here. */
+const BLANK_W9_SHA256 =
+  "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53";
+
+/** The one W-9 task, for contractors, or the one there is already, unchanged.
+ * Its version pins the blank form and never holds an answer. Only for
+ * convex/w9Task.ts: it checks no permission. */
+export async function makeW9Task(
+  ctx: MutationCtx,
+  createdBy: Id<"adminUsers">,
+  file: PinnedFile,
+): Promise<{ made: boolean; taskId: Id<"onboardingTasks"> }> {
+  if (file.sha256 !== BLANK_W9_SHA256) {
+    throw new Error("That file isn't the official blank W-9");
+  }
+  if (!(await ctx.db.get(createdBy))) throw new Error("No such account");
+  const kind = "taxform";
+  const tasks = await ctx.db.query("onboardingTasks").collect();
+  const existing = tasks.find((task) => task.kind === kind);
+  if (existing) return { made: false, taskId: existing._id };
+  const { taskId } = await saveTask(ctx, {
+    kind,
+    title: "W-9",
+    audience: "contractor",
+    createdBy,
+    files: await requireFiles(ctx, kind, { bucket: "signing", file }),
+  });
+  return { made: true, taskId };
+}
+
+/**
+ * The document to sign, made from a loaded paper: the task and its version 1, what
+ * signing it means with the consent wording in the approved sample, and the row
+ * that lets it be given. Needs `onboarding.manage`.
+ *
+ * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
+ * mutation: that the caller looked at both files, that there is no document to
+ * sign yet, that storage still has the file, and the password.
+ */
+export async function makePaperTask(
+  ctx: MutationCtx,
+  access: Access,
+  paper: ReadyDraft,
+  approved: {
+    sampleSha256: string;
+    consentVersion: string;
+    consentSha256: string;
+  },
+): Promise<Id<"onboardingTasks">> {
+  requirePermission(access, "onboarding.manage");
+  const { storageId, sha256, bytes, pages, words } = paper;
+  const { act, statement, editionLabel } = words;
+  const { sampleSha256, consentVersion, consentSha256 } = approved;
+  const editionDate = dayAt(words.editionDate);
+  if (editionDate === undefined) throw new Error("Not a day");
+  const by = access.user._id;
+  const kind = "sign";
+  const { taskId, versionId } = await saveTask(ctx, {
+    kind,
+    title: requireTitle(words.title),
+    audience: words.audience,
+    ...{ createdBy: by, actorId: by },
+    files: await requireFiles(ctx, kind, {
+      bucket: "signing",
+      file: { key: storageId, sha256, bytes },
+    }),
+    noted: {
+      ...{ sha256, sampleSha256, act, editionLabel },
+      editionDate: words.editionDate,
+      statementSha256: await sha256Hex(statement),
+      ...{ consentVersion, consentSha256 },
+    },
+  });
+  await ctx.db.insert("signVersions", {
+    ...{ versionId, act, statement, editionLabel, editionDate, pages },
+    ...{ consentVersion, consentSha256 },
+  });
+  await ctx.db.insert("signTrialPapers", { taskId, by, at: Date.now() });
   return taskId;
 }
 
 /**
  * The next version of a task, which becomes the current one and gives the task
  * its title. Whoever has an earlier version keeps it. Needs the same
- * permissions as `makeTask`, and refuses a retired task and a resource's.
+ * permissions as `makeTask`, and refuses a retired task, a resource's and every
+ * document.
  *
- * A new edition of a document is always this, on the same task, never
- * `makeTask`: an earlier refusal must still count.
+ * A new edition of a document is always a next version of the same task, never
+ * a new task: an earlier refusal must still count.
  */
 export async function addVersion(
   ctx: MutationCtx,
@@ -223,6 +396,7 @@ export async function addVersion(
   }
   const title = requireTitle(version.title);
   const files = await requireFiles(ctx, task.kind, version.files);
+  requireNotDocument(task.kind);
   const latest = await latestVersion(ctx, taskId);
   if (!latest) throw new Error(`No version for task ${taskId}`);
   const now = Date.now();
@@ -256,9 +430,13 @@ export async function addVersion(
 
 /**
  * Keeps the one task of a video in Resources up to date. Called in the mutation
- * that saves the resource, after the save. Makes the task with version 1, or
- * adds its next version if the name, video, captions or cover is another one
- * than in the latest. Does nothing for a PDF or a link.
+ * that saves the resource, after the save, and by `makeMissing`
+ * (convex/resourceTasks.ts) for a video without a task. Makes the task with
+ * version 1, or adds its next version if the name, video, captions or cover is
+ * another one than in the latest. Does nothing for a PDF or a link.
+ *
+ * `savedBy` is null when nobody saved the resource. The audit row then names no
+ * person, and the rows are made under the account that added the resource.
  *
  * It never refuses: whoever may save the resource may do this too, the title is
  * the name as it was saved, and the files are the resource's own. A retired task
@@ -266,16 +444,14 @@ export async function addVersion(
  */
 export async function saveResourceTask(
   ctx: MutationCtx,
-  savedBy: Id<"adminUsers">,
+  savedBy: Id<"adminUsers"> | null,
   resourceId: Id<"resources">,
 ): Promise<void> {
   const resource = await ctx.db.get(resourceId);
   if (resource?.kind !== "video" || !resource.file) return;
   const { name: title, file, captions, cover, seconds } = resource;
-  const task = await ctx.db
-    .query("onboardingTasks")
-    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
-    .first();
+  const createdBy = savedBy ?? resource.createdBy;
+  const task = await taskOfResource(ctx, resourceId);
   const latest = task && (await latestVersion(ctx, task._id));
   if (
     latest?.title === title &&
@@ -294,7 +470,7 @@ export async function saveResourceTask(
       title,
       resourceId,
       active: true,
-      createdBy: savedBy,
+      createdBy,
       updatedAt: now,
     }));
   const number = (latest?.number ?? 0) + 1;
@@ -308,7 +484,7 @@ export async function saveResourceTask(
     cover: cover ? { key: cover } : undefined,
     seconds,
     resourceId,
-    createdBy: savedBy,
+    createdBy,
     createdAt: now,
   });
   await ctx.db.patch(taskId, {
@@ -317,7 +493,7 @@ export async function saveResourceTask(
     updatedAt: now,
   });
   await writeAudit(ctx, {
-    actorId: savedBy,
+    actorId: savedBy ?? undefined,
     action: task ? "onboarding.task.versioned" : "onboarding.task.created",
     recordId: taskId,
     before: latest
@@ -336,7 +512,7 @@ export async function saveResourceTask(
  * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
  *
  * Only for the mutation that publishes the new document, which checks the rest:
- * that an owner does it, that the two really differ (who it is for, the kind or
+ * who may do it, that the two really differ (who it is for, the kind or
  * the notice mark), that there is a reason, and that nobody has the old one
  * open, ever refused it or sent "I don't want to sign" for it, handled or not.
  */
@@ -352,6 +528,9 @@ export async function markReplaced(
   if (oldId === newId) throw new Error("A document can't replace itself");
   if (old.kind === "video" || replacement.kind === "video") {
     throw new Error("Only a document can replace a document");
+  }
+  if (old.kind === "taxform" || replacement.kind === "taxform") {
+    throw new Error("The W-9 is never replaced, and replaces nothing");
   }
   if (old.active) {
     throw new ConvexError("Retire the old document before you replace it.");

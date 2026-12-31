@@ -10,27 +10,38 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
+  canBeGiven,
   isStarted,
   ownTasks,
   ownTaskValidator,
+  personTasks,
+  personTaskValidator,
+  requireTasksOf,
   startVideo,
 } from "./lib/onboardingAssign";
 import {
+  isInUse,
+  isVideoGone,
   requireNotFromResource,
   requireTask,
   requireTitle,
+  saveActive,
 } from "./lib/onboardingCatalog";
+import { closeAssignment } from "./lib/onboardingClose";
 import { savedFileOf } from "./lib/onboardingFiles";
+import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
+import { isWithdrawn } from "./lib/paperJobs";
 import { RESOURCE_FILES } from "./lib/resources";
 import { openShiftOf } from "./timeClock";
 
 /**
- * Required onboarding: the list of tasks and what a manager may do to it, giving
- * tasks to a person, the caller's own tasks, and starting a video of them.
- * Nothing here takes where a file is kept, its size or its fingerprint, and only
- * `fileFor` returns any of it. Tasks and versions are made in
- * lib/onboardingCatalog.ts: a video's when it is saved in Resources, and no
- * public function makes one for a document yet.
+ * Required onboarding: the list of tasks and what a manager may do to it, reading
+ * the usual lists (lib/onboardingUsualLists.ts), giving tasks to a person, closing
+ * one of theirs, starting a video, and the lists of one person's tasks. Nothing
+ * here takes where a file is kept, its size or its fingerprint, and only `fileFor`
+ * returns any of it. Tasks and versions are made in lib/onboardingCatalog.ts: a
+ * video's when it is saved in Resources (resourceTasks.ts makes the ones for
+ * videos from before that), and no public function makes one for a document yet.
  */
 
 /** Every task, retired and replaced ones too. It can name a video whose resource
@@ -81,7 +92,7 @@ export const tasks = query({
           taskId: task._id,
           kind: task.kind,
           title: task.title,
-          active: task.active,
+          active: await isInUse(ctx, task),
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
           edition: null,
@@ -95,6 +106,14 @@ export const tasks = query({
       }),
     );
   },
+});
+
+/** The usual lists the caller may change, and never a word about the others. */
+export const usualLists = query({
+  args: { token: v.string() },
+  returns: v.array(usualListValidator),
+  handler: async (ctx, { token }) =>
+    readUsualLists(ctx, await requireAccess(ctx, token, "onboarding.manage")),
 });
 
 /** Only the name on the managers' list: versions and assignments stay as they
@@ -138,23 +157,31 @@ async function setActive(
 ): Promise<null> {
   const access = await requireAccess(ctx, token, "onboarding.manage");
   const task = await requireTask(ctx, taskId);
-  if (task.active === active) return null;
+  if ((await isInUse(ctx, task)) === active) return null;
+  if (active && (await isVideoGone(ctx, task))) {
+    throw new ConvexError(
+      `${task.title} can't be brought back. Its video was deleted in Resources.`,
+    );
+  }
   if (active && task.replacedBy) {
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
-  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
-  await writeAudit(ctx, {
-    actorId: access.user._id,
-    action: "onboarding.task.updated",
-    recordId: taskId,
-    before: { active: task.active },
-    after: { active },
-  });
+  const version =
+    active && task.currentVersion && (await ctx.db.get(task.currentVersion));
+  if (version && (await isWithdrawn(ctx, version.file))) {
+    throw new ConvexError(
+      `${task.title} was withdrawn, so it can't be brought back.`,
+    );
+  }
+  if (!active && task.kind === "taxform") {
+    throw new ConvexError("The W-9 can't be removed.");
+  }
+  await saveActive(ctx, access.user._id, taskId, active);
   return null;
 }
 
-/** Whoever has the task open still has to do it. */
+/** Whoever has the task open still has to do it. Never the W-9. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -163,7 +190,8 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced stays retired. */
+ * that was replaced or withdrawn, or whose video was deleted in Resources,
+ * stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -198,6 +226,25 @@ export const start = mutation({
   handler: async (ctx, { token, assignmentId }) => ({
     versionId: await startVideo(ctx, token, assignmentId),
   }),
+});
+
+/** The tasks of one person, ended ones too, in the order they were given, for
+ * whoever may give them tasks. */
+export const forPerson = query({
+  args: { token: v.string(), userId: v.id("adminUsers") },
+  returns: v.object({
+    /** False once deactivated. The list can still be read. */
+    canGive: v.boolean(),
+    tasks: v.array(personTaskValidator),
+  }),
+  handler: async (ctx, { token, userId }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    const person = await requireTasksOf(ctx, access, userId);
+    return {
+      canGive: canBeGiven(person),
+      tasks: await personTasks(ctx, access, person),
+    };
+  },
 });
 
 /** The parts of a video, as the addresses of files name them. */
@@ -257,5 +304,21 @@ export const assign = mutation({
   handler: async (ctx, { token, userId, taskIds }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     return { given: await assignTasks(ctx, access, userId, taskIds) };
+  },
+});
+
+/** Takes a task of any kind off the list of somebody below the caller, for good.
+ * That person sees who closed it and when, never the reason. */
+export const closeTask = mutation({
+  args: {
+    token: v.string(),
+    assignmentId: v.id("onboardingAssignments"),
+    reason: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { token, assignmentId, reason }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await closeAssignment(ctx, access, assignmentId, reason);
+    return null;
   },
 });

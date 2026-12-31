@@ -2,7 +2,8 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
 import { ADMIN_URL } from "./admin-url";
-import { convexRun } from "./convex-run";
+import { convexLocal, convexRun, isLocalBackend } from "./convex-run";
+import { openSetPassword } from "./set-password";
 
 /**
  * Provisions a disposable admin account on the local Convex backend and walks
@@ -24,7 +25,7 @@ setup(
     const token = convexRun("auth:issueSetupToken", { userId });
 
     // Use the link exactly as the owner would.
-    await page.goto(`/admin/set-password?token=${token}`, { timeout: 60_000 });
+    await openSetPassword(page, token, { timeout: 60_000 });
     await page.getByLabel("New password").fill(TEST_PASSWORD);
     await page.getByLabel("Confirm password").fill(TEST_PASSWORD);
     await page.getByRole("button", { name: "Save password" }).click();
@@ -68,3 +69,21 @@ setup(
     );
   },
 );
+
+// The local backend has no ADMIN_OWNER_ID. It gets one once and keeps it: what an
+// earlier run saved belongs to that account.
+setup("a local backend has a designated owner", () => {
+  setup.skip(!isLocalBackend(), "Only a local backend's settings are changed.");
+  const ownerId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  // Only an empty answer means that there is none.
+  if (ownerId === undefined) throw new Error("convex env get failed");
+  if (ownerId) return;
+  const userId = convexRun("auth:createAdminUser", {
+    email: `e2e-owner-${Date.now()}@tidwellwelding.test`,
+  });
+  const token = convexRun("auth:issueSetupToken", { userId });
+  convexRun("auth:setPassword", { token, password: TEST_PASSWORD });
+  expect(
+    convexLocal("env", "set", "ADMIN_OWNER_ID", String(userId)),
+  ).toBeDefined();
+});

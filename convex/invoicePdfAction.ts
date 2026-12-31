@@ -2,9 +2,9 @@
 
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { action } from "./_generated/server";
 import { LOGO_BYTES } from "./invoiceLogo";
 import { renderInvoicePdf } from "./invoicePdf";
+import { action } from "./lib/server";
 
 /**
  * Builds a quote, proposal or invoice PDF and hands the file straight back.

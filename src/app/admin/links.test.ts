@@ -31,6 +31,13 @@ describe("a link to a screen", () => {
       week: shopWeekStart(Date.UTC(2027, 2, 17, 18)),
     },
     { name: "settings" },
+    { name: "profile" },
+    { name: "task", id: "a1" as Id<"onboardingAssignments"> },
+    {
+      name: "person-task",
+      id: "a1" as Id<"onboardingAssignments">,
+      person: "eli" as Id<"adminUsers">,
+    },
     {
       name: "resources",
       q: "clock in & out",
@@ -129,6 +136,19 @@ describe("a link to a screen", () => {
     ["?screen=jobs&week=2027-03-15", { name: "jobs" }],
   ])("what the screen does not use is left out: %s", (link, view) => {
     expect(viewIn(link)).toEqual(view);
+  });
+
+  test("a person's task needs both, and no other screen takes the person", () => {
+    const link = "?screen=person-task&id=a1&person=eli";
+    expect(viewIn(link)).toEqual({
+      name: "person-task",
+      id: "a1",
+      person: "eli",
+    });
+    expect(viewIn("?screen=person-task&id=a1")).toBeNull();
+    expect(viewIn("?screen=person-task&person=eli")).toBeNull();
+    window.history.replaceState(null, "", `/admin${link}`);
+    expect(search({ name: "people" })).toBe("?screen=people");
   });
 
   test("a week that is not a date is left out", () => {

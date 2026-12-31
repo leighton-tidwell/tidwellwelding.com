@@ -175,9 +175,15 @@ describe.each(PARTS)("the etag and size of the %s", (part) => {
   });
 });
 
-test("a finished video still opens", async () => {
-  const { task, files } = await newVideo();
+test("a finished video still opens, also once it is deleted in Resources", async () => {
+  const { resourceId, task, files } = await newVideo();
   const id = await give(task, { state: "done", finishedAt: 3 });
+  expect(await keysOf(id)).toEqual(keysIn(files));
+  await t.mutation(api.resources.remove, {
+    token: hr.token,
+    id: resourceId,
+    typedName: FORM.name,
+  });
   expect(await keysOf(id)).toEqual(keysIn(files));
 });
 

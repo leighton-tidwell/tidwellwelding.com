@@ -1,11 +1,20 @@
 import rateLimiterComponent from "@convex-dev/rate-limiter/test";
 import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
+import { api, internal } from "./_generated/api";
 import type { Estimate } from "./estimate";
 import { FIELD_MAX } from "./fieldLimits";
 import schema from "./schema";
+import { HOLDERS, holdFile } from "./testHolders.setup";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -39,6 +48,17 @@ function setup() {
   const t = convexTest(schema, modules);
   rateLimiterComponent.register(t);
   return t;
+}
+
+/** Stops the clock until the test ends. The limiter's first one-hour window
+ * starts at a random moment in the last hour, so with a running clock it can
+ * end between two calls and give all of them back. */
+async function stopClock(t: ReturnType<typeof setup>) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  // On a stopped clock, convex-test's own time still moves 1 ms after two calls.
+  // Make those two here, before anything is counted.
+  for (let i = 0; i < 2; i++) await t.run(async () => {});
 }
 
 const baseArgs = (sessionId = SESSION) => ({
@@ -1028,6 +1048,94 @@ describe("requestId and stored row", () => {
       );
       expect(await blobExists(t, photo)).toBe(false);
     });
+
+    test("a request that names a draft's file is refused, and the file stays", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const draft = await storeBlob(t, 1024, "application/pdf");
+      await t.run((ctx) => holdFile(ctx, "draft", draft));
+      const file = { storageId: draft, name: "other-shop.pdf" };
+      const refused = "A file did not upload. Try again.";
+      await expectConvexError(
+        t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ ...file, kind: "competitor" }],
+        }),
+        refused,
+      );
+      const { sessionId: _, ...quote } = baseArgs();
+      await expectConvexError(
+        t.mutation(internal.quotes.insertQuote, {
+          ...quote,
+          files: [{ ...file, contentType: "application/pdf", size: 1024 }],
+        }),
+        refused,
+      );
+      expect(await blobExists(t, draft)).toBe(true);
+      const requests = await t.run((ctx) =>
+        ctx.db.query("quoteRequests").collect(),
+      );
+      expect(requests).toEqual([]);
+
+      // The form uploads its files again for each try. Someone else's request
+      // just before doesn't matter, so this goes through twice.
+      for (let count = 1; count <= 2; count++) {
+        const again = await storeBlob(t, 1024, "application/pdf");
+        await t.action(api.quotes.submitQuote, {
+          ...baseArgs(),
+          files: [{ ...file, storageId: again, kind: "competitor" }],
+        });
+        const saved = await t.run((ctx) =>
+          ctx.db.query("quoteRequests").collect(),
+        );
+        expect(saved).toHaveLength(count);
+        expect(saved.at(-1)?.files?.[0]?.storageId).toBe(again);
+      }
+    });
+
+    test.each(HOLDERS)(
+      "a file of the wrong type or size that a %s holds gets the answer of one that did not upload",
+      async (holder) => {
+        const t = setup();
+        await markSessionVerified(t);
+        const held = await storeBlob(t, 10 * 1024 * 1024 + 1, "image/jpeg");
+        await t.run((ctx) => holdFile(ctx, holder, held));
+        for (const name of ["paper.pdf", "gate.jpg"]) {
+          await expectConvexError(
+            t.action(api.quotes.submitQuote, {
+              ...baseArgs(),
+              files: [{ storageId: held, name }],
+            }),
+            "A file did not upload. Try again.",
+          );
+        }
+        expect(await blobExists(t, held)).toBe(true);
+      },
+    );
+
+    test("a file next to one of the wrong type gets the same answer when it is gone and when it is held", async () => {
+      const t = setup();
+      await markSessionVerified(t);
+      const held = await storeBlob(t, 1024, "image/jpeg");
+      await t.run((ctx) => holdFile(ctx, "invoice", held));
+      const gone = await storeBlob(t, 1024, "image/jpeg");
+      await t.run((ctx) => ctx.storage.delete(gone));
+      for (const storageId of [held, gone]) {
+        const wrong = await storeBlob(t, 1024, "application/pdf");
+        await expectConvexError(
+          t.action(api.quotes.submitQuote, {
+            ...baseArgs(),
+            files: [
+              { storageId: wrong, name: "gate.pdf" },
+              { storageId, name: "gate.jpg" },
+            ],
+          }),
+          "A file did not upload. Try again.",
+        );
+        expect(await blobExists(t, wrong)).toBe(false);
+      }
+      expect(await blobExists(t, held)).toBe(true);
+    });
   });
 
   test("long fields are clipped to the stored caps", async () => {
@@ -1130,11 +1238,22 @@ describe("email sending (Resend component and SDK mocked)", () => {
     expect(sendEmailManuallyMock).not.toHaveBeenCalled();
     expect(sdkSendMock).not.toHaveBeenCalled();
   });
+
+  test("a local backend without the fake's address keeps the quote and sends nothing", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+    vi.stubEnv("RESEND_BASE_URL", undefined);
+    const t = setup();
+    await markSessionVerified(t);
+    const res = await t.action(api.quotes.submitQuote, baseArgs());
+    expect(res.ok).toBe(true);
+    expect(sdkSendMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("rate limiting", () => {
   test("6th submission from one session hits the per-session limit with the in-voice error", async () => {
     const t = setup();
+    await stopClock(t);
     await markSessionVerified(t);
     for (let i = 0; i < 5; i++) {
       const res = await t.action(api.quotes.submitQuote, baseArgs());

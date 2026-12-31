@@ -9,20 +9,39 @@ export async function askToReadFiles(
   _version: Doc<"onboardingVersions">,
 ): Promise<void> {}
 
-type Row = Doc<"onboardingFiles">;
 type Ctx = Pick<QueryCtx, "db">;
+type Row = Doc<"onboardingFiles">;
+type Version = Doc<"onboardingVersions">;
 
-const rowFor = (ctx: Ctx, key: string) =>
+const rowOf = (ctx: Ctx, key: string) =>
   ctx.db
     .query("onboardingFiles")
     .withIndex("by_key", (q) => q.eq("key", key))
     .unique();
 
+const isRead = (row: Row | null): row is Row & { etag: string; size: number } =>
+  Boolean(row?.state === "ready" && row.etag && row.size);
+
+/** Anything but a whole number above 0 is no length. */
+const lengthIn = (video: Row | null) => {
+  const lengthMs = isRead(video) ? (video?.lengthMs ?? 0) : 0;
+  return Number.isSafeInteger(lengthMs) && lengthMs > 0 ? lengthMs : null;
+};
+
+/** The length the server read from a version's own video, or null while its row
+ * isn't ready or misses its etag, size or a valid length. Never
+ * `onboardingVersions.seconds`, which a browser made up. Versions with the same
+ * video have the same length. */
+export const lengthOf = async (
+  ctx: Ctx,
+  { file }: Pick<Version, "file">,
+): Promise<number | null> => lengthIn(await rowOf(ctx, file.key));
+
 /** The etag and size a file had when the server read it. Both null unless its
  * row is ready and has both. */
 export async function savedFileOf(ctx: Ctx, key: string) {
-  const row = await rowFor(ctx, key);
-  return row?.state === "ready" && row.etag && row.size
+  const row = await rowOf(ctx, key);
+  return isRead(row)
     ? { etag: row.etag, size: row.size }
     : { etag: null, size: null };
 }
@@ -35,17 +54,13 @@ export async function savedFileOf(ctx: Ctx, key: string) {
  */
 export async function filesStateOf(
   ctx: Ctx,
-  { file, captions, cover }: Doc<"onboardingVersions">,
+  { file, captions, cover }: Version,
 ): Promise<Row["state"]> {
-  const rowOf = (part: typeof file | undefined) =>
-    part && rowFor(ctx, part.key);
-  const video = await rowOf(file);
-  const rows = [video, await rowOf(captions), await rowOf(cover)].filter(
-    (row) => row !== undefined,
-  );
+  const video = await rowOf(ctx, file.key);
+  const rows = [video];
+  for (const part of [captions, cover]) {
+    if (part) rows.push(await rowOf(ctx, part.key));
+  }
   if (rows.some((row) => row?.state === "failed")) return "failed";
-  const read = rows.every(
-    (row) => row?.state === "ready" && row.etag && row.size,
-  );
-  return read && video?.lengthMs ? "ready" : "waiting";
+  return rows.every(isRead) && lengthIn(video) ? "ready" : "waiting";
 }
