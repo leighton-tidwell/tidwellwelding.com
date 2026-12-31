@@ -276,6 +276,172 @@ describe("the band of a sample", () => {
     }
   });
 
+  const TOO_DEEP = "A page has parts that are nested too deep";
+
+  it("a part can have 28 q open at the same time, not 29", async () => {
+    const all = "q Q ".repeat(40);
+    for (const place of PLACES) {
+      const fine = drawing(`${all}${"q ".repeat(27)}|${all}q`, place);
+      await expect(fine, place).resolves.toBeTruthy();
+      const more = drawing(`${all}${"q ".repeat(27)}|${all}q q`, place);
+      await expect(more, place).rejects.toThrow(TOO_DEEP);
+    }
+  });
+
+  type Kind = "form" | "pattern" | "letter" | "mask";
+  const USES: Record<Kind, string> = {
+    form: "/F Do",
+    pattern: "/Pattern cs /F scn 0 0 9 9 re f",
+    letter: "BT /F 9 Tf (a) Tj ET",
+    mask: "/F gs",
+  };
+  /** The lists for a part with this code, and the code that draws it. */
+  function part(context: Context, kind: Kind, code: string, own?: PDFObject) {
+    const Resources = own ? { Resources: own } : {};
+    const form = { Subtype: "Form", BBox: [0, 0, 9, 9], ...Resources };
+    const add = (dict = {}) => asUsual(code, context, dict);
+    const lists = {
+      form: () => ({ XObject: { F: add(form) } }),
+      pattern: () => ({ Pattern: { F: add({ ...form, PatternType: 1 }) } }),
+      letter: () => ({
+        Font: {
+          F: { Subtype: "Type3", CharProcs: { a: add() }, ...Resources },
+        },
+      }),
+      mask: () => ({ ExtGState: { F: { SMask: { G: add(form) } } } }),
+    };
+    return { lists: context.obj(lists[kind]()), code: USES[kind] };
+  }
+  /** A sample of a page that draws the first of these, that one the next, and so on. */
+  async function chain(kinds: Kind[]) {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { context } = pdf;
+    let last: { lists?: PDFObject; code: string } = { code: "0 0 9 9 re f" };
+    for (const kind of kinds.toReversed()) {
+      last = part(context, kind, last.code, last.lists);
+    }
+    const { node } = pdf.addPage([612, 792]);
+    node.set(PDFName.of("Contents"), asUsual(last.code, context, {}));
+    if (last.lists) node.set(PDFName.of("Resources"), last.lists);
+    return addSampleBand(await pdf.save());
+  }
+  const times = (count: number, ...kinds: Kind[]) =>
+    Array.from({ length: count }, () => kinds).flat();
+
+  it.each([
+    ["forms", times(20, "form")],
+    ["patterns", times(20, "pattern")],
+    ["a mix", ["form", "letter", ...times(9, "form", "pattern")]],
+    ["another mix", [...times(6, "pattern", "form", "form"), "form", "letter"]],
+  ] satisfies [string, Kind[]][])(
+    "20 parts can be inside each other, not 21: %s",
+    async (_, kinds) => {
+      await expect(chain(kinds)).resolves.toBeTruthy();
+      await expect(chain(["form", ...kinds])).rejects.toThrow(TOO_DEEP);
+    },
+  );
+
+  it("a soft mask is a part like the others", async () => {
+    await expect(chain(["mask", "form", "mask"])).resolves.toBeTruthy();
+    const deep = chain(times(11, "form", "mask"));
+    await expect(deep).rejects.toThrow(TOO_DEEP);
+  });
+
+  /** A sample of a page with this code and these lists. The lists are given a
+   * function that adds a part, which can draw itself through a number known before. */
+  async function listed(
+    code: string,
+    make: (add: (code: string, dict?: object) => PDFRef) => object,
+  ) {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { context } = pdf;
+    const { node } = pdf.addPage([612, 792]);
+    const lists = context.nextRef();
+    const add = (text: string, dict = {}) =>
+      context.register(
+        context.flateStream(text, {
+          ...{ Subtype: "Form", BBox: [0, 0, 9, 9], ...dict },
+        }),
+      );
+    context.assign(lists, context.obj({ ...make(add) }));
+    node.set(PDFName.of("Resources"), lists);
+    node.set(PDFName.of("Contents"), asUsual(code, context, {}));
+    return addSampleBand(await pdf.save());
+  }
+  /** Forms without lists of their own, each drawing the next one of the page's. */
+  const inARow = (
+    add: (code: string) => PDFRef,
+    name: string,
+    count: number,
+    end: string,
+  ) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        `${name}${i}`,
+        add(i + 1 < count ? `/${name}${i + 1} Do` : end),
+      ]),
+    );
+
+  it("a part without lists of its own can draw what the page's lists have", async () => {
+    const row = (count: number) =>
+      listed("/A0 Do", (add) => ({ XObject: inARow(add, "A", count, "n") }));
+    await expect(row(20)).resolves.toBeTruthy();
+    await expect(row(21)).rejects.toThrow(TOO_DEEP);
+  });
+
+  it("a pattern that the page chose counts below the deepest form", async () => {
+    const both = (count: number) =>
+      listed("/Pattern cs /P scn /A0 Do", (add) => ({
+        XObject: {
+          ...inARow(add, "A", 10, "0 0 9 9 re f"),
+          ...inARow(add, "B", count, "n"),
+        },
+        Pattern: { P: add("/B0 Do", { PatternType: 1 }) },
+      }));
+    await expect(both(9)).resolves.toBeTruthy();
+    await expect(both(10)).rejects.toThrow(TOO_DEEP);
+  });
+
+  it.each([
+    ["/A Do", { A: "/A Do" }],
+    ["/A Do", { A: "/B Do", B: "/#41 Do" }],
+    ["/P gs", { A: "/P gs" }],
+    ["/Pattern cs /P scn", { A: "/Pattern cs /P scn" }],
+    ["(a) Tj", { A: "BT /P 9 Tf (a) Tj ET" }],
+    ["(a) Tj", { A: "/B Do", B: "[(a)] TJ" }],
+  ])(
+    "parts that draw each other in a circle are refused: case %$",
+    async (code, forms) => {
+      const circle = listed(code, (add) => {
+        const XObject = Object.fromEntries(
+          Object.entries(forms).map(([name, text]) => [
+            name,
+            add(text, { PatternType: 1 }),
+          ]),
+        );
+        const { A } = XObject;
+        return {
+          XObject,
+          Pattern: { P: A },
+          ExtGState: { P: { SMask: { G: A } } },
+          Font: { P: { Subtype: "Type3", CharProcs: { a: A } } },
+        };
+      });
+      await expect(circle).rejects.toThrow(TOO_DEEP);
+    },
+  );
+
+  it("the same part can be drawn many times, and side by side", async () => {
+    const wide = listed("/A Do /B Do /P gs /A Do ".repeat(30), (add) => {
+      const A = add("0 0 9 9 re f");
+      return {
+        XObject: { A, B: add("/A Do ".repeat(30)) },
+        ExtGState: { P: { SMask: { G: A } } },
+      };
+    });
+    await expect(wide).resolves.toBeTruthy();
+  });
+
   const NOWHERE = PDFRef.of(999);
   /** A sample of one page that mixes its colors like this. */
   async function mixing(group?: object) {
@@ -480,12 +646,21 @@ describe("the band of a sample", () => {
     const every = Array.from({ length: 256 }, (_, i) => i).filter(
       (byte) => !Buffer.from("()\\").includes(byte),
     );
-    const says = (name: string) =>
-      Buffer.concat([
-        Buffer.from(`% ${name}\n(`),
-        Buffer.from(every),
-        Buffer.from(") Tj"),
+    const says = (name: string) => {
+      // What is a letter itself shows no text: that would be a circle.
+      const [start, bytes, end] = ["form", "letter"].includes(name)
+        ? [
+            "/A <</B (",
+            every.filter((byte) => !`'"`.includes(String.fromCharCode(byte))),
+            ")>> BDC EMC",
+          ]
+        : ["(", every, ") Tj"];
+      return Buffer.concat([
+        Buffer.from(`% ${name}\n${start}`),
+        Buffer.from(bytes),
+        Buffer.from(end),
       ]);
+    };
     const box = { BBox: [0, 0, 9, 9], Matrix: [1, 0, 0, 1, 2, 3] };
     const add = (code: Buffer, dict = {}) =>
       context.register(context.stream(code.toString("latin1"), dict));

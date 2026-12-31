@@ -53,6 +53,12 @@ its `q`). It is refused too when that code has one of these:
 This goes for the pages and for the forms, patterns and drawn letters in the file. A
 picture stored as its own part of the file is fine.
 
+A paper is also refused when its parts are nested too deep: more than 28 `q` open at the
+same time in one part, or more than 20 parts inside each other below the page. Forms,
+patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
+in a circle are refused too. The count is on the safe side: it can be higher than what a
+page really draws.
+
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).
 A page without a `/Group`, or with one that names no colors, is fine. A `/Group` or
