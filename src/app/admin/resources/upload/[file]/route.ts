@@ -1,4 +1,4 @@
-import { fetchMutation, fetchQuery } from "convex/nextjs";
+import { fetchMutation } from "convex/nextjs";
 import { z } from "zod";
 import { api } from "../../../../../../convex/_generated/api";
 import { PART_BYTES } from "../../../../../../convex/lib/resources";
@@ -20,9 +20,10 @@ async function uploadOf(request: Request, { params }: Context) {
   const token = tokenOf(request);
   const { file: id } = await params;
   if (!token) return null;
-  const upload = await fetchQuery(api.resources.uploadFor, { token, id }).catch(
-    () => null,
-  );
+  const upload = await fetchMutation(api.resources.openUpload, {
+    token,
+    id,
+  }).catch(() => null);
   return upload && { ...upload, token };
 }
 

@@ -4,7 +4,7 @@ import { requireAccess } from "./lib/access";
 import { assertNotArchived } from "./lib/archive";
 import { addressee, jobOf } from "./lib/customers";
 import { quoteNoun } from "./lib/proposals";
-import { internalQuery, type QueryCtx } from "./lib/server";
+import { internalMutation, type QueryCtx } from "./lib/server";
 
 /**
  * Database access for quote, proposal and invoice PDFs. Kept out of
@@ -42,8 +42,9 @@ async function sharedInput(
   };
 }
 
-/** Everything the renderer needs, gathered under the caller's session. */
-export const loadInvoice = internalQuery({
+/** Everything the renderer needs, gathered under the caller's session. These two
+ * change nothing, and have to stay mutations. */
+export const loadInvoice = internalMutation({
   args: { token: v.string(), id: v.id("invoices") },
   handler: async (ctx, { token, id }) => {
     await requireAccess(ctx, token, "financials.read");
@@ -64,7 +65,7 @@ export const loadInvoice = internalQuery({
   },
 });
 
-export const loadQuote = internalQuery({
+export const loadQuote = internalMutation({
   args: { token: v.string(), id: v.id("shopQuotes") },
   handler: async (ctx, { token, id }) => {
     await requireAccess(ctx, token, "financials.read");
