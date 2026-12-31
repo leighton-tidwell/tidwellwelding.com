@@ -2558,10 +2558,11 @@ describe("following the place of the video", () => {
     test("it doesn't go back again, and finishes", async () => {
       await stepBackLate(600);
       await wait(1000);
-      expect(seeks()).toHaveLength(2);
+      const once = ["seek 15", expect.stringMatching(/^seek 5\.3/)];
+      expect(seeks()).toEqual(once);
       await wait(LENGTH_MS - 6000);
       expect(screen.getByRole("status")).toHaveTextContent("Done.");
-      expect(seeks()).toHaveLength(2);
+      expect(seeks()).toEqual(once);
     });
 
     test("only once: the next move goes back at once", async () => {
