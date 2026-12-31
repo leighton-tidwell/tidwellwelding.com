@@ -5,6 +5,7 @@ import {
   handleMessage,
   messageRowValidator,
   openMessages,
+  removeMessageText,
   sendMessage,
 } from "./lib/onboardingMessages";
 import { mutation, query } from "./lib/server";
@@ -53,6 +54,18 @@ export const markHandled = mutation({
   handler: async (ctx, { token, messageId }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     await handleMessage(ctx, access, messageId);
+    return null;
+  },
+});
+
+/** Removes what a message says, for good. The message stays, with who sent it
+ * and when. Only for the owner account in `ADMIN_OWNER_ID`. */
+export const removeText = mutation({
+  args: { token: v.string(), messageId: v.id("onboardingMessages") },
+  returns: v.null(),
+  handler: async (ctx, { token, messageId }) => {
+    const access = await requireAccess(ctx, token, "onboarding.manage");
+    await removeMessageText(ctx, access, messageId);
     return null;
   },
 });
