@@ -5,6 +5,7 @@ import crons from "../crons";
 import * as fileReads from "../fileReads";
 import { person, setup, type T } from "../testing.setup";
 import { makeTicket } from "./fileTickets";
+import { rowOf } from "./onboardingFiles";
 import { READ_BYTES } from "./resources";
 
 const NOW = 1_800_000_000_000;
@@ -29,8 +30,10 @@ type Resource = Doc<"resources">;
 type Piece = Parameters<typeof makeTicket>[1];
 
 let videos = 0;
-/** A video in Resources with its version, whose file is being read. */
-async function video(row: Partial<Row> = {}, createdBy = owner) {
+/** A video in Resources with its version, whose files are being read. The owner
+ * made it, whoever asked for the read. */
+async function video(row: Partial<Row> = {}, askedBy = owner) {
+  const createdBy = owner;
   const name = `video-${++videos}`;
   const files = { file: name, captions: `${name}-vtt`, cover: `${name}-jpg` };
   return await t.run(async (ctx) => {
@@ -71,6 +74,7 @@ async function video(row: Partial<Row> = {}, createdBy = owner) {
         run: 2,
         attempt: 1,
         endsAt: ENDS,
+        askedBy,
         ...row,
       });
     }
@@ -101,6 +105,12 @@ const take = (made: Awaited<ReturnType<typeof make>>) => {
   return t.mutation(api.fileReads.takeReadTicket, { ticket: made.ticket });
 };
 const rows = () => t.run((ctx) => ctx.db.query("fileReadTickets").collect());
+/** Changes the row of one file. */
+const setRow = (key: string, change: Partial<Row>) =>
+  t.run(async (ctx) => {
+    const row = await rowOf(ctx, key);
+    if (row) await ctx.db.patch(row._id, change);
+  });
 
 /** Nothing was saved either. */
 async function expectNone(
@@ -214,10 +224,21 @@ describe("only for the attempt that is going on", () => {
     ["an attempt with no end time", { endsAt: undefined }],
     ["an end time that is no number", { endsAt: Number.NaN }],
     ["an attempt that never ends", { endsAt: Number.POSITIVE_INFINITY }],
+    ["a read nobody asked for", { askedBy: undefined }],
   ])("no ticket for %s", async (_, row) => {
     const { versionId } = await video(row);
     await expectNone(make(versionId));
   });
+
+  test.each(["captions", "cover"] as const)(
+    "no ticket for %s that is read, while the video isn't",
+    async (part) => {
+      const made = await video();
+      await setRow(made[part], { state: "ready" });
+      await expectNone(make(made.versionId, { part }));
+      expect(await make(made.versionId)).toHaveProperty("ticket");
+    },
+  );
 
   test("no ticket from the attempt's end time on", async () => {
     const { versionId } = await video({ endsAt: NOW + 1000 });
@@ -290,6 +311,45 @@ describe("only for a file its resource still has", () => {
   });
 });
 
+describe("using a ticket", () => {
+  test.each<[string, Partial<Row>]>([
+    ["another run", { run: 3 }],
+    ["another attempt", { attempt: 2 }],
+    ["a file that is read", { state: "ready" }],
+    ["a file that failed", { state: "failed" }],
+    ["an attempt that ended", { endsAt: undefined }],
+    ["an attempt whose time is over", { endsAt: NOW }],
+  ])("gives nothing once the row has %s", async (_, change) => {
+    const { versionId, file } = await video();
+    const made = await make(versionId);
+    await setRow(file, change);
+    const before = await rows();
+    expect(await take(made)).toBeNull();
+    expect(await rows()).toEqual(before);
+    // The ticket was still good: only the row stood in its way.
+    await setRow(file, { state: "waiting", run: 2, attempt: 1, endsAt: ENDS });
+    expect(await take(made)).toMatchObject({ key: file });
+  });
+
+  test.each(["file", "captions", "cover"] as const)(
+    "gives nothing once the resource has another %s",
+    async (part) => {
+      const { versionId, resourceId } = await video();
+      const made = await make(versionId, { part });
+      await t.run((ctx) => ctx.db.patch(resourceId, { [part]: "newer" }));
+      expect(await take(made)).toBeNull();
+      expect(await rows()).toHaveLength(1);
+    },
+  );
+
+  test("gives nothing once the resource is deleted", async () => {
+    const { versionId, resourceId } = await video();
+    const made = await make(versionId);
+    await t.run((ctx) => ctx.db.delete(resourceId));
+    expect(await take(made)).toBeNull();
+  });
+});
+
 describe("when a ticket ends", () => {
   test.each([
     ["after a minute", ENDS, NOW + 60_000],
@@ -340,7 +400,22 @@ describe("how many are open at once", () => {
     expect(await make(next.versionId)).toHaveProperty("ticket");
   });
 
-  test("a fifth has to wait, whoever it is for", async () => {
+  test("it counts who asked, not who made the video or its version", async () => {
+    const other = (await person(t, "developer")).id;
+    for (let i = 0; i < 2; i++) await make((await video()).versionId);
+    // The owner made this one too.
+    const next = await video({}, other);
+    expect(await make(next.versionId)).toHaveProperty("ticket");
+    // And this one the other made, but the owner asked.
+    const last = await video();
+    await t.run(async (ctx) => {
+      await ctx.db.patch(last.resourceId, { createdBy: other });
+      await ctx.db.patch(last.versionId, { createdBy: other });
+    });
+    await expectNone(make(last.versionId), "busy");
+  });
+
+  test("a fifth has to wait, whoever asks", async () => {
     const [first] = await fill();
     const third = (await person(t, "manager")).id;
     const { versionId } = await video({}, third);

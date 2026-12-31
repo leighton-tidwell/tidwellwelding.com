@@ -129,6 +129,7 @@ export const setRow = (key: string, more: Partial<Row>) =>
       await ctx.db.insert("onboardingFiles", {
         key,
         state: "waiting",
+        askedBy: owner,
         ...more,
       });
     }
