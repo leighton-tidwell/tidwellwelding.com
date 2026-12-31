@@ -1639,6 +1639,7 @@
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
+.adm-paper > .admin-card,
 .adm-split .adm-forms > .admin-card {
   margin-bottom: 0;
 }
@@ -5490,6 +5491,44 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 .ob-task-groups summary {
   cursor: pointer;
   list-style: none;
+}
+
+.ob-papers-door {
+  margin-bottom: var(--adm-space-5);
+  max-width: 920px;
+}
+
+.adm-signing-door {
+  margin-top: var(--adm-space-3);
+}
+
+/* One document to sign: one column, as wide as a line reads well. */
+.adm-paper {
+  max-width: 640px;
+}
+
+.adm-paper p {
+  margin: 0;
+}
+
+/* The parts of a card, one under the other. */
+.adm-paper .admin-card > * + :not(:empty) {
+  margin-top: var(--adm-space-4);
+}
+
+.admin-row__meta.ob-state {
+  display: flex;
+  align-items: center;
+}
+
+.ob-state svg,
+.ob-note svg {
+  flex: none;
+}
+
+.adm-paper .admin-field__value,
+.adm-paper .ob-note {
+  overflow-wrap: anywhere;
 }
 
 /* Safari draws its own arrow. */

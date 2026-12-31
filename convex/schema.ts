@@ -258,8 +258,8 @@ export default defineSchema({
     // (docs/onboarding-work-type.md).
     workType: v.optional(workTypeValidator),
     // When they were given all starter tasks, by server time, and the role and
-    // work type those were for. Nothing writes it yet
-    // (docs/onboarding-due-dates.md).
+    // work type those were for. Nothing writes it yet, and only
+    // `markIfOnboarded` reads it (docs/onboarding-due-dates.md).
     starterList: v.optional(
       v.object({
         at: v.number(),
@@ -268,7 +268,8 @@ export default defineSchema({
       }),
     ),
     // Server time at which they finished onboarding. Set once, only by
-    // `markIfOnboarded` (lib/onboarding.ts), which needs `starterList`.
+    // `markIfOnboarded` (lib/onboarding.ts), which needs `starterList`. Read
+    // only there and by `closesFor` (lib/onboardingLock.ts).
     onboardedAt: v.optional(v.number()),
     passwordHash: v.optional(v.string()),
     passwordSalt: v.optional(v.string()),
@@ -499,9 +500,10 @@ export default defineSchema({
   }).index("by_role_type", ["role", "workType"]),
 
   // Which task stands behind each starter key, at most one row for each. Only
-  // `starterTasks.setTask`, run by hand, writes it. Besides that, only
-  // `requireNotStarter` (lib/onboardingCatalog.ts) reads it yet, for a task that
-  // is retired, replaced or loses its video (docs/onboarding-starter-tasks.md).
+  // `starterTasks.setTask`, run by hand, writes it. Besides that, only `isStarter`
+  // (lib/onboardingCatalog.ts) reads it yet: for a task that is retired, replaced
+  // or loses its video (docs/onboarding-starter-tasks.md), and for whether a
+  // document to sign can be stopped (`changeOf` in paperState.ts).
   onboardingStarterTasks: defineTable({
     key: starterKeyValidator,
     taskId: v.id("onboardingTasks"),
@@ -533,8 +535,8 @@ export default defineSchema({
      * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
-     * means no date. Nothing writes or reads it yet
-     * (docs/onboarding-due-dates.md). */
+     * means no date. Nothing writes it yet, and only `closesFor`
+     * (lib/onboardingLock.ts) reads it (docs/onboarding-due-dates.md). */
     dueOn: v.optional(v.string()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
