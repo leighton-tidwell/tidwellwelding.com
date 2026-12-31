@@ -264,6 +264,47 @@ describe("one published document", () => {
     expect(await holder(developer)).not.toHaveProperty("message");
   });
 
+  test("a refusal sent without a text: the owner account gets the rest, others what they always get", async () => {
+    const own = await person(t, "employee");
+    worker = own.id;
+    await change(worker, {
+      ...{ name: "Pat Example", email: "pat@example.com" },
+      ...{ workType: "contractor", createdAt: MADE },
+    });
+    const id = await given();
+    await t.mutation(api.onboardingMessages.send, {
+      ...{ token: own.token, assignmentId: id, kind: "wontSign" },
+    });
+    const refused = { earlier: false, at: NEARLY_NOW };
+    const message = { text: null, at: NEARLY_NOW, handled: null };
+    expect(await holder(owner)).toMatchObject({
+      ...{ ...shown(id), email: "pat@example.com" },
+      ...{ refused, mayClose: true, message },
+    });
+    expect(await holder(developer)).toMatchObject({ refused, mayClose: false });
+    expect(await holder(developer)).not.toHaveProperty("message");
+    for (const by of Object.values(others())) {
+      expect(await holder(by)).toEqual(shown(id));
+    }
+  });
+
+  test("a refusal whose text was taken out later keeps when it was and who dealt with it", async () => {
+    const id = await given();
+    const messageId = await refuse(id);
+    await t.mutation(api.onboardingMessages.markHandled, {
+      ...{ token: owner.token, messageId },
+    });
+    await t.run((ctx) => ctx.db.patch(messageId, { text: undefined }));
+    const handled = { by: "owner", at: NEARLY_NOW };
+    expect((await holder(owner))?.message).toEqual({
+      ...{ messageId, text: null, at: LATER, handled },
+    });
+    expect(await holder(developer)).not.toHaveProperty("message");
+    for (const by of Object.values(others())) {
+      expect(await holder(by)).toEqual(shown(id));
+    }
+  });
+
   test("a refusal of an earlier time still counts, and only the owner account decides", async () => {
     const before = await given(closed());
     await refuse(before);

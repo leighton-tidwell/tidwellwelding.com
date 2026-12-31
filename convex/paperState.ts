@@ -48,10 +48,10 @@ const stateValidator = v.union(
 const stateOf = ({ state }: Assignment): typeof stateValidator.type =>
   state === "open" ? "toDo" : state === "done" ? "signed" : "closed";
 
-/** "I don't want to sign", as they wrote it. */
+/** "I don't want to sign". `text` is what they wrote with it, or null without one. */
 const messageValidator = v.object({
   messageId: v.id("onboardingMessages"),
-  text: v.string(),
+  text: v.union(v.string(), v.null()),
   at: v.number(),
   handled: v.union(doneValidator, v.null()),
 });
@@ -167,7 +167,7 @@ async function messageOf(ctx: QueryCtx, assignment: Assignment) {
   if (!message) return {};
   const { _id: messageId, text, at, handledAt, handledBy } = message;
   const handled = handledAt ? await done(ctx, handledBy, handledAt) : null;
-  return { message: { messageId, text, at, handled } };
+  return { message: { messageId, text: text ?? null, at, handled } };
 }
 
 /** What the accounts that run signing are told on top, and nobody else. */
