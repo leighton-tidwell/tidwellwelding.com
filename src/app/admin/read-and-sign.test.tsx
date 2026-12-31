@@ -380,9 +380,11 @@ const pressSign = async (name = SIGN) => {
   );
   await drawn();
 };
-/** The same for a page that closed meanwhile, so it has no such button. */
+/** The same for a page that closed meanwhile, so it has no such button. After
+ * the fingerprint, a signature sent a little late still has time to show. */
 const fingerprintMade = async (digest: MockInstance) => {
   await vi.waitFor(() => expect(digest).toHaveResolved());
+  await act(() => new Promise((done) => setTimeout(done, 20)));
   await drawn();
 };
 
