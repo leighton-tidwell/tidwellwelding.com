@@ -602,6 +602,12 @@ describe("cleanOriginal", () => {
 
   const font = (more: string, eighth = "null") =>
     objects({ 7: `<</Type /Font ${more}>>`, 8: eighth });
+  /** A font whose letters are small drawings. */
+  const drawn = (letters: string, eighth: string) =>
+    font(
+      `/Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs <<${letters}>> /Encoding <</Differences [97 /a]>> /FirstChar 97 /LastChar 97 /Widths [9]`,
+      eighth,
+    );
   const kept = (data: string, keys: string) =>
     font("/Sample 8 0 R", stream(data, keys));
   const sized = (box: string, more = "") =>
@@ -690,7 +696,7 @@ describe("cleanOriginal", () => {
       draws("<</Pattern <</AF 8 0 R>>>>", "<<>>"),
       draws("<</Shading <</AF 8 0 R>>>>", "<<>>"),
       draws("<</Properties <</AF 8 0 R>>>>", "<<>>"),
-      font("/CharProcs <</AF 8 0 R>>", "<<>>"),
+      drawn("/AF 8 0 R", stream("1")),
       font("/Colorants <</AF 8 0 R>>", "<<>>"),
       font("/Sample <</VE []>>"),
       font("/Sample <</OCGs []>>"),
@@ -779,7 +785,7 @@ describe("cleanOriginal", () => {
       objects({ 4: page(6, "/Group <</S /Sample>>") }),
       font("/Sample <</FontFile3 8 0 R>>", stream("1", "/Subtype /Sample")),
       font("/Subtype /Type1 /Encoding 8 0 R", stream("1")),
-      font("/CharProcs <</a 8 0 R>>", stream("1", "/Filter /DCTDecode")),
+      drawn("/a 8 0 R", stream("1", "/Filter /DCTDecode")),
     ].map((original, i) => [i + 1, original] as const),
   )("refuses an original it can't copy safely (%i)", async (_, original) => {
     await expect(clean(original)).rejects.toThrow(SignedPdfError);
@@ -967,9 +973,70 @@ describe("cleanOriginal", () => {
     ],
     [
       "a small drawing named N",
-      font("/CharProcs <</N 8 0 R>>", stream("1")),
-      font("/CharProcs <</N 8 0 R>>", "<<>>"),
+      drawn("/N 8 0 R", stream("1")),
+      drawn("/N 8 0 R", "<<>>"),
     ],
+    [
+      "a small drawing named CharProcs",
+      drawn("/CharProcs 8 0 R", stream("1")),
+      draws("<</CharProcs <</a 8 0 R>>>>", stream("1")),
+    ],
+    [
+      "a setting named N",
+      draws("<</ExtGState <</N <</LW 1>>>>>>"),
+      draws("<</ExtGState <</CharProcs <</a 8 0 R>>>>>>", stream("1")),
+    ],
+    [
+      "notes named N",
+      draws("<</Properties <</N <</Width (5in)>>>>>>"),
+      draws("<</Properties <</CharProcs <</a 8 0 R>>>>>>", stream("1")),
+    ],
+    [
+      "notes without small drawings",
+      noted("/Width (5in)"),
+      draws("<</Properties <</M <</CharProcs <</a 8 0 R>>>>>>>>", stream("1")),
+    ],
+    [
+      "a font with small drawings",
+      drawn("/a 8 0 R", stream("1")),
+      font("/Subtype /Type1 /CharProcs <</a 8 0 R>>", stream("1")),
+    ],
+    [
+      "a setting without small drawings",
+      draws("<</ExtGState <</G <</LW 1>>>>>>"),
+      draws("<</ExtGState <</G <</CharProcs <</a 8 0 R>>>>>>>>", stream("1")),
+    ],
+    [
+      "notes with a dictionary inside",
+      noted("/Sample <</LW 1>>"),
+      draws(
+        "<</Properties <</M <</Sample <</CharProcs <</a 8 0 R>>>>>>>>>>",
+        stream("1"),
+      ),
+    ],
+    [
+      "a part without small drawings",
+      kept("1", ""),
+      kept("1", "/CharProcs <</a 8 0 R>>"),
+    ],
+    [
+      "notes of the same kind as such a font",
+      noted("/Subtype /Type3"),
+      draws(
+        "<</Properties <</M <</Subtype /Type3 /CharProcs <</a 8 0 R>>>>>>>>",
+        stream("1"),
+      ),
+    ],
+    ...["Colorants", "Solidities", "DotGain"].map(
+      (list): [string, string, string] => [
+        `an ink named CharProcs in /${list}`,
+        noted(`/${list} <</CharProcs 1>>`),
+        draws(
+          `<</Properties <</M <</${list} <</CharProcs <</a 8 0 R>>>>>>>>>>`,
+          stream("1"),
+        ),
+      ],
+    ),
     ["names that mean something else elsewhere", names(""), names("/LW ()")],
     ["512 KB of texts in pairs of digits", digits(4), digits(5)],
     [

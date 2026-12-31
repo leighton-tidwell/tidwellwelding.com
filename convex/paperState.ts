@@ -87,7 +87,13 @@ const holderValidator = v.object({
   /** Why it was closed. */
   reason: v.optional(v.string()),
   /** They refused it or said they don't want to sign, now or another time. */
-  refused: v.optional(v.object({ earlier: v.boolean(), at: v.number() })),
+  refused: v.optional(
+    v.object({
+      said: v.union(v.literal("refused"), v.literal("wontSign")),
+      earlier: v.boolean(),
+      at: v.number(),
+    }),
+  ),
   mayClose: v.optional(v.boolean()),
 
   /** Only for the owner account. */
@@ -185,7 +191,11 @@ async function forSigning(
     ...(person && { email: person.email }),
     ...(assignment.ended && { reason: assignment.ended.reason }),
     ...(refusal && {
-      refused: { earlier: refusal.why.endsWith("Earlier"), at: refusal.at },
+      refused: {
+        said: refusal.why.startsWith("refused") ? "refused" : "wontSign",
+        earlier: refusal.why.endsWith("Earlier"),
+        at: refusal.at,
+      },
     }),
     mayClose: open && (await mayClose(ctx, access, assignment)).may,
     ...(mayDecideRefusal(access) ? await messageOf(ctx, assignment) : {}),
@@ -258,6 +268,7 @@ export const list = query({
       title: v.string(),
       editionLabel: v.string(),
       editionDate: v.number(),
+      act: signAct,
       publishedAt: v.number(),
       active: v.boolean(),
       holder: v.union(
@@ -273,11 +284,11 @@ export const list = query({
     for (const task of tasks) {
       const edition = task.kind === "sign" && (await editionOf(ctx, task));
       if (!edition) continue;
-      const { editionLabel, editionDate } = edition.words;
+      const { editionLabel, editionDate, act } = edition.words;
       const given = await lastGiven(ctx, task);
       rows.push({
         ...{ taskId: task._id, title: task.title, active: task.active },
-        ...{ editionLabel, editionDate },
+        ...{ editionLabel, editionDate, act },
         publishedAt: edition.version.createdAt,
         holder: given
           ? {

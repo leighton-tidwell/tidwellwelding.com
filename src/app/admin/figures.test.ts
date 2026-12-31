@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromDateInputValue } from "@/lib/invoice-dates";
-import { formatDay, percentsOf, splitMoney } from "./figures";
+import { formatDay, formatEditionDay, percentsOf, splitMoney } from "./figures";
 
 const day = (value: string) => fromDateInputValue(value) as number;
 
@@ -25,6 +25,14 @@ describe("splitMoney", () => {
 describe("formatDay", () => {
   it("reads the calendar day in the shop's time zone", () => {
     expect(formatDay(day("2026-11-24"))).toBe("Nov 24, 2026");
+  });
+});
+
+describe("formatEditionDay", () => {
+  it("is the day printed on the document, not the shop's day at that moment", () => {
+    const start = Date.UTC(2027, 0, 2);
+    expect(formatEditionDay(start)).toBe("Jan 2, 2027");
+    expect(formatDay(start)).toBe("Jan 1, 2027");
   });
 });
 

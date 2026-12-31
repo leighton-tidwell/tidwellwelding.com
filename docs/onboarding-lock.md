@@ -1,10 +1,10 @@
 # The onboarding lock
 
-Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the rule for who it will be for, and the split between the calls that will stop for a locked person and the few that will go on.
+Open onboarding tasks will lock the console for a person until they are done. **There is no lock yet.** Nobody can be locked, and `people.me` answers `locked: false` for everybody. What is here is the rule for who it will be for, a function that asks it about one person, and the split between the calls that will stop for a locked person and the few that will go on.
 
 ## Who it will be for
 
-`closesFor` in `convex/lib/onboardingLock.ts` says whether open tasks close the console for a person, and from when. It reads nothing itself: the caller gives it the person, their tasks, the kinds of the starter tasks they are missing (see below), the two switches for signing and the server's time. Whether the lock is on at all is a question of its own, `lockIsOn` in the same file. **Nothing calls `closesFor` yet.**
+`closesFor` in `convex/lib/onboardingLock.ts` says whether open tasks close the console for a person, and from when. It reads nothing itself: the caller gives it the person, their tasks, the kinds of the starter tasks they are missing (see below), the two switches for signing and the server's time. Whether the lock is on at all is a question of its own, `lockIsOn` in the same file.
 
 Never for an owner, a developer or somebody whose work type is employee. `lockCanCover` answers that part alone, so a caller asks it first and reads the rest only for the others. No work type counts as contractor ([work type](onboarding-work-type.md)).
 
@@ -30,6 +30,14 @@ Only the switches hold a task back. A document that doesn't fit the person's wor
 | Is marked, and every task that counts has a due date | From midnight in Granbury after the first of those days ([due dates](onboarding-due-dates.md)) |
 
 A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, counts as none. A check that has to know whether somebody is or will be locked, whatever the switches say today, passes `AS_IF_ON`.
+
+## Whether somebody is locked now
+
+`isLockedNow` in `convex/lib/onboardingLockNow.ts` answers this for one person. **Nothing calls it yet.** It asks in this order:
+
+1. `lockIsOn`. With the setting off the answer is no, and nothing else is read.
+2. `lockCanCover`, and whether the account is off. The answer is no for somebody the lock can't cover and for an account that is off.
+3. The two switches, the starter tasks and all of the person's tasks. They go to `closesFor` with the server's own time: a caller can't pass one.
 
 ## Two ways in
 
