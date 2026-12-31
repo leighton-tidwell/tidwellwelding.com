@@ -19,6 +19,8 @@ import { person, setup, type T } from "./testing.setup";
 
 const REFUSAL =
   "Only the owner can set this person to On payroll, because they still have required tasks.";
+const ROLE_FIRST =
+  "An owner or developer can't be set to On payroll while the onboarding lock is on. Change their role first.";
 const LATER = "2099-12-31";
 
 type UserId = Id<"adminUsers">;
@@ -293,18 +295,15 @@ describe("HR and a developer still set it", () => {
     );
   });
 
-  test.each<Role>(["owner", "developer"])(
-    "for a person with an open task whose role is %s",
-    async (role) => {
-      const hire = await newHire(t);
-      await hire.account({ role });
-      // HR may not change them at all.
-      await setType(developer, hire);
-      expect((await accountOf(hire)).workType).toBe("employee");
-      await hire.account({ role: "employee", workType: undefined });
-      await refused(setType(developer, hire), REFUSAL);
-    },
-  );
+  test("a first Contractor, with an open task", async () => {
+    const hire = await newHire(t);
+    for (const actor of [hr, developer]) {
+      await hire.account({ workType: undefined });
+      await setType(actor, hire, "contractor");
+      expect((await accountOf(hire)).workType).toBe("contractor");
+      await refused(setType(actor, hire), REFUSAL);
+    }
+  });
 
   test("back to Contractor, with an open task", async () => {
     const hire = await newHire(t);
@@ -316,3 +315,71 @@ describe("HR and a developer still set it", () => {
     }
   });
 });
+
+describe.each<Role>(["owner", "developer"])(
+  "while their role is %s",
+  (role) => {
+    const setRole = ({ id: userId }: NewHire, to: Role) =>
+      t.mutation(api.people.setRole, {
+        token: developer.token,
+        userId,
+        role: to,
+      });
+
+    test.each<[string, StarterKey[]]>([
+      ["with an open task", ["6A"]],
+      ["with every task done", []],
+    ])("nobody sets it, %s", async (_, open) => {
+      const hire = await newHire(t, { open });
+      await hire.account({ role });
+      const before = await everyRow(t);
+      await refused(setType(developer, hire), ROLE_FIRST);
+      // An owner may not change these two roles at all.
+      await refused(setType(owner, hire), "below you");
+      expect(await everyRow(t)).toEqual(before);
+    });
+
+    test("a developer still sets it while the lock setting is off", async () => {
+      const hire = await newHire(t);
+      await hire.account({ role });
+      await setLock(t, false);
+      await setType(developer, hire);
+      expect((await accountOf(hire)).workType).toBe("employee");
+      await hire.account({ workType: undefined });
+      await setLock(t, true);
+      await refused(setType(developer, hire), ROLE_FIRST);
+    });
+
+    test("a developer still sets Contractor", async () => {
+      const hire = await newHire(t);
+      await hire.account({ role });
+      await setType(developer, hire, "contractor");
+      expect((await accountOf(hire)).workType).toBe("contractor");
+      await refused(setType(developer, hire), ROLE_FIRST);
+    });
+
+    test.each<[string, StarterKey, boolean]>([
+      ["an open video", "6A", false],
+      ["a W-9 they refused", "w9", true],
+    ])(
+      "changing the role and back leaves them locked by %s",
+      async (_, key, isRefused) => {
+        await setSwitches(t, owner.id, { signingOn: true, w9On: true });
+        const hire = await newHire(t, { open: [key] });
+        if (isRefused) {
+          const refusal = {
+            ...{ by: owner.id, at: 1, givenOn: 1 },
+            ...{ how: "screen" as const, witness: { userId: hr.id } },
+          };
+          await t.run((ctx) => ctx.db.patch(hire.taskOf(key), { refusal }));
+        }
+        await setRole(hire, role);
+        await refused(setType(developer, hire), ROLE_FIRST);
+        await setRole(hire, "employee");
+        await refused(setType(developer, hire), REFUSAL);
+        expect((await accountOf(hire)).workType).toBe("contractor");
+        expect(await lockedNow(hire)).toBe(true);
+      },
+    );
+  },
+);

@@ -45,13 +45,15 @@ The caller gives it the person's account as it is stored now. A mutation that ch
 
 While the setting is on, `people.setWorkType` refuses On payroll for a person with a required task to do, unless the caller is the account whose id is in `ADMIN_OWNER_ID` and is an owner (`mayDecideRefusal` in `convex/lib/onboardingClose.ts`). Without that id nobody may. A developer and another owner are refused like HR: "Only the owner can set this person to On payroll, because they still have required tasks." Nothing is saved then. Whoever may not set this person's work type at all is told that first.
 
+Nobody sets On payroll for an owner or developer while the setting is on, whatever their tasks: "An owner or developer can't be set to On payroll while the onboarding lock is on. Change their role first." After that the rule above decides.
+
 `isLockedNowOrLater`, next to `isLockedNow`, says whether the person has such a task. It differs in three ways:
 
 - The two switches count as on, so it doesn't read them. An open document or W-9 counts, and so does one of their starter tasks that they were never given as required.
 - A due date that is still ahead counts like one that has passed.
 - It also answers for an account that is off.
 
-With the setting off, with no such task, and for a change to Contractor, `people.setWorkType` works as it does without the lock.
+With the setting off, and for a change to Contractor, `people.setWorkType` works as it does without the lock. So does On payroll for an employee, manager or HR with no such task.
 
 ## Two ways in
 

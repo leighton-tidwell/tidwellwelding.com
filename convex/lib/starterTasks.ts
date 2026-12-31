@@ -8,9 +8,9 @@ import type { Role } from "./permissions";
  * The starter tasks: what everybody who is covered has to be given
  * (docs/onboarding-starter-tasks.md). Which task stands behind a key is in
  * `onboardingStarterTasks`. Only plain rules here: lib/starterNow.ts reads what
- * they are told. Only `starterTasks.setTask`, run by hand, and `isLockedNow`
- * (lib/onboardingLockNow.ts) use them yet. That such a task stays in use is up
- * to `requireNotStarter` (lib/onboardingCatalog.ts).
+ * they are told. Only `starterTasks.setTask`, run by hand, and
+ * lib/onboardingLockNow.ts use them yet. That such a task stays in use is up to
+ * `requireNotStarter` (lib/onboardingCatalog.ts).
  */
 
 export const starterKeyValidator = v.union(
