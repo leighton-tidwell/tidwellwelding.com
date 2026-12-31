@@ -6,7 +6,7 @@ import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MayClose } from "../../../convex/lib/onboardingClose";
-import { ROLE_LABELS } from "../../../convex/lib/permissions";
+import { outranks, ROLE_LABELS } from "../../../convex/lib/permissions";
 import { ask, recheckQuestions, returnFocusTo, useAskWhy } from "./ask";
 import { CloseTaskForm } from "./close-task";
 import { formatDay } from "./figures";
@@ -80,12 +80,12 @@ function MisfitNote({
 }
 
 /** What stands in place of the button, or null for nothing at all. */
-function whyNot({ mayEnd: answer, kind, misfit }: Task, me: Me): ReactNode {
+function whyNot(answer: Task["mayEnd"], person: Person, me: Me): ReactNode {
   if (!answer || answer.may) return null;
   switch (answer.cause) {
     case "signing":
       // The same words on every one of these tasks.
-      return <p>You can't close this task.</p>;
+      return <p>Only the accounts that run signing can close this task.</p>;
     case "own":
       // Nobody is above these two, so there is nobody to send them to.
       return me.role === "owner" || me.role === "developer" ? null : (
@@ -97,19 +97,24 @@ function whyNot({ mayEnd: answer, kind, misfit }: Task, me: Me): ReactNode {
       const on = formatDay(answer.at);
       const refused =
         answer.why === "refused" || answer.why === "refusedEarlier";
+      // The site's owner account is an owner, so it can't close one of these.
+      const nobodyCan = !outranks("owner", person.role);
       return (
-        <TaskNote title="The owner decides what happens next.">
+        <TaskNote
+          title={
+            nobodyCan
+              ? "You can't close this task."
+              : "The owner decides what happens next."
+          }
+        >
           <p>
             {refused
               ? `A refusal of this document is on record from ${on}.`
               : `They said on ${on} that they don't want to sign this document.`}
           </p>
-          <p>
-            Only the owner can close this task.
-            {kind === "sign" && !misfit
-              ? " They can still sign it here themselves."
-              : null}
-          </p>
+          {nobodyCan ? null : (
+            <p>Only the site's owner account can close this task.</p>
+          )}
           <p>Talk with them. Pay they have earned doesn't depend on this.</p>
         </TaskNote>
       );
@@ -163,6 +168,8 @@ function Shown({
 
   // Somebody else ended it, or the person did, while the question was open.
   const tellEnded = () => {
+    // After Back, `failedAway` tells it.
+    if (!state.current) return;
     if (stillOpen.current || asking.current !== "yes") return;
     ask({ text: "This task has ended already.", yes: "OK" });
     recheckQuestions();
@@ -180,6 +187,7 @@ function Shown({
       more: "It will show as closed, by you. It never counts as signed or done.",
       yes: "Close this task",
       holds: () => stillOpen.current,
+      failedAway: (failure) => `You tried to close “${task.title}”. ${failure}`,
       onNo: () => {
         asking.current = "no";
       },
@@ -211,7 +219,7 @@ function Shown({
     });
   };
 
-  const instead = open ? whyNot(task, me) : null;
+  const instead = open ? whyNot(task.mayEnd, person, me) : null;
   return (
     <>
       <PageHeader
