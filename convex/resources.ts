@@ -12,6 +12,7 @@ import { writeAudit } from "./lib/audit";
 import { shownName } from "./lib/names";
 import { countOpen, isFileStarted } from "./lib/onboardingAssign";
 import {
+  requireNotStarter,
   saveActive,
   saveResourceTask,
   taskOfResource,
@@ -588,9 +589,9 @@ export const update = mutation({
 });
 
 /** Deletes the resource and its files for good, and retires its task. Only the
- * files of a version that somebody started stay. Refused while anybody has the
- * task open. Its name has to be typed, and that is checked here too. The change
- * history keeps who deleted what. */
+ * files of a version that somebody started stay. Refused for a starter task, and
+ * while anybody has the task open. Its name has to be typed, and that is checked
+ * here too. The change history keeps who deleted what. */
 export const remove = mutation({
   args: { token: v.string(), id: v.id("resources"), typedName: v.string() },
   returns: v.null(),
@@ -605,6 +606,7 @@ export const remove = mutation({
       );
     }
     const task = await taskOfResource(ctx, id);
+    if (task) await requireNotStarter(ctx, task._id);
     const open = task ? await countOpen(ctx, task._id) : 0;
     if (open > 0) {
       throw new ConvexError(

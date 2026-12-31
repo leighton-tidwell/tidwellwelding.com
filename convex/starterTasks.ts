@@ -3,7 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { audienceValidator } from "./lib/onboarding";
-import { requireTask } from "./lib/onboardingCatalog";
+import { isInUse, requireTask } from "./lib/onboardingCatalog";
 import { lockIsOn } from "./lib/onboardingLock";
 import { isWithdrawn } from "./lib/paperJobs";
 import { internalMutation } from "./lib/server";
@@ -68,7 +68,12 @@ async function isPaperWithdrawn(
 }
 
 async function behindOf(ctx: Ctx, rows: Row[]): Promise<Behind> {
-  const tasks = await Promise.all(rows.map((row) => ctx.db.get(row.taskId)));
+  const tasks = await Promise.all(
+    rows.map(async ({ taskId }) => {
+      const task = await ctx.db.get(taskId);
+      return task && { ...task, active: await isInUse(ctx, task) };
+    }),
+  );
   return tasksBehind(
     rows,
     tasks.filter((task) => task !== null),

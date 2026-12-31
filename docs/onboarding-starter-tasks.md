@@ -1,6 +1,6 @@
 # Starter tasks
 
-The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. **Only [a function run by hand](#setting-or-clearing-the-task-behind-a-key) uses them yet**: nobody is given a task because of them, and no screen shows them. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. [A function run by hand](#setting-or-clearing-the-task-behind-a-key) sets those tasks, and [some things can't be done to them](#what-cant-be-done-to-a-starter-task). **Nothing else uses the list yet**: nobody is given a task because of it, and no screen shows it. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## The list
 
@@ -20,9 +20,21 @@ It covers an Employee, Manager or HR whose [work type](onboarding-work-type.md) 
 
 `tasksBehind` says which task is behind each key. It checks this again every time it is asked. Nothing is behind a key that has no row in the table, or two, or whose task
 
-- doesn't exist or is out of use
+- doesn't exist or is out of use, also because [its video is gone](onboarding-task-files.md#a-task-whose-video-is-gone)
 - is the wrong kind for the key
 - isn't for contractors: a document or the W-9 has to be for contractors or for both
+
+## What can't be done to a starter task
+
+While a key points at a task, this is refused with "This is a starter task. Ask the owner.", for everybody and whatever `onboardingLock` says:
+
+- putting it out of use (`onboarding.retireTask`)
+- replacing a document by another one (`markReplaced`)
+- deleting its video in Resources (`resources.remove`), also when the task is out of use already
+
+`requireNotStarter` (`convex/lib/onboardingCatalog.ts`) checks it. The W-9 keeps its own refusals (see [the W-9](onboarding-w9.md)).
+
+New files for the same video and a new edition of the same document are fine: they are a new version of the same task, so the key still points at it. To do one of the three things above, first [give the key another task or clear it](#setting-or-clearing-the-task-behind-a-key).
 
 ## Two questions about one person
 
@@ -47,7 +59,7 @@ npx convex data --prod onboardingStarterTasks
 npx convex run --prod starterTasks:setTask '{"key":"6A","task":{"taskId":"<id>"}}'
 ```
 
-`<id>` is the task's `_id` in `onboardingTasks`, not the id of its video in Resources. Write an apostrophe in a title as `'\''`.
+`<id>` is the task's `_id` in `onboardingTasks`, not the id of its video in Resources. In a title, write an apostrophe as `'\''` and a double quote as `\"`.
 
 The answer has:
 
@@ -71,7 +83,7 @@ npx convex run --prod starterTasks:setTask '{"key":"6A","task":null}'
 npx convex run --prod starterTasks:setTask '{"key":"6A","task":null,"save":true}'
 ```
 
-To undo the first setting of a key, clear it. To undo a change from one task to another, set the task from `before` again, as long as that one is still in use.
+To undo the first setting of a key, clear it. To undo a change from one task to another, set the task from `before` again. An undo is refused for the same reasons as any other change, for example when that task is no longer in use or its document was withdrawn since.
 
 It refuses, with or without `save`:
 
@@ -90,6 +102,4 @@ A key with two rows is repaired by setting or clearing it: both rows go, and set
 
 Setting writes the row in `onboardingStarterTasks` and one `onboarding.starterTask.set` line in the audit log. Clearing deletes the row and writes one `onboarding.starterTask.clear` line. Both lines name the tasks before and after, have the reason "by hand" and no person. Setting the same task again, or clearing a key that has none, writes nothing. Neither one gives anybody a task, takes one away or changes the task itself.
 
-A new edition of a document is a new version of the same task, so the key stays as it is.
-
-It also stays when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Set another task behind the key then.
+A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Set another task behind the key once there is one. For now no other document can be published after a withdrawn one.
