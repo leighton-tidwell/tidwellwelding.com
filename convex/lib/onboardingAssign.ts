@@ -152,11 +152,6 @@ export async function countOpen(
   return new Set(open.map((row) => row.userId)).size;
 }
 
-/** Whether the person has to do it. */
-export const isRequired = ({
-  required,
-}: Pick<Assignment, "required">): boolean => required !== false;
-
 /** In any version. */
 async function hasOne(
   ctx: Ctx,
