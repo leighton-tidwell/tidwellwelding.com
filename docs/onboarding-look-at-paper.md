@@ -59,8 +59,9 @@ A paper is also refused when its parts are nested too deep: more than 28 `q` ope
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
 in a circle are refused too, and text inside a drawn letter counts as a circle. The count
-is an estimate: it can be higher than what a page really draws. It stops at 200,000 names,
-entries and parts: a file that uses more isn't taken.
+is an estimate: it can be higher than what a page really draws. It stops at 200,000: each
+letter of a name in the drawing code counts, and so does each entry and part. One that is
+used in several places can count more than once. A file that needs more isn't taken.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).

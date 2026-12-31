@@ -535,6 +535,17 @@ describe("the band of a sample", () => {
     },
   );
 
+  it("names can have 200,000 letters together, and not one more", async () => {
+    // Ten letters each, with what is done with the name.
+    const letters = (count: number) =>
+      Array.from({ length: count }, (_, i) => `/A${10_000 + i} gs`).join("\n");
+    const row = (code: string) => listed(code, () => ({}));
+    await expect(row(letters(20_000))).resolves.toBeTruthy();
+    await expect(row(`${letters(20_000)}\n/`)).rejects.toThrow(
+      "A file uses too many names and parts",
+    );
+  });
+
   it("the same name can stand in the code as often as it likes", async () => {
     const often = listed("/A gs ".repeat(200_001), () => ({
       Other: Array.from({ length: 450 }, () => listWithA),

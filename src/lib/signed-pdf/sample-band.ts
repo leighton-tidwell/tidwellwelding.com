@@ -109,7 +109,7 @@ const MOST_OPEN = 28;
 /** The most parts that can be inside each other, below the page. */
 const MOST_LEVELS = 20;
 const TOO_DEEP = "A page has parts that are nested too deep";
-/** The most names, entries and parts that `levelCheck` looks at in one file. */
+/** The most that `levelCheck` looks at in one file: letters of names, entries, parts. */
 const MOST_STEPS = 200_000;
 const TOO_MANY = "A file uses too many names and parts";
 /** What isn't clear: a sign that starts or ends nothing, a picture inside the code
@@ -287,7 +287,7 @@ function levelCheck(
     const drawn = new Set<PDFObject>(SHOWS_TEXT.test(code) ? fonts : []);
     const chosen = new Set<PDFObject>();
     for (const word of new Set(code.match(NAME))) {
-      countSteps(1);
+      countSteps(word.length); // pdf-lib never forgets a name.
       const [text = "", ...rest] = word.slice(1).split(BLANKS);
       const name = PDFName.of(
         text.replace(/#[\da-f]{2}/gi, (hex) => hex.toUpperCase()),
@@ -349,16 +349,16 @@ function levelCheck(
 }
 
 /**
- * The same PDF with a band above every page that says it is a sample. Each page
- * gets taller at the top that a reader sees, so the band covers nothing, and what
- * was cut off stays cut off. The same input always gives the same bytes. Throws a
+ * The same PDF with a band above every page that says it is a sample. Each page gets
+ * taller at the top that a reader sees, so the band covers nothing, and what was cut
+ * off stays cut off. The same input always gives the same bytes. Throws a
  * SignedPdfError when a page or a part of one doesn't close exactly what it opened, has
- * an unclear piece, has too much inside each other, or is packed in any way but the plain
- * one, when a page mixes its colors in any way but plain gray, RGB or CMYK, and when
- * the file has layers, form fields or notes. What was checked is packed again, so that
- * a reader gets exactly that, and each page draws it as one closed block with the
- * page's own fonts, colors and pictures. The band uses none of those. Only for the
- * sample: a signed copy never goes through here.
+ * an unclear piece, has too much inside each other, uses too many names and parts, or
+ * is packed in any way but the plain one, when a page mixes its colors in any way but
+ * plain gray, RGB or CMYK, and when the file has layers, form fields or notes. What was
+ * checked is packed again, so that a reader gets exactly that, and each page draws it
+ * as one closed block with the page's own fonts, colors and pictures. The band uses
+ * none of those. Only for the sample: a signed copy never goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,
