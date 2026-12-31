@@ -52,6 +52,7 @@ function People({ token, me }: { token: string; me: Me }) {
       onFilters={() => {}}
       config={configOf("people")}
       onGone={() => setOpen(undefined)}
+      onOpenTask={() => {}}
     />
   );
 }

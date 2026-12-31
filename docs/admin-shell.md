@@ -161,7 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `week` is the Monday of a week on Time, and the rest is what a list
+  record or person, `week` is the Monday of a week on Time, `person` is whose
+  task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
   the status `overdue`); `from` and `to` as dates, or
@@ -318,6 +319,9 @@ The structure:
   change the pick and the reason are kept, unless the status picked is the one
   they set, and Update status asks again if it needs to. The rules
   are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
+  Closing somebody's required task asks in the same kind of question, with a
+  form of its own (`close-task.tsx`,
+  [onboarding-close-task.md](onboarding-close-task.md)).
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
