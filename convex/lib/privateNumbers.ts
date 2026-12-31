@@ -46,8 +46,7 @@ const LONE_DATE = new RegExp(
 );
 /** A phone number with its area code in brackets, unless more digits are joined
  * to it. */
-const BRACKET_PHONE =
-  /\(\d{3}\)[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}(?![./_-]?\d)/g;
+const BRACKET_PHONE = /\(\d{3}\)[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}(?![./_-]?\d)/g;
 /** Groups as on a card whose last one can be part of a date: 4-4-4-4 or 4-6-4
  * digits, and 4-4-4 with 1 or 2 more, unless a year is first. Looks ahead, so
  * that one is also found right after another group. */
