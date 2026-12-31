@@ -1726,7 +1726,7 @@ describe("the watched line and going back", () => {
   });
 
   test.each([15, 19.9])(
-    "a jump to %f right after a move ended goes back a moment later, and counts nothing",
+    "a jump to %f right after a move ended goes back at once, and counts nothing",
     async (to) => {
       await playAndLook(6000);
       player.tooSoonMs = 80;
@@ -1736,16 +1736,17 @@ describe("the watched line and going back", () => {
         theVideo().currentTime = to;
       });
       const watched = () => line().getAttribute("aria-valuetext");
-      await wait(200);
-      expect(seeks()).toEqual(["seek 0", `seek ${to}`]);
-      expect(watched()).toBe("Watched 0:06 of 0:20");
-      await wait(400);
-      expect(note()).toHaveTextContent(YET);
-      expect(seeks()).toEqual([
+      const all = [
         "seek 0",
         `seek ${to}`,
         expect.stringMatching(/^seek 5\.[34]/),
-      ]);
+      ];
+      await wait(50);
+      expect(seeks()).toEqual(all);
+      expect(watched()).toBe("Watched 0:06 of 0:20");
+      await wait(550);
+      expect(note()).toHaveTextContent(YET);
+      expect(seeks()).toEqual(all);
       expect(atMs()).toBeLessThan(6000);
       expect(watched()).toBe("Watched 0:06 of 0:20");
       expect(kept()).toBeLessThanOrEqual(6000);
@@ -2493,10 +2494,12 @@ describe("following the place of the video", () => {
       await act(() => vi.advanceTimersByTimeAsync(ms));
       press10Back();
       await act(() => vi.advanceTimersByTimeAsync(245 - ms));
-      expect(seeks()).toEqual(["seek 15"]);
+      const back = expect.stringMatching(/^seek 5\.3/);
+      expect(seeks()).toEqual(["seek 15", back]);
       await wait(100);
-      expect(seeks()).toEqual(["seek 15", "seek 5"]);
-      expect(counted()).toBe(6000 - LOOK_MS);
+      expect(seeks()).toEqual(["seek 15", back, "seek 0"]);
+      // It was half a second before what it counted when the press came.
+      expect(counted()).toBe(6000 - LOOK_MS - 500);
     },
   );
 
@@ -2506,9 +2509,72 @@ describe("following the place of the video", () => {
     press10Back();
     // Both at the same moment.
     film({ at: 15_000 });
-    await wait(1000);
+    await wait(600);
     expect(seeks()).toEqual(["seek 0", expect.stringMatching(/^seek 5\.3/)]);
     expect(counted()).toBeLessThan(6000);
+  });
+
+  test.each([
+    ["on its own", false],
+    ["while a move of the page isn't there yet either", true],
+  ])(
+    "the phone's own slider to a part that never loads, %s: it goes back at once",
+    async (_, moving) => {
+      await startAndPlay(6000);
+      Object.assign(player, { move: "never ends", log: [] });
+      if (moving) press10Back();
+      moveTo(15);
+      player.move = "ends";
+      await act(() => vi.advanceTimersByTimeAsync(5));
+      expect(seeks().slice(moving ? 1 : 0)).toEqual([
+        "seek 15",
+        expect.stringMatching(/^seek 5\.3/),
+      ]);
+      await wait(LENGTH_MS - 5000);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+      expect(seeks()).toHaveLength(moving ? 3 : 2);
+    },
+  );
+
+  describe("a busy page hears of its own step back late", () => {
+    /** The step back begins, and the page is busy for 0.6 s. Meanwhile the video
+     * plays on for this long. */
+    const stepBackLate = async (onMs: number) => {
+      await startAndPlay(6000);
+      player.log = [];
+      moveTo(15);
+      player.move = "says nothing";
+      await act(() => vi.advanceTimersByTimeAsync(5));
+      expect(seeks()).toHaveLength(2);
+      player.move = "ends";
+      const now = performance.now.bind(performance);
+      vi.spyOn(performance, "now").mockImplementation(() => now() + 600);
+      playOn(onMs);
+      hearSeeking();
+    };
+    const hearSeeking = () =>
+      act(() => void theVideo().dispatchEvent(new Event("seeking")));
+
+    test("it doesn't go back again, and finishes", async () => {
+      await stepBackLate(600);
+      await wait(1000);
+      expect(seeks()).toHaveLength(2);
+      await wait(LENGTH_MS - 6000);
+      expect(screen.getByRole("status")).toHaveTextContent("Done.");
+      expect(seeks()).toHaveLength(2);
+    });
+
+    test("only once: the next move goes back at once", async () => {
+      await stepBackLate(600);
+      expect(seeks()).toHaveLength(2);
+      hearSeeking();
+      expect(seeks()).toHaveLength(3);
+    });
+
+    test("further than it can have played on, it goes back at once", async () => {
+      await stepBackLate(900);
+      expect(seeks()).toHaveLength(3);
+    });
   });
 
   test.each([150, 240])(

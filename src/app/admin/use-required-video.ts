@@ -135,6 +135,8 @@ function drive(
   let resting: ReturnType<typeof setTimeout> | undefined;
   /** The last place the page itself moved it to, in the file it has now. */
   let ownMs: number | null = null;
+  /** When it did, until the first "seeking" after that. */
+  let placedAt: number | null = null;
   /** A look that isn't given to the rules yet. */
   let reading: ReturnType<typeof setTimeout> | undefined;
   let soon: ReturnType<typeof setTimeout> | undefined;
@@ -173,6 +175,14 @@ function drive(
   const isOwnPlace = () =>
     ownMs !== null &&
     Math.abs(video.currentTime * 1000 - ownMs) <= LANDS_OFF_MS;
+
+  /** Whether it can have played on to here from there since: on a page that was
+   * busy, "seeking" is told that late. */
+  const isLate = () => {
+    if (ownMs === null || placedAt === null) return false;
+    const onMs = video.currentTime * 1000 - ownMs;
+    return onMs >= 0 && onMs <= performance.now() - placedAt + LANDS_OFF_MS;
+  };
 
   /** The place first: what is played can only be ahead of it then. */
   function look() {
@@ -278,6 +288,7 @@ function drive(
   function place(toMs: number) {
     drop();
     ownMs = toMs;
+    placedAt = performance.now();
     video.currentTime = toMs / 1000;
   }
   /** Before the look of a tick or after an event, and not on "seeked": that one
@@ -302,8 +313,10 @@ function drive(
   }
 
   function carryOut(command: Command) {
-    if (command.do === "seek") go(command.toMs);
-    else if (command.do === "load") video.load();
+    if (command.do === "seek") {
+      if (command.atOnce) forgetMoves();
+      go(command.toMs);
+    } else if (command.do === "load") video.load();
     else if (command.do === "pause") video.pause();
     else if (command.do === "normalSpeed") video.playbackRate = 1;
     else if (command.do === "start") {
@@ -376,15 +389,15 @@ function drive(
   }
 
   /** Other controls than the page's were used, such as the phone's own. */
-  function outside(moved: boolean) {
+  function outside(toMs?: number, late = false) {
     drop();
-    // The page's next move waits for this one too.
-    if (moved) {
+    // The page's next move waits for this one too, but not the step back.
+    if (toMs !== undefined) {
       clearTimeout(resting);
       resting = undefined;
       movedAt = performance.now();
     }
-    send({ type: "outside" });
+    send({ type: "outside", toMs, late, ended: video.ended });
   }
 
   function onMedia({ type }: { type: string }) {
@@ -402,9 +415,14 @@ function drive(
     if (type === "emptied") {
       forgetMoves();
       ownMs = null;
+      placedAt = null;
     }
-    if (type === "ratechange") outside(false);
-    if (type === "seeking" && !isOwnPlace()) outside(true);
+    if (type === "ratechange") outside();
+    if (type === "seeking") {
+      const late = isLate();
+      placedAt = null;
+      if (!isOwnPlace()) outside(video.currentTime * 1000, late);
+    }
     // Nobody sees it, so it must not start here and end what plays in another
     // tab. At once: a hidden page can wait long for its timers.
     if (away && !video.paused) {

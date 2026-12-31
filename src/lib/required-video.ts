@@ -84,8 +84,10 @@ export type Event =
   /** About four times a second, also while paused. */
   | ({ type: "tick" } & Video)
   /** Other controls than the page's were used, such as the phone's own. During
-   * the event itself, so before the next look. */
-  | { type: "outside" }
+   * the event itself, so before the next look. `toMs` when they moved the video,
+   * and `late` when that can be the page's own last move, told late. `ended`:
+   * it is at the end by now. */
+  | { type: "outside"; toMs?: number; late?: boolean; ended?: boolean }
   /** The page is being left, hidden or locked, or the video starts to play while
    * it is. */
   | { type: "hidden" }
@@ -100,7 +102,8 @@ export type Event =
   | { type: "failed"; call: number | null; refused: boolean };
 
 export type Command =
-  | { do: "seek"; toMs: number }
+  /** `atOnce`: it doesn't wait for the move before. */
+  | { do: "seek"; toMs: number; atOnce?: boolean }
   /** `video.load()`: the file again, with nothing played. Then "loaded". */
   | { do: "load" }
   | { do: "pause" }
@@ -236,7 +239,8 @@ export function step(
   if (s.phase !== "finished" && s.phase !== "closed") {
     const sentMs = Math.max(s.savedMs, s.call?.placeMs ?? 0);
     const looked = "played" in event;
-    if (looked && (event.strayed || event.rate !== 1)) hold(s, now);
+    if (looked && ((event.strayed && !s.held) || event.rate !== 1))
+      hold(s, now);
     const early = looked && !s.held && tooEarly(s, event, now);
     if (!early) handle(s, event, now, commands);
     if (event.type === "tick") waited(s, now, commands);
@@ -263,7 +267,14 @@ function handle(s: WatchState, event: Event, now: number, out: Command[]) {
     case "tick":
       return see(s, event, now, out);
     case "outside":
-      return hold(s, now);
+      hold(s, now, event);
+      // At once: Chrome may never get back while it still asks for a far place.
+      if (event.toMs !== undefined && !event.late) {
+        if (event.toMs > s.reachedMs - STEP_BACK_MS) {
+          stepBack(s, event.toMs, now, out, true);
+        }
+      }
+      return;
     case "hidden": {
       // The person plays it on when they are back.
       if (s.held) s.held = { ...s.held, playing: false, ended: false };
@@ -450,9 +461,19 @@ function move(s: WatchState, video: Video, now: number, out: Command[]) {
 }
 
 /** The video settles from here on, and `settle` ends that. */
-function hold(s: WatchState, now: number) {
+function hold(
+  s: WatchState,
+  now: number,
+  { late = false, ended: atEnd = false } = {},
+) {
   const { playing, ended } = s.held ?? { playing: !s.paused, ended: false };
-  s.held = { sinceMs: now, steppedMs: null, playing, ended };
+  const steppedMs = late ? (s.held?.steppedMs ?? null) : null;
+  s.held = {
+    sinceMs: now,
+    steppedMs,
+    playing,
+    ended: ended || (atEnd && playing),
+  };
   s.skipped = 0;
 }
 
@@ -471,8 +492,7 @@ function settle(
     ? held.ended || playing
     : held.ended && video.paused;
   s.held = { ...held, playing, ended };
-  const onItsWay = video.seeking || video.pending;
-  if (now - sinceMs < SETTLED_MS || video.rate !== 1 || onItsWay) return;
+  if (now - sinceMs < SETTLED_MS || video.rate !== 1 || video.pending) return;
   // Once it was sent back, it may have played on from there, also on a page that
   // was busy. Asking for less would send it back again and again.
   const backMs = s.reachedMs - STEP_BACK_MS;
@@ -480,12 +500,22 @@ function settle(
     steppedMs === null
       ? backMs
       : Math.max(0, backMs) + LEAD_MS + now - steppedMs;
-  if (video.atMs > mostMs) {
-    if (video.atMs > s.reachedMs + QUIET_MS) s.blockedAt = now;
-    return seek(s, now, out);
-  }
+  if (video.atMs > mostMs) return stepBack(s, video.atMs, now, out);
+  if (video.seeking) return;
   s.held = null;
   s.playOn = ended && video.paused && s.phase === "on";
+}
+
+/** From a place that wasn't reached by playing, or too close to that. */
+function stepBack(
+  s: WatchState,
+  fromMs: number,
+  now: number,
+  out: Command[],
+  atOnce = false,
+) {
+  if (fromMs > s.reachedMs + QUIET_MS) s.blockedAt = now;
+  seek(s, now, out, atOnce);
 }
 
 /** From here on, a jump is measured from this place. */
@@ -559,11 +589,11 @@ function adopt(s: WatchState, to: Pick<Got, "furthestMs" | "lengthMs">) {
 }
 
 /** To the furthest point. */
-function seek(s: WatchState, now: number, out: Command[]) {
+function seek(s: WatchState, now: number, out: Command[], atOnce = false) {
   if (s.held) s.held = { ...s.held, steppedMs: now };
   s.atMs = Math.max(0, s.reachedMs - (s.held ? STEP_BACK_MS : LEAD_MS));
   mark(s, now);
-  out.push({ do: "seek", toMs: s.atMs });
+  out.push({ do: "seek", toMs: s.atMs, ...(atOnce && { atOnce }) });
 }
 
 /** To where another player got. What was played here since stays. */

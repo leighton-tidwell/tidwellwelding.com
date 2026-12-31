@@ -94,11 +94,13 @@ export function fakePage(
     moveTo(toMs + landsOffMs);
     landing = false;
   }
-  /** With other controls, such as the phone's own. */
+  /** With other controls, such as the phone's own. The page may send it back
+   * at once. */
   function movedTo(toMs: number) {
-    video.atMs = Math.min(Math.max(toMs, 0), fileMs);
-    emit({ type: "outside" });
-    tell(true, "video", true);
+    const atMs = Math.min(Math.max(toMs, 0), fileMs);
+    video.atMs = atMs;
+    emit({ type: "outside", toMs: atMs, ended: atMs >= fileMs });
+    tell(true, "video", video.atMs === atMs);
     tell();
   }
   function pause() {
