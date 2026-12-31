@@ -50,6 +50,8 @@ export type View =
       /** Whose task it is. The server gives tasks only by person. */
       person: Id<"adminUsers">;
     }
+  | { name: "papers" }
+  | { name: "paper"; id: string }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -84,6 +86,8 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   people: "people",
   "task-list": "people",
   "person-task": "people",
+  papers: "people",
+  paper: "people",
   time: "time",
   settings: "settings",
   profile: "profile",
@@ -108,6 +112,7 @@ const RECORDS: ReadonlySet<string> = new Set([
   "slip",
   "task",
   "person-task",
+  "paper",
   "resource",
   "editResource",
 ] satisfies View["name"][]);
