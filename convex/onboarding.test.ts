@@ -642,6 +642,10 @@ describe("a document that took another's place", () => {
       "./onboarding.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
+      // What `setTask` returns, its validator, and what it is given.
+      "./starterTasks.ts audience",
+      "./starterTasks.ts audience: task.audience ?? null",
+      "./starterTasks.ts audience: v.optional(audience)",
       // The words of the test papers. Convex doesn't deploy that file.
       './testPaper.setup.ts audience: "contractor" as const',
     ]);
