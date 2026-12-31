@@ -159,6 +159,8 @@ test("dates, years, prices, hours, phone and job numbers still pass, and the sam
     "Paid 125.00 in 2026",
     "Paid 125.00 2026",
     "1250.00 1250.00 1250.00",
+    // Its digits together would pass the check of a card.
+    "Jobs 81739 81740 125.50",
     "2023/2024",
     "Shift 2 2023 2024",
     "2023 2024 5",
@@ -272,6 +274,26 @@ test("a phone number with its area code in brackets passes beside another number
     // More digits are joined to it, so it is no phone number.
     "(817) 555-0142-10",
     "(817) 555-0142/10",
+  ];
+  expect(refused.filter(hasPrivateNumber)).toEqual(refused);
+});
+
+test("a phone number passes after a number of three digits, and three groups of three are still refused", () => {
+  const passes = [
+    "Room 204 817-555-0142",
+    "My ext is 204. 817-555-0142 is my cell",
+    "Suite 204\n817-555-0142",
+    "204 817 555 0142",
+    "Wire 0.035 817-555-0142",
+    "204 (817) 555-0142",
+  ];
+  expect(passes.filter(hasPrivateNumber)).toEqual([]);
+  const refused = [
+    "123-456-789 7018",
+    "123 456 789-7018",
+    "123 456 789 2024",
+    "123 456 789 81700",
+    "123 456 789 817-555-0142",
   ];
   expect(refused.filter(hasPrivateNumber)).toEqual(refused);
 });

@@ -16,9 +16,9 @@ const TAX = /(?<!\d)\d{2}-\d{7}(?!\d)/;
 const BETWEEN = "[ ./_-]";
 /** Like SOCIAL and TAX, or three groups of three, with anything of that between
  * the groups. For text without its dates. Not a price and a year after it, and
- * not a phone number after its country code. */
+ * not a phone number after its country code or after another number. */
 const NINE_IN_GROUPS = new RegExp(
-  String.raw`(?<!\d)(?:(?!\d{3}\.\d\d )\d{3}${BETWEEN}\d{2}${BETWEEN}\d{4}|\d{2}${BETWEEN}\d{7}|(?<!\+\d{1,3}${BETWEEN})\d{3}${BETWEEN}\d{3}${BETWEEN}\d{3})(?!\d)`,
+  String.raw`(?<!\d)(?:(?!\d{3}\.\d\d )\d{3}${BETWEEN}\d{2}${BETWEEN}\d{4}|\d{2}${BETWEEN}\d{7}|(?<!\+\d{1,3}${BETWEEN})\d{3}${BETWEEN}\d{3}(${BETWEEN})\d{3}(?!\1\d{4}(?!\d)))(?!\d)`,
 );
 /** 3-2-4 digits with a sentence that ends after the first three. NINE_IN_GROUPS
  * takes it for a price and a year. */
