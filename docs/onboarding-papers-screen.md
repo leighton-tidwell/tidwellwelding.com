@@ -59,8 +59,8 @@ them for the person who had it last.
 | `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
 | `message`             | The account `ADMIN_OWNER_ID` | What they wrote, when, who dealt with it, and its `messageId`                                                                  |
 
-Rank doesn't count here, unlike on a person's page: an account gets the same rows about every
-holder.
+Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
+for every holder. It does count for `mayGive` and `mayClose`.
 
 Without a valid `ADMIN_OWNER_ID` nobody gets the last four rows.
 

@@ -31,8 +31,8 @@ import { copyOpenings } from "./signedCopyOpens";
  * account that asks may do with it.
  *
  * Who asks decides what is in the answer. What only the accounts that run signing
- * may know, or only the owner account, is left out for everybody else: no field,
- * and nothing that says one is missing.
+ * may know, or only the owner account, is left out for everybody else, without a
+ * field that is empty.
  */
 
 type Assignment = Doc<"onboardingAssignments">;
