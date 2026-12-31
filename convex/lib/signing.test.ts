@@ -458,7 +458,7 @@ describe("signVersions and signOpens", () => {
     for (const [form, times] of [
       ['ctx.db.insert("signCopyJobs", ', 1],
       ['ctx.db.insert("signFiles", ', 1],
-      ["ctx.db.patch(jobId, ", 5],
+      ["ctx.db.patch(jobId, ", 7],
     ] as const) {
       const parts = rest.split(form);
       expect(parts, form).toHaveLength(times + 1);
@@ -468,8 +468,8 @@ describe("signVersions and signOpens", () => {
     expect(sources["../signedCopyPdf.ts"]).not.toMatch(write);
     // `jobId` has to be a job's ID, never a signature's under that name. It is a
     // function's own argument, which Convex checks against the validator in the
-    // first line, or the ID of a row just added or read from that table. Every
-    // line that names it is here.
+    // first line or, for `giveMoreTries`, in the one mutation that calls it, or the ID
+    // of a row just added or read from that table. Every line that names it is here.
     const jobIds = sources["../signedCopies.ts"]?.match(/.*\bjobId\b.*/g);
     expect(jobIds?.map((line) => line.trim())).toEqual([
       'const job = { jobId: v.id("signCopyJobs") };',
@@ -477,6 +477,8 @@ describe("signVersions and signOpens", () => {
       "jobId,",
       "handler: async (ctx, { jobId, tries }) => {",
       "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, { waits: undefined });",
+      'console.error("Signed copy stopped", jobId);',
       "await ctx.db.patch(jobId, { waits: true });",
       "const isFirst = (await firstWaiting(ctx))?._id === jobId;",
       "await ctx.db.patch(jobId, {",
@@ -485,11 +487,16 @@ describe("signVersions and signOpens", () => {
       "handler: async (ctx, { jobId }) => {",
       "const row = await ctx.db.get(jobId);",
       "handler: async (ctx, { jobId, turn, ...file }) => {",
+      'console.error("Signed copy dropped", jobId, why);',
       "const row = await ctx.db.get(jobId);",
       "await ctx.db.patch(jobId, {",
       "handler: async (ctx, { jobId, turn, problem }) => {",
       "const row = await ctx.db.get(jobId);",
       "if (row && row.doneAt === undefined) await ctx.db.patch(jobId, { problem });",
+      'jobId: Id<"signCopyJobs">,',
+      "const row = await ctx.db.get(jobId);",
+      "await ctx.db.patch(jobId, { tries, problem: undefined });",
+      "jobId,",
       "const jobId = row._id;",
       "await ctx.db.patch(jobId, { wrongFileAt });",
       "jobId: _id,",
@@ -506,6 +513,7 @@ describe("signVersions and signOpens", () => {
       "internal.signedCopies.start",
       "internal.signedCopies.start",
       "internal.signedCopyPdf.make",
+      "internal.signedCopies.start",
       "internal.signedCopies.start",
     ]);
     expect(uses("../signedCopyPdf.ts")).toEqual([
@@ -828,19 +836,25 @@ describe("signRecords and signCorrections", () => {
     ]);
   });
 
-  test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it", () => {
+  test("opening a signed copy writes only who opened it and the job's mark, and only papers.ts does it; starting one again gives it more tries and writes who did", () => {
     const own = "../signedCopyOpens.ts";
     // paperState.ts asks only whether there is a finished file.
     for (const [name, ...files] of [
       ["requireSignedCopy", own, "./signing.ts"],
       ["finishedFile", "../paperState.ts", "../signedCopies.ts", own],
       ["saveFileFound", "../signedCopies.ts", own],
+      ["giveMoreTries", "../signedCopies.ts", own],
     ] as const) {
       expect(filesNaming(name), name).toEqual(files);
     }
     expect(sources[own]?.match(/await requireSignedCopy\(/g)).toHaveLength(2);
     expect(sources[own]?.match(/await saveFileFound\(/g)).toHaveLength(1);
-    expect(sources[own]?.match(/await writeAudit\(/g)).toHaveLength(1);
+    expect(sources[own]?.match(/await writeAudit\(/g)).toHaveLength(2);
+    expect(sources[own]?.match(/await giveMoreTries\(/g)).toHaveLength(1);
+    expect(sources[own]?.match(/.*v\.id\("signCopyJobs"\).*/g)).toEqual([
+      '        v.object({ id: v.id("signCopyJobs"), stopped: v.boolean() }),',
+      '  args: { token: v.string(), jobId: v.id("signCopyJobs") },',
+    ]);
     for (const file of [own, "./storedFile.ts"]) {
       expect(sources[file], file).not.toMatch(
         /\b(insert|patch|replace|delete)\b(?!\(\/)|db\[|Object\.values|console/,

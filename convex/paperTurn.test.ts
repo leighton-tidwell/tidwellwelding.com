@@ -8,6 +8,7 @@ import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
 import { TURN_LASTS, TURN_TAKEN, takeTurn } from "./paperTurn";
+import { isCopyStopped, MAX_TRIES } from "./signedCopies";
 import "./signedCopyPdf";
 import { person, setup, type T } from "./testing.setup";
 import { testPaper, testWords } from "./testPaper.setup";
@@ -21,7 +22,24 @@ const fake = vi.hoisted(() => ({
   running: 0,
   most: 0,
   made: 0,
+  /** Where the run that has this turn is cut off, if it is. */
+  cut: undefined as ((turn: number) => Promise<Cut | undefined>) | undefined,
 }));
+type Cut = "before it begins" | "after it began";
+// A run that is cut off never gives its turn back, as when its machine is gone.
+vi.mock("./paperTurn", async (original) => {
+  const real = await original<typeof import("./paperTurn")>();
+  const duringTurn: typeof real.duringTurn = async (ctx, turn, work) => {
+    const cut = turn === undefined ? undefined : await fake.cut?.(turn);
+    if (!cut || turn === undefined) {
+      return await real.duringTurn(ctx, turn, work);
+    }
+    if (cut === "after it began") {
+      await ctx.runMutation(internal.paperTurn.begin, { turn });
+    }
+  };
+  return { ...real, duringTurn };
+});
 // The real wording is a draft, and nothing is published with one.
 vi.mock("./lib/consent", async (original) => {
   const real = await original<typeof import("./lib/consent")>();
@@ -67,6 +85,7 @@ beforeEach(async () => {
   vi.spyOn(Math, "random").mockReturnValue(0);
   vi.spyOn(console, "error").mockImplementation(() => {});
   Object.assign(fake, { meanwhile: undefined, running: 0, most: 0, made: 0 });
+  fake.cut = undefined;
   fake.papers = [
     {
       ...{ original: "b".repeat(64), cleaned: ONE, bytes: one.byteLength },
@@ -179,6 +198,49 @@ const find = (token = hr.token) =>
 const take = async () => (await find()).turn;
 const begin = (turn: number) => t.mutation(internal.paperTurn.begin, { turn });
 const end = (turn: number) => t.mutation(internal.paperTurn.end, { turn });
+
+const planned = () =>
+  t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+/** Cuts off every run of these copies. */
+function cutOff(jobs: JobId[], cut: Cut = "after it began") {
+  fake.cut = async (turn) => {
+    const run = (await planned()).find(
+      ({ name, args }) =>
+        name.startsWith("signedCopyPdf") && args[0]?.turn === turn,
+    );
+    return run && jobs.includes(run.args[0]?.jobId) ? cut : undefined;
+  };
+}
+const HOUR = 60 * MINUTE;
+/**
+ * Lets so many hours pass, with the sweep at half past, going from one planned
+ * moment to the next. Gives for how many hours a look was refused, in all and at
+ * a stretch.
+ */
+async function hours(count: number) {
+  const until = Date.now() + count * HOUR;
+  const refused = { all: 0, longest: 0 };
+  let stretch = 0;
+  while (Date.now() < until) {
+    const from = Date.now();
+    const jobs = await t.run((ctx) => ctx.db.query("signCopyJobs").collect());
+    const isRefused = !(await isFree()) || jobs.some(({ waits }) => waits);
+    const sweepAt = Math.floor(from / HOUR + 0.5) * HOUR + HOUR / 2;
+    const due = (await planned())
+      .filter(({ state }) => state.kind === "pending")
+      .map(({ scheduledTime }) => scheduledTime);
+    const next = Math.min(until, sweepAt, ...due);
+    await pass(Math.max(0, next - from));
+    if (next === sweepAt) {
+      await t.mutation(internal.signedCopies.sweep, {});
+      await pass();
+    }
+    stretch = isRefused ? stretch + (Date.now() - from) / HOUR : 0;
+    refused.longest = Math.max(refused.longest, stretch);
+    if (isRefused) refused.all += (Date.now() - from) / HOUR;
+  }
+  return refused;
+}
 
 describe("one at a time", () => {
   test("two looks at the same moment: one gets both files, the other is told to try again in a few minutes", async () => {
@@ -340,6 +402,104 @@ describe("a signed copy", () => {
     expect((await job(healthy))?.startedAt).toBeLessThan(
       (await job(crashes))?.startedAt ?? 0,
     );
+  });
+
+  test.each([1, 3])(
+    "%i whose run is cut off every time: a healthy one beside them gets its try long before they stop",
+    async (count) => {
+      const broken: JobId[] = [];
+      for (let i = 0; i < count; i++) broken.push(await addJob());
+      cutOff(broken);
+      const healthy = await addJob();
+      for (const jobId of [...broken, healthy]) await startCopy(jobId);
+      await hours(3);
+      // Its run came to an end: only that notes a problem.
+      expect(await job(healthy)).toMatchObject({ problem: TRIED.problem });
+      for (const jobId of broken) {
+        const row = await job(jobId);
+        expect(row?.tries).toBeLessThan(MAX_TRIES / 2);
+        expect(row).not.toHaveProperty("problem");
+      }
+    },
+  );
+
+  test.each([
+    // Four tries one after the other, then one in every hour.
+    [1, { all: 14, longest: 2 }],
+    // The tries of three fill every hour, until none has any left.
+    [3, { all: 42, longest: 42 }],
+  ])(
+    "%i whose run is cut off every time: they stop, and looks and publishing work again",
+    { timeout: 60_000 },
+    async (count, expected) => {
+      const broken: JobId[] = [];
+      for (let i = 0; i < count; i++) broken.push(await addJob());
+      cutOff(broken);
+      for (const jobId of broken) await startCopy(jobId);
+      const refused = await hours(48);
+      expect(refused.all).toBeCloseTo(expected.all, 1);
+      expect(refused.longest).toBeCloseTo(expected.longest, 1);
+      for (const jobId of broken) {
+        const row = await job(jobId);
+        expect(row).toMatchObject({ tries: MAX_TRIES });
+        expect(row && isCopyStopped(row, Date.now())).toBe(true);
+        expect(row).not.toHaveProperty("waits");
+      }
+      expect(await hours(24)).toEqual({ all: 0, longest: 0 });
+      // The session ended long ago.
+      const again = await t.mutation(api.auth.login, {
+        ...{ email: "hr@example.com", password: PASSWORD },
+      });
+      if (!again.ok || !again.token) throw new Error("not signed in");
+      hr = { ...hr, token: again.token };
+      expect(await publish(await seen())).toMatchObject({
+        result: "published",
+      });
+    },
+  );
+
+  test.each([
+    ["fails", undefined],
+    ["is cut off", "after it began"],
+    ["never begins", "before it begins"],
+  ] as const)(
+    "waits for its last try too, and doesn't wait once that %s",
+    async (_, cut) => {
+      const jobId = await addJob();
+      const last = { tries: MAX_TRIES - 1, startedAt: NOW - HOUR };
+      await t.run((ctx) => ctx.db.patch(jobId, last));
+      if (cut) cutOff([jobId], cut);
+      // A look that never begins has the turn, and loses it.
+      await take();
+      await startCopy(jobId, MAX_TRIES - 1);
+      expect(await job(jobId)).toMatchObject({ ...last, waits: true });
+      await pass(2 * MINUTE);
+      expect(await job(jobId)).toMatchObject({ tries: MAX_TRIES });
+      await pass(TURN_LASTS);
+      await t.mutation(internal.signedCopies.sweep, {});
+      await pass();
+      const row = await job(jobId);
+      expect(row).toMatchObject({ tries: MAX_TRIES });
+      expect(row).not.toHaveProperty("waits");
+      expect(row && isCopyStopped(row, Date.now())).toBe(true);
+      expect(await isFree()).toBe(true);
+      await look();
+    },
+  );
+
+  test("one without tries that still waits, from before there was a limit, is let go by the sweep", async () => {
+    const [stopped, next] = [await addJob(), await addJob()];
+    const old = { startedAt: NOW - 2 * HOUR, waits: true } as const;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(stopped, { ...old, tries: MAX_TRIES + 5 });
+      await ctx.db.patch(next, { ...old, startedAt: NOW - HOUR, tries: 4 });
+    });
+    await t.mutation(internal.signedCopies.sweep, {});
+    await pass();
+    expect(await job(stopped)).toMatchObject({ tries: MAX_TRIES + 5 });
+    expect(await job(stopped)).not.toHaveProperty("waits");
+    expect(await job(next)).toMatchObject({ ...TRIED, tries: 5 });
+    await look();
   });
 
   test("a start that comes too late passes the turn on to the next that waits", async () => {

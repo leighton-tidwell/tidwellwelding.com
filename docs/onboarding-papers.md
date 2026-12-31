@@ -12,7 +12,7 @@ person who is locked. Both ways of opening work while signing is off; signing do
 | What must be true, and the saving                                 | `convex/lib/signing.ts`                                            |
 | The mutation that saves a signature                               | `recordSignature` in `convex/signing.ts`                           |
 | The job that makes the lasting copy                               | `convex/signedCopies.ts` and `convex/signedCopyPdf.ts`             |
-| Opening the lasting copy, and the list of copies that need a look | `convex/signedCopyOpens.ts`                                        |
+| Opening the lasting copy, listing problems and starting one again | `convex/signedCopyOpens.ts`                                        |
 | The page's texts, its limits, the PDF                             | `src/lib/signed-pdf/` ([The signed PDF](onboarding-signed-pdf.md)) |
 
 ## Opening: what it takes and gives
@@ -217,8 +217,8 @@ One try:
 
 1. `start` takes the turn (`docs/onboarding-paper-turn.md`), counts the try and plans
    the next one. While the turn is taken or another copy goes first, the job waits, and
-   that is no try. It does nothing when the copy is there or when another try began
-   since.
+   that is no try. It starts no try when the copy is there, when another try began
+   since or when no try is left.
 2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID and the turn's
    number. `load` gives it the record and the rows the record names, never the
    account, today's wording or the switch.
@@ -228,16 +228,26 @@ One try:
 4. It makes the PDF (`finishSignedPdf`), refuses one over 15 MiB, stores it, reads it
    back and compares it.
 5. `keep` adds the `signFiles` row and marks the job done, if the try still has its
-   turn. If not, the file has no row, so the daily cleanup deletes it. Nothing here
-   deletes a file.
+   turn. If not, the file has no row, so the daily cleanup deletes it, and the log says
+   that it was dropped. Nothing here deletes a file.
 
 Tries come at once and then 1, 5 and 15 minutes after the try before
 (`RETRY_AFTER`). After that, `sweep` runs every hour (`convex/crons.ts`). It starts at
 most 25 jobs without a copy (`SWEEP_ROWS`): first those never tried, then those
 whose last try is longest ago. It leaves out a job whose last try began less than 30
-minutes ago (`SWEEP_AFTER`). It never gives up on a job, but while the cause of a
-`problem` stays, every try fails and there is no copy. A job that waits for the turn
-starts when it is free, without the sweep.
+minutes ago (`SWEEP_AFTER`), one that waits for the turn and one without tries left. A
+job that waits starts when the turn is free. In case nobody started it, the sweep also
+starts the first one that waits if the turn is free.
+
+A job gets 28 tries (`MAX_TRIES`): the first, the 3 quick ones and 24 by the sweep,
+about a day in all. Waiting for the turn is no try. After the last one the copy has
+stopped: nothing tries it again by itself, and it keeps nobody else waiting. It has
+stopped once that last try says why it failed, or 30 minutes after it began if it said
+nothing. `isCopyStopped` is the one place that says so. It is worked out from the job's
+row, never saved. The signature stays as it is.
+
+`signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
+one at once and the others by the sweep. Then it stops again if there is still no copy.
 
 The job goes on when signing is off, for a locked person, and after the person was
 deactivated or the document withdrawn.
@@ -246,7 +256,8 @@ The job's row holds no name, no typed text and no storage ID. `problem` says why
 last try made no copy. A try that lost its turn says nothing there. A job without a
 copy and without a `problem` hasn't been tried, is being tried, or its last try ended
 without an answer. The log gets the job's ID and the same `problem`, never an error's
-own words.
+own words. It also gets the job's ID when a copy has stopped, 30 minutes after its last
+try began, and when a finished file is dropped, with `turn over` or `not needed`.
 
 | `problem`          | What it means                                                                                                                      |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -310,7 +321,7 @@ off again. Nothing makes such a copy again.
 `signedCopyOpens.list` is for anybody with `onboarding.manage` who isn't locked. It opens
 no copy. It gives the ones that need somebody to look, only of tasks to sign: the person,
 the document's title, when it was signed, how many tries the job had, and which of two
-problems it is.
+problems it is. For a late copy it also gives the job's ID and whether it has stopped.
 
 | `problem`    | What it means                                                 |
 | ------------ | ------------------------------------------------------------- |
@@ -319,8 +330,16 @@ problems it is.
 
 Wrong files come first, then late copies, each with the longest first. It gives at most
 100 (`LIST_ROWS`) and says in `more` whether there are others. A file that went wrong is
-only on the list once somebody tried to open it. A late copy needs no button: the job
-goes on trying by itself.
+only on the list once somebody tried to open it. A late copy that hasn't stopped needs
+nobody: the job goes on trying by itself.
+
+`signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
+the job's ID from the list and answers `{ started: true }`. For any other job, such as one
+that still has tries or whose file went wrong, it changes nothing and answers
+`{ started: false }`, so a second click doesn't count. If the turn is taken, the copy waits
+and is made later without another click. It adds one line to the audit log,
+`onboarding.signedCopyStartedAgain`: who did it, whose signature it is and the ID of its
+record. No screen has the list or a button for this yet.
 
 ## Who opened a copy
 
