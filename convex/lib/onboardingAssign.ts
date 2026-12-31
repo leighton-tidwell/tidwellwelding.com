@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { recheckPassword } from "../auth";
 import { type Access, roleOf, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { shownName } from "./names";
@@ -18,7 +19,10 @@ import {
 } from "./onboarding";
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { filesStateOf, lengthOf } from "./onboardingFiles";
+import { isWithdrawn } from "./paperJobs";
+import { inviterOf, requireTrial, requireTrialPerson } from "./paperTrial";
 import { outranks } from "./permissions";
+import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
@@ -121,34 +125,54 @@ async function hasOne(
   return rows.some((row) => row.state === state);
 }
 
+/** A document to sign is given on its own, so there is nothing to untick. */
 function misfitMessage(task: Doc<"onboardingTasks">, cause: Misfit): string {
+  const listed = task.kind !== "sign";
   if (cause === "notMarked") {
-    return `${task.title} doesn't say who it is for. Untick it.`;
+    return `${task.title} doesn't say who it is for.${listed ? " Untick it." : ""}`;
   }
   if (cause === "workTypeNotSet") {
     return `Set the work type first to give ${task.title}, or untick it.`;
   }
   const who = task.audience === "employee" ? "employees" : "contractors";
-  return `${task.title} is for ${who} only. Untick it, or change the work type.`;
+  const only = `${task.title} is for ${who} only.`;
+  return listed ? `${only} Untick it, or change the work type.` : only;
 }
 
-/** Gives one person the current version of one task, and returns the new
- * assignment. It checks everything itself, so other server code can call it
- * with nothing checked. Refuses every video for now. */
-export async function assignVersion(
+type Givable = {
+  person: Person;
+  task: Doc<"onboardingTasks">;
+  versionId: Id<"onboardingVersions">;
+};
+
+/** What giving this task needs, or the first reason why it can't be given. A
+ * document to sign needs more: `requireTrial`. */
+async function requireGivable(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
-): Promise<Assignment> {
+  how: "alone" | "paper",
+): Promise<Givable> {
   const person = await requireMayGive(ctx, access, personId);
   const task = await requireTask(ctx, taskId);
+  if (how === "paper" && task.kind !== "sign") {
+    throw new ConvexError("Only a document to sign is given this way.");
+  }
+  if (how === "paper") requireTrialPerson(person);
+  if (how === "alone" && task.kind === "sign") {
+    await requireRunsSigning(ctx, access);
+    throw new ConvexError(
+      `${task.title} is given on its own, with your password. Untick it.`,
+    );
+  }
   if (task.kind === "video") {
     throw new ConvexError("Videos can't be given yet. Untick them.");
   }
   if (await hasOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
+  const untick = how === "alone" ? " Untick it." : "";
   const isW9 = task.kind === "taxform";
   if (isW9 && (await hasOne(ctx, personId, taskId, "done"))) {
     throw new ConvexError(
@@ -156,7 +180,7 @@ export async function assignVersion(
     );
   }
   if (!task.active) {
-    throw new ConvexError(`${task.title} is no longer in use. Untick it.`);
+    throw new ConvexError(`${task.title} is no longer in use.${untick}`);
   }
   if (isW9) {
     await requireW9CanBeSigned(
@@ -165,30 +189,109 @@ export async function assignVersion(
     );
   }
   const versionId = task.currentVersion;
-  if (!versionId) throw new Error(`No current version for task ${taskId}`);
+  const version = versionId && (await ctx.db.get(versionId));
+  if (!version) throw new Error(`No current version for task ${taskId}`);
+  if (await isWithdrawn(ctx, version.file)) {
+    throw new ConvexError(`${task.title} was withdrawn.${untick}`);
+  }
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
+  return { person, task, versionId };
+}
 
-  const last = (await assignmentsOf(ctx, personId)).at(-1);
+/** The one place that makes an assignment. */
+async function saveAssignment(
+  ctx: MutationCtx,
+  { user }: Access,
+  { person, task, versionId }: Givable,
+  audited?: { role: string | null; right: SigningRight },
+): Promise<Assignment> {
+  const last = (await assignmentsOf(ctx, person._id)).at(-1);
   const assignmentId = await ctx.db.insert("onboardingAssignments", {
-    userId: personId,
-    taskId,
+    userId: person._id,
+    taskId: task._id,
     versionId,
     kind: task.kind,
     order: (last?.order ?? 0) + 1,
-    assignedBy: access.user._id,
+    assignedBy: user._id,
     assignedAt: Date.now(),
     state: "open",
   });
   await writeAudit(ctx, {
-    actorId: access.user._id,
+    actorId: user._id,
     action: "onboarding.assigned",
-    targetId: personId,
-    after: { assignmentId, taskId, versionId },
+    targetId: person._id,
+    after: { assignmentId, taskId: task._id, versionId, ...audited },
   });
   const assignment = await ctx.db.get(assignmentId);
   if (!assignment) throw new Error(`Assignment ${assignmentId} wasn't saved`);
   return assignment;
+}
+
+/** Gives one person the current version of one task, and returns the new
+ * assignment. It checks everything itself, so other server code can call it
+ * with nothing checked. Refuses every video for now, and a document to sign:
+ * `assignPaper` gives that. */
+export async function assignVersion(
+  ctx: MutationCtx,
+  access: Access,
+  personId: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+): Promise<Assignment> {
+  const givable = await requireGivable(ctx, access, personId, taskId, "alone");
+  return await saveAssignment(ctx, access, givable);
+}
+
+/** Somebody the caller could give the document to sign, as their account is now,
+ * with who made the account. It gives nothing, and `assignPaper` checks all of
+ * it again. */
+export async function requirePaperPerson(
+  ctx: Ctx,
+  access: Access,
+  personId: Id<"adminUsers">,
+) {
+  await requireRunsSigning(ctx, access);
+  const person = await requireMayGive(ctx, access, personId);
+  requireTrialPerson(person);
+  return { person, invitedBy: await inviterOf(ctx, personId) };
+}
+
+/** Gives one person the document to sign, after the caller's own password, and
+ * returns whose account got it. It checks everything itself, as `assignVersion`
+ * does. The password comes last, so a refusal uses up no try. The caller has to
+ * return a wrong one or a limit, never throw it: see `recheckPassword`. */
+export async function assignPaper(
+  ctx: MutationCtx,
+  access: Access,
+  personId: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  password: string,
+) {
+  const right = await requireRunsSigning(ctx, access);
+  const givable = await requireGivable(ctx, access, personId, taskId, "paper");
+  const { person } = givable;
+  const known = await requireTrial(ctx, access, givable);
+  const checked = await recheckPassword(ctx, access.user, password);
+  if (checked.result === "limited") return checked;
+  if (checked.result !== "right") return { result: "wrong" as const };
+
+  const audited = { role: access.role, right };
+  const { _id } = await saveAssignment(ctx, access, givable, audited);
+  const { email, createdAt } = person;
+  const invitedBy = known?.invitedBy ?? (await inviterOf(ctx, personId));
+  if (!known) {
+    await ctx.db.insert("signTrialPeople", {
+      userId: personId,
+      assignmentId: _id,
+      by: access.user._id,
+      at: Date.now(),
+      email,
+      accountCreatedAt: createdAt,
+      invitedBy,
+    });
+  }
+  const name = shownName(person);
+  return { result: "given" as const, name, email, createdAt, invitedBy };
 }
 
 /** Gives all of them or, when anything is refused, none. One the person has

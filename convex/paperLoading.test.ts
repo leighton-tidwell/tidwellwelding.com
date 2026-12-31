@@ -5,10 +5,11 @@ import { whyNotPrintable } from "../src/lib/signed-pdf/signature-page";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { wordsSha256 } from "./lib/paperWords";
 import { LIVE_URL, MAX_PAPER_BYTES, type SignPaper } from "./lib/signPapers";
 import * as paperLoading from "./paperLoading";
 import { argsOf, setup, type T } from "./testing.setup";
-import { testPaper } from "./testPaper.setup";
+import { testPaper, testWords } from "./testPaper.setup";
 
 /** The lists the job sees. */
 const lists = vi.hoisted(() => ({
@@ -33,6 +34,8 @@ const one = testPaper("one", 2);
 const two = testPaper("two", 3);
 
 type Bytes = Uint8Array<ArrayBuffer>;
+/** The words of the paper with this SHA-256. */
+const wordsOf = (sha256: string) => testWords(sha256);
 /** A made-up entry for a file. `original` is one digit, 64 times. */
 const entry = async (
   file: Bytes,
@@ -43,6 +46,7 @@ const entry = async (
   cleaned: await sha256Hex(file.buffer),
   bytes: file.byteLength,
   pages,
+  words: await wordsSha256(wordsOf(await sha256Hex(file.buffer))),
 });
 
 let t: T;
@@ -84,15 +88,20 @@ afterEach(() => {
 type Change = Partial<{
   sha256: string;
   typedName: string;
+  words: Record<keyof ReturnType<typeof testWords>, string> | undefined;
+  yesOn: string | undefined;
   storeLostFileAgain: boolean;
 }>;
 /** Runs the job a minute after the last thing that happened. */
 const load = async (file: Bytes, change: Change = {}) => {
   vi.setSystemTime(Date.now() + 60_000);
+  const sha256 = await sha256Hex(file.buffer);
   return await t.mutation(internal.paperLoading.loadPaper, {
     file: file.buffer,
-    sha256: await sha256Hex(file.buffer),
+    sha256,
     typedName: "Wanda Example",
+    words: wordsOf(change.sha256 ?? sha256),
+    yesOn: "2027-01-10",
     ...change,
   });
 };
@@ -212,6 +221,8 @@ describe("a paper that may be loaded", () => {
       pages: 2,
       ownerId,
       loadedAt: Date.now(),
+      words: wordsOf(await sha256Hex(one.buffer)),
+      yesOn: "2027-01-10",
     });
     expect((await kept()).files).toEqual([draft.storageId]);
     expect(await bytesAt(draft.storageId)).toEqual(one);
@@ -318,6 +329,86 @@ describe("the wrong file", () => {
     await refuses("bad list");
     lists.real = [{ ...paper, original: "short" }];
     await refuses("bad list");
+  });
+});
+
+describe("the words and the day of the yes", () => {
+  const right = async () => wordsOf(await sha256Hex(one.buffer));
+
+  test("no words, or words that can't be printed: refused, and not kept", async () => {
+    await refuses("bad words", one, { words: undefined });
+    for (const wrong of [{ title: "" }, { act: "seen" }, { audience: "both" }])
+      await refuses("bad words", one, {
+        words: { ...(await right()), ...wrong },
+      });
+    await accepts("stored");
+  });
+
+  test("each of the six words counts", async () => {
+    for (const wrong of [
+      { title: "Another paper" },
+      { editionLabel: "1.1" },
+      { editionDate: "2027-01-03" },
+      { act: "agreed" },
+      { statement: "I received this test paper. It isn't a real one." },
+    ]) {
+      const words = { ...(await right()), ...wrong };
+      await refuses("other words", one, { words });
+    }
+    // Those of another paper on the list.
+    const words = wordsOf(await sha256Hex(two.buffer));
+    await refuses("other words", one, { words });
+  });
+
+  test("a long text isn't handed to the print check", async () => {
+    const words = {
+      ...(await right()),
+      statement: "\u{16D67}".repeat(100_000),
+    };
+    await refuses("bad words", one, { words });
+    expect(whyNotPrintable).not.toHaveBeenCalledWith(words.statement);
+  });
+
+  test.each([
+    undefined,
+    "",
+    "yes",
+    "2027-1-9",
+    "2027-02-30",
+    "2027-01-10\n",
+    "1899-12-31",
+    "2027-01-12",
+  ])("a day that is none, or still to come, is refused: %j", async (yesOn) => {
+    await refuses("bad day", one, { yesOn });
+  });
+
+  test("today is a day it can be", async () => {
+    await accepts("stored", one, { yesOn: "2027-01-11" });
+    expect(await draftOf(one)).toMatchObject({ yesOn: "2027-01-11" });
+  });
+
+  test("today is the day in Granbury, not the next one in UTC", async () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 12, 3));
+    await refuses("bad day", one, { yesOn: "2027-01-12" });
+    await accepts("stored", one, { yesOn: "2027-01-11" });
+  });
+
+  test("a draft with another day or other words stays as it is", async () => {
+    await accepts("stored");
+    await refuses("other draft", one, { yesOn: "2027-01-09" });
+    const { _id, words } = await draftOf(one);
+    if (!words) throw new Error("no words");
+    for (const fields of [
+      { words: { ...words, title: "Another paper" } },
+      { words: undefined },
+      { words, yesOn: undefined },
+    ]) {
+      await change(_id, fields);
+      await refuses("other draft");
+      await refuses("other draft", one, { storeLostFileAgain: true });
+    }
+    await change(_id, { words, yesOn: "2027-01-10" });
+    await accepts("already there");
   });
 });
 

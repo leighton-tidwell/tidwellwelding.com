@@ -1,7 +1,8 @@
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, test } from "vitest";
 import { sha256Hex } from "../auth";
-import { BIGGEST, testPaper } from "../testPaper.setup";
+import { BIGGEST, testPaper, testWords } from "../testPaper.setup";
+import { wordsSha256 } from "./paperWords";
 import {
   areSoundLists,
   isSha256,
@@ -19,9 +20,14 @@ const paper = (change: Partial<SignPaper> = {}): SignPaper => ({
   cleaned: print("b"),
   bytes: 1,
   pages: 1,
+  words: print("e"),
   ...change,
 });
-const other = paper({ original: print("c"), cleaned: print("d") });
+const other = paper({
+  original: print("c"),
+  cleaned: print("d"),
+  words: print("f"),
+});
 
 describe("a list of papers", () => {
   test("is sound when empty, with one paper and with two", () => {
@@ -41,9 +47,10 @@ describe("a list of papers", () => {
     ["with a space before it", ` ${"a".repeat(63)}`],
     ["with a line break after it", `${"a".repeat(64)}\n`],
     ["base64, as storage may give it", `${"a".repeat(43)}=`],
-  ])("a SHA-256 that is %s is refused in either place", (_, bad) => {
+  ])("a SHA-256 that is %s is refused in all three places", (_, bad) => {
     expect(isSha256(bad)).toBe(false);
-    for (const entry of [paper({ original: bad }), paper({ cleaned: bad })]) {
+    for (const place of ["original", "cleaned", "words"]) {
+      const entry = paper({ [place]: bad });
       expect(areSoundLists([entry], [])).toBe(false);
       expect(areSoundLists([], [entry])).toBe(false);
     }
@@ -55,12 +62,16 @@ describe("a list of papers", () => {
     ["the same cleaned file", { ...other, cleaned: paper().cleaned }],
     ["an original that is a cleaned file", { ...other, original: print("b") }],
     ["a cleaned file that is an original", { ...other, cleaned: print("a") }],
-  ])("no two entries may share a SHA-256: %s", (_, second) => {
-    expect(areSoundLists([paper(), second], [])).toBe(false);
-    expect(areSoundLists([], [paper(), second])).toBe(false);
-    // Nor one entry in each list.
-    expect(areSoundLists([paper()], [second])).toBe(false);
-  });
+    ["the same words", { ...other, words: paper().words }],
+  ])(
+    "no two entries may share a SHA-256, of a file or of words: %s",
+    (_, second) => {
+      expect(areSoundLists([paper(), second], [])).toBe(false);
+      expect(areSoundLists([], [paper(), second])).toBe(false);
+      // Nor one entry in each list.
+      expect(areSoundLists([paper()], [second])).toBe(false);
+    },
+  );
 
   test("a cleaned file is never its own original", () => {
     const same = paper({ original: print("b") });
@@ -93,7 +104,7 @@ describe("the lists as they are", () => {
     expect(areSoundLists([...REAL_PAPERS, paper()], TEST_PAPERS)).toBe(true);
   });
 
-  test("each test paper is a file `testPaper` makes", async () => {
+  test("each test paper is a file `testPaper` makes, with the words of `testWords`", async () => {
     const made = [
       ["one", 2],
       ["two", 3],
@@ -112,6 +123,7 @@ describe("the lists as they are", () => {
           cleaned: await sha256Hex(file.buffer),
           bytes: file.byteLength,
           pages: pdf.getPageCount(),
+          words: await wordsSha256(testWords(name)),
         };
       }),
     );
@@ -145,9 +157,11 @@ const filesNaming = (word: string) =>
 describe("only the job in paperLoading.ts loads a paper, and nothing gives one out", () => {
   const job = sources["../paperLoading.ts"] ?? "";
 
+  // That ../paperWithdrawing.ts writes none is in the next block.
   test("only the job writes drafts, and the cleanup only sees whether there is one", () => {
     expect(filesNaming("signDrafts")).toEqual([
       "../paperLoading.ts",
+      "../paperWithdrawing.ts",
       "../schema.ts",
       "../uploads.ts",
     ]);
@@ -159,12 +173,12 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(uploads).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
-  test("only the job adds a record of a try and reads the lists", () => {
+  test("only the job adds a record of a try, and only the jobs read the lists", () => {
     expect(filesNaming("signLoads")).toEqual([
       "../paperLoading.ts",
       "../schema.ts",
     ]);
-    const lists = ["../paperLoading.ts", "./signPapers.ts"];
+    const lists = ["../paperLoading.ts", "./paperJobs.ts", "./signPapers.ts"];
     expect(filesNaming("REAL_PAPERS")).toEqual(lists);
     expect(filesNaming("TEST_PAPERS")).toEqual(lists);
   });
@@ -200,5 +214,60 @@ describe("only the job in paperLoading.ts loads a paper, and nothing gives one o
     expect(job.match(/\b(const|let|var) storageId\b.*/g)).toEqual([
       "const storageId = await ctx.storage.store(",
     ]);
+  });
+});
+
+describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing undoes it", () => {
+  const job = sources["../paperWithdrawing.ts"] ?? "";
+
+  test("only the job writes a withdrawal, and one helper reads it", () => {
+    expect(filesNaming("signWithdrawals")).toEqual([
+      "../paperWithdrawing.ts",
+      "../schema.ts",
+      "./paperJobs.ts",
+    ]);
+    expect(sources["./paperJobs.ts"]).not.toMatch(
+      /\b(insert|patch|replace|delete)\b|db\[/,
+    );
+    expect(filesNaming("signWithdrawTries")).toEqual([
+      "../paperWithdrawing.ts",
+      "../schema.ts",
+    ]);
+  });
+
+  test("loading, giving, opening and signing all ask that helper", () => {
+    expect(filesNaming("isWithdrawn(")).toEqual([
+      "../paperLoading.ts",
+      "../paperWithdrawing.ts",
+      "./onboardingAssign.ts",
+      "./paperJobs.ts",
+      "./signing.ts",
+    ]);
+  });
+
+  test("no other backend code names the job", () => {
+    expect(filesNaming("withdrawPaper")).toEqual(["../paperWithdrawing.ts"]);
+    expect(filesNaming("paperWithdrawing")).toEqual([
+      "../_generated/api.d.ts",
+      "../schema.ts",
+    ]);
+  });
+
+  test("the withdrawing job adds one withdrawal and one record, and does nothing else", () => {
+    let rest = job;
+    for (const form of [
+      'ctx.db.insert("signWithdrawals", ',
+      'ctx.db.insert("signWithdrawTries", ',
+    ]) {
+      const parts = rest.split(form);
+      expect(parts, form).toHaveLength(2);
+      rest = parts.join("");
+    }
+    expect(rest).not.toMatch(
+      /\b(insert|patch|replace|delete|storage|getUrl|generateUploadUrl)\b|db\[/,
+    );
+    expect(rest).not.toMatch(
+      /\b(console|scheduler|fetch|run(Query|Mutation|Action))\b/,
+    );
   });
 });

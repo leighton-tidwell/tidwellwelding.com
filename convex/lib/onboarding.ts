@@ -232,6 +232,12 @@ export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
   return role === "owner" || role === "developer" ? undefined : "contractor";
 }
 
+/** Whether somebody saved this person as a contractor. With no work type stored
+ * the answer is no, unlike `workTypeOf`. */
+export function isSavedContractor(person: Doc<"adminUsers">): boolean {
+  return person.workType === "contractor";
+}
+
 /**
  * Whether a version is for somebody of this work type. The only check on who a
  * document is for, so ask it each time one is given, opened or signed, with
