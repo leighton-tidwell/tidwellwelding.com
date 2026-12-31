@@ -90,6 +90,23 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
   }
 }
 
+/** A task that a starter key points at stays in use and is never replaced, and
+ * its video stays in Resources (docs/onboarding-starter-tasks.md). It can still
+ * get a new version. */
+export async function requireNotStarter(
+  ctx: Pick<QueryCtx, "db">,
+  taskId: Id<"onboardingTasks">,
+): Promise<void> {
+  // One row for each key, so no index.
+  const starter = await ctx.db
+    .query("onboardingStarterTasks")
+    .filter((q) => q.eq(q.field("taskId"), taskId))
+    .first();
+  if (starter) {
+    throw new ConvexError("This is a starter task. Ask the owner.");
+  }
+}
+
 /** The one task of a video in Resources. */
 export const taskOfResource = (
   ctx: Pick<QueryCtx, "db">,
@@ -509,7 +526,8 @@ export async function saveResourceTask(
  * Links a retired document to the new one that took its place, for a document
  * published with the wrong mark. Set once: nothing changes or clears it, and
  * the old one can't be brought back. Its versions and assignments stay as they
- * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
+ * are, and nobody gets the new one by itself. Never a starter task. Needs
+ * `onboarding.manage`.
  *
  * Only for the mutation that publishes the new document, which checks the rest:
  * who may do it, that the two really differ (who it is for, the kind or
@@ -532,6 +550,7 @@ export async function markReplaced(
   if (old.kind === "taxform" || replacement.kind === "taxform") {
     throw new Error("The W-9 is never replaced, and replaces nothing");
   }
+  await requireNotStarter(ctx, oldId);
   if (old.active) {
     throw new ConvexError("Retire the old document before you replace it.");
   }

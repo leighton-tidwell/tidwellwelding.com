@@ -23,6 +23,7 @@ Both are in `convex/lib/access.ts`, and today they let the same people in.
 | `onboarding.mine`                                                           | Their own tasks                                                                  |
 | `onboarding.start`                                                          | Starting the video of their own open task. It gives no file                      |
 | `onboardingMessages.send`                                                   | Telling HR about their own open task                                             |
+| `onboardingOpenFile.openFile`                                               | The files of the video of their own task, once they started it                   |
 | `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
 | `signing.confirmPassword`                                                   | Giving their password again                                                      |
 | `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
@@ -45,8 +46,8 @@ Every other call that needs a session uses the first kind of gate, so the lock w
 
 ## Files
 
-`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.openFile`. That is a mutation although it changes nothing, and has to stay one. The other calls of the server that check a session, for uploads and PDFs, are mutations too. `convex/freshChecks.test.ts` fails when an action or a route asks a query that isn't in its list.
+`POST /admin/resources/session` gives the browser a cookie for files once `people.signedIn` says the session counts. The cookie only says who is asking. Every request for a file still asks the database, through `resources.openFile`. That is a mutation although it changes nothing, and has to stay one. For the video of a person's own task it asks `onboardingOpenFile.openFile`, which is a mutation in the same way. The other calls of the server that check a session, for uploads and PDFs, are mutations too. `convex/freshChecks.test.ts` fails when an action or a route asks a query that isn't in its list.
 
 `people.me` takes a number, `asked`, so that an open page can ask again. It isn't read, and no page sends it yet.
 
-`resources.openFile` and `resources.looseFiles` use `requireSession`, so the lock will stop both. No call gives a locked person the file of their video yet. The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.
+`resources.openFile` and `resources.looseFiles` use `requireSession`, so the lock will stop both. `onboardingOpenFile.openFile` still gives a locked person the video, captions and cover of their own started task ([onboarding-video-opening.md](onboarding-video-opening.md)). The document of a task to sign doesn't come this way: `papers.open` hands over the file itself. Deleting files that nothing needs happens after the cookie is given. If the database refuses that, the person still has their cookie and the files wait for the next time.

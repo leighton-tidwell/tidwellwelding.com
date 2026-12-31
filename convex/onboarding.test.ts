@@ -1441,17 +1441,17 @@ describe("every public function Convex deploys", () => {
     ).toEqual([]);
   });
 
-  test("none of onboarding returns a key", () => {
+  test("none of onboarding returns a key, but for openFile", () => {
     // "null" is a function that doesn't say what it returns.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+          /^null$|"(any|key|etag|size|from|to|file|captions|cover|bucket)"/.test(
             fn.exportReturns(),
           ),
       ),
-    ).toEqual([]);
+    ).toEqual(["./onboardingOpenFile.ts openFile"]);
   });
 });
 

@@ -1,19 +1,23 @@
-import { beforeEach, expect, test } from "vitest";
-import { internal } from "./_generated/api";
+import { beforeEach, describe, expect, test } from "vitest";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { requireSession } from "./lib/access";
+import { markReplaced } from "./lib/onboardingCatalog";
 import type { StarterKey } from "./lib/starterTasks";
 import * as made from "./starterTasks";
-import { person, setup, type T } from "./testing.setup";
+import { person, saveDocumentVersion, setup, type T } from "./testing.setup";
 
 type TaskId = Id<"onboardingTasks">;
 type Task = Doc<"onboardingTasks">;
 type UserId = Id<"adminUsers">;
 
 let t: T;
+let owner: Awaited<ReturnType<typeof person>>;
 let createdBy: UserId;
 beforeEach(async () => {
   t = setup();
-  createdBy = (await person(t, "owner")).id;
+  owner = await person(t, "owner");
+  createdBy = owner.id;
 });
 
 const version = (taskId: TaskId) =>
@@ -549,7 +553,7 @@ test("with the lock off, or not clearly on, it is only counted", async () => {
   }
 });
 
-test("nothing but the function run by hand reads or writes the table, or uses the rules", () => {
+test("only the function run by hand writes the table or uses the rules, and only one check also reads it", () => {
   const sources = import.meta.glob<string>(
     [
       "./**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
@@ -580,10 +584,14 @@ test("nothing but the function run by hand reads or writes the table, or uses th
     /starterTasks/i.test(sources[file] ?? ""),
   );
   expect(naming.sort()).toEqual([
+    "./lib/onboardingCatalog.ts",
     "./lib/starterTasks.ts",
     "./schema.ts",
     "./starterTasks.ts",
   ]);
+  const catalog =
+    sources["./lib/onboardingCatalog.ts"]?.match(/.*starterTasks.*/gi);
+  expect(catalog).toEqual(['    .query("onboardingStarterTasks")']);
   const reading = files.filter((file) =>
     /onboardingLock\b(?!")/.test(sources[file] ?? ""),
   );
@@ -616,4 +624,198 @@ test("a finished task still counts as given", async () => {
   });
   await expect(set("6A", null, true)).rejects.toThrow("would miss 6A");
   expect((await stored()).rows).toEqual([{ key: "6A", taskId }]);
+});
+
+test("nobody has a key whose video is gone from Resources", async () => {
+  const resourceId = await video();
+  const taskId = await task("video", { resourceId });
+  await set("6A", taskId, true);
+  await give(taskId, (await person(t, "employee")).id);
+  await lock(true);
+  expect(await set("6A", null)).toMatchObject({ newlyMissing: 1 });
+  await t.run((ctx) => ctx.db.delete(resourceId));
+  expect(await set("6A", null, true)).toMatchObject({
+    newlyMissing: 0,
+    result: "saved",
+  });
+});
+
+describe("while a key points at a task", () => {
+  const REFUSED = { data: "This is a starter task. Ask the owner." };
+  const everything = () =>
+    t.run(async (ctx) => ({
+      tasks: await ctx.db.query("onboardingTasks").collect(),
+      resources: await ctx.db.query("resources").collect(),
+      loose: await ctx.db.query("looseFiles").collect(),
+      starters: await ctx.db.query("onboardingStarterTasks").collect(),
+      audit: await ctx.db.query("auditLog").collect(),
+    }));
+  async function refused(call: () => Promise<unknown>) {
+    const before = await everything();
+    await expect(call()).rejects.toMatchObject(REFUSED);
+    expect(await everything()).toEqual(before);
+  }
+  const retire = (token: string, taskId: TaskId) =>
+    t.mutation(api.onboarding.retireTask, { token, taskId });
+  const replace = (token: string, oldId: TaskId, newId: TaskId) =>
+    t.run(async (ctx) =>
+      markReplaced(ctx, await requireSession(ctx, token), oldId, newId),
+    );
+  const remove = (token: string, id: Id<"resources">) =>
+    t.mutation(api.resources.remove, {
+      token,
+      id,
+      typedName: "Made-up video",
+    });
+  const find = (taskId: TaskId) => t.run((ctx) => ctx.db.get(taskId));
+
+  test.each([false, true])(
+    "it can't be put out of use, for HR or an owner, with the lock on: %s",
+    async (on) => {
+      await lock(on);
+      const form = await paper("sign");
+      const film = await task("video");
+      const free = await task("video");
+      await twoRows("pay", [form]);
+      await twoRows("6A", [film]);
+      const hr = await person(t, "hr");
+      for (const { token } of [hr, owner]) {
+        for (const taskId of [form, film]) {
+          await refused(() => retire(token, taskId));
+        }
+      }
+      // One that no key points at still goes, and so does one that was let go.
+      await retire(hr.token, free);
+      await set("6A", null, true);
+      await retire(hr.token, film);
+      for (const taskId of [free, film]) {
+        expect(await find(taskId)).toMatchObject({ active: false });
+      }
+
+      // The W-9 keeps its own answer.
+      const w9 = await task("taxform");
+      await twoRows("w9", [w9]);
+      const before = await everything();
+      await expect(retire(hr.token, w9)).rejects.toMatchObject({
+        data: "The W-9 can't be removed.",
+      });
+      expect(await everything()).toEqual(before);
+    },
+  );
+
+  test.each([false, true])(
+    "it can't be replaced, in use or retired, with the lock on: %s",
+    async (on) => {
+      await lock(on);
+      const { token } = await person(t, "hr");
+      const old = await paper("sign");
+      const next = await paper("sign");
+      await twoRows("safety", [old]);
+      await refused(() => replace(token, old, next));
+      await t.run((ctx) => ctx.db.patch(old, { active: false }));
+      await refused(() => replace(token, old, next));
+
+      // It may take the place of another one.
+      const other = await paper("sign", { active: false });
+      await twoRows("pay", [next]);
+      await replace(token, other, next);
+      expect(await find(other)).toMatchObject({ replacedBy: next });
+      await run("safety", null, true);
+      await replace(token, old, next);
+      expect(await find(old)).toMatchObject({ replacedBy: next });
+    },
+  );
+
+  test.each([false, true])(
+    "its video can't be deleted, in use or retired, with the lock on: %s",
+    async (on) => {
+      await lock(on);
+      const { token } = await person(t, "hr");
+      const resourceId = await video();
+      const taskId = await task("video", { resourceId });
+      const free = await video();
+      await task("video", { resourceId: free });
+      await twoRows("6B", [taskId]);
+      await refused(() => remove(token, resourceId));
+      // The same answer while somebody has it open.
+      await give(taskId, (await person(t, "employee")).id, false);
+      await refused(() => remove(token, resourceId));
+      await t.run((ctx) => ctx.db.patch(taskId, { active: false }));
+      await refused(() => remove(token, resourceId));
+
+      await remove(token, free);
+      expect((await everything()).resources.map(({ _id }) => _id)).toEqual([
+        resourceId,
+      ]);
+    },
+  );
+
+  test("a key with two rows holds both tasks, and two keys hold one", async () => {
+    const { token } = await person(t, "hr");
+    const both = [await task("video"), await task("video")];
+    await twoRows("6A", both);
+    await twoRows("6B", both);
+    for (const taskId of both) await refused(() => retire(token, taskId));
+  });
+
+  test("one that is out of use can be brought back, and then stays", async () => {
+    const { token } = await person(t, "hr");
+    const taskId = await task("video", { active: false });
+    await twoRows("6A", [taskId]);
+    await t.mutation(api.onboarding.unretireTask, { token, taskId });
+    expect(await find(taskId)).toMatchObject({ active: true });
+    await refused(() => retire(token, taskId));
+  });
+
+  test("a video takes a newer file and a document a new edition, and the keys stay", async () => {
+    const { token } = await person(t, "hr");
+    const resourceId = await video();
+    const film = await task("video", { resourceId });
+    const form = await paper("sign");
+    await twoRows("6A", [film]);
+    await twoRows("safety", [form]);
+    const before = (await everything()).starters;
+    const versions = [await find(film), await find(form)].map(
+      (row) => row?.currentVersion,
+    );
+
+    const file = await t.mutation(api.resources.startUpload, {
+      token,
+      what: "video",
+      size: 9,
+    });
+    await t.mutation(api.resources.finishUpload, { token, id: file });
+    await t.mutation(api.resources.update, {
+      token,
+      id: resourceId,
+      seen: 1,
+      name: "Made-up video",
+      description: "",
+      topic: "Other",
+      credit: "",
+      roles: [],
+      people: [],
+      file,
+    });
+    await t.run((ctx) =>
+      saveDocumentVersion(ctx, createdBy, form, {
+        title: "A sign",
+        files: {
+          bucket: "signing",
+          file: { key: "made-up-2", sha256: "a".repeat(64), bytes: 9 },
+        },
+      }),
+    );
+
+    const after = [await find(film), await find(form)];
+    for (const [at, row] of after.entries()) {
+      expect(row?.active).toBe(true);
+      expect(row?.currentVersion).toBeDefined();
+      expect(row?.currentVersion).not.toBe(versions[at]);
+    }
+    expect((await everything()).starters).toEqual(before);
+    for (const taskId of [film, form]) {
+      await refused(() => retire(token, taskId));
+    }
+  });
 });

@@ -329,6 +329,9 @@ test("the server is told where an upload goes until a resource has it", async ()
     size: 1234,
   });
   expect(await where("nonsense")).toBeNull();
+  await expect(
+    t.mutation(api.resources.openUpload, { token: "guess", id: file }),
+  ).rejects.toThrow("Not signed in.");
   await arrive(hr, file);
   // Or whoever sent it could still change a video that people watch.
   await t.mutation(api.resources.create, { token, kind: "pdf", ...FORM, file });
@@ -469,6 +472,7 @@ test("a file opens only for someone who can see its resource now", async () => {
   // Not there at all reads the same.
   expect(await opens(worker, id, "cover")).toBeNull();
   expect(await opens(worker, "nonsense")).toBeNull();
+  expect(await opens(hr, await upload("pdf"))).toBeNull();
   expect(await opens(hr, await link())).toBeNull();
 
   // Another role, then signed out: the very next piece of the video is refused.

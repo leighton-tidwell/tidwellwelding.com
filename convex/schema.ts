@@ -499,8 +499,9 @@ export default defineSchema({
   }).index("by_role_type", ["role", "workType"]),
 
   // Which task stands behind each starter key, at most one row for each. Only
-  // `starterTasks.setTask`, run by hand, writes it, and nothing else reads it
-  // yet (docs/onboarding-starter-tasks.md).
+  // `starterTasks.setTask`, run by hand, writes it. Besides that, only
+  // `requireNotStarter` (lib/onboardingCatalog.ts) reads it yet, for a task that
+  // is retired, replaced or loses its video (docs/onboarding-starter-tasks.md).
   onboardingStarterTasks: defineTable({
     key: starterKeyValidator,
     taskId: v.id("onboardingTasks"),
@@ -619,8 +620,10 @@ export default defineSchema({
   // What the server read of one file of a video's version, at most one row for
   // each key. No row counts as waiting. Nothing writes it yet, so no video can
   // be started or finished. lib/onboardingFiles.ts says when a version's files
-  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). Only the
-  // length may go to a browser.
+  // are ready (`filesStateOf`) and how long its video is (`lengthOf`). The site's
+  // server never sends the etag to a browser. `onboardingOpenFile.openFile` gives
+  // it to that server with the size, for the caller's own video, and only the size
+  // goes on, in the headers of the file.
   onboardingFiles: defineTable({
     key: v.string(),
     state: v.union(
