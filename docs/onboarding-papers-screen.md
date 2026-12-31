@@ -53,7 +53,8 @@ button's rules come from `signedCopyOpens.list` and `startAgain`: "Copies that n
 | Late, and just pressed on this page | The site is trying again, look again later | No          |
 
 The list depends on the time, and Convex tells an open page only about changed data. So the
-page asks again every minute (`ASK_EVERY`) and keeps the last answer on the screen meanwhile.
+page asks again every minute (`ASK_EVERY` in `src/app/admin/ask-again.ts`) and keeps the last
+answer on the screen meanwhile. A document's own page does the same.
 Whether a copy can be started is always the server's answer, never this computer's clock.
 
 A row that was just pressed changes back once the list has said that the site tries again,
@@ -99,11 +100,17 @@ them for the person who had it last.
 | `givenAt`, `signedAt` | Everybody who may ask        | When                                                                                                                           |
 | `closed`              | Everybody who may ask        | By whom and when                                                                                                               |
 | `problem`             | Everybody who may ask        | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
-| `copy`                | Everybody who may ask        | The signed copy: `ready`, `making`, or `no` for somebody else's without `signedpapers.read`. `null` until it is signed         |
+| `copy`                | Everybody who may ask        | The signed copy, see below. `null` until it is signed                                                                          |
 | `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
 | `refused`             | The two accounts             | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
 | `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
 | `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
+
+`copy` is `no` for somebody else's copy without `signedpapers.read`, whatever became of it.
+Otherwise it is `ready`, `making` while the site still tries, or `stopped` when it no longer
+does (`isCopyStopped` in `convex/signedCopies.ts`). `making` and `stopped` have the same
+heading on the page and different sentences. The button to start it again is only in
+"Files that need attention".
 
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
 for every holder. It does count for `mayGive` and `mayClose`.
@@ -120,7 +127,8 @@ the signer opened the signed copy, with the name and the time, and whether there
 `more`. It is for owners and the account in `ADMIN_SIGNING_DEVELOPER_ID`. Everybody else
 gets "You do not have access to that.", the same for every ID.
 
-The page asks for it only when `mayReadOpenings` says so. When it can't be read, that part
+The page asks for it only when `mayReadOpenings` says so and `copy` isn't `making` or
+`stopped`. When it can't be read, that part
 says so and can be tried again, and the rest of the page stays.
 
 ## Opening the signed copy

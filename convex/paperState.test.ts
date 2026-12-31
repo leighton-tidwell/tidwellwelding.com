@@ -3,6 +3,8 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { Permission } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
+import { TURN_LASTS } from "./paperTurn";
+import { MAX_TRIES } from "./signedCopies";
 import {
   approvedConsent,
   person,
@@ -393,6 +395,68 @@ describe("one published document", () => {
     expect(await holder(hr)).toMatchObject({ copy: "making" });
     await permit(hr.id, "signedpapers.read", "deny");
     expect(await holder(hr)).toMatchObject({ copy: "no" });
+  });
+
+  describe("a copy that has stopped", () => {
+    const HAD_ALL = { tries: MAX_TRIES, problem: "not made" } as const;
+    /** A signature without a copy, and the job that makes it. */
+    async function late(fields: Partial<Doc<"signCopyJobs">>) {
+      const { recordId } = await sign(false);
+      const jobId = await t.run((ctx) =>
+        ctx.db.insert("signCopyJobs", {
+          ...{ recordId, queuedAt: LATER, startedAt: LATER, tries: 1 },
+          ...fields,
+        }),
+      );
+      return { recordId, jobId };
+    }
+    const copy = async (by = hr) => (await holder(by))?.copy;
+
+    test("is told apart from one the site still tries", async () => {
+      const { jobId } = await late({ ...HAD_ALL, tries: MAX_TRIES - 1 });
+      expect(await copy()).toBe("making");
+      await t.run((ctx) => ctx.db.patch(jobId, HAD_ALL));
+      const all = Object.values(everybody()).map((by) => copy(by));
+      expect(new Set(await Promise.all(all))).toEqual(new Set(["stopped"]));
+      // Nothing else in the answer says more about it.
+      const told = JSON.stringify(await read(hr));
+      expect(told).not.toContain(jobId);
+      expect(told).not.toContain(HAD_ALL.problem);
+    });
+
+    test("by the server's clock, once its last try has had its time", async () => {
+      await late({ tries: MAX_TRIES, startedAt: NOW });
+      vi.setSystemTime(NOW + TURN_LASTS - 1);
+      expect(await copy()).toBe("making");
+      vi.setSystemTime(NOW + TURN_LASTS);
+      expect(await copy()).toBe("stopped");
+    });
+
+    test("is being made again once somebody started it, then ready", async () => {
+      // The try it plans never runs here.
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+      vi.setSystemTime(NOW);
+      const { recordId, jobId } = await late(HAD_ALL);
+      expect(await copy()).toBe("stopped");
+      const { token } = hr;
+      await t.mutation(api.signedCopyOpens.startAgain, { token, jobId });
+      expect(await copy()).toBe("making");
+      await t.run(async (ctx) => {
+        await ctx.db.patch(jobId, HAD_ALL);
+        const storageId = await ctx.storage.store(new Blob(["signed"]));
+        await ctx.db.insert("signFiles", {
+          ...{ recordId, storageId, sha256: SHA, bytes: 6, madeAt: NOW },
+        });
+      });
+      expect(await copy()).toBe("ready");
+    });
+
+    test("isn't told to somebody who can't open it", async () => {
+      await late(HAD_ALL);
+      await permit(hr.id, "signedpapers.read", "deny");
+      expect(await copy()).toBe("no");
+      expect(await copy(owner)).toBe("stopped");
+    });
   });
 
   test("without the permission to open copies it says no more than that, once it is ready too", async () => {
