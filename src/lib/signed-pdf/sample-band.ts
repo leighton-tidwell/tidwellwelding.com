@@ -109,16 +109,19 @@ const MOST_OPEN = 28;
 /** The most parts that can be inside each other, below the page. */
 const MOST_LEVELS = 20;
 const TOO_DEEP = "A page has parts that are nested too deep";
+/** The most names, entries and parts that `levelCheck` looks at in one file. */
+const MOST_STEPS = 200_000;
 /** What isn't clear: a sign that starts or ends nothing, a picture inside the code
  * (BI, ID), a word with one of these or a q or Q inside, a name with a # that lacks its
- * two digits, and the bytes 128 and 255. */
+ * two digits or has 00, a name of more than 255 bytes with its slash, and the bytes 128
+ * and 255. */
 const UNCLEAR =
-  /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID)|\/.*#(?![\da-fA-F]{2})|[^%].*[\x80\xff]|[\x80\xff])/;
+  /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID)|\/.*#(?:00|(?![\da-fA-F]{2}))|\/.{255}|[^%].*[\x80\xff]|[\x80\xff])/;
 const IN_TEXT = /\\[\s\S]|[()]/g;
 const NOTHING = /^[\0\t\n\f\r %]/;
 
-/** Whether this code never closes, with Q, more than it opened itself, with q.
- * Only the real ones count: not a Q in a text, a name or a comment. Code with an
+/** Whether this code closes, with Q, exactly what it opened itself, with q.
+ * Only the real ones count: not one in a text, a name or a comment. Code with an
  * unclear piece, with a text or list that isn't closed right, or with too many lists
  * inside each other, isn't taken. In a list between << and >>, each name needs its
  * value. */
@@ -160,7 +163,7 @@ function keepsToItself(code: string): boolean {
     if (open < 0) return false;
     if (open > MOST_OPEN) throw new SignedPdfError(TOO_DEEP);
   }
-  return texts === 0 && lists.length === 0;
+  return open === 0 && texts === 0 && lists.length === 0;
 }
 
 /** Whether this page mixes its colors as plain gray, RGB or CMYK, or doesn't say how.
@@ -237,7 +240,8 @@ const SHOWS_TEXT = /T[jJ]|['"]/;
  * each other in a circle have no end, so they are refused too. It counts what could be
  * drawn, which can be more than what is: a name that a part's own lists don't have can
  * be any part with that name, text can be in any of those fonts, and a pattern or mask
- * can still be in use in the deepest form.
+ * can still be in use in the deepest form. A file that needs more than MOST_STEPS for
+ * this isn't taken.
  */
 function levelCheck(
   { context }: PDFDocument,
@@ -270,6 +274,13 @@ function levelCheck(
   const stopAfter = (level: number) => {
     if (level > MOST_LEVELS) throw new SignedPdfError(TOO_DEEP);
   };
+  let steps = 0;
+  const countSteps = (more: number) => {
+    steps += more;
+    if (steps > MOST_STEPS) {
+      throw new SignedPdfError("A file uses too many names and parts");
+    }
+  };
 
   /** How many levels are inside, and which patterns and masks are chosen there. */
   type Inside = { levels: number; chosen: Set<PDFObject> };
@@ -277,6 +288,7 @@ function levelCheck(
     const drawn = new Set<PDFObject>(SHOWS_TEXT.test(code) ? fonts : []);
     const chosen = new Set<PDFObject>();
     for (const word of new Set(code.match(NAME))) {
+      countSteps(1);
       const [text = "", ...rest] = word.slice(1).split(BLANKS);
       const name = PDFName.of(
         text.replace(/#[\da-f]{2}/gi, (hex) => hex.toUpperCase()),
@@ -284,10 +296,10 @@ function levelCheck(
       for (const kind of LIST_FOR[rest.at(-1) ?? ""] ?? LISTS) {
         const own = dictIn(lists, kind)?.get(name);
         const isThere = own && context.lookup(own);
-        const entries = isThere ? [own] : anywhere.get(`${kind}${name}`);
-        for (const part of [...(entries ?? [])].flatMap((one) =>
-          drawingsOf(one),
-        )) {
+        const same = isThere ? [own] : anywhere.get(`${kind}${name}`);
+        const entries = [...(same ?? [])];
+        countSteps(entries.length);
+        for (const part of entries.flatMap((one) => drawingsOf(one))) {
           if (kind !== PATTERNS) drawn.add(part);
           if (kind !== FORMS) chosen.add(part);
         }
@@ -297,6 +309,7 @@ function levelCheck(
     for (const part of drawn) {
       const inside = inPart(part, level + 1);
       levels = Math.max(levels, 1 + inside.levels);
+      countSteps(1 + inside.chosen.size);
       for (const one of inside.chosen) chosen.add(one);
     }
     return { levels, chosen };
@@ -339,8 +352,8 @@ function levelCheck(
  * The same PDF with a band above every page that says it is a sample. Each page
  * gets taller at the top that a reader sees, so the band covers nothing, and what
  * was cut off stays cut off. The same input always gives the same bytes. Throws a
- * SignedPdfError when a page or a part of one closes more than it opened, has an
- * unclear piece, has too much inside each other, or is packed in any way but the plain
+ * SignedPdfError when a page or a part of one doesn't close exactly what it opened, has
+ * an unclear piece, has too much inside each other, or is packed in any way but the plain
  * one, when a page mixes its colors in any way but plain gray, RGB or CMYK, and when
  * the file has layers, form fields or notes. What was checked is packed again, so that
  * a reader gets exactly that, and each page draws it as one closed block with the
@@ -368,7 +381,7 @@ export async function addSampleBand(
   const widthOfOne = font.widthOfTextAtSize(SAMPLE_TEXT, 1);
   const check = (code: string) => {
     if (!keepsToItself(code)) {
-      throw new SignedPdfError("A page closes more than it opened");
+      throw new SignedPdfError("A page doesn't close exactly what it opened");
     }
   };
   const codes = new Map<PDFObject, string>();

@@ -38,15 +38,17 @@ that a reader sees, also when it is turned or cropped, so the band covers nothin
 the sample goes through it: the paper next to it is the stored file, byte for byte, and
 a signed copy has no band.
 
-A paper is refused here when its drawing code closes more than it opened (`Q` without
-its `q`). It is refused too when that code has one of these:
+A paper is refused here when its drawing code doesn't close exactly what it opened: a `Q`
+without its `q`, or a `q` without its `Q`. It is refused too when that code has one of
+these:
 
 - a text or list that isn't closed right
 - more than 32 lists inside each other
 - a name without a value in a list between `<<` and `>>`, or a value without a name
 - a `q` or `Q` inside a list
 - a word or sign that isn't clear
-- a name with a `#` that isn't followed by two hex digits
+- a name with a `#` that isn't followed by two hex digits, or is followed by `00`
+- a name of more than 255 bytes, its slash included
 - the byte 128 or 255 outside a text or comment
 - an inline picture, one written into the drawing code itself (`BI`)
 
@@ -57,7 +59,8 @@ A paper is also refused when its parts are nested too deep: more than 28 `q` ope
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
 in a circle are refused too, and text inside a drawn letter counts as a circle. The count
-is an estimate: it can be higher than what a page really draws.
+is an estimate: it can be higher than what a page really draws. It stops at 200,000 names,
+entries and parts: a file that uses more isn't taken.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).

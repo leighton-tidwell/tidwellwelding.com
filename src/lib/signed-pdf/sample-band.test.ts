@@ -28,7 +28,7 @@ async function makePaper(rotate: number) {
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const { context } = pdf;
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const code = context.stream("BT /F1 20 Tf 100 300 Td (Invented) Tj ET q");
+  const code = context.stream("q BT /F1 20 Tf 100 300 Td (Invented) Tj ET Q");
   const contents = context.register(code);
   const resources = context.register(context.obj({ Font: { F1: font.ref } }));
   for (const shown of [contents, context.obj([contents])]) {
@@ -115,7 +115,9 @@ describe("the band of a sample", () => {
         expect(band.split("\n").slice(0, 2)).toEqual(["q", place]);
         // The band is closed, then comes one block that draws only in the old box.
         expect(band).toMatch(/\nQ\n\/SamplePage-\d+ Do\n$/);
-        expect(rest).toEqual(["BT /F1 20 Tf 100 300 Td (Invented) Tj ET q\n"]);
+        expect(rest).toEqual([
+          "q BT /F1 20 Tf 100 300 Td (Invented) Tj ET Q\n",
+        ]);
         const { block, lists } = listsOf(page);
         expect(String(block.get(PDFName.of("BBox")))).toBe("[ 20 30 632 642 ]");
         expect(keysIn(lists, "Font")).toEqual(["/F1"]);
@@ -237,21 +239,31 @@ describe("the band of a sample", () => {
     "/A\x80 gs",
     "/A\xff gs",
     "\x80",
+    "/A#00 gs",
+    "/A#00x Do",
+    `/${"A".repeat(255)} gs`,
+    `/${"#41".repeat(84)}AAA Do`,
+    "q",
+    "q Q q",
+    "q|q Q",
+    "q (Q) Tj",
+    "q % Q",
+    "q /Q gs",
     `${"[".repeat(33)}${"]".repeat(33)} TJ`,
     `[${"<</A [".repeat(16)}${"]>>".repeat(16)}] TJ`,
   ])(
-    "a page that closes more than it opened, or has an unclear piece, is refused: case %$",
+    "a page that doesn't close exactly what it opened, or has an unclear piece, is refused: case %$",
     async (code) => {
       for (const place of PLACES) {
         await expect(drawing(code, place), place).rejects.toThrow(
-          "A page closes more than it opened",
+          "A page doesn't close exactly what it opened",
         );
       }
     },
   );
 
   it.each([
-    "q Q q q Q",
+    "q Q q q Q Q",
     "q|Q",
     "(Q) Tj [(Q) 20 (a(Q)Q)] TJ (\\)Q\\() Tj",
     "% Q\n/Q gs /Q1 Do",
@@ -263,27 +275,34 @@ describe("the band of a sample", () => {
     "<</A <</B 1>> /C [2 3] % /D\n/E /F>>",
     "<<>> <</A <<>>>>",
     "/A#20 gs /#51 gs /#fF#Aa gs",
+    "/A#2300 gs /A#01 gs /A#10 gs",
+    `/${"A".repeat(254)} gs /${"#41".repeat(84)}AA Do`,
     "(# \x80\xff) Tj % # \x80\xff",
     "<</A (a) /B <51>>>",
     `${"[".repeat(32)}${"]".repeat(32)} TJ`,
     `${"<</A [".repeat(16)}${"]>>".repeat(16)} TJ`,
     "[[1] [2]] TJ ".repeat(40),
-  ])("a Q that closes nothing else is fine: case %$", async (code) => {
-    for (const place of PLACES) {
-      const [page] = (await readPdf(await drawing(code, place))).getPages();
-      if (!page) throw new Error("no page");
-      expect(bandText(page)).toEqual([SAMPLE_TEXT]);
-    }
-  });
+  ])(
+    "code that closes exactly what it opened is fine: case %$",
+    async (code) => {
+      for (const place of PLACES) {
+        const [page] = (await readPdf(await drawing(code, place))).getPages();
+        if (!page) throw new Error("no page");
+        expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+      }
+    },
+  );
 
   const TOO_DEEP = "A page has parts that are nested too deep";
 
   it("a part can have 28 q open at the same time, not 29", async () => {
     const all = "q Q ".repeat(40);
+    const open = (more: number) =>
+      `${all}${"q ".repeat(27)}|${all}${"q ".repeat(more)}${"Q ".repeat(27 + more)}`;
     for (const place of PLACES) {
-      const fine = drawing(`${all}${"q ".repeat(27)}|${all}q`, place);
+      const fine = drawing(open(1), place);
       await expect(fine, place).resolves.toBeTruthy();
-      const more = drawing(`${all}${"q ".repeat(27)}|${all}q q`, place);
+      const more = drawing(open(2), place);
       await expect(more, place).rejects.toThrow(TOO_DEEP);
     }
   });
@@ -382,6 +401,22 @@ describe("the band of a sample", () => {
       ]),
     );
 
+  it.each([...PLACES, "mask"] as const)(
+    "a q that stays open is refused: %s",
+    async (place) => {
+      const made = (code: string) =>
+        place === "mask"
+          ? listed("/F gs", (add) => ({
+              ExtGState: { F: { SMask: { G: add(code) } } },
+            }))
+          : drawing(code, place);
+      await expect(made("q 0 0 9 9 re f Q")).resolves.toBeTruthy();
+      await expect(made("q 0 0 9 9 re f")).rejects.toThrow(
+        "A page doesn't close exactly what it opened",
+      );
+    },
+  );
+
   it("a part without lists of its own can draw what the page's lists have", async () => {
     const row = (count: number) =>
       listed("/A0 Do", (add) => ({ XObject: inARow(add, "A", count, "n") }));
@@ -416,6 +451,71 @@ describe("the band of a sample", () => {
       });
     await expect(row(19)).resolves.toBeTruthy();
     await expect(row(20)).rejects.toThrow(TOO_DEEP);
+  });
+
+  /** This many of something, each under a name of its own. */
+  const many = <T>(count: number, make: (i: number) => T) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`A${i}`, make(i)]),
+    );
+  const listWithA = { Resources: { ExtGState: { A: {} } } };
+
+  it.each<[string, string, Parameters<typeof listed>[1]]>([
+    [
+      "names",
+      Object.keys(many(200_001, () => 0))
+        .map((name) => `/${name} gs`)
+        .join(" "),
+      () => ({}),
+    ],
+    [
+      "spellings of a name that is in many lists",
+      Array.from({ length: 450 }, (_, i) => `/A${" ".repeat(i + 1)}gs`).join(
+        " ",
+      ),
+      () => ({ Other: Array.from({ length: 450 }, () => listWithA) }),
+    ],
+    [
+      "parts with text, and fonts",
+      Object.keys(many(450, () => 0))
+        .map((name) => `/${name} Do`)
+        .join(" "),
+      (add) => {
+        const a = add("n");
+        return {
+          XObject: many(450, () => add("(a) Tj")),
+          Font: many(450, () => ({ Subtype: "Type3", CharProcs: { a } })),
+        };
+      },
+    ],
+    [
+      "parts that use the same patterns",
+      Object.keys(many(450, () => 0))
+        .map((name) => `/${name} Do`)
+        .join(" "),
+      (add) => {
+        const names = Object.keys(many(450, () => 0));
+        const B = add(names.map((name) => `/${name} scn`).join(" "));
+        return {
+          XObject: { ...many(450, () => add("/B Do")), B },
+          Pattern: many(450, () => add("n", { PatternType: 1 })),
+        };
+      },
+    ],
+  ])(
+    "a file with too many names and parts is refused: %s",
+    async (_, code, make) => {
+      await expect(listed(code, make)).rejects.toThrow(
+        "A file uses too many names and parts",
+      );
+    },
+  );
+
+  it("the same name can stand in the code as often as it likes", async () => {
+    const often = listed("/A gs ".repeat(200_001), () => ({
+      Other: Array.from({ length: 450 }, () => listWithA),
+    }));
+    await expect(often).resolves.toBeTruthy();
   });
 
   it("a pattern that the page chose counts below the deepest form", async () => {
