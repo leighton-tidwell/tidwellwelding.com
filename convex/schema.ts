@@ -33,6 +33,24 @@ const pinnedFile = v.object({
  * `requireFiles` in lib/onboardingCatalog.ts refuses any other without both. */
 const versionFile = v.union(pinnedFile, v.object({ key: v.string() }));
 
+const fileFailure = v.union(
+  v.literal("notMp4"),
+  v.literal("unsupported"),
+  v.literal("damaged"),
+  v.literal("unclear"),
+  v.literal("tooShort"),
+  v.literal("tooLong"),
+  v.literal("tooLarge"),
+  v.literal("overLimit"),
+  v.literal("empty"),
+  v.literal("missing"),
+  v.literal("changed"),
+  v.literal("changedWhileReading"),
+  v.literal("notSetUp"),
+  v.literal("timeout"),
+  v.literal("badAnswer"),
+);
+
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
   // quote is a `shopQuotes` row.
@@ -278,8 +296,8 @@ export default defineSchema({
   // terms of a quote or proposal that has been sent, every change of what new
   // proposals start with, every resource added, changed or deleted, and every
   // onboarding task made, renamed, retired, brought back, replaced, given a new
-  // version, given to a person, finished or closed, and every message about one
-  // sent or handled.
+  // version, given to a person, started, finished or closed, and every message
+  // about one sent or handled.
   // Append-only.
   // convex/history.ts shows a record's own rows to whoever can read the record,
   // so nothing they may not see goes in here.
@@ -358,10 +376,10 @@ export default defineSchema({
   // lib/onboardingCatalog.ts: saving a video in Resources makes them,
   // `resourceTasks.makeMissing` does for videos from before that, and no public
   // function makes one for a document yet.
-  // lib/onboardingAssign.ts gives tasks to people, and
-  // convex/onboardingVideos.ts checks that a video was watched. No row here is
-  // ever deleted, except in `fileReadTickets`. A database can still hold rows of
-  // a table that was here, `onboardingCopies`. Nothing reads them, so don't use
+  // lib/onboardingAssign.ts gives tasks to people and starts a video, and
+  // convex/onboardingVideos.ts checks that it was watched. No row here is ever
+  // deleted, except in `fileReadTickets`. A database can still hold rows of a
+  // table that was here, `onboardingCopies`. Nothing reads them, so don't use
   // that name again.
 
   // The catalog: one thing people can be asked to do.
@@ -446,22 +464,26 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_role_type", ["role", "workType"]),
 
-  // One person has to do one version of one task. Only an open one can change. A
-  // refusal can be recorded while it is open, so the row can change more than
-  // once. It ends once, through endAssignment (lib/onboarding.ts).
+  // One person has to do one version of one task. Only an open one can change. The
+  // first start of a resource's video sets its version and start time
+  // (`startVideo` in lib/onboardingAssign.ts), and a refusal can be recorded while
+  // it is open, so the row can change more than once. It ends once, through
+  // endAssignment (lib/onboarding.ts).
   onboardingAssignments: defineTable({
     userId: v.id("adminUsers"),
     taskId: v.id("onboardingTasks"),
     /** For a resource's task: the current one when it was given, until the
-     * person starts it, and fixed by their first start. Nothing changes it at
-     * a start yet. For every other task: fixed when assigned. */
+     * person starts it. Their first start sets it, with `startedAt`, to the
+     * current one of then, and it never changes again. For every other task:
+     * fixed when assigned. */
     versionId: v.id("onboardingVersions"),
     kind: taskKindValidator,
     order: v.number(),
     assignedBy: v.id("adminUsers"),
     assignedAt: v.number(),
     /** Server time of the first start. Read only by `isStarted`
-     * (lib/onboardingAssign.ts): a video can be started without it. */
+     * (lib/onboardingAssign.ts): a video from before it has only a row in
+     * `onboardingWatches`. */
     startedAt: v.optional(v.number()),
     /** Missing means required. Read only by `isRequired`
      * (lib/onboardingAssign.ts). */
@@ -548,6 +570,32 @@ export default defineSchema({
     lengthMs: v.number(),
     measuredAt: v.number(),
   }).index("by_version", ["versionId"]),
+
+  // What the server read of one file of a video's version, at most one row for
+  // each key. No row counts as waiting. Nothing writes it yet, so no video can
+  // be started. `filesStateOf` (lib/onboardingFiles.ts) says when a version's
+  // files are ready. Only the length may go to a browser.
+  onboardingFiles: defineTable({
+    key: v.string(),
+    state: v.union(
+      v.literal("waiting"),
+      v.literal("ready"),
+      v.literal("failed"),
+    ),
+    // The rest is there only once it is known.
+    /** Without the quotes around it that a header has. */
+    etag: v.optional(v.string()),
+    /** In bytes. */
+    size: v.optional(v.number()),
+    /** Of a video only. */
+    lengthMs: v.optional(v.number()),
+    readAt: v.optional(v.number()),
+    /** The number of the run that read it. */
+    run: v.optional(v.number()),
+    /** Why it failed. One of these codes only, never a key, an address or the
+     * text of an error. */
+    reason: v.optional(fileFailure),
+  }).index("by_key", ["key"]),
 
   // Whether people may sign documents here, and W-9s. One row at most. No row, or
   // anything but true, means off. Nothing writes it yet.
