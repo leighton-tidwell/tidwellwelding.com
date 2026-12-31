@@ -1,4 +1,4 @@
-# Giving a document to sign
+# Giving, signing and closing a document to sign
 
 `paperGiving.give` (`convex/paperGiving.ts`) gives one document to sign to one person.
 Nothing calls it from a screen yet. Documents to acknowledge and the W-9 are given with
@@ -21,6 +21,18 @@ their task was closed. They need:
 - an active account, with a role other than Owner or Developer
 - the work type contractor, saved on the account
 - to be neither of the two accounts that run signing
+
+## Looking at the person first
+
+`paperGiving.person` takes the session token and the person, and returns whose account
+would get the document: `name`, `email`, `createdAt` and `invitedBy`, as below. It
+returns nothing else and saves nothing.
+
+Only the two accounts that run signing can use it. Everybody else gets "You do not have
+access to that.", also about themselves or about nobody. For an account that
+isn't as the list above says, it returns nothing but the refusal that `give` has. It
+doesn't look at whether the document can be given or somebody else already had it:
+`give` does, and checks everything again.
 
 ## What else it needs
 
@@ -62,3 +74,29 @@ In one transaction:
   (`signingOwner` or `signingDeveloper`)
 
 No function changes or removes a row in either of the two `signTrial` tables.
+
+## Opening and signing it
+
+`papers.open` and `papers.sign` ask about the person again
+(`requireMaySign`): everything under "Who can have it" but the first giving, as their
+account is then, and that somebody else gave them the task. Otherwise they answer "You
+can't open or sign this document with this account. Tell the office." and save nothing.
+Somebody who already signed it keeps their signature and gets the same answer from `sign`
+as before.
+
+## Closing it
+
+`onboarding.closeTask` closes it like any other task, with a reason and without a
+password. The rule is `mayClose` in `convex/lib/onboardingClose.ts`:
+
+- Only the two accounts that run signing can. Everybody else gets "You do not have
+  access to that." whatever happened with the task.
+- Neither can close their own.
+- After a recorded refusal or "I don't want to sign", also an earlier or handled one,
+  only the account in `ADMIN_OWNER_ID` can.
+
+It works for every open one: also with signing off, once the document is withdrawn or no
+longer in use, and after the person's account, role or work type changed.
+`onboarding.waived` in `auditLog` also gets the caller's `role` and `right`.
+
+While somebody has one open, `people.setRole` doesn't make them an Owner or a Developer.

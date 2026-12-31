@@ -58,6 +58,8 @@ const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
 const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
+const NOT_YOU =
+  "You can't open or sign this document with this account. Tell the office.";
 const WITHDRAWN =
   "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const OTHER_WORK_TYPE =
@@ -93,17 +95,20 @@ afterEach(() => {
 const TABLES = Object.keys(schema.tables) as TableNames[];
 type Sent = FunctionArgs<typeof api.papers.sign>;
 
-/** An employee who opened a made-up document and gave their password for it, both
+/** A contractor who opened a made-up document and gave their password for it, both
  * through the real functions. */
 async function start(content: BlobPart = "A made-up paper. é") {
   const t = setup();
   const { id: userId, token } = await person(t, "employee");
-  const other = await person(t, "owner");
+  const other = await person(t, "manager");
+  const { id: giver } = await person(t, "owner");
   const blob = new Blob([content]);
   const sha256 = await sha256Hex(await blob.arrayBuffer());
   const rows = await t.run(async (ctx) => {
     const storageId = await ctx.storage.store(blob);
-    await ctx.db.patch(userId, { workType: "employee" });
+    for (const id of [userId, other.id]) {
+      await ctx.db.patch(id, { workType: "contractor" });
+    }
     const updated = { updatedBy: other.id, updatedAt: START };
     const settings = await ctx.db.insert("signSettings", {
       ...{ signingOn: true, ...updated },
@@ -122,7 +127,7 @@ async function start(content: BlobPart = "A made-up paper. é") {
       ...{ editionLabel: "1.0", editionDate: START, pages: 3 },
     });
     const task = {
-      ...{ taskId, versionId, order: 0, assignedBy: other.id },
+      ...{ taskId, versionId, order: 0, assignedBy: giver },
       kind: "sign" as const,
       state: "open" as const,
       assignedAt: START,
@@ -374,6 +379,18 @@ test("an open task with a refusal on record can still be signed, and keeps it", 
   expect(task).toMatchObject({ state: "done", refusal });
 });
 
+test("an account that may no longer have a document can't sign, and keeps what it signed", async () => {
+  const s = await start();
+  await s.set(s.userId, { role: "developer" });
+  await expect(s.sign()).rejects.toMatchObject({ data: NOT_YOU });
+  expect(await s.records()).toEqual([]);
+  await s.set(s.userId, { role: "employee" });
+  const signed = await s.sign();
+  await s.set(s.userId, { role: "developer" });
+  expect(await s.sign()).toEqual(signed);
+  expect(await s.records()).toHaveLength(1);
+});
+
 test("somebody else's task, signed or not, sounds like one that isn't there", async () => {
   const s = await start();
   const refusal = (assignmentId: string) =>
@@ -422,6 +439,17 @@ test("an ID that is too long is refused before it is looked up", async () => {
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   ["signing off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["a file withdrawn since it was opened", WITHDRAWN, (s) => s.withdraw()],
+  ["an owner by now", NOT_YOU, (s) => s.set(s.userId, { role: "owner" })],
+  [
+    "an employee by now",
+    NOT_YOU,
+    (s) => s.set(s.userId, { workType: "employee" }),
+  ],
+  [
+    "a task they gave themselves",
+    NOT_YOU,
+    (s) => s.set(s.assignmentId, { assignedBy: s.userId }),
+  ],
   [
     "an ended task",
     NOT_OPEN,
@@ -430,7 +458,7 @@ test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   [
     "another work type",
     OTHER_WORK_TYPE,
-    (s) => s.set(s.taskId, { audience: "contractor" }),
+    (s) => s.set(s.taskId, { audience: "employee" }),
   ],
   [
     "another file than the one shown",
@@ -661,14 +689,14 @@ test.each<
     "document meant for another work type",
     OTHER_WORK_TYPE,
     async (s) => {
-      await s.set(s.taskId, { audience: "contractor" });
+      await s.set(s.taskId, { audience: "employee" });
     },
   ],
   [
     "person's work type changed",
     OTHER_WORK_TYPE,
-    (s) => s.set(s.userId, { workType: "contractor" }),
-    (s) => s.set(s.taskId, { audience: "employee" }),
+    (s) => s.set(s.userId, { workType: "employee" }),
+    (s) => s.set(s.taskId, { audience: "contractor" }),
   ],
   [
     "11 minutes gone by",
@@ -686,6 +714,7 @@ test.each<
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
   ["signing turned off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["file withdrawn", WITHDRAWN, (s) => s.withdraw()],
+  ["made a developer", NOT_YOU, (s) => s.set(s.userId, { role: "developer" })],
   [
     "paper withdrawn from signing here",
     CANT_SIGN_HERE,

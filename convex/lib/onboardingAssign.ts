@@ -20,14 +20,9 @@ import {
 import { requirePermission, requireTask } from "./onboardingCatalog";
 import { filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
-import {
-  inviterOf,
-  requireRunsSigning,
-  requireTrial,
-  requireTrialPerson,
-  type SigningRight,
-} from "./paperTrial";
+import { inviterOf, requireTrial, requireTrialPerson } from "./paperTrial";
 import { outranks } from "./permissions";
+import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
@@ -245,6 +240,20 @@ export async function assignVersion(
 ): Promise<Assignment> {
   const givable = await requireGivable(ctx, access, personId, taskId, "alone");
   return await saveAssignment(ctx, access, givable);
+}
+
+/** Somebody the caller could give the document to sign, as their account is now,
+ * with who made the account. It gives nothing, and `assignPaper` checks all of
+ * it again. */
+export async function requirePaperPerson(
+  ctx: Ctx,
+  access: Access,
+  personId: Id<"adminUsers">,
+) {
+  await requireRunsSigning(ctx, access);
+  const person = await requireMayGive(ctx, access, personId);
+  requireTrialPerson(person);
+  return { person, invitedBy: await inviterOf(ctx, personId) };
 }
 
 /** Gives one person the document to sign, after the caller's own password, and
