@@ -4,6 +4,7 @@ import {
   hasWholeSet,
   isCovered,
   missingToday,
+  missingWith,
   STARTER_KINDS,
   STARTER_SETS,
   type StarterKey,
@@ -104,6 +105,16 @@ describe("missing today", () => {
     expect(missing("deactivated")).toEqual([]);
     expect(missing("invited")).toEqual(VIDEOS);
     expect(missing("active")).toEqual(VIDEOS);
+  });
+
+  test("missingWith counts for an account that is off too", () => {
+    for (const status of ["deactivated", "invited", "active"] as const) {
+      const person = somebody({ status });
+      expect(missingWith(person, BEHIND, [], OFF)).toEqual(VIDEOS);
+      expect(missingWith(person, BEHIND, ALL, ON)).toEqual([]);
+    }
+    const payroll = somebody({ workType: "employee", status: "deactivated" });
+    expect(missingWith(payroll, BEHIND, [], ON)).toEqual([]);
   });
 
   test("given as required isn't missing, also when it says so by itself", () => {

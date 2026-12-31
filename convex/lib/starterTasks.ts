@@ -120,21 +120,31 @@ function wasGiven(key: StarterKey, behind: Behind, given: readonly Given[]) {
   );
 }
 
-/** Which starter tasks count today and were never given to this person as
- * required, in the set's order. `given` is all of their assignments, ended ones
- * too. A key with nothing behind it is missing like any other. Nothing is
- * missing for somebody who isn't covered or whose account is off. */
+/** Which starter tasks count with these switches and were never given to this
+ * person as required, in the set's order. `given` is all of their assignments,
+ * ended ones too. A key with nothing behind it is missing like any other.
+ * Nothing is missing for somebody who isn't covered. It doesn't ask whether the
+ * account is off. */
+export function missingWith(
+  person: Doc<"adminUsers">,
+  behind: Behind,
+  given: readonly Given[],
+  switches: SwitchesNow,
+): StarterKey[] {
+  return (setOf(person) ?? []).filter(
+    (key) => countsToday(key, switches) && !wasGiven(key, behind, given),
+  );
+}
+
+/** `missingWith` for today. Nothing is missing for an account that is off. */
 export function missingToday(
   person: Doc<"adminUsers">,
   behind: Behind,
   given: readonly Given[],
   now: SwitchesNow,
 ): StarterKey[] {
-  const set = setOf(person);
-  if (!set || statusOf(person) === "deactivated") return [];
-  return set.filter(
-    (key) => countsToday(key, now) && !wasGiven(key, behind, given),
-  );
+  if (statusOf(person) === "deactivated") return [];
+  return missingWith(person, behind, given, now);
 }
 
 /** Whether this person was given their whole set as required, also what doesn't

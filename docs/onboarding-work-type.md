@@ -14,6 +14,6 @@ Nobody is invited without one, except as an owner or developer.
 
 A refused invite makes no account, link or audit line, and sends no email. It says: "Choose a work type: Contractor or On payroll. If you don't see that choice, reload the page."
 
-Contractor filled in at a role change gets its own `user.workType` line in the audit log, next to the `user.role` line. If it is wrong, someone who may manage that person can correct it on their page in People (`people:setWorkType`).
+Contractor filled in at a role change gets its own `user.workType` line in the audit log, next to the `user.role` line. If it is wrong, someone who may manage that person can correct it on their page in People (`people:setWorkType`). While the onboarding lock is on, only the owner's account can set On payroll for somebody who still has required tasks ([the onboarding lock](onboarding-lock.md#setting-somebody-to-on-payroll)).
 
 An account made before invites asked for a work type may still have none. It stays that way until someone sets one, or until the person's role changes to Employee, Manager or HR. An account made on the command line with `auth:createAdminUser` also starts without one, whatever its role.

@@ -18,7 +18,7 @@ A document, the W-9 and a video that isn't in Resources keep the version they we
 
 The page calls it with the assignment when the person starts the task. It answers with the version they do (`versionId`).
 
-- It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that will still let a person in once open tasks lock the console.
+- It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that also lets in a person whom open tasks lock.
 - The first start saves the version and the server's time (`startedAt`) together, and writes `onboarding.started` to `auditLog`, with the person and the ids of the assignment, task and version.
 - While the task is open, a later start gives the same version, checks no files and saves nothing. So the page can call it each time until the task has ended.
 - Opening or reading the list starts nothing.

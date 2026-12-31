@@ -45,7 +45,8 @@ import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
-import { isLockedNow } from "./lib/onboardingLockNow";
+import { mayDecideRefusal } from "./lib/onboardingClose";
+import { isLockedNow, isLockedNowOrLater } from "./lib/onboardingLockNow";
 import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
@@ -633,7 +634,9 @@ export const setName = mutation({
 });
 
 /** Records it and nothing more: what they have to do, may do and are paid all
- * stay as they were. */
+ * stay as they were. While the onboarding lock is on, only the account that
+ * decides about a refused task sets On payroll for somebody with a required task
+ * to do (docs/onboarding-lock.md). */
 export const setWorkType = mutation({
   args: {
     token: v.string(),
@@ -645,6 +648,15 @@ export const setWorkType = mutation({
     const target = await requireSubordinate(ctx, actor, userId);
     const before = target.workType ?? null;
     if (before === workType) return;
+    if (
+      workType === "employee" &&
+      !mayDecideRefusal(actor) &&
+      (await isLockedNowOrLater(ctx, target))
+    ) {
+      throw new ConvexError(
+        "Only the owner can set this person to On payroll, because they still have required tasks.",
+      );
+    }
     await ctx.db.patch(userId, { workType });
     await audit(ctx, actor, "user.workType", userId, before, workType);
   },
