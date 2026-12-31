@@ -4,7 +4,7 @@ import { expect, type TestInfo, test } from "@playwright/test";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { BIGGEST, testPaper, testWords } from "../../convex/testPaper.setup";
 import { loadSignPaper } from "../../scripts/lib/load-sign-paper.mjs";
-import { isLocalBackend, localRows } from "./convex-run";
+import { assertLocalBackend, localRows } from "./convex-run";
 
 /**
  * @live: loads made-up papers on the local stack, with the function that
@@ -18,7 +18,7 @@ const key = process.env.CONVEX_SELF_HOSTED_ADMIN_KEY ?? "";
 
 /** Loads one paper this many times at the same moment. */
 async function load(name: string, pages: number, times: number, to: TestInfo) {
-  if (!isLocalBackend()) throw new Error("This is for a local backend only.");
+  assertLocalBackend();
   const bytes = testPaper(name, pages);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = to.outputPath(`${sha256}.pdf`);
