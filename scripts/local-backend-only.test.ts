@@ -74,6 +74,7 @@ describe("the browser tests", () => {
 
   test("start their own web server", async () => {
     for (const [name, value] of Object.entries(LOCAL)) vi.stubEnv(name, value);
+    vi.stubEnv("CI", ""); // on a computer of our own too, not only in CI
     const { default: config } = await import("../playwright.config");
     vi.unstubAllEnvs();
     expect(config.webServer).toMatchObject({ reuseExistingServer: false });
