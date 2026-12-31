@@ -148,6 +148,7 @@ test("dates, years, prices, hours, phone and job numbers still pass, and the sam
     "1.555.010.1234",
     "555.010.1234 555.010.1235",
     "+48 512 345 678",
+    "+351 912 345 678",
     "12345.6789",
     "12345/6789",
     "12345 6789",
@@ -164,15 +165,26 @@ test("dates, years, prices, hours, phone and job numbers still pass, and the sam
     "2023/2024",
     "Shift 2 2023 2024",
     "2023 2024 5",
+    "Shift 5 2023/2024",
+    "2023/2024 5",
     "Done in 2024. 81700 is the job",
     "Order 26_1042",
     "2161 81700",
+    "Jobs 2161 81700 2026",
     "Hours 7.5 8.25 8 7.75",
+    "2026 7.5 8.25 8 7.75",
     "8.00 7.50 8.25",
     "\u0662\u0660\u0662\u0666/\u0661\u0662/\u0662\u0664",
   ];
   expect(passes.filter(hasPrivateNumber)).toEqual([]);
-  const refused = ["123.45.6789", "123/45/6789", "12.3456789", "123 456 789"];
+  const refused = [
+    "123.45.6789",
+    "123/45/6789",
+    "12.3456789",
+    "123 456 789",
+    "+123 456 789",
+    "2026 1234-56789",
+  ];
   expect(refused.filter(hasPrivateNumber)).toEqual(refused);
 });
 
@@ -187,6 +199,9 @@ test("days without a year and inch sizes pass in a row of numbers, and don't hid
     "Out of E7018 1/8 3/32",
     "Sockets 5/16 1/4 3/8 1/2",
     "Plate 48 96 3 / 16 100",
+    "Off 12/24-12/26 3 days",
+    "Off 12/24 \u2013 12/26 2 days",
+    "Pipe 1-1/2 1-1/4 1-3/4 is short",
   ];
   expect(passes.filter(hasPrivateNumber)).toEqual([]);
   const refused = [
@@ -251,6 +266,13 @@ test("brackets around the first digits don't hide 3-2-4 digits", () => {
     "[123] 45-6789",
     "\uff08123\uff0945-6789",
     "(817) 123-45-6789",
+    // A number in brackets right after a private one.
+    "123-45-6789(2) 12-2026",
+    "123-45-6789(12) 24 2026",
+    "12-3456789(1) 12-2026",
+    "4111111111111111(123) 12-2028",
+    "4111111111111111[123] 12-2028",
+    "4111 1111 1111 1111(737) 12 2028",
   ];
   expect(refused.filter(hasPrivateNumber)).toEqual(refused);
   const passes = ["(555) 010-1234", "(555) 01-12345", "(2) 12-24-2026"];
@@ -271,6 +293,9 @@ test("a phone number with its area code in brackets passes beside another number
     "(817) 555-0142 123.45.6789",
     "123 456 789 (817) 555-0142",
     "(817) 555-0142 4111.1111.1111.1111",
+    // The first four digits of a card look like the end of a phone number.
+    "(817) 204 3782 822463 10005",
+    "(817) 204-3782 822463 10005",
     // More digits are joined to it, so it is no phone number.
     "(817) 555-0142-10",
     "(817) 555-0142/10",
@@ -330,6 +355,9 @@ test("the longest message is checked in no time, whatever is in it", () => {
     ". ",
     "1. ",
     "1/8 ",
+    "1-1/2 ",
+    "12/1-12/3 ",
+    "(1) 12 ",
     "(1) ",
     "(123) 45 ",
     "(817) 555-0142 ",

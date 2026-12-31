@@ -18,7 +18,7 @@ const BETWEEN = "[ ./_-]";
  * the groups. For text without its dates. Not a price and a year after it, and
  * not a phone number after its country code or after another number. */
 const NINE_IN_GROUPS = new RegExp(
-  String.raw`(?<!\d)(?:(?!\d{3}\.\d\d )\d{3}${BETWEEN}\d{2}${BETWEEN}\d{4}|\d{2}${BETWEEN}\d{7}|(?<!\+\d{1,3}${BETWEEN})\d{3}${BETWEEN}\d{3}(${BETWEEN})\d{3}(?!\1\d{4}(?!\d)))(?!\d)`,
+  String.raw`(?<!\d)(?:(?!\d{3}\.\d\d )\d{3}${BETWEEN}\d{2}${BETWEEN}\d{4}|\d{2}${BETWEEN}\d{7}|(?<!\+(?:\d{1,3}${BETWEEN})?)\d{3}${BETWEEN}\d{3}(${BETWEEN})\d{3}(?!\1\d{4}(?!\d)))(?!\d)`,
 );
 /** 3-2-4 digits with a sentence that ends after the first three. NINE_IN_GROUPS
  * takes it for a price and a year. */
@@ -36,7 +36,7 @@ const ONE_EVERYDAY = new RegExp(
 );
 /** Two years with one more digit before or after them. */
 const YEARS_AND_DIGIT = new RegExp(
-  `^(?:\\d ${YEAR}[ -]${YEAR}|${YEAR}[ -]${YEAR} \\d)$`,
+  `^(?:\\d ${YEAR}[ /-]${YEAR}|${YEAR}[ /-]${YEAR} \\d)$`,
 );
 /** A date, or more with a hyphen between them, also next to other numbers. Not
  * one that a hyphen, dot, slash or underscore without spaces joins to another number. */
@@ -47,11 +47,11 @@ const LONE_DATE = new RegExp(
 /** A phone number with its area code in brackets, unless more digits are joined
  * to it. */
 const BRACKET_PHONE = /\(\d{3}\)[ ./-]{0,3}\d{3}[ ./-]{0,3}\d{4}(?![./_-]?\d)/g;
-/** Groups as on a card whose last one can be part of a date: 4-4-4-4 or 4-6-4
- * digits, and 4-4-4 with 1 or 2 more, unless a year is first. Looks ahead, so
- * that one is also found right after another group. */
+/** Groups as on a card that can look like part of a date or a phone number:
+ * 4-4-4-4, 4-6-4 or 4-6-5 digits, and 4-4-4 with 1 or 2 more, unless a year is
+ * first. Looks ahead, so that one is also found right after another group. */
 const CARD_GROUPS =
-  /(?<!\d)(?=(\d{4}[ ./_-](?:\d{4}[ ./_-]\d{4}|\d{6})[ ./_-]\d{4}|(?!19|20)(?:\d{4}[ ./_-]){3}\d\d?)(?!\d))/g;
+  /(?<!\d)(?=(\d{4}[ ./_-](?:\d{4}[ ./_-]\d{4}|\d{6})[ ./_-]\d{4}|\d{4}[ ./_-]\d{6}[ ./_-]\d{5}|(?!19|20)(?:\d{4}[ ./_-]){3}\d\d?)(?!\d))/g;
 
 /** Whether a run is nothing but dates, years, phone numbers,
  * ZIP+4 codes and prices. Two or more after each other can have a card's length. Not one
@@ -104,11 +104,11 @@ const acrossSentences = (text: string): string =>
   joined(text).replace(/(?<=\d) ?\. (?=\d)/g, ".");
 
 /** Without the brackets around a group that two and then four digits follow, as
- * in 3-2-4. */
+ * in 3-2-4. A space stays on both sides, so that it joins no number before it. */
 const withoutBrackets = (text: string): string =>
   text.replace(
-    /[([{] ?(\d{1,3}) ?[)\]}] ?(?=-? ?\d{2} ?[ -] ?\d{4}(?!\d))/g,
-    "$1 ",
+    / ?[([{] ?(\d{1,3}) ?[)\]}] ?(?=-? ?\d{2} ?[ -] ?\d{4}(?!\d))/g,
+    " $1 ",
   );
 
 /** The check digit every card number ends in (Luhn). */
@@ -157,17 +157,21 @@ const TWO_JOBS = /^\d{4} \d{5}$/;
 /** Hours in quarters after each other, at least one of them with a dot. */
 const HOURS =
   /^(?=.*\.)\d{1,2}(?:\.(?:00?|25|50?|75))?(?: \d{1,2}(?:\.(?:00?|25|50?|75))?)*$/;
-/** A day without its year, or an inch size, that no dash, dot, slash or
- * underscore joins to another number. */
-const DAY_OR_INCH =
-  /(?<![\d./_-])(?:(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])|\d{1,2}\/(?:2|4|8|16|32|64))(?![\d./_-])/;
+const DAY = String.raw`(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])`;
+/** A day without its year, two of them with a dash between them, or an inch size
+ * such as 3/8 or 1-1/2, that no dash, dot, slash or underscore joins to another
+ * number. */
+const DAY_OR_INCH = new RegExp(
+  String.raw`(?<![\d./_-])(?:${DAY}(?:-${DAY})?|(?:\d{1,2}-)?\d{1,2}\/(?:2|4|8|16|32|64))(?![\d./_-])`,
+);
 
 /** Nine digits in two groups or more, also with years before or after them. */
 function hasNineInGroups(run: string): boolean {
   if (isEveryday(run)) return false;
   const usual = [YEARS_AND_DIGIT, TWO_JOBS, HOURS, DAY_OR_INCH];
-  if (usual.some((one) => one.test(run))) return false;
-  return [run, run.replace(EDGE_YEARS, "")].some(
+  const parts = [run, run.replace(EDGE_YEARS, "")];
+  if (parts.some((part) => usual.some((one) => one.test(part)))) return false;
+  return parts.some(
     (part) => /\D/.test(part) && part.replace(/\D/g, "").length === 9,
   );
 }
@@ -180,7 +184,7 @@ export function hasPrivateNumber(text: string): boolean {
   const spaced = withoutBrackets(plain(text));
   const line = acrossSentences(spaced);
   if (SOCIAL.test(line) || TAX.test(line)) return true;
-  // First, because the end of a card can look like part of a date.
+  // First, because part of a card can look like a date or a phone number.
   if ([...line.matchAll(CARD_GROUPS)].some(([, card = ""]) => hasCard(card))) {
     return true;
   }
