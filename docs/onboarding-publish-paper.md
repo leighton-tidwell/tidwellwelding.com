@@ -101,8 +101,9 @@ stop its document (`docs/onboarding-withdraw-paper.md`), so it isn't in here.
 
 ## The consent wording
 
-It is in `convex/lib/consent.ts`, and a draft until `CHECKED` there is filled in. A
-draft can be looked at in the sample, but nothing can be published with it. After a
+It is in `convex/lib/consent.ts`. `CHECKED` there says which version and text were
+checked, when and by whom. With any other version or text the wording is a draft: it
+can be looked at in the sample, but nothing can be published with it. After a
 document is published the wording can't change: there is no way yet to approve that
 document again with other wording, and with other wording it can't be given, opened
 or signed.

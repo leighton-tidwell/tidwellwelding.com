@@ -158,7 +158,11 @@ describe("the test wording", () => {
   test.each([
     ["no wording where it should be", "const CURRENT: Text", "const NOW: Text"],
     ["no mark where it should be", "const CHECKED: Mark", "const DONE: Mark"],
-    ["two marks", "/** Empty", "const CHECKED: Mark | null = null;\n/** Empty"],
+    [
+      "two marks",
+      "/** The mark",
+      "const CHECKED: Mark | null = null;\n/** The mark",
+    ],
     ["other test wording", "I agree to receive", "TEST WORDING"],
   ])("a file with %s is refused and left as it is", (_, from, to) => {
     const unexpected = changed(from, to);
