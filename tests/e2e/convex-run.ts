@@ -5,7 +5,7 @@ const ROOT = path.join(__dirname, "..", "..");
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/;
 
 /** Stops a run that isn't set up the way `make e2e` does it. The Playwright
- * config calls this, so it comes before every test. */
+ * config calls this before every run except `make smoke`. */
 export function assertLocalBackend() {
   const wrong = [
     ...["CONVEX_SELF_HOSTED_URL", "NEXT_PUBLIC_CONVEX_URL"]

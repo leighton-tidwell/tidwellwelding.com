@@ -92,7 +92,7 @@ test: ## Unit and integration tests (Vitest)
 	pnpm exec vitest run
 
 e2e: up ## End-to-end tests (Playwright) against the local stack
-	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= pnpm exec playwright test
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= E2E_BASE_URL= pnpm exec playwright test
 
 smoke: ## Read-only page checks against a deployed site, one at a time: make smoke URL=https://...
 	@test -n "$(URL)" || { echo "usage: make smoke URL=https://..."; exit 1; }

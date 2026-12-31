@@ -24,16 +24,22 @@ const LOCAL = {
 };
 const MADE_UP = "made-up-value";
 const ELSEWHERE = "https://made-up.invalid";
+const WITH_PORT = "http://made-up.invalid:1";
 const LOOKS_LOCAL = "http://127.0.0.1:1.made-up.invalid";
+const ENDS_LOCAL = "https://made-up.invalid/?http://127.0.0.1:1";
 const REFUSED: [string, string, string | undefined][] = [
   ["CONVEX_DEPLOY_KEY", "set", MADE_UP],
   ["CONVEX_DEPLOYMENT_TOKEN", "set", MADE_UP],
   ["E2E_CONVEX_FLAGS", "set", MADE_UP],
   ["CONVEX_SELF_HOSTED_URL", "elsewhere", ELSEWHERE],
+  ["CONVEX_SELF_HOSTED_URL", "elsewhere with a port", WITH_PORT],
   ["CONVEX_SELF_HOSTED_URL", "only local at the start", LOOKS_LOCAL],
+  ["CONVEX_SELF_HOSTED_URL", "only local at the end", ENDS_LOCAL],
   ["CONVEX_SELF_HOSTED_URL", "missing", undefined],
   ["NEXT_PUBLIC_CONVEX_URL", "elsewhere", ELSEWHERE],
+  ["NEXT_PUBLIC_CONVEX_URL", "elsewhere with a port", WITH_PORT],
   ["NEXT_PUBLIC_CONVEX_URL", "only local at the start", LOOKS_LOCAL],
+  ["NEXT_PUBLIC_CONVEX_URL", "only local at the end", ENDS_LOCAL],
   ["NEXT_PUBLIC_CONVEX_URL", "missing", undefined],
 ];
 
@@ -66,6 +72,13 @@ describe("the browser tests", () => {
     expect(list(Object.fromEntries(none)).ok).toBe(false);
   });
 
+  test("start their own web server", async () => {
+    for (const [name, value] of Object.entries(LOCAL)) vi.stubEnv(name, value);
+    const { default: config } = await import("../playwright.config");
+    vi.unstubAllEnvs();
+    expect(config.webServer).toMatchObject({ reuseExistingServer: false });
+  });
+
   test("only read when they check a deployed site", () => {
     const site = { E2E_BASE_URL: ELSEWHERE, CONVEX_SELF_HOSTED_URL: undefined };
     const { ok, said } = list(site);
@@ -77,6 +90,30 @@ describe("the browser tests", () => {
     ]);
     expect(list(site, "tests/e2e/quote.spec.ts").ok).toBe(false);
   });
+
+  test("that load a paper check it themselves too", () => {
+    const output = mkdtempSync(path.join(tmpdir(), "local-backend-"));
+    const { stdout } = spawnSync(
+      path.join(root, "node_modules/.bin/playwright"),
+      ["test", "--output", output, "load-sign-paper", "kept-files"],
+      {
+        // Their own folder has no config. Port 1 has no backend.
+        cwd: path.join(root, "tests/e2e"),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ...LOCAL,
+          CONVEX_SELF_HOSTED_ADMIN_KEY: "tsws-local|made-up",
+          E2E_CONVEX_FLAGS: MADE_UP,
+        },
+      },
+    );
+    rmSync(output, { recursive: true, force: true });
+    expect(stdout).toContain("3 failed");
+    expect(stdout.match(/Error: .*/g)).toEqual(
+      Array(3).fill(expect.stringContaining("E2E_CONVEX_FLAGS is set")),
+    );
+  }, 30_000);
 });
 
 describe("a Convex command of the tests", () => {
