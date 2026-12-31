@@ -333,6 +333,13 @@ describe("one published document", () => {
     expect(await holder(hr)).toMatchObject({ copy: "no" });
   });
 
+  test("their own copy needs no permission", async () => {
+    worker = hr.id;
+    await sign();
+    await permit(hr.id, "signedpapers.read", "deny");
+    expect(await holder(hr)).toMatchObject({ copy: "ready" });
+  });
+
   test("says when they can't sign it any more, from their account", async () => {
     await given();
     const problem = async (fields: Partial<Doc<"adminUsers">>) => {
@@ -426,7 +433,7 @@ describe("one published document", () => {
       const gives = await t
         .mutation(api.paperGiving.give, { token: by.token, ...give })
         .then(
-          () => true,
+          (answer) => answer.result === "given",
           () => false,
         );
       expect(says).toBe(gives);

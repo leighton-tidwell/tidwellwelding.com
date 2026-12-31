@@ -193,7 +193,8 @@ async function forSigning(
 
 async function copyOf(ctx: QueryCtx, access: Access, assignment: Assignment) {
   if (assignment.state !== "done") return null;
-  if (!access.permissions.has(OTHERS_COPIES)) return "no";
+  const own = assignment.userId === access.user._id;
+  if (!own && !access.permissions.has(OTHERS_COPIES)) return "no";
   const record = await ownRecord(ctx, assignment.userId, assignment._id);
   return record && (await finishedFile(ctx, record._id)) ? "ready" : "making";
 }

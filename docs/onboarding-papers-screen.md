@@ -5,8 +5,8 @@ code is in `convex/paperState.ts`. No screen calls it yet. Papers that wait to b
 published are in `docs/onboarding-look-at-paper.md`.
 
 All three calls need `onboarding.manage`. Who asks decides what else is in an answer.
-What an account may not know is left out of its answer: no field, and nothing that says
-one is missing. A page shows a button only for what the answer says this account may do.
+What an account may not know is left out of its answer, without a field that is empty. Only
+`copy` says `no`. A page shows a button only for what the answer says this account may do.
 Every button's own call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
@@ -23,36 +23,44 @@ it is in use, and who has it. The answer is the same for everybody who may ask.
 `paperState.document({ token, taskId })` gives `null` for a document that isn't there and
 for any other ID. Otherwise:
 
-| Field                                                               | What it is                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `title`, `editionLabel`, `editionDate`, `pages`, `act`, `statement` | The edition that is given now                                                  |
-| `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                     |
-| `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                |
-| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use, when it was withdrawn, and whether signing is on         |
-| `runsSigning`                                                       | `yes` or `no` for this account. `nobody` when the owner account isn't set      |
-| `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced          |
-| `mayGive`                                                           | Whether this account can give it now. After the first time, to the same person |
-| `holder`                                                            | Who has it, or had it last                                                     |
-| `mayReadOpenings`                                                   | `true` once it is signed, for the accounts that can ask `openedBy`             |
+| Field                                                               | What it is                                                                                 |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `taskId`                                                            | The task it is given with                                                                  |
+| `title`, `editionLabel`, `editionDate`, `pages`, `act`, `statement` | The edition that is given now                                                              |
+| `audience`                                                          | Who can have it: `employee`, `contractor` or `both`. `null` when it doesn't say            |
+| `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                                 |
+| `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                            |
+| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use, when it was withdrawn, and whether signing is on                     |
+| `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                  |
+| `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced                      |
+| `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person |
+| `holder`                                                            | Who has it, or had it last                                                                 |
+| `mayReadOpenings`                                                   | `true` once it is signed, for the accounts that can ask `openedBy`                         |
 
 `nobody` is only told to owners and developers. Everybody else gets `no`.
 
-`mayGive` runs the checks of `paperGiving.give` that need no password
-(`mayGivePaper` in `convex/lib/onboardingAssign.ts`), so the two can't disagree.
+`mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
+`convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
+that need no person, so `give` can still refuse the one who is picked. After that it runs all of
+them for the person who had it last.
 
 ### Who has it
 
-| Field                 | Who gets it                  | What it is                                                                  |
-| --------------------- | ---------------------------- | --------------------------------------------------------------------------- |
-| `name`, `state`       | Everybody who may ask        | `toDo`, `signed` or `closed`. A refusal is `toDo`                           |
-| `givenAt`, `signedAt` | Everybody who may ask        | When                                                                        |
-| `closed`              | Everybody who may ask        | By whom and when                                                            |
-| `problem`             | Everybody who may ask        | `accountOff`, `noLongerFits` or `approveAgain`: they can't sign it now      |
-| `copy`                | Everybody who may ask        | The signed copy: `ready`, `making`, or `no` without `signedpapers.read`     |
-| `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                            |
-| `refused`             | The two accounts             | They refused it or said they don't want to sign: when, and `earlier` or not |
-| `mayClose`            | The two accounts             | Whether this account can close the task                                     |
-| `message`             | The account `ADMIN_OWNER_ID` | What they wrote, when, and who dealt with it                                |
+| Field                 | Who gets it                  | What it is                                                                                                                     |
+| --------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `assignmentId`        | Everybody who may ask        | The person's own task                                                                                                          |
+| `name`, `state`       | Everybody who may ask        | `toDo`, `signed` or `closed`. A refusal is `toDo`                                                                              |
+| `givenAt`, `signedAt` | Everybody who may ask        | When                                                                                                                           |
+| `closed`              | Everybody who may ask        | By whom and when                                                                                                               |
+| `problem`             | Everybody who may ask        | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
+| `copy`                | Everybody who may ask        | The signed copy: `ready`, `making`, or `no` for somebody else's without `signedpapers.read`. `null` until it is signed         |
+| `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
+| `refused`             | The two accounts             | They refused it or said they don't want to sign: when, and `earlier` or not                                                    |
+| `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
+| `message`             | The account `ADMIN_OWNER_ID` | What they wrote, when, who dealt with it, and its `messageId`                                                                  |
+
+Rank doesn't count here, unlike on a person's page: an account gets the same rows about every
+holder.
 
 Without a valid `ADMIN_OWNER_ID` nobody gets the last four rows.
 
