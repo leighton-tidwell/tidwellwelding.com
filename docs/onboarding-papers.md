@@ -54,7 +54,8 @@ One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
-signed, and none is loaded, so none can be published.
+signed, and none is loaded, so none can be published. A real paper can only be on the
+list with at most 128 KiB and 10 pages; a test paper may have 4 MiB and 150 pages.
 
 ## The consent wording it was approved with
 
@@ -97,8 +98,8 @@ together (`SIGNS`). A refusal in step 1 doesn't count, and neither does signing
 again. A refusal in a later step does.
 
 A document over 4 MiB (`MAX_ORIGINAL_BYTES`) is refused in steps 1 and 4. That is the
-most `cleanOriginal` gives, and leaves room for the signature pages in a copy that can
-be at most 15 MiB.
+most `cleanOriginal` gives, for a test paper too, and leaves room for the signature
+pages in a copy that can be at most 15 MiB.
 
 Most refusals say what the person can do. When a text other than the typed name doesn't
 fit the page, it names that text and says to tell the office. That is also what

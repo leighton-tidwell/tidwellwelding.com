@@ -92,6 +92,9 @@ describe("refuseDraft", () => {
       "../../scripts/check-consent-wording.mjs",
       "../../scripts/consent-wording.test.ts",
       "../../scripts/test-wording.mjs",
+      // The cleaning, run by hand: how long the wording makes the signature pages.
+      "../../src/lib/signed-pdf/clean-original.test.ts",
+      "../../src/lib/signed-pdf/clean-original.ts",
       "../_generated/api.d.ts",
       "../lockGate.test.ts",
       "../paperPublishing.test.ts",

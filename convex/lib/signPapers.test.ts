@@ -8,6 +8,8 @@ import {
   isSha256,
   MAX_PAPER_BYTES,
   MAX_PAPER_PAGES,
+  MAX_REAL_PAPER_BYTES,
+  MAX_REAL_PAPER_PAGES,
   REAL_PAPERS,
   type SignPaper,
   TEST_PAPERS,
@@ -79,21 +81,32 @@ describe("a list of papers", () => {
     expect(areSoundLists([], [same])).toBe(false);
   });
 
-  test.each<[keyof SignPaper, number]>([
-    ["bytes", 4_194_304],
-    ["pages", 150],
-  ])("%s: up to %i, a whole number above 0", (field, most) => {
-    const sound = (value: number) =>
-      areSoundLists([paper({ [field]: value })], []);
+  const oneReal = (entry: SignPaper) => areSoundLists([entry], []);
+  const oneTest = (entry: SignPaper) => areSoundLists([], [entry]);
+  test.each<[string, number, number, typeof oneReal]>([
+    ["bytes", 4_194_304, MAX_PAPER_BYTES, oneTest],
+    ["pages", 150, MAX_PAPER_PAGES, oneTest],
+    ["bytes of a real paper", 131_072, MAX_REAL_PAPER_BYTES, oneReal],
+    ["pages of a real paper", 10, MAX_REAL_PAPER_PAGES, oneReal],
+  ])("%s: up to %i, a whole number above 0", (name, most, named, isSound) => {
+    const field = name.startsWith("bytes") ? "bytes" : "pages";
+    const sound = (value: number) => isSound(paper({ [field]: value }));
     expect(sound(most)).toBe(true);
     expect(sound(most + 1)).toBe(false);
     for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(sound(bad), String(bad)).toBe(false);
     }
-    expect({ bytes: MAX_PAPER_BYTES, pages: MAX_PAPER_PAGES }).toHaveProperty(
-      field,
-      most,
-    );
+    expect(named).toBe(most);
+  });
+
+  test("one real paper over a limit makes both lists useless", () => {
+    const big = { bytes: 4_194_304, pages: 150 };
+    expect(areSoundLists([other], [paper(big)])).toBe(true);
+    for (const change of [{ bytes: 131_073 }, { pages: 11 }]) {
+      const over = { ...other, ...change };
+      expect(areSoundLists([over], [paper()])).toBe(false);
+      expect(areSoundLists([paper(), over], [])).toBe(false);
+    }
   });
 });
 
@@ -213,7 +226,11 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
   });
 
   test("only the sample gets the band that says it is one, after the copy is made", () => {
-    expect(filesNaming("sample-band")).toEqual(["../paperSample.ts"]);
+    // Cleaning a file by hand makes one too, and throws it away.
+    expect(filesNaming("sample-band")).toEqual([
+      "../../src/lib/signed-pdf/clean-original.ts",
+      "../paperSample.ts",
+    ]);
     expect(
       sources["../paperSample.ts"]?.match(/await (finish|add)\w+/g),
     ).toEqual(["await finishSignedPdf", "await addSampleBand"]);
