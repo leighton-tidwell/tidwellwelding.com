@@ -39,9 +39,9 @@ A video can also get one of the reasons on the page about its length.
 
 ## Whose turn it is
 
-`convex/lib/fileAttempts.ts` decides which files are read when. Nothing calls it
-yet. Each file has one row in `onboardingFiles`, which also says who asked for the
-read.
+`convex/lib/fileAttempts.ts` decides which files are read when. Nothing calls its
+`putInLine`, `startReads` or `endRead` yet. Each file has one row in
+`onboardingFiles`, which also says who asked for the read.
 
 - **In line**: `putInLine` starts a new run and sets `inLineSince`. It does nothing
   for a file that is read, in line or being read, whoever asks. A file in line holds
@@ -52,6 +52,9 @@ read.
 - **Ended**: `endRead` saves the result, frees the place and deletes the attempt's
   tickets. It changes nothing for an attempt that isn't the one going on, or from its
   end time on.
+- **Not read**: a file that left the line, whose read gave `null`, or whose attempt
+  reached its end time stays `waiting` and isn't in line. `putInLine` puts it in line
+  again, in a new run. It does the same for a `failed` file.
 
 At most 4 files are read at once, and at most 2 for one person, the one who asked.
 Somebody who has 2 doesn't hold up those behind them. When a read is never ended, its

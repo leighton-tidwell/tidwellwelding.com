@@ -625,8 +625,9 @@ export default defineSchema({
     .index("by_user_playing", ["userId", "playing"]),
 
   // What the server read of one file of a video's version, at most one row for
-  // each key. No row counts as waiting. Only lib/fileAttempts.ts writes it, and
-  // nothing calls that yet, so no video can be started or finished.
+  // each key. No row counts as waiting. Only `putInLine`, `startReads` and
+  // `endRead` in lib/fileAttempts.ts write it, and nothing calls them yet, so no
+  // video can be started or finished.
   // lib/onboardingFiles.ts says when a version's files are ready (`filesStateOf`)
   // and how long its video is (`lengthOf`). The site's server never sends the etag
   // to a browser. `onboardingOpenFile.openFile` gives it to that server with the
@@ -647,7 +648,7 @@ export default defineSchema({
     /** Of a video only, and the one length that counts. */
     lengthMs: v.optional(v.number()),
     readAt: v.optional(v.number()),
-    /** The number of the run that is reading it, or that read it. */
+    /** The number of its newest run, also while that is still in line. */
     run: v.optional(v.number()),
     /** Which attempt of that run is going on, or was the last, and when it ends.
      * Another one, or one from its end on, gets no ticket and saves nothing.
