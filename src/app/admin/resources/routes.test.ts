@@ -85,8 +85,8 @@ beforeEach(() => {
   h.files.clear();
   h.files.set("k1", new TextEncoder().encode("the video"));
   h.answers = {
-    "resources:fileFor": { key: "k1", type: "video/mp4", name: "Gate – 9 ft" },
-    "resources:uploadFor": { id: "f1", key: "k2", size: 5, uploadId: "u1" },
+    "resources:openFile": { key: "k1", type: "video/mp4", name: "Gate – 9 ft" },
+    "resources:openUpload": { id: "f1", key: "k2", size: 5, uploadId: "u1" },
     "resources:beginUpload": true,
     "resources:finishUpload": true,
     "resources:looseFiles": [],
@@ -141,7 +141,7 @@ test("a refusal is the same whatever the reason", async () => {
   expect(h.asked).toEqual([]);
   h.files.clear();
   const notInBucket = await open();
-  h.answers["resources:fileFor"] = null;
+  h.answers["resources:openFile"] = null;
   const hidden = await open();
   for (const answer of [noCookie, noPart, otherTab, notInBucket, hidden]) {
     expect(answer.status).toBe(404);
@@ -234,7 +234,7 @@ test("nobody sends a file without a sign-in that may", async () => {
   }
   expect(h.asked).toEqual([]);
   for (const answer of [null, new Error("You do not have access to that.")]) {
-    h.answers["resources:uploadFor"] = answer;
+    h.answers["resources:openUpload"] = answer;
     expect((await upload(POST)).status).toBe(404);
     expect((await upload(giveUp)).status).toBe(404);
     expect((await part("hello", 1)).status).toBe(404);
