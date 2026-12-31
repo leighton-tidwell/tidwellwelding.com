@@ -864,9 +864,15 @@ describe("once it has ended", () => {
       const id = await giveVideo(taskId);
       const versionId = (await assignment(id))?.versionId;
       if (!versionId) throw new Error("No version");
-      await t.mutation(internal.onboardingVideos.setLength, {
-        versionId,
-        lengthMs: 60_000,
+      await t.run(async (ctx) => {
+        const version = await ctx.db.get(versionId);
+        await ctx.db.insert("onboardingFiles", {
+          key: version?.file.key ?? "",
+          state: "ready",
+          etag: "0123456789abcdef",
+          size: 1,
+          lengthMs: 60_000,
+        });
       });
       await patch(id, { startedAt: 1 });
       const own = { token: worker.token, assignmentId: id };
