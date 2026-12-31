@@ -44,6 +44,14 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     bytes: 510,
     pages: 3,
   },
+  // As big as a paper may be.
+  {
+    original:
+      "da3895d11b00d42436b79a8887ee0a47b338a6dac3fa02a6cc5080b2790a91c4",
+    cleaned: "ac26d29fe12ef28daf706fff6b3bf1c6ef511a8a77fb5e4b9994ff74d51e43e6",
+    bytes: 4_194_304,
+    pages: 1,
+  },
 ];
 
 export const isSha256 = (text: string) => /^[0-9a-f]{64}$/.test(text);
