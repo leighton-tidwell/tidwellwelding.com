@@ -821,6 +821,17 @@ export default defineSchema({
     takenUntil: v.optional(v.number()),
   }),
 
+  // Which signed copies somebody got an email about, because they weren't there a
+  // day after signing. At most one row for each job. Only
+  // convex/lateCopyEmails.ts writes it.
+  lateCopyEmails: defineTable({
+    jobId: v.id("signCopyJobs"),
+    /** When a run last took it to send the email. */
+    takenAt: v.number(),
+    /** When the email went out. Without it, a later run tries again. */
+    sentAt: v.optional(v.number()),
+  }).index("by_job", ["jobId"]),
+
   // A paper that was loaded, published since or not, at most one row for each
   // SHA-256. Only the file's storage ID can change. Only
   // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps

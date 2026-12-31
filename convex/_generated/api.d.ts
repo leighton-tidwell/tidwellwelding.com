@@ -30,6 +30,7 @@ import type * as invoicePdfAction from "../invoicePdfAction.js";
 import type * as invoicePdfData from "../invoicePdfData.js";
 import type * as invoices from "../invoices.js";
 import type * as jobs from "../jobs.js";
+import type * as lateCopyEmails from "../lateCopyEmails.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_accountLinks from "../lib/accountLinks.js";
 import type * as lib_accountRules from "../lib/accountRules.js";
@@ -167,6 +168,7 @@ declare const fullApi: ApiFromModules<{
   invoicePdfData: typeof invoicePdfData;
   invoices: typeof invoices;
   jobs: typeof jobs;
+  lateCopyEmails: typeof lateCopyEmails;
   "lib/access": typeof lib_access;
   "lib/accountLinks": typeof lib_accountLinks;
   "lib/accountRules": typeof lib_accountRules;

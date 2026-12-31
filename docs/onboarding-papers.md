@@ -277,7 +277,8 @@ try began, and when a finished file is dropped, with `turn over` or `not needed`
 | `not made`         | Something else went wrong, such as an error while reading or storing a file                                                        |
 
 A copy is late when it isn't there an hour after signing. `isCopyLate` is the one
-place that says so.
+place that says so. If it still isn't there after 24 hours, the person who looks after the
+site gets an email (`docs/onboarding-late-copy-email.md`).
 
 ## Opening the lasting copy
 
