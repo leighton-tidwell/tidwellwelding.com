@@ -10,8 +10,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const REVIEWED = {
-  version: "1",
-  sha256: "e762af3a17164efe8ae7e0a872a5e837e09ec6fbc106c230f1938ed8936cf969",
+  version: "2",
+  sha256: "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6",
 };
 
 // Failed until proven otherwise, also if the module ends this process itself.
