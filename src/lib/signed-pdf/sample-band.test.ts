@@ -367,10 +367,14 @@ describe("the band of a sample", () => {
   });
 
   /** A sample of a page with this code and these lists. The lists are given a
-   * function that adds a part, which can draw itself through a number known before. */
+   * function that adds a part, which can draw itself through a number known before, and
+   * one that adds a list for many parts. */
   async function listed(
     code: string,
-    make: (add: (code: string, dict?: object) => PDFRef) => object,
+    make: (
+      add: (code: string, dict?: object) => PDFRef,
+      share: (list: object) => PDFRef,
+    ) => object,
   ) {
     const pdf = await PDFDocument.create({ updateMetadata: false });
     const { context } = pdf;
@@ -382,7 +386,8 @@ describe("the band of a sample", () => {
           ...{ Subtype: "Form", BBox: [0, 0, 9, 9], ...dict },
         }),
       );
-    context.assign(lists, context.obj({ ...make(add) }));
+    const share = (list: object) => context.register(context.obj({ ...list }));
+    context.assign(lists, context.obj({ ...make(add, share) }));
     node.set(PDFName.of("Resources"), lists);
     node.set(PDFName.of("Contents"), asUsual(code, context, {}));
     return addSampleBand(await pdf.save());
@@ -474,6 +479,25 @@ describe("the band of a sample", () => {
         " ",
       ),
       () => ({ Other: Array.from({ length: 450 }, () => listWithA) }),
+    ],
+    [
+      "the same names in many forms",
+      Object.keys(many(450, () => 0))
+        .map((name) => `/${name} Do`)
+        .join(" "),
+      (add) => {
+        const names = Object.keys(many(450, () => 0));
+        const code = names.map((name) => `/${name} gs`).join(" ");
+        return { XObject: many(450, () => add(code)) };
+      },
+    ],
+    [
+      "a list that many parts share",
+      "n",
+      (_, share) => {
+        const Resources = { ExtGState: share(many(450, () => ({}))) };
+        return { Other: Array.from({ length: 450 }, () => ({ Resources })) };
+      },
     ],
     [
       "parts with text, and fonts",

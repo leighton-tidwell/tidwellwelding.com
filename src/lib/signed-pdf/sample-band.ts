@@ -111,6 +111,7 @@ const MOST_LEVELS = 20;
 const TOO_DEEP = "A page has parts that are nested too deep";
 /** The most names, entries and parts that `levelCheck` looks at in one file. */
 const MOST_STEPS = 200_000;
+const TOO_MANY = "A file uses too many names and parts";
 /** What isn't clear: a sign that starts or ends nothing, a picture inside the code
  * (BI, ID), a word with one of these or a q or Q inside, a name with a # that lacks its
  * two digits or has 00, a name of more than 255 bytes with its slash, and the bytes 128
@@ -260,12 +261,18 @@ function levelCheck(
       drawingsOf(found.get(key), way.slice(i + 1)),
     );
   };
+  let steps = 0;
+  const countSteps = (more: number) => {
+    steps += more;
+    if (steps > MOST_STEPS) throw new SignedPdfError(TOO_MANY);
+  };
   /** The entries of every list in the file, by kind and name. */
   const anywhere = new Map<string, Set<PDFObject>>();
   for (const one of parts.flatMap((part) => having(RESOURCES, part))) {
     for (const kind of LISTS) {
-      const list = dictIn(dictIn(one, RESOURCES), kind);
-      for (const [name, entry] of list?.entries() ?? []) {
+      const list = dictIn(dictIn(one, RESOURCES), kind)?.entries() ?? [];
+      countSteps(list.length); // Many parts can share one list.
+      for (const [name, entry] of list) {
         const same = anywhere.get(`${kind}${name}`) ?? new Set();
         anywhere.set(`${kind}${name}`, same.add(entry));
       }
@@ -274,14 +281,6 @@ function levelCheck(
   const stopAfter = (level: number) => {
     if (level > MOST_LEVELS) throw new SignedPdfError(TOO_DEEP);
   };
-  let steps = 0;
-  const countSteps = (more: number) => {
-    steps += more;
-    if (steps > MOST_STEPS) {
-      throw new SignedPdfError("A file uses too many names and parts");
-    }
-  };
-
   /** How many levels are inside, and which patterns and masks are chosen there. */
   type Inside = { levels: number; chosen: Set<PDFObject> };
   const inCode = (code: string, level: number, lists?: PDFDict): Inside => {
@@ -337,6 +336,7 @@ function levelCheck(
   const total = ({ levels, chosen }: Inside, level: number): number => {
     let most = 0;
     for (const part of chosen) {
+      countSteps(1);
       const at = level + levels + 1;
       const own = totals.get(part) ?? total(inPart(part, at), at);
       stopAfter(at + own);
