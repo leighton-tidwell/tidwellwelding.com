@@ -12,6 +12,9 @@ import { isCopyLate } from "./signedCopies";
 import "./signedCopyPdf";
 import { person, setup } from "./testing.setup";
 
+/** How Convex's own `ctx.storage` reaches the files, here in convex-test. */
+declare const Convex: { readonly jsSyscall: object };
+
 /** What the tests change in the mock below. */
 const fake = vi.hoisted(() => ({
   /** Runs instead of making the PDF, or before it when it gives nothing. */
@@ -42,11 +45,20 @@ const DAY = 24 * 60 * MINUTE;
 const MAX_COPY_BYTES = 15 * 1024 * 1024;
 const SIGNED = Date.UTC(2027, 2, 15, 16);
 
+const LEVELS = ["error", "warn", "log", "info", "debug"] as const;
+/** Everything the code logged, with how. */
+const logged = () =>
+  LEVELS.flatMap((level) =>
+    vi.mocked(console[level]).mock.calls.map((call) => [level, ...call]),
+  );
+
 beforeEach(() => {
   // Planned work starts only when a test moves the clock.
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   vi.setSystemTime(SIGNED);
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  for (const level of LEVELS) {
+    vi.spyOn(console, level).mockImplementation(() => {});
+  }
   Object.assign(fake, { finish: undefined, hash: undefined, hashes: 0 });
 });
 afterEach(() => {
@@ -224,7 +236,7 @@ describe("the lasting copy", () => {
     expect(await s.stored()).toEqual([row.storageId]);
     expect(await s.job()).toMatchObject({ tries: 1, doneAt: row.madeAt });
     expect(await s.job()).not.toHaveProperty("problem");
-    expect(console.error).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
   });
 
   test.each([
@@ -264,6 +276,18 @@ describe("the lasting copy", () => {
     const text = (await readRows(bytes, 1)).flat().join(" ");
     expect(text).toContain(replaces);
     expect(text).not.toContain("reason");
+
+    // Without the older record there is nothing to name, so no copy.
+    const next = await s.add("signRecords", { ...again, replaces });
+    const nextJob = await s.add("signCopyJobs", { ...job, recordId: next });
+    await s.t.run((ctx) => ctx.db.delete(replaces));
+    await s.t.mutation(internal.signedCopies.start, {
+      ...{ jobId: nextJob, tries: 0 },
+    });
+    await s.pass();
+    const failed = await s.t.run((ctx) => ctx.db.get(nextJob));
+    expect(failed).toMatchObject({ problem: "rows missing" });
+    expect(await s.all("signFiles")).toEqual([row]);
   });
 
   test("says what was signed, also when the account and the consent changed since", async () => {
@@ -396,8 +420,7 @@ describe("no copy, and the job says why", () => {
     await s.start();
     await s.none(problem);
     expect(await s.stored()).toEqual(before);
-    const log = vi.mocked(console.error).mock.calls;
-    expect(log).toEqual([["No signed copy", s.jobId, problem]]);
+    expect(logged()).toEqual([["error", "No signed copy", s.jobId, problem]]);
   });
 
   test("the copy is over what can be opened, and nothing is stored", async () => {
@@ -416,6 +439,20 @@ describe("no copy, and the job says why", () => {
     fake.hash = (call) => (call === 3 ? "d".repeat(64) : undefined);
     await s.start();
     await s.none("not stored");
+
+    // Nor when nothing is there to read back.
+    const gone = await signed();
+    const real = Object.getOwnPropertyDescriptor(Convex, "jsSyscall")?.get;
+    vi.spyOn(Convex, "jsSyscall", "get").mockImplementation(
+      () => async (op: string, args: { storageId?: string }) =>
+        op === "storage/getBlob" && args.storageId !== gone.key
+          ? null
+          : await real?.()(op, args),
+    );
+    fake.hash = undefined;
+    await gone.start();
+    await gone.none("not stored");
+    expect(await gone.stored()).toHaveLength(1);
   });
 
   test("an error's own words are neither saved nor logged", async () => {
@@ -425,8 +462,9 @@ describe("no copy, and the job says why", () => {
     };
     await s.start();
     await s.none("not made");
-    const log = vi.mocked(console.error).mock.calls;
-    expect(log).toEqual([["No signed copy", s.jobId, "not made"]]);
+    expect(logged()).toEqual([
+      ["error", "No signed copy", s.jobId, "not made"],
+    ]);
   });
 });
 
