@@ -68,7 +68,7 @@ describe("the production check", () => {
     ],
     [
       "another version with the right text",
-      () => writeFileSync(file, changed('version: "1"', 'version: "2"')),
+      () => writeFileSync(file, changed('version: "2"', 'version: "3"')),
     ],
     ["a missing file", () => rmSync(file)],
     ["a broken file", () => writeFileSync(file, `${committed}\n}`)],
@@ -95,7 +95,7 @@ describe("the production check", () => {
           file,
           changed(
             "function checkedWording(): Promise<Wording> {",
-            'function checkedWording() {\n  return await withSha256({ version: "1", wording: "Another" });',
+            'function checkedWording() {\n  return await withSha256({ version: "2", wording: "Another" });',
           ),
         ),
     ],

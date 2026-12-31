@@ -7,6 +7,7 @@ import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   assignmentStateValidator,
   audienceValidator,
+  filePart,
   messageKindValidator,
   taskKindValidator,
   workTypeValidator,
@@ -469,25 +470,26 @@ export default defineSchema({
     .index("by_sha256", ["file.sha256"]),
 
   // Lets the site read one piece of a version's file, once
-  // (docs/onboarding-video-files.md). Nothing makes these yet.
+  // (docs/onboarding-video-files.md). `saveTicket` in fileReads.ts makes them, and
+  // nothing asks it to yet.
   fileReadTickets: defineTable({
     /** SHA-256 of the ticket. The ticket itself is never stored. */
     hash: v.string(),
     endsAt: v.number(),
     versionId: v.id("onboardingVersions"),
-    part: v.union(v.literal("file"), v.literal("captions"), v.literal("cover")),
+    part: filePart,
     /** The first and last byte of the piece. */
     first: v.number(),
     last: v.number(),
     /** What the file's etag has to be, without quotes. None: any will do. */
     etag: v.optional(v.string()),
-    /** Which run, and which attempt in it, the piece is for. Nothing reads these
-     * yet. */
+    /** Which run, and which attempt in it, the piece is for. */
     run: v.number(),
     attempt: v.number(),
   })
     .index("by_hash", ["hash"])
-    .index("by_version_part", ["versionId", "part"]),
+    .index("by_version_part", ["versionId", "part"])
+    .index("by_end", ["endsAt"]),
 
   // What a new person gets, at most one row for each role and work type. No row
   // means nothing.
@@ -641,8 +643,12 @@ export default defineSchema({
     /** Of a video only, and the one length that counts. */
     lengthMs: v.optional(v.number()),
     readAt: v.optional(v.number()),
-    /** The number of the run that read it. */
+    /** The number of the run that is reading it, or that read it. */
     run: v.optional(v.number()),
+    /** Which attempt of that run is going on, and when it ends. No ticket is made
+     * for another one, or from its end on. */
+    attempt: v.optional(v.number()),
+    endsAt: v.optional(v.number()),
     /** Why it failed. One of these codes only, never a key, an address or the
      * text of an error. */
     reason: v.optional(fileFailure),

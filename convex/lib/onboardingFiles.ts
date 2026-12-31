@@ -15,7 +15,8 @@ type Ctx = Pick<QueryCtx, "db">;
 type Row = Doc<"onboardingFiles">;
 type Version = Doc<"onboardingVersions">;
 
-const rowOf = (ctx: Ctx, key: string) =>
+/** The one row of a file, by its key. */
+export const rowOf = (ctx: Ctx, key: string) =>
   ctx.db
     .query("onboardingFiles")
     .withIndex("by_key", (q) => q.eq("key", key))

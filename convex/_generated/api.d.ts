@@ -42,6 +42,7 @@ import type * as lib_customers from "../lib/customers.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_documentNumbers from "../lib/documentNumbers.js";
 import type * as lib_documentStatus from "../lib/documentStatus.js";
+import type * as lib_fileTickets from "../lib/fileTickets.js";
 import type * as lib_financials from "../lib/financials.js";
 import type * as lib_jobStatus from "../lib/jobStatus.js";
 import type * as lib_jobs from "../lib/jobs.js";
@@ -173,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   "lib/dates": typeof lib_dates;
   "lib/documentNumbers": typeof lib_documentNumbers;
   "lib/documentStatus": typeof lib_documentStatus;
+  "lib/fileTickets": typeof lib_fileTickets;
   "lib/financials": typeof lib_financials;
   "lib/jobStatus": typeof lib_jobStatus;
   "lib/jobs": typeof lib_jobs;

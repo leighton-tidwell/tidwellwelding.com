@@ -12,6 +12,7 @@ import {
   MetaLine,
   type MetaValue,
   NoteLines,
+  type OnLayout,
   phoneLinesFor,
   renderWithFiller,
 } from "./pdfLayout";
@@ -63,7 +64,13 @@ const styles = StyleSheet.create({
   signLabel: { fontSize: 6.5, fontFamily: "Helvetica-Bold", marginTop: 3 },
 });
 
-function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
+function PackingSlipDocument({
+  input,
+  onLayout,
+}: {
+  input: PackingSlipPdfInput;
+  onLayout?: OnLayout;
+}) {
   const rows: Array<[[string, MetaValue], [string, string]]> = [
     [
       ["CUSTOMER", input.customer.name],
@@ -92,7 +99,11 @@ function PackingSlipDocument({ input }: { input: PackingSlipPdfInput }) {
   const fillerCount = input.fillerRows ?? 0;
 
   return (
-    <Document title={`PACKING SLIP ${input.number}`} language="en-US">
+    <Document
+      title={`PACKING SLIP ${input.number}`}
+      language="en-US"
+      onRender={onLayout}
+    >
       <Page size="LETTER" style={base.page}>
         <Letterhead title="PACKING SLIP" logoPngBytes={input.logoPngBytes} />
 
@@ -183,7 +194,12 @@ export async function renderPackingSlipPdf(
   input: PackingSlipPdfInput,
 ): Promise<Uint8Array> {
   return renderWithFiller(
-    (fillerRows) => <PackingSlipDocument input={{ ...input, fillerRows }} />,
+    (fillerRows, onLayout) => (
+      <PackingSlipDocument
+        input={{ ...input, fillerRows }}
+        onLayout={onLayout}
+      />
+    ),
     { fillerRows: input.fillerRows },
   );
 }

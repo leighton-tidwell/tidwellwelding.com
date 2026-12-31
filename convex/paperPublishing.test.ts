@@ -487,12 +487,13 @@ describe("what was looked at", () => {
   });
 
   test.each([
-    ["version", { version: "2", wording: "TEST consent" }],
-    ["wording alone", { version: "1", wording: "TEST consent" }],
+    ["version", { version: "another" }],
+    ["wording alone", { wording: "TEST consent" }],
   ])(
     "another consent %s since the look is a change, until both files are opened again",
-    async (_, consent) => {
+    async (_, change) => {
       const seen = await look();
+      const consent = { ...(await currentWording()), ...change };
       fake.consent = consent;
       await expectAnswer(seen, "changed");
       await published(await look());
@@ -619,15 +620,14 @@ test.each<
     "the consent wording changes",
     "changed",
     async () => {
-      fake.consent = { version: "1", wording: "TEST consent" };
+      fake.consent = { ...(await currentWording()), wording: "TEST consent" };
     },
   ],
   [
     "the consent wording gets another version",
     "changed",
     async () => {
-      const { currentWording } = await import("./lib/consent");
-      fake.consent = { ...(await currentWording()), version: "2" };
+      fake.consent = { ...(await currentWording()), version: "another" };
     },
   ],
   [
