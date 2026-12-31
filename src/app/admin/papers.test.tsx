@@ -456,6 +456,19 @@ describe("who has it", () => {
     expect(notes()[0]).toMatch(/^Nobody can close this task right now/);
   });
 
+  test("shows a refusal that has no text without empty quotes", () => {
+    const message = { messageId: "message-1" as never, text: null, at: day(7) };
+    page({
+      holder: run({
+        ...refused(false),
+        message: { ...message, handled: null },
+      }),
+    });
+    expect(card()).toContain(
+      "What they told you“I don't want to sign”Jan 7, 2027, 12:00 PMPat Example can still sign it here.",
+    );
+  });
+
   test("says who dealt with the message", () => {
     const handled = { by: "Robin Example", at: day(8) };
     const message = { messageId: "message-1" as never, text: "", at: day(7) };
