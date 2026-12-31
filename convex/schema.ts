@@ -381,14 +381,18 @@ export default defineSchema({
     people: v.array(v.id("adminUsers")),
     createdBy: v.id("adminUsers"),
     updatedAt: v.number(),
-  }),
+  })
+    .index("by_file", ["file"])
+    .index("by_captions", ["captions"])
+    .index("by_cover", ["cover"]),
 
   // --- Required onboarding -------------------------------------------------
-  // Four screens use these: a person's own list, the page of one task, a person's
-  // page in People, and Tasks and documents. Tasks and versions are made in
-  // lib/onboardingCatalog.ts: saving a video in Resources makes them,
-  // `resourceTasks.makeMissing` does for videos from before that, and no public
-  // function makes one for a document yet.
+  // Five screens use these: a person's own list, the page of one task there, a
+  // person's page in People, the page of one of that person's tasks, and Tasks
+  // and documents. Tasks and versions are made in lib/onboardingCatalog.ts:
+  // saving a video in Resources makes them, `resourceTasks.makeMissing` does for
+  // videos from before that, and no public function makes one for a document
+  // yet.
   // lib/onboardingAssign.ts gives tasks to people and starts a video, and
   // convex/onboardingVideos.ts checks that it was watched. No row here is ever
   // deleted, except in `fileReadTickets`. A database can still hold rows of the
@@ -407,7 +411,9 @@ export default defineSchema({
      * video has none; `documentFits` refuses a document without it. */
     audience: v.optional(audienceValidator),
     /** False: retired. Can't be assigned or given out from a usual list until
-     * brought back. The W-9 is never retired. */
+     * brought back. The W-9 is never retired. True can still be retired, when
+     * its video is gone from Resources: `isInUse` (lib/onboardingCatalog.ts)
+     * says. */
     active: v.boolean(),
     /** The document that took this one's place, because this one was published
      * with the wrong mark. Set once, never changed or cleared. */
@@ -443,6 +449,8 @@ export default defineSchema({
     // A document's key is its file's storage ID, so that the cleanup in
     // convex/uploads.ts can find it here and keep the file.
     .index("by_file", ["file.key"])
+    .index("by_captions", ["captions.key"])
+    .index("by_cover", ["cover.key"])
     // Every version with one file. Not there on every video.
     .index("by_sha256", ["file.sha256"]),
 
@@ -538,6 +546,7 @@ export default defineSchema({
   })
     .index("by_user_state", ["userId", "state"])
     .index("by_user_task", ["userId", "taskId"])
+    .index("by_task_version", ["taskId", "versionId"])
     .index("by_version_state", ["versionId", "state"])
     .index("by_kind", ["kind"]),
 
@@ -885,11 +894,13 @@ export default defineSchema({
     sha256: v.string(),
   }).index("by_version", ["version"]),
 
-  // Files in the R2 bucket that no resource has: sent and not saved yet, or
-  // replaced. Deleted there, then here, once `deleteAt` has passed.
+  // Files in the R2 bucket that nothing needs: sent and not saved yet, replaced,
+  // taken off, or left by a deleted resource. Deleted there, then here, once
+  // `deleteAt` has passed. One that turns out to be needed after all is only
+  // deleted here.
   looseFiles: defineTable({
     key: v.string(),
-    /** What was announced. Missing for a file that was replaced. */
+    /** What was announced. Missing for a file that a resource had. */
     upload: v.optional(
       v.object({
         what: v.union(

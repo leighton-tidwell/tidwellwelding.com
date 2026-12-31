@@ -8,7 +8,7 @@ import {
   type WorkType,
   workTypeValidator,
 } from "./onboarding";
-import { requireTask } from "./onboardingCatalog";
+import { isInUse, requireTask } from "./onboardingCatalog";
 import { type Actor, assignableRoles, roleValidator } from "./permissions";
 
 /**
@@ -21,7 +21,7 @@ const entryValidator = v.object({
   taskId: v.id("onboardingTasks"),
   title: v.string(),
   kind: taskKindValidator,
-  /** False: retired, so it is skipped when the list is given out. */
+  /** False: retired (`isInUse`), so it is skipped when the list is given out. */
   active: v.boolean(),
   /** The newest document in its place, also when it can't be offered. */
   replacement: v.union(
@@ -67,7 +67,7 @@ async function entryOn(
     taskId,
     title: task.title,
     kind: task.kind,
-    active: task.active,
+    active: await isInUse(ctx, task),
     replacement: await replacementOn(ctx, task, workType),
   };
 }

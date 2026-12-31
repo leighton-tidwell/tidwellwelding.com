@@ -44,6 +44,12 @@ export type View =
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   | { name: "task-list" }
+  | {
+      name: "person-task";
+      id: Id<"onboardingAssignments">;
+      /** Whose task it is. The server gives tasks only by person. */
+      person: Id<"adminUsers">;
+    }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -77,6 +83,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   slip: "slips",
   people: "people",
   "task-list": "people",
+  "person-task": "people",
   time: "time",
   settings: "settings",
   profile: "profile",
@@ -100,6 +107,7 @@ const RECORDS: ReadonlySet<string> = new Set([
   "archiveCustomer",
   "slip",
   "task",
+  "person-task",
   "resource",
   "editResource",
 ] satisfies View["name"][]);
@@ -144,6 +152,7 @@ const FILTER_KEYS = Object.keys(filterParams) as (keyof Filters)[];
 const params = {
   screen: parseAsStringLiteral(Object.keys(SECTION_OF) as View["name"][]),
   id: parseAsString,
+  person: parseAsString,
   week: parseAsWeek,
   ...filterParams,
   /** One status or "archived", in links from before there was more to pick.
@@ -157,16 +166,19 @@ const serialize = createSerializer(params);
  * does not use is left out. Whether this person may open it is for the caller
  * to check. */
 export function viewIn(search: string): View | null {
-  const { screen, id, week, show, ...asked } = load(
+  const { screen, id, person, week, show, ...asked } = load(
     new URLSearchParams(search),
   );
   if (screen === null || (RECORDS.has(screen) && !id)) return null;
+  const ofPerson = screen === "person-task";
+  if (ofPerson && !person) return null;
   const opensOne =
     RECORDS.has(screen) || screen === "people" || screen === "time";
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,
     ...(id && opensOne ? { id } : {}),
+    ...(ofPerson ? { person } : {}),
     ...(week !== null && screen === "time" ? { week } : {}),
   } as View;
   if (!isList(view)) return view;
@@ -190,6 +202,7 @@ export function hrefOf(view: View): string {
   return serialize(window.location.pathname + window.location.search, {
     screen: view.name,
     id: "id" in view ? (view.id ?? null) : null,
+    person: "person" in view ? view.person : null,
     week: "week" in view ? (view.week ?? null) : null,
     ...Object.fromEntries(
       FILTER_KEYS.map((key) => [key, filters[key] ?? null]),
