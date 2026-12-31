@@ -146,6 +146,8 @@ export async function addSampleBand(
     if (isForm || part.dict.has(PDFName.of("PatternType"))) check(codeOf(part));
   }
 
+  const add = (code: string) => context.register(context.flateStream(code));
+  const lineEnd = add("\n");
   for (const page of pdf.getPages()) {
     const box = shownBox(page);
     const [left, low, right, top] = box;
@@ -177,15 +179,16 @@ export async function addSampleBand(
       `q ${plain(left, low, right - left, top - low)} re W n`,
       "",
     ].join("\n");
-    const add = (code: string) => context.register(context.flateStream(code));
     const contents = node.Contents();
     const own = node.get(PDFName.of("Contents"));
     const parts = contents instanceof PDFArray ? contents.asArray() : [];
     if (contents instanceof PDFStream && own) parts.push(own);
     check(parts.map((part) => codeOf(context.lookup(part))).join("\n"));
+    // Each part ends its line, the same as in the text `check` was given.
+    const apart = parts.flatMap((part) => [part, lineEnd]);
     node.set(
       PDFName.of("Contents"),
-      context.obj([add(before), ...parts, add("\nQ\n")]),
+      context.obj([add(before), ...apart, add("Q\n")]),
     );
 
     const [upX, upY] = up;

@@ -69,7 +69,8 @@ describe("the band of a sample", () => {
         expect(band).toMatch(/\nQ\nq 20 30 612 612 re W n\n$/);
         expect(rest).toEqual([
           "BT /F1 20 Tf 100 300 Td (Invented) Tj ET q",
-          "\nQ\n",
+          "\n",
+          "Q\n",
         ]);
         const fonts = page.node
           .Resources()
@@ -189,6 +190,15 @@ describe("the band of a sample", () => {
       if (!page) throw new Error("no page");
       expect(bandText(page)).toEqual([SAMPLE_TEXT]);
     }
+  });
+
+  it("has a line end after each part of a page", async () => {
+    const [page] = (
+      await readPdf(await drawing("0 g % |q\nQ 0 0 9 9 re f", "page"))
+    ).getPages();
+    if (!page) throw new Error("no page");
+    const [, ...rest] = drawnCode(page);
+    expect(rest.join("")).toBe("0 g % \nq\nQ 0 0 9 9 re f\nQ\n");
   });
 
   it("writes no number that a PDF doesn't have", async () => {
