@@ -3,7 +3,9 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 /** Reading the files of a video task's version is asked for here, and only
  * here. `saveResourceTask` calls it once for each version it makes, in the same
- * mutation, once the row is saved. Nothing reads them yet, so it does nothing. */
+ * mutation, once the row is saved. Giving the video calls it for the current
+ * version, also when the person has it open and didn't start it: that is how to
+ * ask again. Nothing reads them yet, so it does nothing. */
 export async function askToReadFiles(
   _ctx: MutationCtx,
   _version: Doc<"onboardingVersions">,

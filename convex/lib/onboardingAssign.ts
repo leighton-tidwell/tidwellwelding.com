@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recheckPassword } from "../auth";
@@ -8,6 +8,7 @@ import { shownName } from "./names";
 import {
   assignmentStateValidator,
   documentFits,
+  isRequired,
   type MessageKind,
   type Misfit,
   messageKindValidator,
@@ -17,13 +18,21 @@ import {
   taskKindValidator,
   workTypeOf,
 } from "./onboarding";
-import { isInUse, requirePermission, requireTask } from "./onboardingCatalog";
-import { filesStateOf, lengthOf } from "./onboardingFiles";
+import {
+  isInUse,
+  NO_TASK,
+  requirePermission,
+  requireTask,
+  taskOfResource,
+} from "./onboardingCatalog";
+import { askToReadFiles, filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
 import { inviterOf, requireTrial, requireTrialPerson } from "./paperTrial";
 import { outranks } from "./permissions";
+import { seenResource } from "./resourceAccess";
 import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
+import { requireVideosCanBeGiven } from "./videosCanBeGiven";
 
 /**
  * Giving a person onboarding tasks, starting a video, what the two lists of
@@ -147,20 +156,59 @@ export async function countOpen(
   return new Set(open.map((row) => row.userId)).size;
 }
 
+/** The task. For a video the caller can't see, the same refusal as for a task
+ * that isn't there, so ask this before anything else about it. */
+async function requireSeenTask(
+  ctx: Ctx,
+  access: Access,
+  taskId: Id<"onboardingTasks">,
+): Promise<Doc<"onboardingTasks">> {
+  const task = await requireTask(ctx, taskId);
+  if (task.kind !== "video") return task;
+  if (!task.resourceId) {
+    throw new ConvexError(`${task.title} isn't in Resources. Untick it.`);
+  }
+  if (!(await seenResource(ctx, access, task.resourceId))) {
+    throw new ConvexError(NO_TASK);
+  }
+  return task;
+}
+
+/** The task of a video in Resources, with one refusal for a video that is hidden
+ * from the caller, deleted or never there. */
+async function requireSeenVideo(
+  ctx: Ctx,
+  access: Access,
+  resourceId: Id<"resources">,
+): Promise<Doc<"onboardingTasks">> {
+  const resource = await seenResource(ctx, access, resourceId);
+  if (!resource) throw new ConvexError("That video isn't there. Untick it.");
+  if (resource.kind !== "video") {
+    throw new ConvexError(`${resource.name} isn't a video. Untick it.`);
+  }
+  const task = await taskOfResource(ctx, resourceId);
+  if (!task) {
+    throw new ConvexError(
+      `${resource.name} has no task yet. Save it in Resources again first, or untick it.`,
+    );
+  }
+  return task;
+}
+
 /** In any version. */
-async function hasOne(
+async function findOne(
   ctx: Ctx,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
   state: "open" | "done",
-): Promise<boolean> {
+): Promise<Assignment | undefined> {
   const rows = await ctx.db
     .query("onboardingAssignments")
     .withIndex("by_user_task", (q) =>
       q.eq("userId", personId).eq("taskId", taskId),
     )
     .collect();
-  return rows.some((row) => row.state === state);
+  return rows.find((row) => row.state === state);
 }
 
 /** A document to sign is given on its own, so there is nothing to untick. */
@@ -181,6 +229,8 @@ type Givable = {
   person: Person;
   task: Doc<"onboardingTasks">;
   versionId: Id<"onboardingVersions">;
+  /** Only ever saved for an optional video: see `isRequired`. */
+  required?: false;
 };
 
 /** What giving this task needs, or the first reason why it can't be given. A
@@ -193,7 +243,10 @@ async function requireGivable(
   how: "alone" | "paper",
 ): Promise<Givable> {
   const person = await requireMayGive(ctx, access, personId);
-  const task = await requireTask(ctx, taskId);
+  const task =
+    how === "paper"
+      ? await requireTask(ctx, taskId)
+      : await requireSeenTask(ctx, access, taskId);
   if (how === "paper" && task.kind !== "sign") {
     throw new ConvexError("Only a document to sign is given this way.");
   }
@@ -204,15 +257,12 @@ async function requireGivable(
       `${task.title} is given on its own, with your password. Untick it.`,
     );
   }
-  if (task.kind === "video") {
-    throw new ConvexError("Videos can't be given yet. Untick them.");
-  }
-  if (await hasOne(ctx, personId, taskId, "open")) {
+  if (await findOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
   const untick = how === "alone" ? " Untick it." : "";
   const isW9 = task.kind === "taxform";
-  if (isW9 && (await hasOne(ctx, personId, taskId, "done"))) {
+  if (isW9 && (await findOne(ctx, personId, taskId, "done"))) {
     throw new ConvexError(
       `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
     );
@@ -234,6 +284,7 @@ async function requireGivable(
   }
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
+  if (task.kind === "video") requireVideosCanBeGiven();
   return { person, task, versionId };
 }
 
@@ -241,7 +292,7 @@ async function requireGivable(
 async function saveAssignment(
   ctx: MutationCtx,
   { user }: Access,
-  { person, task, versionId }: Givable,
+  { person, task, versionId, required }: Givable,
   audited?: { role: string | null; right: SigningRight },
 ): Promise<Assignment> {
   const last = (await assignmentsOf(ctx, person._id)).at(-1);
@@ -250,6 +301,7 @@ async function saveAssignment(
     taskId: task._id,
     versionId,
     kind: task.kind,
+    required,
     order: (last?.order ?? 0) + 1,
     assignedBy: user._id,
     assignedAt: Date.now(),
@@ -259,25 +311,51 @@ async function saveAssignment(
     actorId: user._id,
     action: "onboarding.assigned",
     targetId: person._id,
-    after: { assignmentId, taskId: task._id, versionId, ...audited },
+    after: {
+      assignmentId,
+      taskId: task._id,
+      versionId,
+      ...(required === false && { required }),
+      ...audited,
+    },
   });
   const assignment = await ctx.db.get(assignmentId);
   if (!assignment) throw new Error(`Assignment ${assignmentId} wasn't saved`);
   return assignment;
 }
 
+/** The version of now, also of a retired task. */
+async function currentVersionOf(ctx: Ctx, taskId: Id<"onboardingTasks">) {
+  const { currentVersion } = await requireTask(ctx, taskId);
+  const version = currentVersion && (await ctx.db.get(currentVersion));
+  if (!version) throw new Error(`No current version for task ${taskId}`);
+  return version;
+}
+
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
- * with nothing checked. Refuses every video for now, and a document to sign:
- * `assignPaper` gives that. */
+ * with nothing checked. Only a video can be optional, and anything given is
+ * required unless `required` is false. Refuses every video for now, and a
+ * document to sign: `assignPaper` gives that. */
 export async function assignVersion(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
   taskId: Id<"onboardingTasks">,
+  required = true,
 ): Promise<Assignment> {
   const givable = await requireGivable(ctx, access, personId, taskId, "alone");
-  return await saveAssignment(ctx, access, givable);
+  const isVideo = givable.task.kind === "video";
+  if (!required && !isVideo) {
+    throw new ConvexError(`${givable.task.title} can't be optional.`);
+  }
+  const assignment = await saveAssignment(
+    ctx,
+    access,
+    required ? givable : { ...givable, required },
+  );
+  if (isVideo) await askToReadFiles(ctx, await currentVersionOf(ctx, taskId));
+  return assignment;
 }
 
 /** Somebody the caller could give the document to sign, as their account is now,
@@ -332,41 +410,61 @@ export async function assignPaper(
   return { result: "given" as const, name, email, createdAt, invitedBy };
 }
 
+/** A video to give, by what it is in Resources. Required unless it says not. */
+export const videoToGiveValidator = v.object({
+  resourceId: v.id("resources"),
+  required: v.optional(v.boolean()),
+});
+
 /** Gives all of them or, when anything is refused, none. One the person has
  * open is skipped, also when it couldn't be given now, so pressing twice gives
- * nothing twice. One that has ended is given again, except a signed W-9.
- * Returns how many are new. */
+ * nothing twice. Only one that is open as optional and asked for as required is
+ * refused, and a video they didn't start has its files read again. One that has
+ * ended is given again, except a signed W-9. Returns how many are new. */
 export async function assignTasks(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
   taskIds: Id<"onboardingTasks">[],
+  { resources = [] }: { resources?: Infer<typeof videoToGiveValidator>[] } = {},
 ): Promise<number> {
   // Before anything about a task, so that a refusal here says nothing of one.
   await requireMayGive(ctx, access, personId);
-  if (taskIds.length === 0) throw new ConvexError("Tick at least one task.");
-  if (taskIds.length > MAX_AT_ONCE) {
+  const count = taskIds.length + resources.length;
+  if (count === 0) throw new ConvexError("Tick at least one task.");
+  if (count > MAX_AT_ONCE) {
     throw new ConvexError(`Give at most ${MAX_AT_ONCE} tasks at a time.`);
   }
-  if (new Set(taskIds).size < taskIds.length) {
+  // All of them are looked up before anything is said of one.
+  const asked: { task: Doc<"onboardingTasks">; required?: boolean }[] = [];
+  for (const taskId of taskIds) {
+    asked.push({ task: await requireSeenTask(ctx, access, taskId) });
+  }
+  for (const { resourceId, required } of resources) {
+    const task = await requireSeenVideo(ctx, access, resourceId);
+    asked.push({ task, required });
+  }
+  if (new Set(asked.map(({ task }) => task._id)).size < count) {
     throw new ConvexError("A task is in the list twice.");
   }
   let given = 0;
-  for (const taskId of taskIds) {
-    await requireTask(ctx, taskId);
-    if (await hasOne(ctx, personId, taskId, "open")) continue;
-    await assignVersion(ctx, access, personId, taskId);
-    given += 1;
+  for (const { task, required = true } of asked) {
+    const open = await findOne(ctx, personId, task._id, "open");
+    if (!open) {
+      await assignVersion(ctx, access, personId, task._id, required);
+      given += 1;
+      continue;
+    }
+    if (required && !isRequired(open)) {
+      throw new ConvexError(
+        `${task.title} is already open for this person as optional. Untick it, or close that one first.`,
+      );
+    }
+    if (task.kind === "video" && !(await isStarted(ctx, open))) {
+      await askToReadFiles(ctx, await currentVersionOf(ctx, task._id));
+    }
   }
   return given;
-}
-
-/** The version of now, also of a retired task. */
-async function currentVersionOf(ctx: Ctx, taskId: Id<"onboardingTasks">) {
-  const { currentVersion } = await requireTask(ctx, taskId);
-  const version = currentVersion && (await ctx.db.get(currentVersion));
-  if (!version) throw new Error(`No current version for task ${taskId}`);
-  return version;
 }
 
 /** Starts the caller's own open task of a video in Resources, and returns the

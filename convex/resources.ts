@@ -17,6 +17,7 @@ import {
   taskOfResource,
 } from "./lib/onboardingCatalog";
 import { ROLE_LABELS, roleValidator } from "./lib/permissions";
+import { canSee } from "./lib/resourceAccess";
 import {
   fileRefusal,
   isTypedName,
@@ -56,14 +57,6 @@ const boxes = {
 };
 const boxesValidator = v.object(boxes);
 type Boxes = Infer<typeof boxesValidator>;
-
-function canSee(access: Access, resource: Doc<"resources">): boolean {
-  return (
-    access.permissions.has("resources.manage") ||
-    resource.roles.includes(access.role) ||
-    resource.people.includes(access.user._id)
-  );
-}
 
 /** The resources this person can see. There are few, so all are read. */
 async function visibleTo(ctx: QueryCtx, access: Access) {
