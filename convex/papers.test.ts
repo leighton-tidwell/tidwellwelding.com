@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
 import { requireOpened, signingIsOn } from "./lib/signing";
-import { person, setup } from "./testing.setup";
+import { approvedConsent, person, setup } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./lib/access", async (original) => ({
@@ -22,6 +22,8 @@ const CHANGED = "The document's file has changed. Tell the office.";
 const CANT_SIGN = "This document can't be signed here. Tell the office.";
 const NOT_YOU =
   "You can't open or sign this document with this account. Tell the office.";
+const APPROVE_AGAIN =
+  "This document has to be approved again before it can be opened or signed. Tell the office.";
 const WITHDRAWN =
   "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const TOO_MANY =
@@ -73,6 +75,7 @@ async function start() {
     const signVersionId = await ctx.db.insert("signVersions", {
       ...{ versionId, act: "received", statement: "I received the example." },
       ...{ editionLabel: "1.0", editionDate: START, pages: 3 },
+      ...(await approvedConsent()),
     });
     const assignmentId = await ctx.db.insert("onboardingAssignments", {
       ...{ userId, taskId, versionId, kind: "sign", order: 0, state: "open" },
@@ -228,6 +231,20 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
     "a document nobody set up for signing",
     CANT_SIGN,
     ({ t, signVersionId }) => t.run((ctx) => ctx.db.delete(signVersionId)),
+  ],
+  [
+    "one approved with another version of the consent wording",
+    APPROVE_AGAIN,
+    ({ t, signVersionId }) =>
+      t.run((ctx) => ctx.db.patch(signVersionId, { consentVersion: "0" })),
+  ],
+  [
+    "one approved with other words under the same version",
+    APPROVE_AGAIN,
+    ({ t, signVersionId }) =>
+      t.run((ctx) =>
+        ctx.db.patch(signVersionId, { consentSha256: "a".repeat(64) }),
+      ),
   ],
   [
     "a task that isn't one to sign",

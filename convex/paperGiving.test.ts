@@ -6,6 +6,7 @@ import type { Audience, TaskKind } from "./lib/onboarding";
 import { ARGS_REFUSED } from "./lib/server";
 import * as paperGiving from "./paperGiving";
 import {
+  approvedConsent,
   argsOf,
   person,
   saveDocument,
@@ -93,6 +94,7 @@ const addSignVersion = (versionId: Version) =>
     await ctx.db.insert("signVersions", {
       ...{ versionId, act: "received", statement: "I received the example." },
       ...{ editionLabel: "1.0", editionDate: MADE, pages: 1 },
+      ...(await approvedConsent()),
     });
   });
 const versionOf = (taskId: TaskId) =>
@@ -416,6 +418,21 @@ describe("when it can be given", () => {
     );
     await refused(NOT_NOW);
     await addSignVersion(await versionOf(paper));
+    expect(await give()).toMatchObject({ result: "given" });
+  });
+
+  test("only while the consent wording it was approved with is the current one", async () => {
+    const approve = (consent: Partial<Doc<"signVersions">>) =>
+      t.run(async (ctx) => {
+        const row = await ctx.db.query("signVersions").first();
+        if (row) await ctx.db.patch(row._id, consent);
+      });
+    const current = await approvedConsent();
+    await approve({ consentVersion: "0" });
+    await refused(NOT_NOW);
+    await approve({ ...current, consentSha256: "a".repeat(64) });
+    await refused(NOT_NOW);
+    await approve(current);
     expect(await give()).toMatchObject({ result: "given" });
   });
 

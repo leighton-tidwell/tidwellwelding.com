@@ -27,9 +27,10 @@ is stored, so a screen has to show the bytes it gets.
 
 1. `find` checks that the assignment is the caller's own, open and one to sign,
    that the document fits their work type, and that its version has a
-   `signVersions` row and its file's size and SHA-256, and that its file wasn't
-   withdrawn (`requirePaper` in `convex/lib/signing.ts`). It also checks that the
-   person may have one:
+   `signVersions` row and its file's size and SHA-256, that its file wasn't
+   withdrawn, and that it was approved with the current consent wording
+   (`requirePaper` in `convex/lib/signing.ts`). It also checks that the person may
+   have one:
    [Giving, signing and closing a document to sign](onboarding-give-paper.md). It
    then counts the opening, and refuses a file over 15 MiB (`MAX_BYTES`), because
    Convex can't answer with more than 16. Last, it compares the size of the file in
@@ -52,6 +53,18 @@ One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
 signed, and none is loaded, so none can be published.
+
+## The consent wording it was approved with
+
+The `signVersions` row has the version and the SHA-256 of the consent wording in the
+sample that was approved (`docs/onboarding-publish-paper.md`). When either isn't that
+of the current wording in `convex/lib/consent.ts`, the document can't be given, opened
+or signed. Opening and signing answer "This document has to be approved again before
+it can be opened or signed. Tell the office." Giving says that it can't be given right
+now. There is no way yet to approve a published document again.
+
+What was signed before stays. Signing again still gives the time of the first
+signature, and the signed copy opens as before.
 
 ## Signing: what it takes and gives
 

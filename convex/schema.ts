@@ -642,6 +642,10 @@ export default defineSchema({
     editionDate: v.number(),
     /** How many pages the file has. */
     pages: v.number(),
+    /** The consent wording in the sample that was approved. The version is opened,
+     * signed and given only while this is the current one. */
+    consentVersion: v.string(),
+    consentSha256: v.string(),
   }).index("by_version", ["versionId"]),
 
   // The server released a document's file to one session. Rows are only ever
@@ -799,9 +803,9 @@ export default defineSchema({
     reason: signLoadReason,
   }),
 
-  // A paper's file that may no longer be loaded, given, opened to sign or
-  // signed, in any version, for good. At most one row for each SHA-256. Rows are
-  // only ever added, by convex/paperWithdrawing.ts.
+  // A paper's file that may no longer be loaded, looked at, published, given,
+  // opened to sign or signed, in any version, for good. At most one row for each
+  // SHA-256. Rows are only ever added, by convex/paperWithdrawing.ts.
   signWithdrawals: defineTable({
     sha256: v.string(),
     /** The version it was asked for with. None for a paper that was only loaded. */

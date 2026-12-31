@@ -92,9 +92,13 @@ describe("refuseDraft", () => {
       "../../scripts/consent-wording.test.ts",
       "../../scripts/test-wording.mjs",
       "../_generated/api.d.ts",
+      "../paperPublishing.test.ts",
+      "../paperPublishing.ts",
       "../paperSample.ts",
       "../papersSign.test.ts",
       "../signing.ts",
+      "../testing.setup.ts",
+      "./paperTrial.ts",
       "./readyToSign.test.ts",
       "./signing.ts",
     ]);
@@ -110,6 +114,15 @@ describe("refuseDraft", () => {
     // Before a signature, and again when it is saved.
     expect(saving.match(/checkedWording\(.*/g)).toEqual([
       "checkedWording();",
+      "checkedWording();",
+    ]);
+    // Publishing takes the checked one too, and never the draft.
+    const publishing = sources["../paperPublishing.ts"] ?? "";
+    expect(publishing.match(path)).toHaveLength(1);
+    expect(publishing).toContain(
+      'import { checkedWording } from "./lib/consent";',
+    );
+    expect(publishing.match(/checkedWording\(.*/g)).toEqual([
       "checkedWording();",
     ]);
   });
