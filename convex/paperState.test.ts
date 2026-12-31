@@ -67,9 +67,6 @@ beforeEach(async () => {
     }),
   );
   paper = await publish();
-  await t.run((ctx) =>
-    ctx.db.insert("signTrialPapers", { taskId: paper, by: owner.id, at: NOW }),
-  );
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -107,19 +104,11 @@ const given = (fields: Partial<Assignment> = {}) =>
   t.run(async (ctx) => {
     const versionId = (await ctx.db.get(paper))?.currentVersion;
     if (!versionId) throw new Error("no version");
-    const assignmentId = await ctx.db.insert("onboardingAssignments", {
+    return ctx.db.insert("onboardingAssignments", {
       ...{ userId: worker, taskId: paper, versionId, kind: "sign", order: 1 },
       ...{ assignedBy: owner.id, assignedAt: GIVEN, state: "open" },
       ...fields,
     });
-    if (!(await ctx.db.query("signTrialPeople").first())) {
-      await ctx.db.insert("signTrialPeople", {
-        ...{ userId: worker, assignmentId, by: owner.id, at: GIVEN },
-        ...{ email: "pat@example.com", accountCreatedAt: MADE },
-        invitedBy: "notKnown",
-      });
-    }
-    return assignmentId;
   });
 const closed = () => ({
   state: "waived" as const,
@@ -235,6 +224,20 @@ describe("one published document", () => {
     expect(await holder(developer)).toEqual({ ...run, mayClose: false });
     for (const by of Object.values(others())) {
       expect(await holder(by)).toEqual(shown(id));
+    }
+  });
+
+  test("a refusal of the owner account: the second account gets the text and decides", async () => {
+    worker = owner.id;
+    await change(worker, { workType: "contractor" });
+    const messageId = await refuse(await given());
+    const refused = { said: "wontSign", earlier: false, at: LATER };
+    expect(await holder(developer)).toMatchObject({
+      ...{ refused, mayClose: true, message: { messageId, text: TEXT } },
+    });
+    expect(await holder(owner)).toMatchObject({ refused, mayClose: false });
+    for (const by of [owner, ...Object.values(others())]) {
+      expect(await holder(by)).not.toHaveProperty("message");
     }
   });
 
@@ -473,10 +476,10 @@ describe("one published document", () => {
     expect(await problem({ status: "active", workType: "employee" })).toBe(
       "noLongerFits",
     );
-    expect(await problem({ workType: "contractor", role: "owner" })).toBe(
-      "noLongerFits",
-    );
-    expect(await problem({ role: "employee" })).toBeNull();
+    expect(await problem({ workType: "contractor" })).toBeNull();
+    // The role doesn't matter, as long as there is one.
+    expect(await problem({ role: "owner" })).toBeNull();
+    expect(await problem({ role: undefined })).toBe("noLongerFits");
   });
 
   test("says when it has to be approved again, only while they have it open", async () => {

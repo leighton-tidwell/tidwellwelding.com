@@ -93,18 +93,18 @@ them for the person who had it last.
 
 ### Who has it
 
-| Field                 | Who gets it                  | What it is                                                                                                                     |
-| --------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `assignmentId`        | Everybody who may ask        | The person's own task                                                                                                          |
-| `name`, `state`       | Everybody who may ask        | `toDo`, `signed` or `closed`. A refusal is `toDo`                                                                              |
-| `givenAt`, `signedAt` | Everybody who may ask        | When                                                                                                                           |
-| `closed`              | Everybody who may ask        | By whom and when                                                                                                               |
-| `problem`             | Everybody who may ask        | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
-| `copy`                | Everybody who may ask        | The signed copy, see below. `null` until it is signed                                                                          |
-| `email`, `reason`     | The two accounts             | The account's email, and why the task was closed                                                                               |
-| `refused`             | The two accounts             | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
-| `mayClose`            | The two accounts             | Whether this account can close the task                                                                                        |
-| `message`             | The account `ADMIN_OWNER_ID` | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
+| Field                 | Who gets it                   | What it is                                                                                                                     |
+| --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `assignmentId`        | Everybody who may ask         | The person's own task                                                                                                          |
+| `name`, `state`       | Everybody who may ask         | `toDo`, `signed` or `closed`. A refusal is `toDo`                                                                              |
+| `givenAt`, `signedAt` | Everybody who may ask         | When                                                                                                                           |
+| `closed`              | Everybody who may ask         | By whom and when                                                                                                               |
+| `problem`             | Everybody who may ask         | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
+| `copy`                | Everybody who may ask         | The signed copy, see below. `null` until it is signed                                                                          |
+| `email`, `reason`     | The two accounts              | The account's email, and why the task was closed                                                                               |
+| `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
+| `mayClose`            | The two accounts              | Whether this account can close the task                                                                                        |
+| `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
 
 `copy` is `no` for somebody else's copy without `signedpapers.read`, whatever became of it.
 Otherwise it is `ready`, `making` while the site still tries, or `stopped` when it no longer
@@ -112,8 +112,10 @@ does (`isCopyStopped` in `convex/signedCopies.ts`). `making` and `stopped` have 
 heading on the page and different sentences. The button to start it again is only in
 "Files that need attention".
 
+Which account decides about a "no" is in `docs/onboarding-give-paper.md`, "After a no".
+
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
-for every holder. It does count for `mayGive` and `mayClose`.
+for every holder. It doesn't count for `mayGive` and `mayClose` either.
 
 Without a valid `ADMIN_OWNER_ID` nobody gets the last four rows.
 

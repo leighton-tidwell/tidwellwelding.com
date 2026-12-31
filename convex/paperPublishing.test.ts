@@ -148,7 +148,6 @@ const SAVED = [
   "onboardingTasks",
   "onboardingVersions",
   "signVersions",
-  "signTrialPapers",
 ] as const;
 const auditOf = async (action: string) =>
   (await t.run((ctx) => ctx.db.query("auditLog").collect())).filter(
@@ -160,8 +159,8 @@ const counts = async () => {
   const audit = await auditOf("onboarding.task.created");
   return [...saved, audit].map(({ length }) => length);
 };
-const NONE = [0, 0, 0, 0, 0];
-const JUST_ONE = [1, 1, 1, 1, 1];
+const NONE = [0, 0, 0, 0];
+const JUST_ONE = [1, 1, 1, 1];
 
 /** Answers that, and nothing is saved. */
 async function expectAnswer(sent: Sent, result: Answer["result"]) {
@@ -301,9 +300,6 @@ describe("what is published", () => {
         ...{ editionLabel, editionDate, ...(await approvedConsent()) },
       }),
     ]);
-    expect(await rows("signTrialPapers")).toEqual([
-      expect.objectContaining({ taskId, by: hr.id, at: expect.any(Number) }),
-    ]);
     const [line] = await auditOf("onboarding.task.created");
     expect(line).toMatchObject({ actorId: hr.id, recordId: taskId });
     const after = line?.after;
@@ -380,11 +376,6 @@ describe("only one document", () => {
     await expectAnswer(second, "already");
     await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
     await expectAnswer(first, "already");
-    await expectAnswer(second, "already");
-    // Either of the two rows is enough.
-    const [paper] = await rows("signTrialPapers");
-    if (!paper) throw new Error("no row");
-    await t.run((ctx) => ctx.db.delete(paper._id));
     await expectAnswer(second, "already");
   });
 

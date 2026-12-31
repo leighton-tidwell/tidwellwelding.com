@@ -13,7 +13,7 @@ import { mayGivePaper } from "./lib/onboardingAssign";
 import { isStarter } from "./lib/onboardingCatalog";
 import {
   mayClose,
-  mayDecideRefusal,
+  mayDecideAbout,
   refusalOf,
   wontSignOf,
 } from "./lib/onboardingClose";
@@ -32,8 +32,8 @@ import { copyOpenings } from "./signedCopyOpens";
  * account that asks may do with it.
  *
  * Who asks decides what is in the answer. What only the accounts that run signing
- * may know, or only the owner account, is left out for everybody else, without a
- * field that is empty.
+ * may know, or only the one that decides about a "no", is left out for everybody
+ * else, without a field that is empty.
  */
 
 type Assignment = Doc<"onboardingAssignments">;
@@ -100,7 +100,7 @@ const holderValidator = v.object({
   ),
   mayClose: v.optional(v.boolean()),
 
-  /** Only for the owner account. */
+  /** Only for the account that decides about their "no" (`mayDecideAbout`). */
   message: v.optional(messageValidator),
 });
 
@@ -124,8 +124,8 @@ const documentValidator = v.object({
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
   /** What this account may do to the document itself. */
   change: v.union(v.literal("stop"), v.literal("bringBack"), v.null()),
-  /** Whether this account may give it now: to anybody who can have it while nobody
-   * had it, after that only to the same person again. */
+  /** Whether this account may give it now: to somebody who can have it while nobody
+   * had it, after that to `holder` again. */
   mayGive: v.boolean(),
   holder: v.union(holderValidator, v.null()),
   /** Only for the accounts that may ask `openedBy`, once it is signed. */
@@ -204,7 +204,8 @@ async function forSigning(
       },
     }),
     mayClose: open && (await mayClose(ctx, access, assignment)).may,
-    ...(mayDecideRefusal(access) ? await messageOf(ctx, assignment) : {}),
+    ...((await mayDecideAbout(ctx, access, assignment)) &&
+      (await messageOf(ctx, assignment))),
   };
 }
 

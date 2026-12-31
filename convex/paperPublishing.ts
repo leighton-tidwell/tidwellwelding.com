@@ -52,7 +52,6 @@ const answer = v.union(
 
 /** Whether there is a document to sign, also one that was archived. */
 async function hasPublished(ctx: MutationCtx): Promise<boolean> {
-  if (await ctx.db.query("signTrialPapers").first()) return true;
   const tasks = await ctx.db.query("onboardingTasks").collect();
   return tasks.some(({ kind }) => kind === "sign");
 }

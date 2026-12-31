@@ -21,8 +21,7 @@ const REFUSED =
 const WONT_SIGN =
   "Only the owner can close this one, because they said they don't want to sign it.";
 const ENDED = "That task has already ended.";
-const HAS_PAPER =
-  "They have a document to sign open. It has to be signed or closed before they can become an owner or a developer.";
+const OWN = "You can't close your own task.";
 const REASON = "Given by mistake";
 
 let t: T;
@@ -73,28 +72,29 @@ const give = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
 
 const close = ({ token }: Signed, assignmentId = id, reason = REASON) =>
   t.mutation(api.onboarding.closeTask, { token, assignmentId, reason });
-const patch = (fields: Partial<Doc<"onboardingAssignments">>) =>
-  t.run((ctx) => ctx.db.patch(id, fields));
+const patch = (fields: Partial<Doc<"onboardingAssignments">>, of = id) =>
+  t.run((ctx) => ctx.db.patch(of, fields));
 /** By hand: no public function records a refusal. */
-const refuse = () =>
-  patch({
-    refusal: {
-      ...{ by: owner.id, at: 5, givenOn: 4, how: "paper" },
-      witness: { name: "Sam Example" },
-    },
-  });
+const refuse = (of = id) => {
+  const by = { by: worker.id, at: 5, givenOn: 4, how: "paper" as const };
+  return patch({ refusal: { ...by, witness: { name: "Sam Example" } } }, of);
+};
 const say = (
   assignmentId = id,
   kind: Doc<"onboardingMessages">["kind"] = "wontSign",
 ) =>
-  t.run(
-    (ctx): Promise<MessageId> =>
-      ctx.db.insert("onboardingMessages", {
-        ...{ userId: worker.id, assignmentId, kind, at: 5 },
-      }),
-  );
+  t.run(async (ctx): Promise<MessageId> => {
+    const assignment = await ctx.db.get(assignmentId);
+    if (!assignment) throw new Error("no assignment");
+    const { userId } = assignment;
+    return ctx.db.insert("onboardingMessages", {
+      ...{ userId, assignmentId, kind, at: 5, text: "Not like this" },
+    });
+  });
 const handle = ({ token }: Signed, messageId: MessageId) =>
   t.mutation(api.onboardingMessages.markHandled, { token, messageId });
+const removeText = ({ token }: Signed, messageId: MessageId) =>
+  t.mutation(api.onboardingMessages.removeText, { token, messageId });
 const list = ({ token }: Signed) =>
   t.query(api.onboardingMessages.list, { token });
 const listed = async (viewer: Signed) =>
@@ -185,8 +185,30 @@ describe("closing a document to sign", () => {
     }
     for (const viewer of [owner, developer]) {
       const own = await give(paper, viewer.id);
-      await refused(() => close(viewer, own), "You can't close your own task.");
+      await refused(() => close(viewer, own), OWN);
     }
+  });
+
+  test("the two accounts close each other's, nobody else can, and the same document of somebody else stays", async () => {
+    const workers = () => t.run((ctx) => ctx.db.get(id));
+    const before = await workers();
+    for (const [by, holder] of [
+      [owner, developer],
+      [developer, owner],
+    ] as const) {
+      const theirs = await give(paper, holder.id);
+      for (const viewer of others) {
+        await refused(() => close(viewer, theirs), NO_ACCESS);
+      }
+      await close(by, theirs);
+      expect(await t.run((ctx) => ctx.db.get(theirs))).toMatchObject({
+        ...{ state: "waived", ended: { by: by.id } },
+      });
+    }
+    expect(await workers()).toEqual(before);
+    // Only this kind: for anything else the owner account's rank counts.
+    const other = await give(await make("acknowledge"), developer.id);
+    await refused(() => close(owner, other), NO_ACCESS);
   });
 
   test("only the owner can without a second account", async () => {
@@ -223,6 +245,30 @@ describe("closing a document to sign", () => {
     await refused(() => close(developer), message);
     await close(owner);
   });
+
+  test.each<[string, (of: AssignmentId) => Promise<unknown>]>([
+    [REFUSED, refuse],
+    [WONT_SIGN, say],
+  ])(
+    "after a no of one of the two, the other one decides: %s",
+    async (message, no) => {
+      const theirs = await give(paper, developer.id);
+      await no(theirs);
+      await refused(() => close(developer, theirs), OWN);
+      await close(owner, theirs);
+
+      const owners = await give(paper, owner.id);
+      await no(owners);
+      await refused(() => close(owner, owners), OWN);
+      for (const viewer of others) {
+        await refused(() => close(viewer, owners), NO_ACCESS);
+      }
+      await close(developer, owners);
+      // It decides about nobody else's.
+      await no(id);
+      await refused(() => close(developer), message);
+    },
+  );
 
   test.each<[string, () => Promise<unknown>]>([
     [
@@ -272,6 +318,35 @@ describe("closing a document to sign", () => {
 });
 
 describe("I don't want to sign about a document to sign", () => {
+  test("one of either account is for the other one alone", async () => {
+    const no = await say(await give(paper, owner.id));
+    for (const viewer of [owner, ...others]) {
+      expect(await listed(viewer)).toEqual([]);
+      await refused(() => handle(viewer, no), NO_ACCESS);
+      await refused(() => removeText(viewer, no), NO_ACCESS);
+    }
+    expect((await list(developer)).messages).toMatchObject([
+      { messageId: no, mayRemoveText: true },
+    ]);
+    await handle(developer, no);
+    // Handled, it stays on that list and on no other.
+    expect(await listed(developer)).toEqual([no]);
+    expect(await listed(owner)).toEqual([]);
+    await removeText(developer, no);
+    const { messages } = await stored();
+    expect(messages).toMatchObject([{ textRemovedAt: expect.any(Number) }]);
+
+    const second = await say(await give(paper, developer.id));
+    for (const viewer of [developer, ...others]) {
+      expect(await listed(viewer)).not.toContain(second);
+      await refused(() => handle(viewer, second), NO_ACCESS);
+      await refused(() => removeText(viewer, second), NO_ACCESS);
+    }
+    expect(await listed(owner)).toEqual([second]);
+    await handle(owner, second);
+    await removeText(owner, second);
+  });
+
   test("only the owner account sees it, and nobody else is told that there is more", async () => {
     const no = await say();
     const broken = await say(id, "broken");
@@ -343,31 +418,25 @@ describe("I don't want to sign about a document to sign", () => {
 });
 
 describe("a new role for somebody with a document to sign", () => {
-  const setRole = (role: "owner" | "developer" | "hr" | "manager") =>
-    t.mutation(api.people.setRole, {
-      ...{ token: developer.token, userId: worker.id, role },
-    });
-
-  test("not owner or developer while it is open, and any other role", async () => {
-    await refused(() => setRole("owner"), HAS_PAPER);
-    await refused(() => setRole("developer"), HAS_PAPER);
-    await setRole("hr");
-    await refused(() => setRole("owner"), HAS_PAPER);
-    await close(developer);
-    await setRole("owner");
-    expect(await t.run((ctx) => ctx.db.get(worker.id))).toMatchObject({
-      role: "owner",
-    });
-  });
-
-  test("another open task, or one of somebody else, is in nobody's way", async () => {
-    await give(await make("acknowledge"));
-    await give(paper, others[0]?.id);
-    await refused(() => setRole("developer"), HAS_PAPER);
-    await close(owner);
-    await setRole("developer");
-    expect(await t.run((ctx) => ctx.db.get(worker.id))).toMatchObject({
-      role: "developer",
-    });
-  });
+  test.each(["owner", "developer"] as const)(
+    "%s, also while it is open, and only those two can still close it",
+    async (role) => {
+      await t.mutation(api.people.setRole, {
+        ...{ token: developer.token, userId: worker.id, role },
+      });
+      expect(await t.run((ctx) => ctx.db.get(worker.id))).toMatchObject({
+        role,
+      });
+      expect((await stored()).assignments).toMatchObject([{ state: "open" }]);
+      for (const viewer of others) {
+        await refused(() => close(viewer), NO_ACCESS);
+      }
+      await close(developer);
+      await close(owner, await give(paper));
+      expect((await stored()).assignments).toMatchObject([
+        { state: "waived" },
+        { state: "waived" },
+      ]);
+    },
+  );
 });
