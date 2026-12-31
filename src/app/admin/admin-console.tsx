@@ -38,6 +38,7 @@ import {
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import People from "./people";
+import { PersonTask } from "./person-task";
 import Profile from "./profile";
 import { RequestInbox, RequestList } from "./quote-requests";
 import { RequiredTask } from "./required-task";
@@ -383,7 +384,12 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
-  if (view.name === "task-list" && !can("onboarding.manage")) return false;
+  if (
+    (view.name === "task-list" || view.name === "person-task") &&
+    !can("onboarding.manage")
+  ) {
+    return false;
+  }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
     return false;
@@ -647,7 +653,17 @@ function Screens({
               ? () => go({ name: "task-list" })
               : undefined
           }
+          onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           {...filtered("people")}
+        />
+      )}
+      {view?.name === "person-task" && (
+        <PersonTask
+          token={token}
+          me={me}
+          id={view.id}
+          personId={view.person}
+          onOpenPerson={() => go({ name: "people", id: view.person })}
         />
       )}
       {view?.name === "task-list" && (

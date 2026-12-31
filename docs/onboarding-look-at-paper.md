@@ -38,11 +38,29 @@ that a reader sees, also when it is turned or cropped, so the band covers nothin
 the sample goes through it: the paper next to it is the stored file, byte for byte, and
 a signed copy has no band.
 
-A paper is refused here when a page's drawing code closes more than it opened (`Q`
-without its `q`), because some readers could then draw the page over the band. It is
-refused too when that code has a text or list that isn't closed right, or an inline
-picture, one written into the drawing code itself (`BI`). A picture stored as its own
-part of the file is fine.
+A paper is refused here when its drawing code closes more than it opened (`Q` without
+its `q`), because some readers could then draw the page over the band. It is refused too
+when that code has something that readers don't all read in the same way:
+
+- a text or list that isn't closed right
+- more than 32 lists inside each other
+- a name without a value in a list between `<<` and `>>`, or a value without a name
+- a `q` or `Q` inside a list
+- a word or sign that isn't clear, such as `QQ`
+- a name with a `#` that isn't followed by two hex digits
+- the byte 128 or 255 outside a text or comment
+- an inline picture, one written into the drawing code itself (`BI`)
+
+This goes for the pages and for the forms, patterns and drawn letters in the file. A
+picture stored as its own part of the file is fine.
+
+A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
+CMYK (the `/CS` of the page's own `/Group`). The band is mixed with the page, so it could
+get another color. A page that names no colors there is fine, one that points to nothing
+is not.
+
+A file with layers, form fields or notes isn't taken. Links are fine as the cleaning
+writes them, without a frame or a drawing of their own.
 
 A paper is also refused when a part with drawing code (a page, a form, a pattern or a
 drawn letter) is packed in any way but the plain one: not packed, or `/FlateDecode`
@@ -59,7 +77,7 @@ that has lists of its own, but none for colors, then gets the plain colors.
 
 A refused paper can't be published. The answer is then an error without a sentence of
 ours. Save the original again with another program, one that packs the pages in the
-plain way, then clean and load it as a new paper.
+plain way and exports in plain RGB, then clean and load it as a new paper.
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made

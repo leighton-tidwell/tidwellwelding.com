@@ -7,7 +7,7 @@ import {
   type PDFObject,
   type PDFPage,
   PDFRawStream,
-  type PDFRef,
+  PDFRef,
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
@@ -222,6 +222,23 @@ describe("the band of a sample", () => {
     "BI /W 1 /H 1 /IM true /F /AHx ID 00 EI q BI /W 1 /H 1 /IM true /F /AHx ID 00> EI Q 1 0 0 rg 0 792 612 40 re f",
     "BI /W 4 /H 1 /BPC 8 /CS /G ID x EI q BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q",
     "q BI /W 1 /H 1 ID x EI Q",
+    "<</A>>",
+    "<</A 1 /B>>",
+    "<</A % 1\n>>",
+    "[<</A>>]",
+    "<<1 /A>>",
+    "<</A 1 2>>",
+    "<</A 1 0 R>>",
+    "(a)) Tj",
+    "/A# gs",
+    "/A#5 gs",
+    "/A#5G gs",
+    "<</A /B#>>",
+    "/A\x80 gs",
+    "/A\xff gs",
+    "\x80",
+    `${"[".repeat(33)}${"]".repeat(33)} TJ`,
+    `[${"<</A [".repeat(16)}${"]>>".repeat(16)}] TJ`,
   ])(
     "a page that closes more than it opened, or has an unclear piece, is refused: %s",
     async (code) => {
@@ -242,12 +259,134 @@ describe("the band of a sample", () => {
     "[[1] <</A [2]>>] TJ",
     "(EI ) Tj",
     "(BI ID) Tj /BI gs % BI ID",
+    "/Span << /ActualText (Q) >> BDC EMC",
+    "<</A <</B 1>> /C [2 3] % /D\n/E /F>>",
+    "<<>> <</A <<>>>>",
+    "/A#20 gs /#51 gs /#fF#Aa gs",
+    "(# \x80\xff) Tj % # \x80\xff",
+    "<</A (a) /B <51>>>",
+    `${"[".repeat(32)}${"]".repeat(32)} TJ`,
+    `${"<</A [".repeat(16)}${"]>>".repeat(16)} TJ`,
+    "[[1] [2]] TJ ".repeat(40),
   ])("a Q that closes nothing else is fine: %s", async (code) => {
     for (const place of PLACES) {
       const [page] = (await readPdf(await drawing(code, place))).getPages();
       if (!page) throw new Error("no page");
       expect(bandText(page)).toEqual([SAMPLE_TEXT]);
     }
+  });
+
+  const NOWHERE = PDFRef.of(999);
+  /** A sample of one page that mixes its colors like this. */
+  async function mixing(group?: object) {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { node } = pdf.addPage([612, 792]);
+    if (group instanceof PDFRef) node.set(PDFName.of("Group"), group);
+    else if (group) {
+      const all = { Type: "Group", S: "Transparency", ...group };
+      node.set(PDFName.of("Group"), pdf.context.register(pdf.context.obj(all)));
+    }
+    return addSampleBand(await pdf.save());
+  }
+
+  it.each([
+    [{ CS: ["ICCBased", 1] }],
+    [{ CS: ["CalRGB", {}] }],
+    [{ CS: ["DeviceRGB"] }],
+    [{ CS: "CS0" }],
+    [{ CS: NOWHERE }],
+    [NOWHERE],
+  ])(
+    "a page that doesn't mix its colors as plain gray, RGB or CMYK is refused: %j",
+    async (group) => {
+      await expect(mixing(group)).rejects.toThrow(
+        "A page mixes its colors in another way",
+      );
+    },
+  );
+
+  it.each([
+    [undefined],
+    [{}],
+    [{ CS: "DeviceGray" }],
+    [{ CS: "DeviceRGB", I: true }],
+    [{ CS: "DeviceCMYK" }],
+  ])("a page that mixes its colors plainly is fine: %j", async (group) => {
+    const [page] = (await readPdf(await mixing(group))).getPages();
+    if (!page) throw new Error("no page");
+    expect(bandText(page)).toEqual([SAMPLE_TEXT]);
+  });
+
+  type Change = (pdf: PDFDocument, page: PDFPage) => void;
+  /** A sample of one page, after this change to the paper. */
+  async function changed(change: Change) {
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    change(pdf, pdf.addPage([612, 792]));
+    return addSampleBand(await pdf.save());
+  }
+  /** Puts all of this in the file's own list, or on the page. */
+  const inFile =
+    (all: object): Change =>
+    ({ context, catalog }) => {
+      for (const [key, one] of context.obj({ ...all }).entries()) {
+        catalog.set(key, one);
+      }
+    };
+  const onPage =
+    (Annots: object): Change =>
+    ({ context }, { node }) => {
+      const all: object = { Annots };
+      for (const [key, one] of context.obj({ ...all }).entries()) {
+        node.set(key, one);
+      }
+    };
+  const LINK = {
+    Type: "Annot",
+    Subtype: "Link",
+    F: 4,
+    Border: [0, 0, 0],
+    Rect: [60, 590, 300, 630],
+  };
+
+  it.each<[string, Change]>([
+    ["layers", inFile({ OCProperties: { OCGs: [] } })],
+    ["empty layers", inFile({ OCProperties: {} })],
+    ["layers that point to nothing", inFile({ OCProperties: NOWHERE })],
+    ["form fields", inFile({ AcroForm: { Fields: [] } })],
+    ["form fields that say nothing", inFile({ AcroForm: null })],
+    ["form fields that point to nothing", inFile({ AcroForm: NOWHERE })],
+    ["a note", onPage([{ ...LINK, Subtype: "Text" }])],
+    ["a note after a link", onPage([LINK, { ...LINK, Subtype: "Square" }])],
+    ["a note of no kind", onPage([{ Rect: LINK.Rect }])],
+    ["a note that points to nothing", onPage([NOWHERE])],
+    ["notes that aren't a list", onPage(LINK)],
+    ["a link with a drawing", onPage([{ ...LINK, AP: {} }])],
+    ["a link with a style", onPage([{ ...LINK, BS: { W: 0 } }])],
+    ["a link with a frame", onPage([{ ...LINK, Border: [0, 0, 1] }])],
+    ["a link with dashes", onPage([{ ...LINK, Border: [0, 0, 0, [3]] }])],
+    ["a link that says no frame", onPage([{ ...LINK, Border: null }])],
+  ])(
+    "a file with layers, form fields or notes isn't taken: %s",
+    async (_, change) => {
+      await expect(changed(change)).rejects.toThrow(
+        "A file with layers, form fields or notes isn't taken",
+      );
+    },
+  );
+
+  it.each<[string, Change]>([
+    ["none", () => {}],
+    ["an empty list", onPage([])],
+    ["one", onPage([LINK])],
+    [
+      "one kept elsewhere",
+      (pdf, page) =>
+        onPage([pdf.context.register(pdf.context.obj(LINK))])(pdf, page),
+    ],
+  ])("plain links are fine: %s", async (_, change) => {
+    const [page] = (await readPdf(await changed(change))).getPages();
+    if (!page) throw new Error("no page");
+    expect(bandText(page)).toEqual([SAMPLE_TEXT]);
   });
 
   /** Two bytes in a row, and before each row a 2: add the row above. */
