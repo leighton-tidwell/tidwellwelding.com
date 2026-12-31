@@ -880,6 +880,7 @@ describe("signRecords and signCorrections", () => {
     }
     // paperState.ts takes only `copyOpenings`, which reads who opened a copy.
     expect(filesNaming("signedCopyOpens")).toEqual([
+      "../../src/app/admin/files-attention.tsx",
       "../_generated/api.d.ts",
       "../paperState.ts",
       "../papers.ts",
@@ -887,6 +888,12 @@ describe("signRecords and signCorrections", () => {
     expect(sources["../papers.ts"]?.match(/signedCopyOpens\.\w+/g)).toEqual([
       "signedCopyOpens.locate",
       "signedCopyOpens.releaseCopy",
+    ]);
+    // The page only asks for the list and starts a copy again.
+    const page = sources["../../src/app/admin/files-attention.tsx"];
+    expect([...new Set(page?.match(/signedCopyOpens\b.\w*/g))].sort()).toEqual([
+      "signedCopyOpens.list",
+      "signedCopyOpens.startAgain",
     ]);
     // The test backend knows no second spelling of an ID, so only this holds
     // that another one is refused.
