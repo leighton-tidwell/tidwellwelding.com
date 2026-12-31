@@ -340,6 +340,11 @@ describe("a request", () => {
     expect(await result).toEqual({ reason: "timeout" });
     expect(asked[0]?.request.signal?.aborted).toBe(true);
   });
+
+  test("isn't broken off again after its answer", async () => {
+    expect(await read()).toHaveProperty("etag");
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
 });
 
 describe("waiting for a ticket", () => {
