@@ -214,30 +214,44 @@ describe("what can be done", () => {
     ${"wontSign"}        | ${"They said on Dec 4, 2026 that they don't want to sign this document."}
     ${"wontSignEarlier"} | ${"They said on Dec 4, 2026 that they don't want to sign this document."}
   `("leaves it to the owner after $why", ({ why, said }) => {
-    open({ mayEnd: { may: false, cause: "ownerDecides", why, at: day(4) } });
+    const mayEnd = { may: false, cause: "ownerDecides", why, at: day(4) };
+    open({ kind: "acknowledge", mayEnd });
     expect(choice()).toBeNull();
     expect(main()).toHaveTextContent("The owner decides what happens next.");
     expect(main()).toHaveTextContent(said);
   });
 
   test.each`
-    misfit              | said
-    ${null}             | ${"Only the owner can close this task. They can still sign it here themselves."}
-    ${"wrongWorkType"}  | ${"Only the owner can close this task."}
-    ${"workTypeNotSet"} | ${"Only the owner can close this task."}
-    ${"notMarked"}      | ${"Only the owner can close this task."}
-  `("with misfit $misfit, the note says: $said", ({ misfit, said }) => {
+    kind             | misfit              | said
+    ${"sign"}        | ${null}             | ${"Only the owner can close this task. They can still sign it here themselves."}
+    ${"sign"}        | ${"wrongWorkType"}  | ${"Only the owner can close this task."}
+    ${"sign"}        | ${"workTypeNotSet"} | ${"Only the owner can close this task."}
+    ${"sign"}        | ${"notMarked"}      | ${"Only the owner can close this task."}
+    ${"acknowledge"} | ${null}             | ${"Only the owner can close this task."}
+  `("$kind with misfit $misfit, the note: $said", ({ kind, misfit, said }) => {
+    // On a document to sign, the server gives this answer to no one in HR.
+    if (kind === "sign") signIn("developer");
     const mayEnd = {
       may: false,
       cause: "ownerDecides",
       why: "refused",
       at: day(4),
     };
-    open({ misfit, mayEnd });
+    open({ kind, misfit, mayEnd });
     expect(screen.getByText(/^Only the owner can close/).textContent).toBe(
       said,
     );
   });
+
+  test.each([null, "wrongWorkType"])(
+    "says plainly that they can't close a document to sign, misfit %s",
+    (misfit) => {
+      open({ misfit, mayEnd: { may: false, cause: "signing" } });
+      expect(choice()).toBeNull();
+      expect(screen.getByText("You can't close this task.")).toBeVisible();
+      expect(main()).not.toHaveTextContent(/owner|refus|want to sign/i);
+    },
+  );
 
   test("says that their rank is too low", () => {
     open({ mayEnd: { may: false, cause: "rank" } });

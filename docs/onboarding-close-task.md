@@ -16,11 +16,14 @@ history.
 - **What now?** Whether "Close this task" shows is the server's answer, `mayEnd`
   on the task. The page never works it out from roles. When the answer is no,
   the page says so, and who can close it if there is somebody to name. On an
-  owner's or developer's own task it says nothing. `onboarding.forPerson`
-  doesn't send `mayEnd` yet, and without it the page offers nothing and says
-  nothing.
-- **When only the owner can close it.** The page adds that the person can still
-  sign it here themselves, but not when one of the notes above applies.
+  owner's or developer's own task it says nothing. For a document that only the
+  two accounts that run signing can close
+  ([onboarding-give-paper.md](onboarding-give-paper.md)), everybody else reads
+  "You can't close this task." `onboarding.forPerson` doesn't send `mayEnd` yet,
+  and without it the page offers nothing and says nothing.
+- **When only the owner can close it.** For a document to sign, the page adds
+  that the person can still sign it here themselves, but not when one of the
+  notes above applies.
 - **History.** When the task was given and when it ended, with who. Your own
   page doesn't say who gave it. The reason for closing isn't in the server's
   answer, so it doesn't show.
@@ -43,7 +46,12 @@ or done.
 
 ## Not shown yet
 
-- Closing somebody's last open required task can open the admin for them. The
-  dialog doesn't say so, because the server doesn't send it yet.
+- Once open tasks lock the admin ([onboarding-lock.md](onboarding-lock.md)),
+  closing the last one can open it again. The dialog doesn't say so yet, and the
+  server doesn't send it.
+- The page doesn't know whether signing is on or the document was withdrawn, so
+  it can say "They can still sign it here themselves." when they can't.
+- On a task of an owner or a developer, a developer can read "Only the owner can
+  close this task." when nobody can.
 - An owner who may close a task isn't told here that a refusal or "I don't want
   to sign" is on record, and doesn't see the person's message.

@@ -80,9 +80,12 @@ function MisfitNote({
 }
 
 /** What stands in place of the button, or null for nothing at all. */
-function whyNot({ mayEnd: answer, misfit }: Task, me: Me): ReactNode {
+function whyNot({ mayEnd: answer, kind, misfit }: Task, me: Me): ReactNode {
   if (!answer || answer.may) return null;
   switch (answer.cause) {
+    case "signing":
+      // The same words on every one of these tasks.
+      return <p>You can't close this task.</p>;
     case "own":
       // Nobody is above these two, so there is nobody to send them to.
       return me.role === "owner" || me.role === "developer" ? null : (
@@ -103,12 +106,18 @@ function whyNot({ mayEnd: answer, misfit }: Task, me: Me): ReactNode {
           </p>
           <p>
             Only the owner can close this task.
-            {misfit ? null : " They can still sign it here themselves."}
+            {kind === "sign" && !misfit
+              ? " They can still sign it here themselves."
+              : null}
           </p>
           <p>Talk with them. Pay they have earned doesn't depend on this.</p>
         </TaskNote>
       );
     }
+    default:
+      // A new cause needs words of its own: without them this doesn't compile.
+      answer satisfies never;
+      return null;
   }
 }
 
