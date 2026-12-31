@@ -215,35 +215,38 @@ already there gets no second job. The record itself never changes.
 
 One try:
 
-1. `start` counts the try and plans the next one. It does nothing when the copy is
-   there or when another try began since.
-2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID. `load` gives
-   it the record and the rows the record names, never the account, today's wording
-   or the switch.
+1. `start` takes the turn (`docs/onboarding-paper-turn.md`), counts the try and plans
+   the next one. While the turn is taken or another copy goes first, the job waits, and
+   that is no try. It does nothing when the copy is there or when another try began
+   since.
+2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID and the turn's
+   number. `load` gives it the record and the rows the record names, never the
+   account, today's wording or the switch.
 3. It checks the file's size against the version and its SHA-256 against both the
    version and the record, and that the page's texts still have the fingerprint saved
    in the record (`textsSha256`).
 4. It makes the PDF (`finishSignedPdf`), refuses one over 15 MiB, stores it, reads it
    back and compares it.
-5. `keep` adds the `signFiles` row and marks the job done. When two tries ran at
-   once, the first one's row stays. The other file has no row, so the daily cleanup
-   deletes it. Nothing here deletes a file.
+5. `keep` adds the `signFiles` row and marks the job done, if the try still has its
+   turn. If not, the file has no row, so the daily cleanup deletes it. Nothing here
+   deletes a file.
 
 Tries come at once and then 1, 5 and 15 minutes after the try before
 (`RETRY_AFTER`). After that, `sweep` runs every hour (`convex/crons.ts`). It starts at
 most 25 jobs without a copy (`SWEEP_ROWS`): first those never tried, then those
 whose last try is longest ago. It leaves out a job whose last try began less than 30
 minutes ago (`SWEEP_AFTER`). It never gives up on a job, but while the cause of a
-`problem` stays, every try fails and there is no copy.
+`problem` stays, every try fails and there is no copy. A job that waits for the turn
+starts when it is free, without the sweep.
 
 The job goes on when signing is off, for a locked person, and after the person was
 deactivated or the document withdrawn.
 
-The job's row holds no name, no typed text and no storage ID. `problem` says why a
-try made no copy. It is the newest answer since the last try began, so when two tries
-overlap it can come from the older one. A job without a copy and without a `problem`
-hasn't been tried, is being tried, or its last try ended without an answer. The log
-gets the job's ID and the same `problem`, never an error's own words.
+The job's row holds no name, no typed text and no storage ID. `problem` says why the
+last try made no copy. A try that lost its turn says nothing there. A job without a
+copy and without a `problem` hasn't been tried, is being tried, or its last try ended
+without an answer. The log gets the job's ID and the same `problem`, never an error's
+own words.
 
 | `problem`          | What it means                                                                                                                      |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |

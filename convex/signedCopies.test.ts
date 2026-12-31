@@ -7,6 +7,7 @@ import { drawnText, readPdf, readRows } from "../src/lib/signed-pdf/read-back";
 import { internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import crons from "./crons";
+import { TURN_LASTS } from "./paperTurn";
 import { isCopyLate } from "./signedCopies";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./signedCopyPdf";
@@ -182,6 +183,16 @@ async function signed(change: Partial<Doc<"signRecords">> = {}) {
       await pass();
     },
     job: () => t.run((ctx) => ctx.db.get(jobId)),
+    /** Takes the turn, whoever has it. */
+    newTurn: () =>
+      t.run(async (ctx) => {
+        for (const { _id } of await ctx.db.query("paperTurns").collect()) {
+          await ctx.db.delete(_id);
+        }
+        const taken = { turn: 1, takenUntil: Date.now() + TURN_LASTS };
+        await ctx.db.insert("paperTurns", taken);
+        return taken.turn;
+      }),
     /** The IDs of every file in storage but the original. */
     stored: () =>
       t.run(async (ctx) =>
@@ -505,7 +516,7 @@ describe("tries", () => {
     await s.none("original missing");
   });
 
-  test("a crash before the file is stored: the next try makes the copy", async () => {
+  test("a crash before the file is stored: the next try waits until its turn is freed, and makes the copy", async () => {
     const s = await signed();
     // It never ends, as when the machine it runs on is gone.
     fake.finish = () => new Promise(() => {});
@@ -516,10 +527,16 @@ describe("tries", () => {
     await vi.waitFor(() => expect(fake.hashes).toBe(1));
     fake.finish = undefined;
     vi.advanceTimersByTime(MINUTE);
-    await vi.waitFor(async () =>
-      expect(await s.job()).toHaveProperty("doneAt"),
-    );
+    await vi.waitFor(async () => expect(await s.job()).toHaveProperty("waits"));
+    expect(await tries(s)).toBe(1);
+    vi.advanceTimersByTime(TURN_LASTS - MINUTE - SECOND);
+    expect(await s.job()).not.toHaveProperty("doneAt");
+    await vi.waitFor(async () => {
+      vi.advanceTimersByTime(SECOND);
+      expect(await s.job()).toHaveProperty("doneAt");
+    });
     expect(await tries(s)).toBe(2);
+    expect(await s.job()).not.toHaveProperty("waits");
     await s.copy();
     expect(await s.stored()).toHaveLength(1);
   });
@@ -544,11 +561,18 @@ describe("tries", () => {
     await s.copy();
   });
 
-  test("two at once: one row, and both made the same bytes", async () => {
+  test("two that overlap after all: one row, and both made the same bytes", async () => {
     const s = await signed();
-    const make = () =>
-      s.t.action(internal.signedCopyPdf.make, { jobId: s.jobId });
-    await Promise.all([make(), make()]);
+    const make = async () => {
+      const turn = await s.newTurn();
+      await s.t.action(internal.signedCopyPdf.make, { jobId: s.jobId, turn });
+    };
+    fake.finish = async () => {
+      fake.finish = undefined;
+      await make();
+      return undefined;
+    };
+    await make();
     const files = await s.stored();
     expect(files).toHaveLength(2);
     const { row, bytes } = await s.copy();
@@ -567,7 +591,11 @@ describe("tries", () => {
       });
     await s.start();
     const once = await planned();
-    expect(once).toEqual(["signedCopies:start", "signedCopyPdf:make"]);
+    expect(once).toEqual([
+      // One end is planned when it is taken, one when the run begins.
+      ...["paperTurn:expire", "paperTurn:expire"],
+      ...["signedCopies:start", "signedCopyPdf:make"],
+    ]);
     await s.start();
     expect(await planned()).toEqual(once);
     expect(await tries(s)).toBe(1);
@@ -585,7 +613,8 @@ describe("tries", () => {
     await s.start();
     const before = await s.job();
     const late = { jobId: s.jobId, problem: "not made" as const };
-    await s.t.mutation(internal.signedCopies.note, late);
+    const turn = await s.newTurn();
+    await s.t.mutation(internal.signedCopies.note, { ...late, turn });
     expect(await s.job()).toEqual(before);
   });
 });
@@ -645,8 +674,18 @@ describe("the hourly sweep", () => {
     const ids = await jobs(s, ...ago);
     expect(await sweep(s)).toEqual(ids.slice(0, 25));
     await s.t.run((ctx) => ctx.storage.delete(s.key));
-    await s.pass();
-    expect((await sweep(s)).slice(0, 2)).toEqual(ids.slice(25));
+    // One at a time, each started by the one before it.
+    await vi.waitFor(async () => {
+      await s.pass();
+      const [last] = await s.t.run((ctx) =>
+        Promise.all([ids[24]].map((id) => id && ctx.db.get(id))),
+      );
+      expect(last).toMatchObject({ tries: 5, problem: "original missing" });
+    });
+    const again = await sweep(s);
+    expect(again.filter((id) => ids.slice(25).includes(id))).toEqual(
+      ids.slice(25),
+    );
   });
 
   test("a broken job doesn't keep the next one from its copy", async () => {
@@ -663,8 +702,10 @@ describe("the hourly sweep", () => {
     });
     await s.set(s.jobId, { tries: 4, startedAt: SIGNED - DAY });
     await sweep(s);
-    await s.pass();
-    await s.copy();
+    await vi.waitFor(async () => {
+      await s.pass();
+      await s.copy();
+    });
     const [, broken] = await s.all("signCopyJobs");
     expect(broken).toMatchObject({ tries: 5, problem: "rows missing" });
   });

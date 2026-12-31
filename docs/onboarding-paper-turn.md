@@ -1,0 +1,38 @@
+# One paper at a time
+
+Looking at a paper (`docs/onboarding-look-at-paper.md`), publishing it
+(`docs/onboarding-publish-paper.md`) and making a signature's lasting copy
+(`docs/onboarding-papers.md`) all make a big PDF in memory. So they take turns: one run
+at a time, over all papers and people. The code is in `convex/paperTurn.ts`. Invoices,
+estimates and packing slips don't take a turn.
+
+`paperTurns` has at most one row: the number of the last turn, and until when it is
+taken. Each turn has a number of its own. Taking it is one step in the database, so two
+requests at the same moment never both get it.
+
+## When it is taken
+
+- **A look or publishing** is refused with "Another document is being prepared. Try
+  again shortly." Nothing is saved, and it doesn't count toward how often somebody may
+  look or publish. The permission and everything else are checked first, so only people
+  who may look or publish can take the turn that way.
+- **A signed copy** waits (`waits` in `signCopyJobs`). That is no try. Whoever frees the
+  turn starts it.
+
+While a copy waits, a look and publishing are refused too, also when the turn is free.
+So looking again and again can't keep a copy waiting. Among the copies that wait, one
+never tried goes first, then the one whose last try is longest ago. A copy that fails
+each time goes behind the others.
+
+## Giving it back
+
+The run starts the turn's time anew just before its work, and gives the turn back
+after it, also after an error. Each of these steps names the turn's number and does
+nothing when another turn has begun since. A run that lost its turn saves nothing: its
+copy isn't kept, and a look or publishing ends with the same sentence as above.
+
+A run that was cut off gives nothing back. Its turn ends by itself 30 minutes after the
+run began (`TURN_LASTS`), and the first copy that waits starts then. That is longer than
+an action in Node can go on: 25 minutes, by "Execution time" on
+<https://docs.convex.dev/production/state/limits>, read December 31, 2026. Until then a
+look and publishing are refused.

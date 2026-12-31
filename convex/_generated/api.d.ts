@@ -103,6 +103,7 @@ import type * as paperLook from "../paperLook.js";
 import type * as paperPublishing from "../paperPublishing.js";
 import type * as paperSample from "../paperSample.js";
 import type * as paperState from "../paperState.js";
+import type * as paperTurn from "../paperTurn.js";
 import type * as paperWithdrawing from "../paperWithdrawing.js";
 import type * as papers from "../papers.js";
 import type * as pdfLayout from "../pdfLayout.js";
@@ -233,6 +234,7 @@ declare const fullApi: ApiFromModules<{
   paperPublishing: typeof paperPublishing;
   paperSample: typeof paperSample;
   paperState: typeof paperState;
+  paperTurn: typeof paperTurn;
   paperWithdrawing: typeof paperWithdrawing;
   papers: typeof papers;
   pdfLayout: typeof pdfLayout;
