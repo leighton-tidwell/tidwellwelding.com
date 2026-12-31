@@ -7,8 +7,8 @@ import { isRequired, type TaskKind, workTypeOf } from "./onboarding";
 /**
  * The onboarding lock (docs/onboarding-lock.md): whether it is on (`lockIsOn`),
  * and for whom open tasks close the console then, and from when (`closesFor`).
- * That second one is a plain rule that reads nothing itself: `isLockedNow`
- * (lib/onboardingLockNow.ts) reads for it, and `requireSession` (lib/access.ts)
+ * That second one is a plain rule that reads nothing itself:
+ * lib/onboardingLockNow.ts reads for it, and `requireSession` (lib/access.ts)
  * refuses whoever is locked.
  */
 

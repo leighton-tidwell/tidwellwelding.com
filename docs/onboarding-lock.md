@@ -1,6 +1,6 @@
 # The onboarding lock
 
-Open onboarding tasks lock the console for a person until they are done, but only while the lock setting is on. **The setting is off, and nothing sets it.** So nobody is locked, and `people.me` answers `locked: false` for everybody. This page says who the lock is for, how one function answers that about one person, which calls it stops and which few go on.
+Open onboarding tasks lock the console for a person until they are done, but only while the lock setting is on. **The setting is off, and nothing sets it.** So nobody is locked, and `people.me` answers `locked: false` for everybody. This page says who the lock is for, how one function answers that about one person, which calls it stops, which few go on, and who may set a person with required tasks to On payroll meanwhile.
 
 ## Who it is for
 
@@ -29,7 +29,7 @@ Only the switches hold a task back. A document that doesn't fit the person's wor
 | Is marked, and a task that counts has no due date    | Now                                                                                            |
 | Is marked, and every task that counts has a due date | From midnight in Granbury after the first of those days ([due dates](onboarding-due-dates.md)) |
 
-A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, counts as none. A check that has to know whether somebody is or will be locked, whatever the switches say today, passes `AS_IF_ON`.
+A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, counts as none. A check that has to know whether somebody is or will be locked, whatever the switches say today, passes `AS_IF_ON`. `isLockedNowOrLater` does ([below](#setting-somebody-to-on-payroll)).
 
 ## Whether somebody is locked now
 
@@ -40,6 +40,20 @@ A due date that isn't a real day from 2000 to 2100, written as `YYYY-MM-DD`, cou
 3. The two switches, the starter tasks and all of the person's tasks. They go to `closesFor` with the server's own time: a caller can't pass one.
 
 The caller gives it the person's account as it is stored now. A mutation that changed the account reads it again before it asks.
+
+## Setting somebody to On payroll
+
+While the setting is on, `people.setWorkType` refuses On payroll for a person with a required task to do, unless the caller is the account whose id is in `ADMIN_OWNER_ID` and is an owner (`mayDecideRefusal` in `convex/lib/onboardingClose.ts`). Without that id nobody may. A developer and another owner are refused like HR: "Only the owner can set this person to On payroll, because they still have required tasks." Nothing is saved then. Whoever may not set this person's work type at all is told that first.
+
+Nobody sets On payroll for an owner or developer while the setting is on, whatever their tasks: "An owner or developer can't be set to On payroll while the onboarding lock is on. Change their role first." After that the rule above decides.
+
+`isLockedNowOrLater`, next to `isLockedNow`, says whether the person has such a task. It differs in three ways:
+
+- The two switches count as on, so it doesn't read them. An open document or W-9 counts, and so does one of their starter tasks that they were never given as required.
+- A due date that is still ahead counts like one that has passed.
+- It also answers for an account that is off.
+
+With the setting off, and for a change to Contractor, `people.setWorkType` works as it does without the lock. So does On payroll for an employee, manager or HR with no such task.
 
 ## Two ways in
 
@@ -82,7 +96,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ### On the time clock
 
-`timeClock.clockIn`, `timeClock.switchTo` and `timeClock.myDay` let a locked person in and then ask `isLockedNow` themselves. `clockIn` asks on every call. `switchTo` asks for a job, and for starting or ending a break, but not for what is running already or for leaving a job for shop time. `myDay` asks only on a break, for `resume`. `timeClock.clockOut` and `timeClock.addPunchLocation` never ask it, so clocking out works whatever the lock says. A locked person:
+`timeClock.clockIn`, `timeClock.switchTo` and `timeClock.myDay` let a locked person in and then ask `isLockedNow` themselves. `clockIn` asks on every call. `switchTo` asks for every job, also the one that is running, and for starting or ending a break. It doesn't ask for shop time or a break that is running already, or for leaving a job for shop time. `myDay` asks only on a break, for `resume`. `timeClock.clockOut` and `timeClock.addPunchLocation` never ask it, so clocking out works whatever the lock says. A locked person:
 
 - can't clock in. Somebody who is on the clock already is told that first.
 - can't start or switch to a job. That is refused before anything about the job is read.
@@ -94,7 +108,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ### The tests
 
-`convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. `people.myProfile` and `resources.openFile` answer `null` for a locked person, as they do without a session. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, and `src/app/admin/resources/lock.test.ts` the file routes.
+`convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. `people.myProfile` and `resources.openFile` answer `null` for a locked person, as they do without a session. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, `src/app/admin/resources/lock.test.ts` the file routes, and `convex/workTypeLock.test.ts` who may set On payroll.
 
 `convex/lib/access.test.ts` finds the functions in the table above, and `timeClock.clockIn`, in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
 
