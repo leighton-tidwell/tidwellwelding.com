@@ -100,7 +100,9 @@ async function requirePersonToSign(
 export const canBeGiven = (person: Person): boolean =>
   statusOf(person) !== "deactivated";
 
-async function requireMayGive(
+/** Somebody the caller may give tasks to: `requireTasksOf`, with an account that
+ * isn't off. */
+export async function requireMayGive(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
@@ -278,6 +280,8 @@ type Givable = {
   versionId: Id<"onboardingVersions">;
   /** Only ever saved for an optional video: see `isRequired`. */
   required?: false;
+  /** From `requireDueDay`, and never for an optional video. */
+  dueOn?: string;
 };
 
 /** The version people are given now, or the one somebody keeps, unless the task
@@ -360,20 +364,21 @@ async function requireMadeRequired(
   return versionId;
 }
 
-/** Makes an open optional video required, without a date. The rest of the row
- * stays as it was, also its place in the list and who gave it. */
+/** Makes an open optional video required, with this due date or none. The rest of
+ * the row stays as it was, also its place in the list and who gave it. */
 async function saveRequired(
   ctx: MutationCtx,
   { user }: Access,
   { _id: assignmentId, userId, taskId }: Assignment,
   versionId: Id<"onboardingVersions">,
+  dueOn?: string,
 ): Promise<void> {
-  await ctx.db.patch(assignmentId, { required: undefined, dueOn: undefined });
+  await ctx.db.patch(assignmentId, { required: undefined, dueOn });
   await writeAudit(ctx, {
     actorId: user._id,
     action: "onboarding.madeRequired",
     targetId: userId,
-    after: { assignmentId, taskId, versionId },
+    after: { assignmentId, taskId, versionId, ...(dueOn && { dueOn }) },
   });
 }
 
@@ -391,7 +396,7 @@ type PaperAudit = {
 async function saveAssignment(
   ctx: MutationCtx,
   { user }: Access,
-  { person, task, versionId, required }: Givable,
+  { person, task, versionId, required, dueOn }: Givable,
   audited?: PaperAudit,
 ): Promise<Assignment> {
   const last = (await assignmentsOf(ctx, person._id)).at(-1);
@@ -401,6 +406,7 @@ async function saveAssignment(
     versionId,
     kind: task.kind,
     required,
+    dueOn,
     order: (last?.order ?? 0) + 1,
     assignedBy: user._id,
     assignedAt: Date.now(),
@@ -415,6 +421,7 @@ async function saveAssignment(
       taskId: task._id,
       versionId,
       ...(required === false && { required }),
+      ...(dueOn && { dueOn }),
       ...audited,
     },
   });
@@ -428,6 +435,12 @@ async function currentVersionOf(ctx: Ctx, taskId: Id<"onboardingTasks">) {
   const { currentVersion } = await requireTask(ctx, taskId);
   const version = currentVersion && (await ctx.db.get(currentVersion));
   if (!version) throw new Error(`No current version for task ${taskId}`);
+  return version;
+}
+
+async function versionAt(ctx: Ctx, versionId: Id<"onboardingVersions">) {
+  const version = await ctx.db.get(versionId);
+  if (!version) throw new Error(`No version ${versionId}`);
   return version;
 }
 
@@ -462,20 +475,6 @@ export async function assignVersion(
   taskId: Id<"onboardingTasks">,
   required = true,
 ): Promise<Assignment> {
-  const given = await giveVersion(ctx, access, personId, taskId, required);
-  if (given.video) await askToReadFiles(ctx, [given.video], access.user._id);
-  return given.assignment;
-}
-
-/** What `assignVersion` does, without asking for the files. `video` is the
- * version that was given, for a video only. */
-async function giveVersion(
-  ctx: MutationCtx,
-  access: Access,
-  personId: Id<"adminUsers">,
-  taskId: Id<"onboardingTasks">,
-  required: boolean,
-): Promise<{ assignment: Assignment; video: Version | null }> {
   const givable = await requireGivable(ctx, access, personId, taskId, "alone");
   const isVideo = givable.task.kind === "video";
   if (!required && !isVideo) {
@@ -490,7 +489,8 @@ async function giveVersion(
     access,
     required ? givable : { ...givable, required },
   );
-  return { assignment, video: version };
+  if (version) await askToReadFiles(ctx, [version], access.user._id);
+  return assignment;
 }
 
 /** Somebody the caller could give the document to sign, as their account is now,
@@ -597,12 +597,14 @@ export const videoToGiveValidator = v.object({
   required: v.optional(v.boolean()),
 });
 
+type NotReady = Infer<typeof notReadyValidator>;
+
 /** What `assignTasks` did, by task. With anything in `notReady`, it gave
  * nothing. */
 type Outcome = {
   given: Id<"onboardingTasks">[];
   madeRequired: Id<"onboardingTasks">[];
-  notReady: Infer<typeof notReadyValidator>[];
+  notReady: NotReady[];
 };
 
 /** Gives all of them or, when anything is refused, none. One the person has
@@ -625,14 +627,33 @@ export async function assignTasks(
 ): Promise<Outcome> {
   // Before anything about a task, so that a refusal here says nothing of one.
   await requireMayGive(ctx, access, personId);
+  const asked = await tasksToGive(ctx, access, taskIds, resources);
+  const plan = await planTasks(ctx, access, personId, asked);
+  const notReady = await savePlans(ctx, access, [plan]);
+  if (notReady.length > 0) return { given: [], madeRequired: [], notReady };
+  return {
+    given: plan.fresh.map(({ task }) => task._id),
+    madeRequired: plan.optional.map(({ open }) => open.taskId),
+    notReady,
+  };
+}
+
+type Asked = { task: Doc<"onboardingTasks">; required?: boolean };
+
+/** Looks up all of them, before who may give them, "twice", or what anybody has
+ * open. Ask `requireMayGive` for each person before it. */
+export async function tasksToGive(
+  ctx: Ctx,
+  access: Access,
+  taskIds: Id<"onboardingTasks">[],
+  resources: Infer<typeof videoToGiveValidator>[] = [],
+): Promise<Asked[]> {
   const count = taskIds.length + resources.length;
   if (count === 0) throw new ConvexError("Tick at least one task.");
   if (count > MAX_AT_ONCE) {
     throw new ConvexError(`Give at most ${MAX_AT_ONCE} tasks at a time.`);
   }
-  // All of them are looked up before who may give them, "twice", or what the
-  // person has open.
-  const asked: { task: Doc<"onboardingTasks">; required?: boolean }[] = [];
+  const asked: Asked[] = [];
   for (const taskId of taskIds) {
     asked.push({ task: await requireSeenTask(ctx, access, taskId) });
   }
@@ -640,58 +661,102 @@ export async function assignTasks(
     const task = await requireSeenVideo(ctx, access, resourceId);
     asked.push({ task, required });
   }
+  return asked;
+}
+
+/** What giving the tasks to one person comes down to. What they have open and
+ * keep as it is, is in neither `fresh` nor `optional`. */
+type Plan = {
+  fresh: (Givable & { version: Version })[];
+  optional: { open: Assignment; version: Version; dueOn?: string }[];
+  notReady: NotReady[];
+  toRead: Version[];
+};
+
+/** Checks everything about giving one person what `tasksToGive` found, and
+ * saves nothing: `savePlans` does, in the same mutation. `dueOn` comes from
+ * `requireDueDay`. */
+export async function planTasks(
+  ctx: Ctx,
+  access: Access,
+  personId: Id<"adminUsers">,
+  asked: Asked[],
+  dueOn?: string,
+): Promise<Plan> {
   for (const { task } of asked) requireMayGiveVideo(access, personId, task);
-  if (new Set(asked.map(({ task }) => task._id)).size < count) {
+  if (new Set(asked.map(({ task }) => task._id)).size < asked.length) {
     throw new ConvexError("A task is in the list twice.");
   }
-  // All of them are checked before anything is given.
-  const fresh: { taskId: Id<"onboardingTasks">; required: boolean }[] = [];
-  const optional: { open: Assignment; version: Version }[] = [];
-  const notReady: Outcome["notReady"] = [];
-  const toRead: Version[] = [];
+  const dated = dueOn && asked.find(({ required }) => required === false);
+  if (dated) {
+    throw new ConvexError(
+      `${dated.task.title} is optional, so it can't have a due date.`,
+    );
+  }
+  const plan: Plan = { fresh: [], optional: [], notReady: [], toRead: [] };
   for (const { task, required = true } of asked) {
     const isVideo = task.kind === "video";
     const open = await findOne(ctx, personId, task._id, "open");
     if (open && (isRequired(open) || !required)) {
       if (isVideo && !(await isStarted(ctx, open))) {
-        toRead.push(await currentVersionOf(ctx, task._id));
+        plan.toRead.push(await currentVersionOf(ctx, task._id));
       }
       continue;
     }
-    const versionId = open
-      ? await requireMadeRequired(ctx, task, open)
-      : (await requireGivable(ctx, access, personId, task._id, "alone"))
-          .versionId;
-    const version = await ctx.db.get(versionId);
-    if (!version) throw new Error(`No version ${versionId}`);
-    if (open) optional.push({ open, version });
-    else fresh.push({ taskId: task._id, required });
+    let version: Version;
+    if (open) {
+      version = await versionAt(
+        ctx,
+        await requireMadeRequired(ctx, task, open),
+      );
+      plan.optional.push({ open, version, dueOn });
+    } else {
+      const givable = await requireGivable(
+        ctx,
+        access,
+        personId,
+        task._id,
+        "alone",
+      );
+      version = await versionAt(ctx, givable.versionId);
+      const optional = required ? {} : { required };
+      plan.fresh.push({ ...givable, ...optional, version, dueOn });
+    }
     const missing =
       isVideo && required ? await notReadyOf(ctx, task, version) : null;
     if (missing) {
-      notReady.push(missing);
-      toRead.push(version);
+      plan.notReady.push(missing);
+      plan.toRead.push(version);
+    }
+  }
+  return plan;
+}
+
+/** Gives everybody what was planned for them, or nobody anything when a video
+ * isn't ready: then it returns those videos. Plan for everybody first, each
+ * person once. */
+export async function savePlans(
+  ctx: MutationCtx,
+  access: Access,
+  plans: Plan[],
+): Promise<NotReady[]> {
+  const notReady = plans.flatMap((plan) => plan.notReady);
+  const toRead = plans.flatMap((plan) => plan.toRead);
+  if (notReady.length === 0) {
+    for (const { fresh, optional } of plans) {
+      for (const { open, version, dueOn } of optional) {
+        await saveRequired(ctx, access, open, version._id, dueOn);
+      }
+      for (const given of fresh) {
+        await saveAssignment(ctx, access, given);
+        if (given.task.kind === "video") toRead.push(given.version);
+      }
     }
   }
   // Asked for once, for all of them together: each call plans a job of its own.
-  if (notReady.length > 0) {
-    await askToReadFiles(ctx, toRead, access.user._id);
-    return { given: [], madeRequired: [], notReady };
-  }
-
-  for (const { open, version } of optional) {
-    await saveRequired(ctx, access, open, version._id);
-  }
-  for (const { taskId, required } of fresh) {
-    const given = await giveVersion(ctx, access, personId, taskId, required);
-    if (given.video) toRead.push(given.video);
-  }
-  await askToReadFiles(ctx, toRead, access.user._id);
-  return {
-    given: fresh.map(({ taskId }) => taskId),
-    madeRequired: optional.map(({ open }) => open.taskId),
-    notReady,
-  };
+  const versions = new Map(toRead.map((version) => [version._id, version]));
+  await askToReadFiles(ctx, [...versions.values()], access.user._id);
+  return [...new Map(notReady.map((video) => [video.taskId, video])).values()];
 }
 
 /** Starts the caller's own open task of a video in Resources, and returns the
@@ -750,6 +815,8 @@ const sharedFields = {
   closedBy: v.union(v.string(), v.null()),
   /** Why an open document doesn't fit the person's work type of now. */
   misfit: v.union(misfitValidator, v.null()),
+  /** The last day to do it, "YYYY-MM-DD" in Central time. Missing: no date. */
+  dueOn: v.optional(v.string()),
 };
 
 export const ownTaskValidator = v.object({
@@ -813,7 +880,7 @@ async function shownOf(
   assignment: Assignment,
   { title }: Version,
 ) {
-  const { _id, versionId, kind, state, finishedAt, ended } = assignment;
+  const { _id, versionId, kind, state, finishedAt, ended, dueOn } = assignment;
   const fit =
     kind !== "video" && state === "open"
       ? await documentFits(ctx, versionId, workTypeOf(person))
@@ -828,6 +895,7 @@ async function shownOf(
     closedAt: finishedAt ?? ended?.at ?? null,
     closedBy: ended ? await nameOf(ctx, ended.by) : null,
     misfit: fit && !fit.fits ? fit.cause : null,
+    ...(dueOn && { dueOn }),
   };
 }
 
