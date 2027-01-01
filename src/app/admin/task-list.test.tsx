@@ -589,10 +589,12 @@ describe("a video gets ready while its row is open", () => {
     const page = show([it]);
     await open("Ladders");
     act(() => control().focus());
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     await redraw(page, ready(it));
     expect(groups()[0]?.[0]).toBe("Ready to give");
     expect(row().querySelector("details")).toHaveAttribute("open");
     expect(document.activeElement).toBe(control());
+    expect(scrolled.mock.contexts).toEqual([control()]);
   });
 
   test("the question stays, and a no gives the focus to its button", async () => {

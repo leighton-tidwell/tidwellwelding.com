@@ -7,7 +7,7 @@ import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { ask, focusUnderneath, recheckQuestions, returnFocusTo } from "./ask";
 import { idOf, nameOf } from "./default-lists";
-import { cannotFocus } from "./focus";
+import { cannotFocus, keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { PapersDoor } from "./papers";
 import { lengthOf } from "./required-tasks";
@@ -146,7 +146,11 @@ function useFocusTakenAlong(taskId: string) {
         );
         if (!same) return;
         if (under) returnFocusTo(same);
-        else if (cannotFocus(document.activeElement)) same.focus();
+        else if (cannotFocus(document.activeElement)) {
+          same.focus();
+          // Safari doesn't scroll to it by itself in time.
+          keepFocusInView();
+        }
       });
     };
   }, [taskId]);
