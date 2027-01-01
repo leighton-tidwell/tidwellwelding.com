@@ -44,7 +44,16 @@ export const MAX_REAL_PAPER_BYTES = 128 * 1024;
 export const MAX_REAL_PAPER_PAGES = 10;
 
 /** The real ones, for the live site only. */
-export const REAL_PAPERS: readonly SignPaper[] = [];
+export const REAL_PAPERS: readonly SignPaper[] = [
+  {
+    original:
+      "03a8d8552cdfcadf86a3a014d47f71b86a89471546509b0e9d1bd042fabc577a",
+    cleaned: "28ea9513bce8ec7be410f784448edcc0715cfa6af84871be76be67cb306b2663",
+    bytes: 36_990,
+    pages: 1,
+    words: "01f9afd3c475b280963f6f61030b45b66b6af7c1e4954db01957f60e6eb59647",
+  },
+];
 
 /** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
  * makes their files, and `testWords` their words. */
