@@ -26,7 +26,7 @@ const FINAL: Record<string, { title: string; next: string }> = {
   },
   [NO_SAMPLE]: {
     title: "We can't make the sample of this document",
-    next: "The document has to be saved in another way and uploaded again.",
+    next: "The site can't use this PDF. Print the document to PDF, then choose the new file.",
   },
 };
 

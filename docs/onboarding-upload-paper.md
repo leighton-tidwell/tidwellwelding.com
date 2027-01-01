@@ -93,10 +93,11 @@ may only have this:
 - **Plain paint**: nothing see-through, no groups, no soft mask, no way of mixing colors
   other than the normal one, and no overprint.
 
-Ordinary PDFs from Word and Google Docs have such fonts. One from Pages does too, unless
-its font is in the CFF format: then choose another font. Design programs and LaTeX often
-write other formats. The programs inside a font that fit its letters to a small screen
-aren't judged.
+Ordinary PDFs printed from Word on a Mac and made by Google Docs have such fonts. Not
+tried yet: Word's own "Save as PDF" in its default font, and Word on Windows. One from
+Pages has them too, unless its font is in the CFF format: then choose another font. Design
+programs and LaTeX often write other formats. The programs inside a font that fit its
+letters to a small screen aren't judged.
 
 That is checked on the cleaned file, the one people read and sign. Only when the cleaning
 itself refuses a file does it look at the file as it was sent, to name the reasons it can

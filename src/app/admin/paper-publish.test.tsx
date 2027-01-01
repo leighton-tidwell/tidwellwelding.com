@@ -309,7 +309,7 @@ describe("publishing", () => {
     ],
     [
       NO_SAMPLE,
-      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and uploaded again.",
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The site can't use this PDF. Print the document to PDF, then choose the new file.",
     ],
   ])(
     "%s: trying again can't help, so nothing leads to it",
