@@ -850,8 +850,9 @@ export default defineSchema({
         kind: v.literal("sign"),
         /** `RULES_VERSION` (src/lib/signed-pdf/upload-rules.ts) at that moment. */
         rulesVersion: v.number(),
-        /** Who uploaded or changed it last. */
         by: v.id("adminUsers"),
+        /** Who gave it other words last, if anyone did. */
+        changedBy: v.optional(v.id("adminUsers")),
         /** Of the file as it was sent, which is kept nowhere. */
         rawSha256: v.string(),
         /** One SHA-256 over the words. */

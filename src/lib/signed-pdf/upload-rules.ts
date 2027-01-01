@@ -1,10 +1,13 @@
-import { cleanOriginal, FONT_FILES } from "./clean-original";
+import { cleanOriginal } from "./clean-original";
 import { TOO_MANY_DRAWINGS } from "./count-drawings";
+import { commandsIn, lettersIn } from "./drawing-code";
+import { FitsTogether } from "./fits-together";
+import { checkFont, WIDE } from "./font-rules";
 import { UPLOAD_LIMITS, type UploadKind } from "./limits";
 import {
   type Dict,
   dictOf,
-  once,
+  must,
   PdfReader,
   plainName,
   Ref,
@@ -12,7 +15,6 @@ import {
   UnreadablePdf,
   type Value,
 } from "./pdf-reader";
-import { IN_TEXT, PIECE } from "./sample-band";
 import { SignedPdfError } from "./signature-page";
 import { TOO_MUCH_CODE } from "./unpack-code";
 import {
@@ -25,7 +27,7 @@ import {
 
 /** Goes up with every change to what an upload may hold or how it is cleaned. It is
  * saved with each draft. */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 /** What the cleaning leaves out, so it is no reason to refuse a file. */
 const LEFT_OUT = ["StructTreeRoot", "Outlines", "Metadata", "PieceInfo"].map(
@@ -35,26 +37,19 @@ const HIDDEN = ["AA", "JS", "OC", "OCProperties", "EF"].map((key) => `/${key}`);
 const PLAIN_MODES: unknown[] = [undefined, "/Normal", "/Compatible"];
 const SOLID = /^[-+]?0*1(\.0*)?$/;
 const NUMBER = /^[-+.\d]+$/;
-/** How a font file starts: TrueType, OpenType, CFF and Type 1. */
-const FONT_STARTS = ["\0\x01\0\0", "true", "OTTO", "\x01\0", "%!"];
-const BLANK_OR_COMMENT = /^[\0\t\n\f\r %]/;
+const OWN_COLORS = /^\/(?:Device(?:Gray|RGB|CMYK)|Pattern)$/;
+/** How many numbers make a color for these. */
+const PLAIN_COLORS = new Map(
+  Object.entries({ g: 1, G: 1, rg: 3, RG: 3, k: 4, K: 4 }),
+);
+const LIST_FOR = new Map([
+  ["Do", "/XObject"],
+  ["gs", "/ExtGState"],
+  ["sh", "/Shading"],
+]);
+const SHOWS_TEXT = ["Tj", "TJ", "'", '"'];
 const MOST_LEVELS = 50;
 const idOf = ({ n, generation }: Ref) => `${n} ${generation}`;
-
-/** The words of drawing code, without its texts and comments. */
-function* wordsOf(code: string) {
-  let texts = 0;
-  for (let at = 0; at < code.length; ) {
-    const what = texts > 0 ? IN_TEXT : PIECE;
-    what.lastIndex = at;
-    const found = what.exec(code)?.[0];
-    if (!found) return;
-    at = what.lastIndex;
-    if (found === "(") texts += 1;
-    else if (texts > 0) texts -= found === ")" ? 1 : 0;
-    else if (!BLANK_OR_COMMENT.test(found)) yield found;
-  }
-}
 
 /** The pages of a file, in order. */
 function pagesOf(pdf: PdfReader): Ref[] {
@@ -74,6 +69,14 @@ function pagesOf(pdf: PdfReader): Ref[] {
 
 /** The parts on the way to the one that is looked at, the last one first. */
 type Way = { id: string; before?: Way };
+type Place = { page?: number; way?: Way };
+/** The letters that a font draws, and where the first ones are. */
+type Shown = Place & {
+  font: Value | undefined;
+  /** How many bytes a letter has. */
+  size: number;
+  codes: Set<number>;
+};
 
 /** Everything in the file that not every viewer draws in the same way, or that
  * isn't always on the page. Goes through all that the file uses, one part at a
@@ -83,44 +86,91 @@ function* problemsIn(
   pages: Ref[],
   leftOut: string[],
 ): Generator<FoundProblem> {
-  const fonts = new Map<string, boolean>();
+  const fits = new FitsTogether(pdf);
+  const shown = new Map<unknown, Shown>();
+  let here: Place = {};
 
-  const isInFile = (value: Value | undefined) =>
-    once(fonts, "", value, () => {
+  const show = (value: Value | undefined, text: string) => {
+    const id = value instanceof Ref ? idOf(value) : value;
+    let now = shown.get(id);
+    if (!now) {
       const font = pdf.resolve(value);
-      if (!(font instanceof Map)) return false;
-      const kind = pdf.resolve(font.get("/Subtype"));
-      if (kind === "/Type3") return true; // Its letters are looked at below.
-      const inside = pdf.resolve(font.get("/DescendantFonts"));
-      const own = Array.isArray(inside) ? dictOf(pdf.resolve(inside[0])) : font;
-      const about = pdf.resolve(own.get("/FontDescriptor"));
-      if (!(about instanceof Map)) return false;
-      const data = FONT_FILES.map((key) => pdf.resolve(about.get(key))).find(
-        (one) => one instanceof Stream,
-      );
-      if (!data) return false;
-      const start = pdf.unpack(data).slice(0, 4);
-      return FONT_STARTS.some((one) => start.startsWith(one));
-    });
+      const isWide = font instanceof Map && font.get("/Subtype") === WIDE;
+      now = { font, size: isWide ? 2 : 1, codes: new Set(), ...here };
+      shown.set(id, now);
+    }
+    must(text.length % now.size === 0);
+    for (let i = 0; i < text.length; i += now.size) {
+      const more = now.size === 2 ? 256 * text.charCodeAt(i) : 0;
+      now.codes.add(more + text.charCodeAt(i + now.size - 1));
+    }
+  };
 
-  /** A font that the code's own lists don't have can be any font. */
-  function* inCode(parts: (Value | undefined)[], lists: Dict) {
-    const own = dictOf(pdf.resolve(lists.get("/Font")) ?? new Map());
-    const streams = parts.map((part) => pdf.resolve(part));
-    const code = streams.map((one) =>
-      one instanceof Stream ? pdf.unpack(one) : "",
-    );
-    let before = ["", ""];
-    for (const word of wordsOf(code.join("\n"))) {
-      if (word === "BI") {
-        yield "picture" as const;
-        return; // What follows isn't code.
+  /** Goes through drawing code as a viewer does. Each name must be in the code's own
+   * lists, or a viewer can take any part. On a page the colors start as gray. */
+  const draw = (parts: (Value | undefined)[], lists: Dict, colors?: number) => {
+    const known = new Map<string, Value | undefined>();
+    const listed = (list: string, name: string) => {
+      const id = `${list}${name}`;
+      if (!known.has(id)) {
+        const own = dictOf(pdf.resolve(lists.get(list)) ?? new Map());
+        known.set(id, own.get(plainName(name)));
       }
-      const [name = "", size = ""] = before;
-      const isKnown =
-        name.startsWith("/") && isInFile(own.get(plainName(name)));
-      if (word === "Tf" && !isKnown) yield "font" as const;
-      before = [size, word];
+      return known.get(id);
+    };
+    const spaces = new Map<string, number>();
+    const numbersOf = (space: string) => {
+      const found =
+        spaces.get(space) ??
+        fits.colors(
+          OWN_COLORS.test(space) ? space : listed("/ColorSpace", space),
+        );
+      spaces.set(space, found);
+      return found;
+    };
+    const codes = function* () {
+      for (const part of parts.map((one) => pdf.resolve(one))) {
+        if (part instanceof Stream) yield pdf.unpack(part);
+      }
+    };
+    /** The font, and how many numbers make a color to fill with and for lines. */
+    type State = { font?: Value; fill?: number; line?: number };
+    let now: State = { fill: colors, line: colors };
+    const before: State[] = [];
+    for (const { name, values } of commandsIn(codes())) {
+      const [first = ""] = values;
+      const list = LIST_FOR.get(name);
+      must(!list || listed(list, first));
+      const what = name === name.toLowerCase() ? "fill" : "line";
+      const count = PLAIN_COLORS.get(name);
+      if (count) now = { ...now, [what]: count };
+      if (/^cs$/i.test(name)) now = { ...now, [what]: numbersOf(first) };
+      if (/^scn?$/i.test(name)) {
+        const isPattern = first.startsWith("/");
+        must(now[what] === (isPattern ? 0 : values.length));
+        must(!isPattern || listed("/Pattern", first));
+      }
+      if (name === "q") before.push(now);
+      if (name === "Q") {
+        const last = before.pop();
+        must(last);
+        now = last;
+      }
+      if (name === "Tf") now = { ...now, font: listed("/Font", first) };
+      if (SHOWS_TEXT.includes(name)) {
+        const texts = values.filter((one) => /^[(<]/.test(one));
+        show(now.font, texts.map(lettersIn).join(""));
+      }
+      must(name !== "d1"); // Only for the letters of a font.
+    }
+  };
+
+  function* inCode(...code: Parameters<typeof draw>): Generator<UploadProblem> {
+    try {
+      draw(...code);
+    } catch (error) {
+      if (!(error instanceof UnreadablePdf)) throw error;
+      yield error.problem;
     }
   }
 
@@ -156,29 +206,23 @@ function* problemsIn(
     ) {
       yield "seeThrough";
     }
+    // A pattern without colors of its own takes those of the code around it.
+    if (at("/PaintType") === "2") yield "unreadable";
     if (at("/Type") === "/Page") {
       const contents = at("/Contents");
       const parts = Array.isArray(contents) ? contents : [contents];
-      yield* inCode(parts, listsOf(part));
+      yield* inCode(parts, listsOf(part), 1);
     }
-    if (stream && (at("/Subtype") === "/Form" || part.has("/PatternType"))) {
-      yield* inCode([stream], dictOf(at("/Resources") ?? new Map()));
-    }
-    if (at("/Subtype") === "/Type3") {
-      const letters = [...dictOf(at("/CharProcs") ?? new Map()).values()];
-      for (const letter of letters.map((one) => pdf.resolve(one))) {
-        // Not every viewer uses the lists of a single letter.
-        const hasOwn =
-          letter instanceof Stream && letter.dict.has("/Resources");
-        if (hasOwn) yield "font";
-      }
-      yield* inCode(letters, dictOf(at("/Resources") ?? new Map()));
+    const isPattern = part.has("/PatternType");
+    if (stream && (at("/Subtype") === "/Form" || isPattern)) {
+      const lists = dictOf(at("/Resources") ?? new Map());
+      yield* inCode([stream], lists, isPattern ? 1 : undefined);
     }
   }
 
   const seen = new Set(pages.map(idOf));
   const shared = new Set<string>(); // Used by more than one page.
-  const found = new Map<UploadProblem, { page?: number; way?: Way }>();
+  const found = new Map<UploadProblem, Place>();
   for (const [i, start] of [...pages, pdf.root].entries()) {
     const waiting: { value: Value; way?: Way }[] = [{ value: pdf.read(start) }];
     for (let next = waiting.pop(); next; next = waiting.pop()) {
@@ -204,10 +248,19 @@ function* problemsIn(
         if (key === "/Parent" || leftOut.includes(key)) continue;
         waiting.push({ value: one, way });
       }
-      const page = i < pages.length ? i + 1 : undefined;
+      here = { page: i < pages.length ? i + 1 : undefined, way };
       for (const code of inPart(part, stream)) {
-        if (!found.has(code)) found.set(code, { page, way });
+        if (!found.has(code)) found.set(code, here);
       }
+    }
+  }
+  for (const { font, codes, page, way } of shown.values()) {
+    try {
+      checkFont(pdf, dictOf(font), codes);
+    } catch (error) {
+      if (!(error instanceof UnreadablePdf)) throw error;
+      found.set("font", { page, way });
+      break;
     }
   }
   for (const [code, { page, way }] of found) {

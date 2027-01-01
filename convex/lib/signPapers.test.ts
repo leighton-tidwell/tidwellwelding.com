@@ -231,7 +231,7 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
     // only read drawing code in the same way.
     expect(filesNaming("sample-band")).toEqual([
       "../../src/lib/signed-pdf/clean-original.ts",
-      "../../src/lib/signed-pdf/upload-rules.ts",
+      "../../src/lib/signed-pdf/drawing-code.ts",
       "../paperSample.ts",
     ]);
     // Only the rules for uploads clean one. A comment about the limits names it.

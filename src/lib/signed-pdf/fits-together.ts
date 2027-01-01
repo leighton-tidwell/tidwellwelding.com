@@ -33,7 +33,7 @@ const PROFILES = new Map([
   ["RGB ", 3],
   ["CMYK", 4],
 ]);
-/** The colors that a group may be drawn in. */
+/** The colors that a group may be drawn in, or that may stand in place of plain ones. */
 const GROUPS = /^\/(?:Device(?:Gray|RGB|CMYK)|ICCBased)$/;
 /** What a state makes black with, and takes the other colors away with. */
 const CURVES = ["/BG", "/BG2", "/UCR", "/UCR2"];
@@ -102,8 +102,18 @@ export class FitsTogether {
     return count;
   }
 
-  /** Colors in place of plain ones have as many numbers as those. */
+  /** The plain colors with as many numbers as these. */
+  plainName(value: Value): string {
+    const count = this.colors(value);
+    const name = [...COLORS].find(([, numbers]) => numbers === count)?.[0];
+    must(name && count > 0);
+    return name;
+  }
+
+  /** Colors in place of plain ones are plain too or have a profile, and as many
+   * numbers as those. */
   inPlace(value: Value | undefined, count: number) {
+    spelled(this.family(value), GROUPS);
     must(this.base(value) === count);
   }
 

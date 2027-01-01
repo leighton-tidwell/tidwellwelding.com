@@ -31,8 +31,8 @@ number. The server sends no sentences for it.
    crash the daily cleanup does that.
 
 The file as it was sent is never stored. The draft keeps its SHA-256, and also who
-uploaded it, when, the version of the rules (`RULES_VERSION`) and a SHA-256 over the
-words.
+uploaded it, who changed its words last, when, the version of the rules (`RULES_VERSION`)
+and a SHA-256 over the words.
 
 ## What a file may be
 
@@ -46,10 +46,28 @@ file may cost, so a small file can't unpack to very much. It is a quarter of wha
 refuses ([The signed PDF](onboarding-signed-pdf.md#what-is-refused)). It also refuses what can look
 different in another viewer:
 
-- a font that isn't in the file, or that the page doesn't list
-- a letter of a drawn font with lists of its own
-- anything see-through, a soft mask, a way of mixing colors other than the normal one,
-  and overprint
+- A font that isn't in the file as a whole TrueType font. Other formats (CFF, Type 1)
+  are refused, and so is a file with a second way to draw its letters, such as colors or
+  pictures (`font-file.ts`).
+- A font in which a letter that is used isn't there, or can be read in two ways: all
+  tables that give a letter its drawing have to agree (`font-rules.ts`). A font with one
+  byte a letter has the letters of Windows or of a Mac, or only symbols, without letters
+  that the PDF names again (`/Differences`). One with two bytes uses the number of the
+  drawing itself.
+- A font with letters drawn in the PDF, unless each letter gives its size first and then
+  only fills lines inside that size.
+- Drawing code with a command that doesn't exist, with other values than the command
+  takes, or in a place where it may not be (`drawing-code.ts`).
+- A font, form, color, pattern, shading or state that the code uses and its own lists
+  don't have. A form doesn't get the lists of its page.
+- A pattern that takes its color from the page around it.
+- Anything see-through, a soft mask, a way of mixing colors other than the normal one,
+  and overprint.
+
+Ordinary PDFs from Word and Google Docs have such fonts. One from Pages does too, unless
+its font is in the CFF format: then choose another font. Design programs and LaTeX often
+write other formats. The programs inside a font that fit its letters to a small screen
+aren't judged.
 
 That is checked on the cleaned file, the one people read and sign. Only when a file is
 refused does it look at the file as it was sent, to name every reason it finds. The

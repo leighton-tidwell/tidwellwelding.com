@@ -63,7 +63,8 @@ const IN_PLACE_OF_PLAIN = new Map([
 const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
 /** Resources and lists have keys that the paper chose, or lists inside. Notes
  * say something about a piece of the page: nothing is drawn with them. */
-type Role = "" | "resources" | "dictionaries" | "list" | "notes" | "note";
+type Role =
+  "" | "resources" | "dictionaries" | "colors" | "list" | "notes" | "note";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys(
@@ -455,7 +456,7 @@ class Copy {
         must(isDrawnOneWay([key], () => this.described(what)));
         if (key === "/ColorSpace") this.fits.colors(part);
       }
-      return "list";
+      return key === "/ColorSpace" ? "colors" : "list";
     }
     if (role === "dictionaries") {
       // A part can be long: it is checked when it is copied.
@@ -519,6 +520,10 @@ class Copy {
       if (OWN_WHITE.test(String(this.pdf.resolve(value[0])))) {
         must(!(this.pdf.resolve(value[1]) instanceof Map)); // Else it's an ink.
       }
+      // Viewers use a profile each in their own way, or not at all.
+      if (this.pdf.resolve(value[0]) === "/ICCBased") {
+        return this.fits.plainName(value);
+      }
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
     }
     if (value instanceof Map) {
@@ -534,16 +539,21 @@ class Copy {
         this.together(value);
       }
       // In a list such a key is a name that the paper chose, so it's needed.
-      const isNamed = ["list", "dictionaries", "notes"].includes(role);
+      const isNamed = ["colors", "list", "dictionaries", "notes"].includes(
+        role,
+      );
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
       // Only this kind of font has small drawings. In a list, a letter or an
       // ink can have that name.
       const isDrawn = !role && value.get("/Subtype") === "/Type3";
       const drawings = this.pdf.resolve(value.get("/CharProcs"));
-      const isName = role === "list" && !(drawings instanceof Map);
+      const isName =
+        ["colors", "list"].includes(role) && !(drawings instanceof Map);
       must(isDrawn || isName || !value.has("/CharProcs"));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
+        // Checked above: once written, these are the plain colors themselves.
+        .filter(([key]) => role !== "colors" || !IN_PLACE_OF_PLAIN.has(key))
         .map(([key, one]) => {
           const as = this.roleOf(key, one, role);
           return `${this.text(key)} ${this.text(one, as)}`;

@@ -367,13 +367,17 @@ describe("a draft", () => {
     vi.setSystemTime(NOW + MINUTE);
     const sent = { changes: sha256, words: otherWords };
     expect(await saved(ONE, sent)).toBe(sha256);
-    expect(await changeWords(sha256, words)).toEqual({
+    const developer = await signingDeveloper();
+    expect(await changeWords(sha256, words, developer.token)).toEqual({
       ...{ result: "saved", sha256 },
     });
     expect(await drafts()).toMatchObject([
       {
         ...{ sha256, words },
-        upload: { wordsSha256: await wordsSha256(words) },
+        upload: {
+          ...{ by: owner.id, changedBy: developer.id },
+          wordsSha256: await wordsSha256(words),
+        },
       },
     ]);
     const [draft] = await drafts();

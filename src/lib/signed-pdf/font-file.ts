@@ -1,0 +1,230 @@
+import { must } from "./pdf-reader";
+
+/** One of a font's tables that say which drawing belongs to a letter. */
+export type LetterTable = {
+  kind: "symbols" | "windows" | "mac" | "other";
+  /** The number of the drawing, 0 for none. */
+  find: (code: number) => number;
+};
+
+const STARTS = ["\0\x01\0\0", "true"];
+/** Another way to draw the same letters. Some viewers take it. */
+const OTHER_DRAWINGS = "CFF ,CFF2,SVG ,COLR,CBDT,sbix,bdat,gvar,fvar".split(
+  ",",
+);
+/** The kinds of table that a letter can have, by who made the kind and its number. */
+const KINDS = new Map<string, LetterTable["kind"]>([
+  ["3 0", "symbols"],
+  ["3 1", "windows"],
+  ["3 10", "other"],
+  ["1 0", "mac"],
+]);
+/** How far a letter may be from where its font says it starts, as a part of its
+ * size. Some viewers move it there. Real fonts have it in the same place, or nearly. */
+const MOST_AWAY = 1 / 20;
+/** Parts in parts of a letter: real fonts have one or two levels. */
+const MOST_LEVELS = 8;
+/** Tables that give letters their drawings. Real fonts have up to about ten. */
+const MOST_LETTER_TABLES = 32;
+/** For reading the directory entry, letter or group of letters. */
+const COST = 20;
+
+/** Reads a TrueType font as far as a viewer needs it to draw letters. Throws at
+ * anything that is missing, cut off or out of order. Each viewer repairs such a font
+ * in its own way, or takes another one. */
+export class FontFile {
+  private readonly tables = new Map<string, { at: number; end: number }>();
+  private readonly fine = new Set<number>();
+  private readonly isLong: boolean;
+  private readonly glyphs: number;
+  /** How many numbers make the size of a letter. */
+  private readonly unit: number;
+  /** How many letters have a width of their own. */
+  private readonly widths: number;
+
+  constructor(
+    private readonly data: string,
+    private readonly spend: (cost: number) => void,
+  ) {
+    must(STARTS.some((start) => data.startsWith(start)));
+    const count = this.two(4);
+    spend(count * COST);
+    for (let i = 0, from = 12; i < count; i++, from += 16) {
+      const [name, at] = [data.slice(from, from + 4), this.four(from + 8)];
+      const end = at + this.four(from + 12);
+      must(!this.tables.has(name) && end <= data.length);
+      this.tables.set(name, { at, end });
+    }
+    must(!OTHER_DRAWINGS.some((name) => this.tables.has(name)));
+    const head = this.table("head", 54);
+    this.unit = this.two(head + 18);
+    must(this.four(head + 12) === 0x5f0f3cf5);
+    must(this.unit >= 16 && this.unit <= 16_384);
+    must(this.two(head + 50) <= 1);
+    this.isLong = this.two(head + 50) === 1;
+    const most = this.table("maxp", 6);
+    this.glyphs = this.two(most + 4);
+    must(this.four(most) === 0x10000 && this.glyphs > 0);
+    this.widths = this.two(this.table("hhea", 36) + 34);
+    must(this.widths > 0 && this.widths <= this.glyphs);
+    this.table("hmtx", 2 * (this.glyphs + this.widths));
+    this.table("loca", (this.glyphs + 1) * (this.isLong ? 4 : 2));
+    spend(this.glyphs);
+    for (let i = 0; i < this.glyphs; i++) this.place(i);
+  }
+
+  /** Whether a letter is there and draws nothing. Throws if it can't be drawn. */
+  isBlank(glyph: number, level = 0): boolean {
+    must(glyph < this.glyphs && level < MOST_LEVELS);
+    const { at, end } = this.place(glyph);
+    if (at === end) return true;
+    if (this.fine.has(glyph)) return false;
+    this.spend(COST + end - at);
+    const before = Math.min(glyph, this.widths);
+    const start = this.table("hmtx", 0) + 2 * (before + glyph);
+    const own = this.signed(start + (glyph < this.widths ? 2 : 0));
+    must(Math.abs(own - this.signed(at + 2)) <= this.unit * MOST_AWAY);
+    const lines = this.signed(at);
+    const from = at + 10;
+    const last =
+      lines < 0 ? this.parts(from, level) : this.points(from, lines, end);
+    must(last <= end);
+    this.fine.add(glyph);
+    return false;
+  }
+
+  /** All tables that give a letter its drawing. */
+  letterTables(): LetterTable[] {
+    const start = this.table("cmap", 4);
+    const count = this.two(start + 2);
+    must(count <= MOST_LETTER_TABLES);
+    const tables: LetterTable[] = [];
+    for (let i = 0; i < count; i++) {
+      const [owner, kind] = [0, 2].map((more) =>
+        this.two(start + 4 + 8 * i + more),
+      );
+      if (owner === 0 && kind === 5) continue; // Only other shapes of a letter.
+      const find = this.finder(start + this.four(start + 8 + 8 * i));
+      const known = KINDS.get(`${owner} ${kind}`);
+      must(known || owner === 0);
+      tables.push({ kind: known ?? "other", find });
+    }
+    return tables;
+  }
+
+  private byte(at: number): number {
+    must(at < this.data.length);
+    return this.data.charCodeAt(at);
+  }
+  private two(at: number): number {
+    return this.byte(at) * 256 + this.byte(at + 1);
+  }
+  private signed(at: number): number {
+    return (this.two(at) << 16) >> 16;
+  }
+  private four(at: number): number {
+    return this.two(at) * 65_536 + this.two(at + 2);
+  }
+
+  private table(name: string, size: number): number {
+    const { at, end } = this.tables.get(name) ?? { at: 0, end: 0 };
+    must(end - at >= size);
+    return at;
+  }
+
+  /** Where the drawing of a letter is. */
+  private place(glyph: number) {
+    const [list, all] = [this.table("loca", 0), this.tables.get("glyf")];
+    must(all);
+    const [from = 0, to = 0] = [glyph, glyph + 1].map((i) =>
+      this.isLong ? this.four(list + 4 * i) : 2 * this.two(list + 2 * i),
+    );
+    must(from <= to && all.at + to <= all.end);
+    return { at: all.at + from, end: all.at + to };
+  }
+
+  /** A drawing of lines: gives where it ends. */
+  private points(from: number, lines: number, end: number): number {
+    let points = 0;
+    for (let i = 0; i < lines; i++) {
+      const next = this.two(from + 2 * i) + 1;
+      must(next > points);
+      points = next;
+    }
+    let at = from + 2 * lines;
+    if (lines > 0) at += 2 + this.two(at);
+    let size = 0;
+    for (let left = points; left > 0; ) {
+      must(at < end);
+      const how = this.byte(at++);
+      const times = how & 8 ? this.byte(at++) + 1 : 1;
+      const across = how & 2 ? 1 : how & 16 ? 0 : 2;
+      const up = how & 4 ? 1 : how & 32 ? 0 : 2;
+      size += times * (across + up);
+      left -= times;
+      must(left >= 0);
+    }
+    return at + size;
+  }
+
+  /** A letter made of other letters: gives where the list of those ends. */
+  private parts(from: number, level: number): number {
+    for (let at = from; ; ) {
+      const how = this.two(at);
+      // Moved by numbers, which no size changes. Viewers do the other ways differently.
+      must(how & 2 && !(how & 0x800));
+      this.isBlank(this.two(at + 2), level + 1);
+      at += how & 1 ? 8 : 6;
+      if (how & 8) at += 2;
+      else if (how & 64) at += 4;
+      else if (how & 128) at += 8;
+      if (!(how & 32)) return at;
+    }
+  }
+
+  private finder(at: number): LetterTable["find"] {
+    const format = this.two(at);
+    if (format === 0) {
+      return (code) => (code < 256 ? this.byte(at + 6 + code) : 0);
+    }
+    if (format === 6) {
+      const [first, count] = [this.two(at + 6), this.two(at + 8)];
+      return (code) =>
+        code >= first && code < first + count
+          ? this.two(at + 10 + 2 * (code - first))
+          : 0;
+    }
+    must(format === 4 || format === 12);
+    const isWide = format === 12; // Else the numbers are in lists of their own.
+    const count = isWide ? this.four(at + 12) : this.two(at + 6) / 2;
+    must(Number.isInteger(count));
+    this.spend(count * COST);
+    const ends = at + 14;
+    const starts = ends + 2 + 2 * count;
+    const group = (i: number) =>
+      isWide
+        ? [this.four(at + 16 + 12 * i), this.four(at + 20 + 12 * i)]
+        : [this.two(starts + 2 * i), this.two(ends + 2 * i)];
+    for (let i = 0, before = -1; i < count; i++) {
+      const [from = 0, to = 0] = group(i);
+      must(from <= to && from > before);
+      before = to;
+    }
+    return (code) => {
+      let [low, high] = [0, count];
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((group(middle)[1] ?? 0) < code) low = middle + 1;
+        else high = middle;
+      }
+      const [from = 0] = low < count ? group(low) : [code + 1];
+      if (code < from) return 0;
+      if (isWide) return code - from + this.four(at + 24 + 12 * low);
+      const more = this.two(starts + 2 * (count + low));
+      const list = starts + 2 * (2 * count + low);
+      const away = this.two(list);
+      const own = away ? this.two(list + away + 2 * (code - from)) : code;
+      return away && own === 0 ? 0 : (own + more) % 65_536;
+    };
+  }
+}

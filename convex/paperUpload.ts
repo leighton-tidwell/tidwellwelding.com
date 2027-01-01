@@ -391,7 +391,7 @@ export const changeWords = mutation({
   args: { token: v.string(), sha256: v.string(), words: sentPaperWords },
   returns: v.union(saved, badWords, titleTaken, gone),
   handler: async (ctx, { token, sha256, words }) => {
-    const by = await requireSigning(ctx, token);
+    const changedBy = await requireSigning(ctx, token);
     const checked = await checkWords(ctx, words, sha256);
     if (checked.result !== "fine") return checked;
     const { old } = checked;
@@ -400,7 +400,7 @@ export const changeWords = mutation({
       words: checked.words,
       loadedAt: Date.now(),
       upload: {
-        ...{ ...old.upload, by },
+        ...{ ...old.upload, changedBy },
         wordsSha256: await wordsSha256(checked.words),
       },
     });

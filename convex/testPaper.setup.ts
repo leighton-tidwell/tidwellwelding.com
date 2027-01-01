@@ -38,7 +38,7 @@ export const BIGGEST = "x".repeat(4_193_975);
 export async function drawnPaper(pages: number) {
   const pdf = await PDFDocument.create({ updateMetadata: false });
   for (let i = 0; i < pages; i++) {
-    const drawing = pdf.context.register(pdf.context.stream("n "));
+    const drawing = pdf.context.register(pdf.context.stream("0 0 m n "));
     pdf.addPage().node.set(PDFName.of("Contents"), drawing);
   }
   return new Uint8Array(await pdf.save());
