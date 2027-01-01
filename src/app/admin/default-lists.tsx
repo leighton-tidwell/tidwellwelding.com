@@ -3,7 +3,9 @@
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import {
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   useEffect,
   useId,
   useRef,
@@ -54,9 +56,11 @@ type Props = {
   back: Back;
   /** Whether they may put a document that people sign on a list. */
   runsSigning: boolean;
+  /** Counts the screens they went to. */
+  visit: number;
   onOpen: (to: View) => void;
   /** Corrects the address: it asks for a list that isn't there for them, or it
-   * names none while one is being changed. */
+   * names none while they work on one. */
   onSettle: (to: View) => void;
 };
 
@@ -108,6 +112,7 @@ function Lists({
   openId,
   back,
   runsSigning,
+  visit,
   onOpen,
   onSettle,
   wide,
@@ -157,14 +162,15 @@ function Lists({
             </div>
           )}
           {open && (
-            // The key gives each list its own changes, and a fresh try.
-            <section key={idOf(open)} className="adm-stack">
+            // The key gives each list its own changes, and a fresh try. Going
+            // Back can lead to the same list, without the changes they left.
+            <section key={`${visit}.${idOf(open)}`} className="adm-stack">
               <OpenList
                 token={token}
                 lists={lists}
                 list={open}
                 runsSigning={runsSigning}
-                onEdit={() => {
+                onStart={() => {
                   if (!asked) onSettle(pageOf(open));
                 }}
                 head={(count) =>
@@ -233,13 +239,16 @@ type Open = {
   lists: List[];
   list: List;
   runsSigning: boolean;
-  /** Runs at each change that isn't saved yet. */
-  onEdit: () => void;
+  /** Runs when they change this list or open the sheet to add a task. */
+  onStart: () => void;
   /** The name of the list, over so many tasks. */
   head: (count: number) => ReactNode;
 };
 
 function OpenList(props: Open) {
+  // Out here, so that a read that fails doesn't take the changes with it.
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const unsaved = useUnsavedChanges({ same: edit === null });
   return (
     <ScreenBoundary
       fallback={(retry) => (
@@ -249,7 +258,7 @@ function OpenList(props: Open) {
         </>
       )}
     >
-      <EditList {...props} />
+      <EditList {...props} {...unsaved} edit={edit} setEdit={setEdit} />
     </ScreenBoundary>
   );
 }
@@ -270,7 +279,22 @@ type Edit = {
 /** How the server ends its answer when somebody else saved this list first. */
 const CLASH = "Look at theirs before you save.";
 
-function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
+function EditList({
+  token,
+  lists,
+  list,
+  runsSigning,
+  onStart,
+  head,
+  edit,
+  setEdit,
+  markEdited,
+  sendEdits,
+}: Open &
+  Pick<ReturnType<typeof useUnsavedChanges>, "markEdited" | "sendEdits"> & {
+    edit: Edit | null;
+    setEdit: Dispatch<SetStateAction<Edit | null>>;
+  }) {
   const id = useId();
   // For how long a video is, and the edition of a document.
   const tasks = useQuery(api.onboarding.tasks, { token });
@@ -281,8 +305,6 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
     papers?.some((one) => one.taskId === taskId && one.withdrawn) ?? false;
   const saveLists = useMutation(api.onboardingLists.saveLists);
   const { busy, doing, error, failed, setError, run } = useWork();
-  const [edit, setEdit] = useState<Edit | null>(null);
-  const { markEdited, sendEdits } = useUnsavedChanges({ same: edit === null });
   /** The task that the error is about. */
   const [wrong, setWrong] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -326,7 +348,7 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
       // With nothing left to save, the page shows what somebody else saved.
       setSaid(undone && !isSame(were, now) ? "" : words);
       markEdited();
-      onEdit();
+      onStart();
       setEdit(undone ? null : { were, entries: next, off: nextOff });
     });
 
@@ -549,6 +571,7 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
             onClick={() => {
               if (busy) return;
               clear();
+              onStart();
               setAdding(true);
             }}
           >
@@ -603,6 +626,7 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
           runsSigning={runsSigning}
           busy={busy}
           error={error}
+          onPick={() => setError("")}
           onAdd={add}
           onAdded={(count) => setDone(`Added to ${countOf(count, "list")}.`)}
           onClose={() => {

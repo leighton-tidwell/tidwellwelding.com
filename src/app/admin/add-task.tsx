@@ -47,6 +47,7 @@ export function AddTask({
   runsSigning,
   busy,
   error,
+  onPick,
   onAdd,
   onAdded,
   onClose,
@@ -60,6 +61,8 @@ export function AddTask({
   runsSigning: boolean;
   busy: boolean;
   error: string;
+  /** Runs at another pick, which `error` isn't about. */
+  onPick: () => void;
   /** Resolves true once it is saved. */
   onAdd: (task: Task, lists: List[]) => Promise<boolean>;
   onAdded: (count: number) => void;
@@ -160,6 +163,7 @@ export function AddTask({
                   checked={one === task}
                   disabled={ownerOnly(one)}
                   onChange={() => {
+                    onPick();
                     setTaskId(one.taskId);
                     setBarred(
                       lists.filter((list) => whyFor(one, list)).map(idOf),
@@ -197,6 +201,7 @@ export function AddTask({
               checked={on}
               disabled={Boolean(why)}
               onChange={(now) => {
+                onPick();
                 const others = (one: string) => one !== idOf(list);
                 setBarred(barred.filter(others));
                 setTicked([

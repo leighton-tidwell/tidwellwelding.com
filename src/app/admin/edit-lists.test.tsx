@@ -235,6 +235,71 @@ test("somebody else's change comes up first, and theirs can be shown", async () 
   expect(alerts()).toEqual([]);
 });
 
+test("a second change still sends what they began with", async () => {
+  const view = show(ALL);
+  await press(/^Take Welcome off/);
+  nowIs(view, {
+    "onboarding:usualLists": [
+      list("hr", "employee", "Shop tour", "Welcome"),
+      ...LISTS.slice(1),
+    ],
+  });
+  await press(/^Move Shop tour up/);
+  await press(/^Save this list/);
+  expect(sent()).toMatchObject([
+    { lists: [{ were: ["Welcome", "Pay agreement", "Shop tour"] }] },
+  ]);
+});
+
+test("nothing changes while it is being saved, and leaving asks", async () => {
+  show(ALL);
+  let saved = () => {};
+  server.run = () =>
+    new Promise((resolve) => {
+      saved = () => resolve(null);
+    });
+  await press(/^Take Welcome off/);
+  await press(/^Save this list/);
+  await press(/^Take Pay agreement off/);
+  await press(/^Move Shop tour up/);
+  await press(/^Undo/);
+  expect(tasks()).toEqual(["Pay agreement", "Shop tour"]);
+  await enter(link("HR 1 task"));
+  expect(words(screen.getByRole("alertdialog"))).toContain(
+    "Your changes are still being sent.",
+  );
+  await act(async () => saved());
+});
+
+test("a read that fails doesn't lose what isn't saved", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const view = show(ALL);
+  await press(/^Take Welcome off/);
+  nowIs(view, { "paperState:list": new Error("no answer") });
+  expect(main()).toContain("This list didn't load");
+  // It still asks.
+  await enter(link("HR 1 task"));
+  await press(/^Keep editing/);
+  nowIs(view, { "paperState:list": [] });
+  await press(/^Try again/);
+  expect(tasks()).toEqual(["Pay agreement", "Shop tour"]);
+  expect(await button(/^Undo/)).toBeTruthy();
+});
+
+test("leaving without saving drops the changes, also for the same list", async () => {
+  show("?screen=onboarding");
+  await enter(link(/^Default lists/));
+  await enter(link("HR 3 tasks"));
+  await press(/^Take Welcome off/);
+  // The question keeps Back's own event from `goBack`.
+  window.history.back();
+  await press(/^Leave without saving/);
+  await waitFor(() =>
+    expect(tasks()).toEqual(["Welcome", "Pay agreement", "Shop tour"]),
+  );
+  expect(main()).not.toContain("is off");
+});
+
 test("moving back shows somebody else's order without a wrong number", async () => {
   const view = show(ALL);
   await press(/^Move Welcome down/);
@@ -291,6 +356,38 @@ test("a screen that gets narrow keeps what isn't saved", async () => {
 });
 
 describe("adding a task", () => {
+  test("doesn't hide somebody else's change", async () => {
+    const view = show(ALL);
+    saves(view);
+    await press(/^Take Welcome off/);
+    nowIs(view, {
+      "onboarding:usualLists": [
+        list("hr", "employee", "Welcome", "Pay agreement"),
+        ...LISTS.slice(1),
+      ],
+    });
+    await press(/^Add a task/);
+    await pick(/^New tour/);
+    await press(/^Add to 1 list/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await press(/^Save this list/);
+    expect(sent().at(-1)).toMatchObject({
+      lists: [{ were: ["Welcome", "Pay agreement", "Shop tour"] }],
+    });
+  });
+
+  test("a screen that gets narrow keeps the sheet and the pick", async () => {
+    show(ALL);
+    await press(/^Add a task/);
+    await pick(/^New tour/);
+    wide.matches = false;
+    act(() => void wide.dispatchEvent(new Event("change")));
+    expect(heading()).toBe("HR, on payroll");
+    expect(
+      within(box()).getByRole("radio", { name: /^New tour/ }),
+    ).toBeChecked();
+  });
+
   test("saves the picked lists at once and keeps unsaved changes", async () => {
     const view = show(ALL);
     saves(view);
@@ -451,11 +548,17 @@ describe("adding a task", () => {
     expect(alerts()).toEqual(["Pick a list for it."]);
     expect(server.runs).toEqual([]);
     await userEvent.click(choice(/^HR, contractor/));
-    refuses("Not saved. The list for HR, contractor can hold 50 tasks.");
+    const message =
+      "Not saved. Shop tour on the list for HR, contractor is no longer in use.";
+    refuses({ message, taskId: "Shop tour" });
     await press(/^Add to 1 list/);
-    expect(within(box()).getByRole("alert")).toHaveTextContent(
-      "Not saved. The list for HR, contractor can hold 50 tasks.",
-    );
+    expect(within(box()).getByRole("alert")).toHaveTextContent(message);
+    // The open list isn't what it is about.
+    expect(document.querySelectorAll(".dl-row--wrong")).toHaveLength(0);
+    await pick(/^New tour/);
+    expect(alerts()).toEqual([]);
+    await press(/^Add to 2 lists/);
+    expect(alerts()).toEqual([message]);
     await press(/^Close$/);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(alerts()).toEqual([]);

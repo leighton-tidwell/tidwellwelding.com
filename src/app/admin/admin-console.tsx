@@ -690,6 +690,7 @@ function Screens({
           openId={view.id}
           back={toOnboarding}
           runsSigning={me.runsSigning}
+          visit={visit}
           onOpen={go}
           onSettle={settle}
         />
