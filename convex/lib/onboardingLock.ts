@@ -30,7 +30,7 @@ export async function lockIsOn(ctx: Pick<QueryCtx, "db">): Promise<boolean> {
 }
 
 /** Whether the lock can ever be for this person: never for an owner, a
- * developer or somebody on payroll. Ask it before reading tasks or switches,
+ * developer or somebody on payroll. Ask it before reading tasks or the switch,
  * and read those only when the answer is yes. */
 export function lockCanCover(person: Doc<"adminUsers">): boolean {
   const role = roleOf(person);
@@ -38,20 +38,20 @@ export function lockCanCover(person: Doc<"adminUsers">): boolean {
   return workTypeOf(person) !== "employee";
 }
 
-/** The answers of `signingIsOn` and `w9IsOn` (lib/signSwitches.ts). */
-export type SwitchesNow = { signingOn: boolean; w9On: boolean };
+/** The answer of `w9CanBeSigned` (lib/signSwitches.ts). */
+export type SwitchesNow = { w9On: boolean };
 
 /** For a check that has to know whether somebody is or will be locked, whatever
- * the switches say today: it counts every open required task, also one that
- * waits on a switch. */
-export const AS_IF_ON: SwitchesNow = { signingOn: true, w9On: true };
+ * the switch says today: it counts every open required task, also a W-9 that
+ * waits on it. */
+export const AS_IF_ON: SwitchesNow = { w9On: true };
 
 /** What has to be on before a task of each kind counts. */
 const NEEDS: Record<TaskKind, readonly (keyof SwitchesNow)[]> = {
   video: [],
-  acknowledge: ["signingOn"],
-  sign: ["signingOn"],
-  taxform: ["signingOn", "w9On"],
+  acknowledge: [],
+  sign: [],
+  taxform: ["w9On"],
 };
 
 /** Whether no switch holds this kind back. Asks nothing else: a document that

@@ -3,6 +3,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { type ReadyDraft, readyDraft, readyDrafts } from "./lib/paperDrafts";
 import { isPublished } from "./lib/paperJobs";
 import {
@@ -30,10 +31,6 @@ const limiter = new RateLimiter(components.rateLimiter, {
   lookAtPaper: LOOKS,
   lookAtPaperDaily: DAILY_LOOKS,
 });
-
-export const NO_PAPER = "This document can't be shown.";
-export const WRONG_FILE =
-  "This isn't the file that was loaded. Tell whoever looks after the site.";
 
 const about = v.object({
   /** Of the document's file. */
@@ -76,8 +73,7 @@ const args = { token: v.string(), sha256: v.string() };
 
 /**
  * Gives a loaded paper and the sample of its signed copy, both as files. There is
- * never a link to them, and nothing sent back says where they are stored. Works
- * while signing is off.
+ * never a link to them, and nothing sent back says where they are stored.
  *
  * The look is saved before the files leave the server, with the SHA-256 of both, so
  * nobody has them without a row. A row can be there without the files having
@@ -90,6 +86,7 @@ export const check = action({
     const paper = await ctx.runMutation(internal.paperLook.find, asked);
     const made = await ctx.runAction(internal.paperSample.make, paper);
     if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if (made === "noSample") throw new ConvexError(NO_SAMPLE);
     const { file, sample } = made;
     if (file.byteLength + sample.byteLength > MAX_BYTES) {
       throw new ConvexError(

@@ -12,11 +12,13 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
+import { NO_SAMPLE, WRONG_FILE } from "../../../convex/lib/paperAnswers";
 import AdminConsole from "./admin-console";
 import { startSession } from "./unsaved-changes";
 
 type Row = FunctionReturnType<typeof api.paperState.list>[number];
 type Paper = NonNullable<FunctionReturnType<typeof api.paperState.document>>;
+type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
 type Holder = NonNullable<Paper["holder"]>;
 
 const server = vi.hoisted(() => ({
@@ -32,9 +34,18 @@ const server = vi.hoisted(() => ({
 }));
 
 vi.mock("convex/react", () => {
-  const run = (fn: FunctionReference<"mutation">) => async (args: unknown) => {
-    server.runs.push([getFunctionName(fn), args]);
-    return server.run();
+  const runs = new Map<string, (args: unknown) => Promise<unknown>>();
+  const run = (fn: FunctionReference<"mutation">) => {
+    const name = getFunctionName(fn);
+    // The same one every time, as the real one is.
+    const known =
+      runs.get(name) ??
+      (async (args: unknown) => {
+        server.runs.push([name, args]);
+        return server.run();
+      });
+    runs.set(name, known);
+    return known;
   };
   return {
     useQuery: (fn: FunctionReference<"query">, args: unknown) => {
@@ -82,11 +93,24 @@ const paper = (fields: Partial<Paper> = {}): Paper => ({
   active: true,
   stopped: null,
   withdrawnAt: null,
-  signingOn: true,
   runsSigning: "yes",
   change: "stop",
   mayGive: false,
   holder: null,
+  ...fields,
+});
+const SHA = "a".repeat(64);
+/** One that waits to be published. */
+const draft = (fields: Partial<Draft> = {}): Draft => ({
+  sha256: SHA,
+  wordsSha256: "b".repeat(64),
+  pages: 2,
+  words: {
+    ...{ title: "Example paper", editionLabel: "1.0" },
+    ...{ editionDate: "2027-01-02", act: "agreed" },
+    ...{ statement: "I agree to the example.", audience: "contractor" },
+  },
+  loadedAt: day(3),
   ...fields,
 });
 /** As an account that doesn't run signing gets it. */
@@ -130,6 +154,10 @@ const page = (fields: Partial<Paper> | null = {}) => {
   server.reads["paperState:document"] = fields && paper(fields);
   show("?screen=paper&id=paper-1");
 };
+const waiting = (...drafts: Draft[]) => {
+  server.reads["paperLook:loaded"] = drafts;
+  show(`?screen=paper&id=${SHA}`);
+};
 const words = (at: Element | null | undefined) =>
   at?.textContent?.replace(/\s+/g, " ").trim();
 const main = () => words(screen.getByRole("main"));
@@ -149,6 +177,7 @@ beforeEach(() => {
     "people:list": [],
     "onboarding:tasks": [],
     "signedCopyOpens:list": { rows: [], more: false },
+    "paperLook:loaded": [],
     "settings:getProposalDefaults": {
       daysToPay: 30,
       terms: {
@@ -342,16 +371,6 @@ describe("one document", () => {
       "Nobody can sign it any more. Pat Example still has an open task.",
     ],
     [
-      "signing off, for the two accounts",
-      { signingOn: false, holder: run() },
-      "Signing is offPat Example can't sign it now. You can still close the task.",
-    ],
-    [
-      "signing off, for others",
-      { signingOn: false, holder: holder() },
-      "Signing is offPat Example can't sign it now.",
-    ],
-    [
       "not in use, open, for the two accounts",
       { ...stop, holder: run() },
       `Stopped by Robin Example, Jan 8, 2027.${old} Pat Example can still sign it. To stop that, close the task.`,
@@ -360,11 +379,6 @@ describe("one document", () => {
       "not in use, open, for others",
       { ...stop, holder: holder() },
       `${old} Pat Example can still sign it. To stop that, ask the owner.`,
-    ],
-    [
-      "not in use, open, signing off",
-      { ...stop, signingOn: false, holder: holder() },
-      old,
     ],
     [
       "not in use, signed",
@@ -726,5 +740,202 @@ describe("who opened the signed copy", () => {
     server.reads["paperState:openedBy"] = { rows: [], more: false };
     await enter(screen.getByRole("button", { name: "Try again" }));
     expect(main()).toContain("Opened byNobody else yet");
+  });
+});
+
+describe("documents that wait to be published", () => {
+  test("are listed over the published ones, and open their own page", async () => {
+    server.reads["paperLook:loaded"] = [draft()];
+    list();
+    expect(main()).toContain(
+      "Ready to look atExample paperEdition 1.0, Jan 2, 2027 · 2 pages · Contractors onlyPublished",
+    );
+    server.run = () => new Promise(() => {});
+    await enter(link(/^Example paper/));
+    expect(heading()).toBe("Example paper");
+    expect(window.location.search).toContain(SHA);
+    expect(main()).toContain("Not published yet");
+  });
+
+  test("with none, the list says who loads them", () => {
+    list();
+    expect(main()).toContain(
+      "Nothing to look atWhoever looks after the site loads a document here first.",
+    );
+  });
+
+  test("the list waits for both parts", () => {
+    list();
+    expect(main()).toContain("Nothing to look at");
+    cleanup();
+    server.reads["paperLook:loaded"] = undefined;
+    list(row());
+    expect(main()).not.toContain("Example paper");
+  });
+
+  test("the page shows the words that would be signed", () => {
+    server.run = () => new Promise(() => {});
+    waiting(draft());
+    expect(main()).toContain("Contractors only");
+    expect(main()).toContain("I agree to the example.");
+    expect(main()).toContain("You can't change these here.");
+  });
+
+  test("one that isn't there, or not any more, can't be shown", () => {
+    waiting(draft());
+    expect(heading()).toBe("Example paper");
+    cleanup();
+    server.runs = [];
+    waiting(draft({ sha256: "c".repeat(64) }));
+    expect(main()).toMatch(/document can't be shown/);
+    expect(server.runs).toEqual([]);
+  });
+});
+
+describe("looking at both files", () => {
+  const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+  const blobs: Blob[] = [];
+  const files = () => ({
+    ...{ ...draft(), sampleSha256: "d".repeat(64) },
+    ...{ file: new ArrayBuffer(4), sample: new ArrayBuffer(9) },
+  });
+  const button = (name: RegExp) => screen.findByRole("button", { name });
+  const press = async (name: RegExp) => enter(await button(name));
+  const looked = ["paperLook:check", { token: "the-token", sha256: SHA }];
+  beforeEach(() => {
+    blobs.length = 0;
+    Object.assign(tab, { opener: window, location: { href: "" } });
+    tab.close = vi.fn();
+    vi.spyOn(window, "open").mockReturnValue(tab as never);
+    URL.createObjectURL = (blob) => `blob:${blobs.push(blob as Blob)}`;
+    URL.revokeObjectURL = () => {};
+    server.run = async () => files();
+  });
+
+  test("gets them once, and marks each one that was opened", async () => {
+    waiting(draft());
+    expect(main()).toContain("Getting the document and the sample…");
+    await press(/^Open the document/);
+    await waitFor(() => expect(tab.location.href).toBe("blob:1"));
+    expect(tab.opener).toBeNull();
+    expect([...document.querySelectorAll(".ob-state")].map(words)).toEqual([
+      "Opened",
+      "Not opened yet",
+    ]);
+    await press(/^Open the sample/);
+    await waitFor(() => expect(main()).not.toContain("Not opened yet"));
+    expect(blobs.map(({ size }) => size)).toEqual([4, 9]);
+    expect(server.runs).toEqual([looked]);
+  });
+
+  test("a lost connection can be tried again", async () => {
+    server.run = async () => {
+      throw new Error("lost");
+    };
+    waiting(draft());
+    expect(words(await screen.findByRole("alert"))).toBe(
+      "We couldn't get the files. Check the connection, then try again.",
+    );
+    expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
+    server.run = async () => files();
+    await press(/^Try again/);
+    await button(/^Open the document/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(words(document.activeElement)).toBe("Look at both files");
+    expect(server.runs).toEqual([looked, looked]);
+  });
+
+  test("too many tries show the server's words", async () => {
+    const text = "You have opened documents too many times. Try again later.";
+    server.run = async () => {
+      throw new ConvexError(text);
+    };
+    waiting(draft());
+    expect(words(await screen.findByRole("alert"))).toBe(text);
+    await button(/^Try again/);
+  });
+
+  test.each([
+    [
+      "another file than the one loaded",
+      WRONG_FILE,
+      "This isn't the file that was loadedIt can't be opened or published. Tell whoever looks after the site. Don't delete anything.",
+    ],
+    [
+      "one whose sample can't be made",
+      NO_SAMPLE,
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+    ],
+  ])("%s can't be opened or tried again", async (_, answer, shown) => {
+    server.run = async () => {
+      throw new ConvexError(answer);
+    };
+    waiting(draft());
+    expect(words(await screen.findByRole("alert"))).toBe(shown);
+    expect(screen.queryByRole("button", { name: /^(Open|Try)/ })).toBeNull();
+  });
+
+  test("a blocked tab offers the file to download instead", async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(`${this.download} ${this.href}`);
+    });
+    waiting(draft());
+    await press(/^Open the document/);
+    expect(words(await screen.findByRole("alert"))).toBe(
+      "Your browser blocked the new tab. Press “Open the document” again, or download it.",
+    );
+    expect(main()).not.toMatch(/Opened|Downloaded/);
+    await press(/^Download the document/);
+    await waitFor(() => expect(saved).toEqual(["Example paper.pdf blob:1"]));
+    expect(main()).toContain("Downloaded");
+  });
+
+  test("a published one gives its files at the first press only", async () => {
+    page({ sha256: SHA });
+    expect(server.runs).toEqual([]);
+    await press(/^Open the sample/);
+    await waitFor(() => expect(tab.location.href).toBe("blob:1"));
+    await press(/^Open the document/);
+    await waitFor(() => expect(tab.location.href).toBe("blob:2"));
+    expect(server.runs).toEqual([looked]);
+    expect(main()).not.toMatch(/pened yet|Look at every page|Keep a copy/);
+  });
+
+  test("a download that comes after the page is gone saves nothing", async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    const saved = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    let send = (_: unknown) => {};
+    server.run = () => new Promise((resolve) => (send = resolve));
+    page({ sha256: SHA });
+    await press(/^Open the document/);
+    await press(/^Download the document/);
+    expect(server.runs).toEqual([looked]);
+    cleanup();
+    await act(async () => send(files()));
+    expect(saved).not.toHaveBeenCalled();
+    expect(blobs).toEqual([]);
+  });
+
+  test("a published one that can't be given has no files to look at", () => {
+    const shown = () => /Look at both files/.test(main() ?? "");
+    const gone: Partial<Paper>[] = [
+      {},
+      { active: false },
+      { withdrawnAt: day(8) },
+      { sha256: null, holder: holder() },
+    ];
+    expect(
+      gone.map((fields) => {
+        cleanup();
+        page({ sha256: SHA, ...fields });
+        return shown();
+      }),
+    ).toEqual([true, false, false, false]);
   });
 });

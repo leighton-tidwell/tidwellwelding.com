@@ -4,21 +4,23 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Icon, type IconName } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
-import { formatDay, formatEditionDay } from "./figures";
+import { editionDayOf, formatDay, formatEditionDay } from "./figures";
 import { FilesThatNeedAttention } from "./files-attention";
 import { ScreenLink } from "./links";
 import {
   type Back,
+  countOf,
   Dotted,
   EmptyState,
   LoadingState,
   PageHeader,
   ScreenBoundary,
 } from "./shell";
+import { FOR } from "./task-list";
 
 type Row = FunctionReturnType<typeof api.paperState.list>[number];
-type Open = (id: Id<"onboardingTasks">) => void;
+type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
+type Open = (id: string) => void;
 
 /** The way to this screen from another one. */
 export function PapersDoor({
@@ -43,8 +45,8 @@ export function PapersDoor({
   );
 }
 
-/** Every published document to sign, and the signed copies that need somebody, for
- * who may manage onboarding. */
+/** Every document to sign, published or waiting for it, and the signed copies that need
+ * somebody, for who may manage onboarding. */
 export function PaperList({
   token,
   back,
@@ -56,26 +58,44 @@ export function PaperList({
   onOpen: Open;
 }) {
   const papers = useQuery(api.paperState.list, { token });
+  const drafts = useQuery(api.paperLook.loaded, { token });
   return (
     <>
       <PageHeader title="Documents for signing" back={back} />
-      {papers === undefined ? (
+      {papers === undefined || drafts === undefined ? (
         <LoadingState rows={5} />
       ) : (
-        <section className="adm-stack">
-          <h2 className="adm-section-title">Published</h2>
-          {papers.length === 0 ? (
-            <EmptyState title="Nothing is published yet">
-              A document you publish shows here, with who has it.
-            </EmptyState>
-          ) : (
-            <div className="admin-list">
-              {papers.map((paper) => (
-                <PaperRow key={paper.taskId} paper={paper} onOpen={onOpen} />
-              ))}
-            </div>
-          )}
-        </section>
+        <div className="adm-stack">
+          <section className="adm-stack">
+            <h2 className="adm-section-title">Ready to look at</h2>
+            {drafts.length === 0 ? (
+              <EmptyState title="Nothing to look at">
+                Whoever looks after the site loads a document here first. Then
+                you look at it and publish it.
+              </EmptyState>
+            ) : (
+              <div className="admin-list">
+                {drafts.map((draft) => (
+                  <DraftRow key={draft.sha256} draft={draft} onOpen={onOpen} />
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="adm-stack">
+            <h2 className="adm-section-title">Published</h2>
+            {papers.length === 0 ? (
+              <EmptyState title="Nothing is published yet">
+                A document you publish shows here, with who has it.
+              </EmptyState>
+            ) : (
+              <div className="admin-list">
+                {papers.map((paper) => (
+                  <PaperRow key={paper.taskId} paper={paper} onOpen={onOpen} />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
       <div className="tf-files">
         <ScreenBoundary what="This list">
@@ -83,6 +103,32 @@ export function PaperList({
         </ScreenBoundary>
       </div>
     </>
+  );
+}
+
+function DraftRow({ draft, onOpen }: { draft: Draft; onOpen: Open }) {
+  const { sha256, pages, words } = draft;
+  const day = formatEditionDay(editionDayOf(words.editionDate));
+  return (
+    <ScreenLink
+      to={{ name: "paper", id: sha256 }}
+      className="admin-row"
+      onOpen={() => onOpen(sha256)}
+    >
+      <span className="admin-row__main">
+        <span className="admin-row__title">{words.title}</span>
+        <span className="admin-row__meta">
+          <Dotted
+            parts={[
+              `Edition ${words.editionLabel}, ${day}`,
+              countOf(pages, "page"),
+              FOR[words.audience],
+            ]}
+          />
+        </span>
+      </span>
+      <Icon name="chevron-right" className="admin-row__chev" />
+    </ScreenLink>
   );
 }
 

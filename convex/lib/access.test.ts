@@ -200,7 +200,6 @@ describe("what works for a locked person", () => {
       "signedCopyOpens.releaseCopy",
       "signing.confirmPassword",
       "signing.currentConsent",
-      "signing.isOn",
       "signing.recordSignature",
       "timeClock.addPunchLocation",
       "timeClock.clockIn",

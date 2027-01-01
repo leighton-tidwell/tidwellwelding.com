@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recheckPassword, sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
-import { passwordCheckedAt, signingIsOn } from "./lib/signing";
+import { passwordCheckedAt } from "./lib/signing";
 import * as signing from "./signing";
 import { argsOf, person, setup, type T } from "./testing.setup";
 
@@ -123,12 +123,11 @@ test("the right password adds one row, with no secret in it, and changes nothing
     },
   ]);
   expect(await audit()).toEqual(before);
-  // Signing had no settings, and is still off. It works with them too.
+  // It needs no row for a switch, and works with W-9s off too.
   expect(await settings()).toEqual([]);
-  const off = { signingOn: false, updatedBy: id, updatedAt: START };
+  const off = { w9On: false, updatedBy: id, updatedAt: START };
   await t.run((ctx) => ctx.db.insert("signSettings", off));
   expect(await confirm()).toEqual({ ok: true });
-  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   // Nor is a wrong password logged or audited, also with no tries left.
   for (let i = 0; i < 5; i++) {
     expect(await confirm(WRONG)).toEqual(incorrect);
@@ -722,18 +721,6 @@ test.each(notSignedIn)(
   },
 );
 
-// "Locked" is the mock at the top: main has no real lock yet. The person does
-// have a real open task to sign.
-test("the consent wording, also while locked and with signing off: three fields, no more", async () => {
-  const { t, token } = await start();
-  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
-  expect(await t.query(api.signing.currentConsent, { token })).toEqual({
-    version: "2",
-    wording: expect.stringMatching(/^I agree to receive .* the company\.$/),
-    sha256: "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6",
-  });
-});
-
 test.each(notSignedIn)("%s: no consent wording", async (_, before) => {
   const s = await start();
   await before(s);
@@ -741,60 +728,20 @@ test.each(notSignedIn)("%s: no consent wording", async (_, before) => {
   await expect(asked).rejects.toThrow("Not signed in.");
 });
 
+// "Locked" is the mock at the top. The person does have an open task to sign.
 test("the consent wording takes nothing but the session", async () => {
   const { t, id, token } = await start();
+  expect(await t.query(api.signing.currentConsent, { token })).toEqual({
+    version: "2",
+    wording: expect.stringMatching(/^I agree to receive .* the company\.$/),
+    sha256: "ccf86011f964dc0df9faf49238b989b4e4155bca0c93d1b3bbbd07bfd4452af6",
+  });
   const extras = { version: "1", checked: true, sha256: "a", userId: id };
   for (const [name, value] of Object.entries(extras)) {
     const args = { token, [name]: value };
     const asked = t.query(api.signing.currentConsent, args);
     await expect(asked, name).rejects.toThrow(ARGS_REFUSED);
   }
-});
-
-// Locked, as above.
-test("whether signing is on: yes or no and nothing else, also while locked", async () => {
-  const { t, id, token, assignmentId } = await start();
-  const asked = () => t.query(api.signing.isOn, { token, assignmentId });
-  expect(await asked()).toBe(false);
-  const settings = { signingOn: true, updatedBy: id, updatedAt: START };
-  const row = await t.run((ctx) => ctx.db.insert("signSettings", settings));
-  expect(await asked()).toBe(true);
-  await t.run((ctx) => ctx.db.patch(row, { signingOn: false }));
-  expect(await asked()).toBe(false);
-});
-
-test.each(notSignedIn)("%s: no answer about the switch", async (_, before) => {
-  const s = await start();
-  await before(s);
-  const { t, token, assignmentId } = s;
-  const asked = t.query(api.signing.isOn, { token, assignmentId });
-  await expect(asked).rejects.toThrow("Not signed in.");
-});
-
-test.each<[string, (s: Start) => Promise<unknown>]>([
-  [
-    "somebody else's task",
-    async ({ t, assignmentId }) => {
-      const { id: userId } = await person(t, "owner");
-      await t.run((ctx) => ctx.db.patch(assignmentId, { userId }));
-    },
-  ],
-  [
-    "a finished task",
-    ({ t, assignmentId }) =>
-      t.run((ctx) => ctx.db.patch(assignmentId, { state: "done" })),
-  ],
-  [
-    "a task to read",
-    ({ t, assignmentId }) =>
-      t.run((ctx) => ctx.db.patch(assignmentId, { kind: "acknowledge" })),
-  ],
-])("%s: no answer about the switch either", async (_, change) => {
-  const s = await start();
-  await change(s);
-  const { t, token, assignmentId } = s;
-  const asked = t.query(api.signing.isOn, { token, assignmentId });
-  await expect(asked).rejects.toThrow(notOpen);
 });
 
 test("saving a signature isn't public, takes no consent ID, mark, time or older record, and gives back three fields", () => {
@@ -805,7 +752,6 @@ test("saving a signature isn't public, takes no consent ID, mark, time or older 
   expect(Object.fromEntries(found)).toEqual({
     confirmPassword: "public",
     currentConsent: "public",
-    isOn: "public",
     recordSignature: "internal",
   });
   const fn = signing.recordSignature as unknown as {

@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { testPaper, testWords } from "../../convex/testPaper.setup";
 import { loadSignPaper } from "../../scripts/lib/load-sign-paper.mjs";
-import { convexRun, isLocalBackend, localRows } from "./convex-run";
+import { assertLocalBackend, convexRun, localRows } from "./convex-run";
 
 /**
  * @live: the cleanup of refused uploads keeps the file of a loaded paper. It
@@ -32,7 +32,7 @@ test(
     tag: "@live",
   },
   async ({ browserName: _browser }, testInfo) => {
-    if (!isLocalBackend()) throw new Error("This is for a local backend only.");
+    assertLocalBackend();
     const bytes = testPaper("one", 2);
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const path = testInfo.outputPath("paper.pdf");

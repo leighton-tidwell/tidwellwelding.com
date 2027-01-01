@@ -5,12 +5,11 @@ import { recheckPassword, sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
 import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
-import { signingIsOn } from "./lib/signSwitches";
 import { storedState } from "./lib/storedFile";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
 import { takeTurnNow } from "./paperTurn";
 
 /** How old a look may be when the paper is published. */
@@ -33,7 +32,6 @@ const refusal = v.object({
   result: v.union(
     /** A document is published already, in use or not. */
     v.literal("already"),
-    v.literal("signingOff"),
     /** The consent wording is still a draft (lib/consent.ts). */
     v.literal("draftWording"),
     /** Not what was looked at any more. */
@@ -78,7 +76,6 @@ async function review(ctx: MutationCtx, asked: Asked) {
   const draft = await readyDraft(ctx, sha256);
   if (!draft) throw new ConvexError(NO_PAPER);
   if (await hasPublished(ctx)) return refuse("already");
-  if (!(await signingIsOn(ctx))) return refuse("signingOff");
   const wording = await wordingToUse();
   if (!wording) return refuse("draftWording");
   if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
@@ -138,6 +135,7 @@ export const publish = action({
     // The code that makes the sample may have changed since the look.
     const made = await ctx.runAction(internal.paperSample.make, started.paper);
     if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if (made === "noSample") throw new ConvexError(NO_SAMPLE);
     if ((await sha256Hex(made.sample)) !== asked.sampleSha256) {
       return { result: "changed" };
     }

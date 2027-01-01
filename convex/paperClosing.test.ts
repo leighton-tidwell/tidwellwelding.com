@@ -225,7 +225,6 @@ describe("closing a document to sign", () => {
   });
 
   test.each<[string, () => Promise<unknown>]>([
-    ["with signing off", async () => {}],
     [
       "once it isn't in use",
       () => t.run((ctx) => ctx.db.patch(paper, { active: false })),

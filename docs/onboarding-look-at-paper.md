@@ -3,11 +3,12 @@
 A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
 before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
 onboarding: the paper's file, its words, and a sample of the copy a signer gets.
+The screen for it is in `docs/onboarding-papers-screen.md`.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
 by default. No other setting or account matters, and neither does whose account the
 paper was loaded for. Without the permission the answer is the same for a paper that
-is there and one that isn't. Both calls work while signing is off.
+is there and one that isn't.
 
 ## The calls
 
@@ -95,7 +96,9 @@ letters. One that is used many times counts once.
 The cleaning refuses all of these already, because it makes such a sample too
 (`docs/onboarding-signed-pdf.md`, "What is refused").
 
-A refused paper can't be published. The answer is then an error without a sentence of
+A refused paper can't be published. The answer is then "We can't make a sample of this
+document.", and to tell whoever looks after the site. What exactly is wrong with the file
+is said and saved nowhere. A sample that needs too much time or memory has no sentence of
 ours.
 Save the original again with another program, one that packs the pages in the plain way
 and exports in plain RGB, without layers, form fields or notes. Then clean and load it

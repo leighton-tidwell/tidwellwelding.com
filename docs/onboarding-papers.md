@@ -5,8 +5,7 @@ have to sign, and sign it. `papers.openSigned` gives the finished copy afterward
 page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
 the page of a published document in the console calls the last one
 ([The pages for documents to sign](onboarding-papers-screen.md)). No document is published yet, so
-nobody has one to open or sign. All three work for a person who is locked. Both ways of
-opening work while signing is off; signing doesn't.
+nobody has one to open or sign. All three work for a person who is locked.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -74,8 +73,8 @@ signature, and the signed copy opens as before.
 `papers.sign` takes the session token, the assignment's ID and the typed name, and
 says what the person was shown: the file's SHA-256, the consent's version and
 SHA-256, received or agreed, and the statement's SHA-256. It gives only `signedAt`,
-the time of the signature. Signing again gives the time of the first one, also when
-signing is off by now. It doesn't say which of the two it was.
+the time of the signature. Signing again gives the time of the first one. It doesn't say
+which of the two it was.
 
 ## Signing: what it checks
 
@@ -109,10 +108,6 @@ before those limits. Every error that isn't one of our own sentences becomes
 because it can come after the signature was saved. `papers.sign` then logs the step and
 the kind of error, never the error's own words. Convex keeps its own log of an error
 inside `prepare` or `recordSignature`, and that one has the message.
-
-`signing.isOn` says whether signing is on, for the caller's own open task of the kind
-`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
-switch itself.
 
 ## Where the files are
 
@@ -209,7 +204,7 @@ and gives the numbers of that moment.
 ## The lasting copy
 
 Each signature is meant to get one PDF: the document exactly as it was, with the
-signature pages after it. Signing is off, so there is none yet.
+signature pages after it. Nobody has signed one yet, so there is none.
 
 `papers.sign` calls `signing.recordSignature`, which saves the signature. In the
 same mutation `queueCopy` (`convex/signedCopies.ts`) adds a `signCopyJobs` row and
@@ -224,7 +219,7 @@ One try:
    since or when no try is left.
 2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID and the turn's
    number. `load` gives it the record and the rows the record names, never the
-   account, today's wording or the switch.
+   account or today's wording.
 3. It checks the file's size against the version and its SHA-256 against both the
    version and the record, and that the page's texts still have the fingerprint saved
    in the record (`textsSha256`).
@@ -256,8 +251,8 @@ one at once and the others by the sweep. Then it stops again if there is still n
 While the cause stays, these fail too, so look at the `problem` first. It is in the job's
 row and in the log, not in the list.
 
-The job goes on when signing is off, for a locked person, and after the person was
-deactivated or the document withdrawn.
+The job goes on for a locked person, and after the person was deactivated or the
+document withdrawn.
 
 The job's row holds no name, no typed text and no storage ID. `problem` says why the
 last try made no copy. A try that lost its turn says nothing there. A job without a
@@ -289,11 +284,11 @@ record's ID.
 
 The person who signed can open their own copy, without any permission. Anybody with
 `signedpapers.read` can open everybody's, whatever role the signer has. HR, owners and
-developers have that permission by role, and it can be given to or denied for one person.
-`onboarding.manage` alone opens nothing. Only tasks to sign have such a copy, never a
-W-9. It works while signing is off, and after the document was archived or the signer's
-account was turned off. Being locked stops nobody from opening their own copy, but it
-does stop them from opening somebody else's. A deactivated person can open nothing.
+developers have that permission by role, and it can be given to or denied for one
+person. `onboarding.manage` alone opens nothing. Only tasks to sign have such a copy,
+never a W-9. It still works after the document was archived or the signer's account was
+turned off. Being locked stops nobody from opening their own copy, but it does stop them
+from opening somebody else's. A deactivated person can open nothing.
 
 1. `locate` checks that (`requireSignedCopy` in `convex/lib/signing.ts`) and counts the
    opening. Then it compares the size and SHA-256 that storage has for the file with the

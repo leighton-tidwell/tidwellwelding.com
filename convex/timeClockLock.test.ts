@@ -100,7 +100,7 @@ describe("clocking in", () => {
         ...{ open: [last, other], dueOn: "2027-01-15" },
       });
       await me.account({ workType: "contractor" });
-      await setSwitches(t, me.by, { signingOn: true, w9On: true });
+      await setSwitches(t, me.by, { w9On: true });
       await setLock(t, true);
       await refuses(t, clock.in, NOT_IN);
       await me.finish(other);
