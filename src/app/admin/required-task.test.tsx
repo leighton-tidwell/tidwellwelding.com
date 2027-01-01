@@ -195,7 +195,7 @@ test("a paper that stops fitting while it is open says so, and opens fresh", asy
   await userEvent.click(page() as HTMLElement);
   change(misfit);
   expect(document.activeElement).toHaveTextContent(
-    `${CLOSED}You didn't sign it here, and what you typed wasn't saved.`,
+    `${CLOSED}You didn't sign it here, and nothing you filled in for signing was saved.`,
   );
   expect(
     screen.getByText(
