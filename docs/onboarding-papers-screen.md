@@ -92,9 +92,9 @@ sentence, to the heading of this part, or to the page's heading when the last ro
 
 Below that part, whoever has `signedpapers.read` sees the signed copies that the last daily
 check found wrong: whose it is, the document, when it was signed and what is wrong. Each row
-opens the document's page. It is there only when there is one. For anybody else the page
-doesn't ask, and the server would refuse. The rows come from `signedCopyOpens.foundWrong`:
-"Which copies" in `docs/onboarding-signed-file-check.md`.
+opens the document's page. It is there only when the check named at least one. For anybody
+else the page doesn't ask, and the server would refuse. The rows come from
+`signedCopyOpens.foundWrong`: "Which copies" in `docs/onboarding-signed-file-check.md`.
 
 A copy that somebody tried to open can be in both parts: there at once, here after the next
 daily check.

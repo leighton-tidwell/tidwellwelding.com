@@ -65,5 +65,10 @@ otherwise what the last finished one found:
 | `more`      | Whether the check counted more wrong copies than there are rows           |
 
 `problem` is `missing`, `changed` or `marked`. There is no file's ID and no SHA-256 in it. It
-says what was wrong at `checkedAt`: a copy that is right again goes from the list with the
-next check. The screen is described in `docs/onboarding-papers-screen.md`.
+says what was wrong at `checkedAt`. A `missing` or `changed` copy whose file is right again
+goes from the list with the next check, unless an opening had marked it. A marked one goes
+with the first check after an opening found the right file.
+
+A check from before `wrongCopies` was saved names none: `rows` is empty, and `more` is
+`true` if it counted any. The screen shows nothing without rows, so the list starts with the
+first check after that. The screen is described in `docs/onboarding-papers-screen.md`.

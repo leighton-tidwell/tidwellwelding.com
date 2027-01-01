@@ -52,7 +52,8 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** Opens the signed copy of somebody else. */
+/** Opens the signed copy of somebody else, and lists the ones the daily check found
+ * wrong. */
 export const OTHERS_COPIES: Permission = "signedpapers.read";
 
 export const roleValidator = v.union(...ROLES.map((r) => v.literal(r)));

@@ -1302,8 +1302,8 @@ export default defineSchema({
        * (`wrongFileAt` in signCopyJobs). Not there when it is none. */
       marked: v.optional(v.number()),
     }),
-    /** The first of those copies, at most `WRONG_COPIES`. Not there on a check from
-     * before they were saved. */
+    /** The first copies it found wrong, at most `WRONG_COPIES`: missing, changed or
+     * marked. Not there on a check from before they were saved. */
     wrongCopies: v.optional(
       v.array(
         v.object({
