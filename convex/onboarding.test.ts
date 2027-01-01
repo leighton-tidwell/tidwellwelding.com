@@ -1246,6 +1246,50 @@ describe("who may", () => {
     ]);
   });
 
+  test("a video is brought back by who manages resources or is an owner, and a document by who could before", async () => {
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    const film = await make("video");
+    const page = await make("acknowledge");
+    const paper = await make("sign");
+    const comesBack = async (taskId: Id<"onboardingTasks">, by = hr) => {
+      await retire(taskId);
+      await unretire(taskId, by);
+      const task = await t.run((ctx) => ctx.db.get(taskId));
+      expect(task).toMatchObject({ active: true });
+    };
+    const staysStopped = async (
+      taskId: Id<"onboardingTasks">,
+      by: typeof hr,
+      data: string,
+    ) => {
+      await retire(taskId);
+      const before = await stored();
+      await expect(unretire(taskId, by)).rejects.toMatchObject({ data });
+      expect(await stored()).toEqual(before);
+    };
+    const VIDEO =
+      "Only somebody who manages Resources can bring this video back.";
+    const PAPER =
+      "Only an account that runs signing can bring this document back.";
+
+    for (const by of [hr, developer, owner]) await comesBack(film, by);
+    await staysStopped(paper, hr, PAPER);
+
+    for (const { id } of [hr, developer, owner]) {
+      await override(id, "resources.manage", "deny");
+    }
+    await staysStopped(film, hr, VIDEO);
+    await staysStopped(film, developer, VIDEO);
+    // An owner does it also without the permission.
+    await comesBack(film, owner);
+    await comesBack(page, hr);
+    await staysStopped(paper, hr, PAPER);
+    await comesBack(paper, developer);
+  });
+
   test("someone signed out, or a worker, can't rename, retire or bring back", async () => {
     const taskId = await make("video");
     const worker = await person(t, "employee");
