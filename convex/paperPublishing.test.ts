@@ -430,6 +430,24 @@ describe("more than one document", () => {
       expect(await counts()).toEqual([2, 2, 2, 2]);
     },
   );
+
+  test("two different ones, both saving, are both published", async () => {
+    await load(two, TWO);
+    const both = [await look(), await look(owner.token, TWO)];
+    const { version, sha256 } = await currentWording();
+    const answers = await Promise.all(
+      both.map(({ statementChecked, sampleChecked, ...asked }) =>
+        t.mutation(internal.paperPublishing.save, {
+          ...{ ...asked, consent: { version, sha256 } },
+        }),
+      ),
+    );
+    expect(answers.map(({ result }) => result)).toEqual([
+      "published",
+      "published",
+    ]);
+    expect(await counts()).toEqual([2, 2, 2, 2]);
+  });
 });
 
 describe("only one document", () => {
