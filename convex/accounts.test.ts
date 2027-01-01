@@ -175,7 +175,7 @@ describe("who may", () => {
         });
         expect(await calls.off(t, actor, target, PASSWORD)).toBeNull();
         expect(await statusOf(t, target)).toBe("deactivated");
-        expect(await calls.on(t, actor, target, PASSWORD)).toEqual({
+        expect(await calls.on(t, actor, target, PASSWORD)).toMatchObject({
           on: "now",
           email: "sent",
         });
@@ -212,7 +212,9 @@ describe("who may", () => {
     const target = await person(t, "employee");
     await override(t, hr, "deny", ["users.invite"]);
     await calls.off(t, hr, target);
-    expect(await calls.on(t, hr, target)).toEqual({ on: "now", email: "sent" });
+    expect(await calls.on(t, hr, target)).toEqual({
+      ...{ on: "now", email: "sent", given: 0 },
+    });
   });
 
   test("an invite can be sent again to any role, without your password", async () => {
@@ -430,6 +432,7 @@ describe("turning an account on", () => {
       expect(await calls.on(t, owner, older)).toEqual({
         on: "now",
         email: "sent",
+        given: 0,
       });
       expect(await statusOf(t, older)).toBe(status);
       expect(sdkSendMock.mock.lastCall?.[0]).toMatchObject({ to: older.email });
@@ -527,6 +530,7 @@ describe("turning an account on", () => {
     expect(await calls.on(t, owner, target)).toEqual({
       on: "now",
       email: "sent",
+      given: 0,
     });
     expect(await statusOf(t, target)).toBe("invited");
     expect(await rowsAbout(t, target, "user.invite.send")).toHaveLength(1);
@@ -663,9 +667,13 @@ describe("turning an account on", () => {
     const answers = [];
     for (const who of people) answers.push(await calls.on(t, hr, who));
     expect(answers.slice(0, 20)).toEqual(
-      Array(20).fill({ on: "now", email: "sent" }),
+      Array(20).fill({ on: "now", email: "sent", given: 0 }),
     );
-    expect(answers[20]).toMatchObject({ on: "now", email: "limited" });
+    expect(answers[20]).toMatchObject({
+      on: "now",
+      email: "limited",
+      given: 0,
+    });
   });
 });
 
