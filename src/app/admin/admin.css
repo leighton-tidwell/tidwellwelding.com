@@ -5773,6 +5773,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+/* The edge of the list would cut the ring off. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
+}
+
 .ob-tasks summary.admin-row {
   border-bottom: 0;
 }
