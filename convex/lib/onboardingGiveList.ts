@@ -66,7 +66,7 @@ async function requireListed(
  * Call it in the mutation that changed the person, after its checks and its audit
  * rows. It reads the person and the list itself: a caller can't say what to give.
  * It doesn't ask whether the caller may give these tasks, may give a document to
- * sign or sees a video. That was asked of whoever put them on the list.
+ * sign or sees a video. Who can put those on a list is up to saving it.
  */
 export async function giveDefaultList(
   ctx: MutationCtx,
