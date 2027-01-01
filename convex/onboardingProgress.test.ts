@@ -112,6 +112,22 @@ describe("who is in it", () => {
     await expect(list(others.employee)).rejects.toThrow(NO_ACCESS);
   });
 
+  test("nobody without the permission, also not HR", async () => {
+    await give(await account("Pat"), "Rules");
+    expect(names(await list())).toEqual(["Pat"]);
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        userId: hr.id,
+        permission: "onboarding.manage",
+        effect: "deny",
+        reason: "Somebody else does this now",
+        grantedBy: hr.id,
+        createdAt: 1,
+      }),
+    );
+    await expect(list()).rejects.toThrow(NO_ACCESS);
+  });
+
   test("the accounts that run signing get nobody extra", async () => {
     const owner = await person(t, "owner");
     const second = await account("second owner", { role: "owner" });

@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. Nothing sets a due date yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. No page shows any of the three. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither has an effect.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. Nothing sets a due date yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. No page shows any of the three. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither locks anybody. The date also decides the order in [the list of who still has tasks open](onboarding-progress.md).
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
