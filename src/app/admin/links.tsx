@@ -43,6 +43,9 @@ export type View =
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
+  | { name: "onboarding" }
+  /** With the list that is open, such as "hr.employee". */
+  | { name: "onboarding-lists"; id?: string }
   | { name: "task-list" }
   | {
       name: "person-task";
@@ -84,10 +87,12 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   slips: "slips",
   slip: "slips",
   people: "people",
-  "task-list": "people",
   "person-task": "people",
-  papers: "people",
-  paper: "people",
+  onboarding: "onboarding",
+  "onboarding-lists": "onboarding",
+  "task-list": "onboarding",
+  papers: "onboarding",
+  paper: "onboarding",
   time: "time",
   settings: "settings",
   profile: "profile",
@@ -178,7 +183,10 @@ export function viewIn(search: string): View | null {
   const ofPerson = screen === "person-task";
   if (ofPerson && !person) return null;
   const opensOne =
-    RECORDS.has(screen) || screen === "people" || screen === "time";
+    RECORDS.has(screen) ||
+    screen === "people" ||
+    screen === "time" ||
+    screen === "onboarding-lists";
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,

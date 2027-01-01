@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NO_SAMPLE, WRONG_FILE } from "../../../convex/lib/paperAnswers";
@@ -41,67 +41,52 @@ import {
 
 describe("the ways in", () => {
   test.each([
-    ["?screen=task-list", "Tasks and documents"],
-    ["?screen=settings", "Settings"],
-  ])("from %s, and back there, also after a document", async (from, name) => {
-    server.reads["paperState:list"] = [row()];
-    server.reads["paperState:document"] = paper();
-    show(from);
-    await enter(link(/^Documents for signing/));
-    expect(heading()).toBe("Documents for signing");
-    await enter(link(/^Example paper/));
-    expect(heading()).toBe("Example paper");
-    await enter(link("Documents for signing"));
-    await waitFor(() => expect(heading()).toBe("Documents for signing"));
-    await enter(link(name));
-    await waitFor(() => expect(heading()).toBe(name));
-  });
-
-  test("a typed address leads back to the tasks", () => {
-    list();
-    expect(heading()).toBe("Documents for signing");
-    expect(link("Tasks and documents")).toBeTruthy();
-  });
-
-  test("a typed address leads back only to a screen they may open", async () => {
-    as("onboarding.manage", "settings.shop");
-    list();
-    await enter(link("Settings"));
-    await waitFor(() => expect(heading()).toBe("Settings"));
-    cleanup();
-    as("onboarding.manage");
-    list();
-    expect(heading()).toBe("Documents for signing");
-    expect(
-      within(screen.getByRole("main")).queryByRole("link", {
-        name: /Settings|Tasks and documents/,
-      }),
-    ).toBeNull();
-  });
+    ["?screen=task-list", /^Documents for signing/],
+    ["?screen=settings", /^Documents/],
+    ["?screen=onboarding", /^Documents/],
+  ])(
+    "from %s, and back to Onboarding, also after a document",
+    async (from, way) => {
+      server.reads["onboarding:usualLists"] = [];
+      server.reads["paperState:list"] = [row()];
+      server.reads["paperState:document"] = paper();
+      show(from);
+      await enter(link(way));
+      expect(heading()).toBe("Documents for signing");
+      await enter(link(/^Example paper/));
+      expect(heading()).toBe("Example paper");
+      await enter(link("Documents for signing"));
+      await waitFor(() => expect(heading()).toBe("Documents for signing"));
+      await enter(link("Onboarding"));
+      await waitFor(() => expect(heading()).toBe("Onboarding"));
+    },
+  );
 
   test("they open without People, and the tasks still don't", () => {
     as("onboarding.manage", "settings.shop");
     list();
     expect(heading()).toBe("Documents for signing");
+    expect(link("Onboarding")).toBeTruthy();
     cleanup();
     for (const search of [
       "?screen=task-list",
       "?screen=person-task&id=a1&person=eli",
     ]) {
       show(search);
-      expect(heading()).toBe("Settings");
+      expect(heading()).toBe("Onboarding");
       cleanup();
     }
   });
 
   test("without the permission there is no way in, and nothing is asked for", () => {
     show("?screen=settings");
-    expect(screen.getByText("Documents for signing")).toBeTruthy();
+    expect(link(/^Documents/)).toBeTruthy();
     cleanup();
+    server.asked = [];
     as("users.read", "settings.shop");
     show("?screen=settings");
     expect(heading()).toBe("Settings");
-    expect(screen.queryByText("Documents for signing")).toBeNull();
+    expect(screen.queryByText(/^Documents/)).toBeNull();
     for (const search of ["?screen=papers", "?screen=paper&id=paper-1"]) {
       cleanup();
       show(search);

@@ -26,10 +26,9 @@ accounts that run signing read that in a note on top instead, and so do owners a
 developers while `runsSigning` is `nobody`. Another account reads such a note only right
 after publishing it, with who can give it.
 
-The way in is a row in "Tasks and documents" and one in Settings, for who has
-`onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
-link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
-An account that can't open "Tasks and documents" gets Settings, or no link back at all.
+The way in is the row "Documents" under "Set up", on Onboarding and in Settings
+(`docs/onboarding-default-lists.md`), for who has `onboarding.manage`. "Tasks and documents"
+has a row to it too. The link back always leads to Onboarding.
 
 For published documents the server has four calls in `paperState`: `list`, `document`,
 `openedCopy`, and `openedBy` for a page that was open before `openedCopy` was there. The
