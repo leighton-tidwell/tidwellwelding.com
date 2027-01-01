@@ -359,7 +359,7 @@ describe("without a list", () => {
     expect(words(screen.getByRole("alert"))).toBe(
       "This list didn't loadCheck the connection, then try again.Try again",
     );
-    expect(setUp()).toHaveLength(2);
+    expect(setUp()).toHaveLength(3);
     server.reads[LIST] = [LATE];
     await press(/^Try again$/);
     expect(rows()).toHaveLength(1);

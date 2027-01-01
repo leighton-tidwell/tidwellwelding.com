@@ -1390,6 +1390,29 @@ describe("reading the tasks", () => {
     expect(await list()).toMatchObject([{ title: "A video", seconds: 90 }]);
   });
 
+  test("only a video deleted in Resources says so, also when it was stopped", async () => {
+    const fromResources = async (title: string) => {
+      const resourceId = await resource();
+      const taskId = await make("video", title, { ...video(), resourceId });
+      await t.run((ctx) => ctx.db.patch(taskId, { resourceId }));
+      return { resourceId, taskId };
+    };
+    await fromResources("A");
+    await retire((await fromResources("B")).taskId);
+    const gone = await fromResources("C");
+    const said = async () =>
+      (await list()).map((task) => [task.active, task.video?.deleted]);
+    const kept = [
+      [true, undefined],
+      [false, undefined],
+    ];
+    expect(await said()).toEqual([...kept, [true, undefined]]);
+    await t.run((ctx) => ctx.db.delete(gone.resourceId));
+    expect(await said()).toEqual([...kept, [false, true]]);
+    await t.run((ctx) => ctx.db.patch(gone.taskId, { active: false }));
+    expect(await said()).toEqual([...kept, [false, true]]);
+  });
+
   test("a document that doesn't say who it is for isn't shown as for both", async () => {
     const taskId = await make("sign");
     await t.run((ctx) => ctx.db.patch(taskId, { audience: undefined }));

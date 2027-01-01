@@ -14,6 +14,7 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -3436,6 +3437,14 @@ test.describe("signing out", () => {
   });
 });
 
+function importRows(table: string, ...rows: object[]) {
+  const file = test.info().outputPath(`${table}.jsonl`);
+  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n"));
+  expect(
+    convexLocal("import", "--table", table, "--append", file),
+  ).toBeDefined();
+}
+
 // @live: imports its task to skip a video upload; only the local stack allows it.
 test("a video is stopped and brought back", { tag: "@live" }, async ({
   page,
@@ -3444,24 +3453,33 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   const createdBy = convexRun("auth:createAdminUser", {
     email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
   });
-  const file = test.info().outputPath("task.jsonl");
   const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
-  writeFileSync(file, JSON.stringify(task));
-  expect(
-    convexLocal("import", "--table", "onboardingTasks", "--append", file),
-  ).toBeDefined();
+  importRows("onboardingTasks", task);
 
   await signIn(page);
-  await page.getByRole("link", { name: "People", exact: true }).click();
-  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  await page.getByRole("link", { name: "Onboarding", exact: true }).click();
+  await page.getByRole("link", { name: /^Videos/ }).click();
   const heading = page.locator("h1.admin-title");
-  await expect(heading).toHaveText("Tasks and documents");
+  await expect(heading).toHaveText("Videos");
   const row = page.getByRole("listitem").filter({ hasText: title });
   const summary = row.locator("summary");
   const question = page.getByRole("alertdialog");
   const unused = page.locator("summary", { hasText: "No longer in use" });
 
+  await expect(summary).toContainText("The file hasn't been checked yet.");
   await summary.click();
+  await expect(row).toContainText("It isn't on any of your default lists.");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, String(width)).toEqual([]);
+  }
+
   await row.getByRole("button", { name: "Stop using it" }).click();
   await expect(question).toContainText(`Stop using "${title}"?`);
   await question.getByRole("button", { name: "Stop using it" }).click();
@@ -3674,6 +3692,69 @@ test("a default list is changed, saved and read back", {
   // The other list got them in the order they were added.
   await page.goto("/admin?screen=onboarding-lists&id=manager.contractor");
   await expect(mine).toContainText([first, second]);
+});
+
+// @live: imports its tasks, and a session of the local owner who runs signing.
+test("a document to sign is brought back by who runs signing", {
+  tag: "@live",
+}, async ({ page }) => {
+  const now = Date.now();
+  const paper = uniqueName("Shop rules");
+  const video = uniqueName("Grinder safety");
+  // admin.setup.ts makes this account. The one the specs sign in with is another
+  // owner, who doesn't run signing.
+  const userId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  const token = randomUUID();
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = now + 3_600_000;
+  importRows("adminSessions", { tokenHash, userId, createdAt: now, expiresAt });
+  const stopped = { active: false, createdBy: userId, updatedAt: now };
+  importRows(
+    "onboardingTasks",
+    { kind: "sign", title: paper, audience: "both", ...stopped },
+    { kind: "video", title: video, ...stopped },
+  );
+
+  const list = `${ADMIN_URL}?screen=task-list`;
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+  const rowOf = (title: string) =>
+    page.getByRole("listitem").filter({ hasText: title });
+  const button = (title: string) =>
+    rowOf(title).getByRole("button", { name: "Bring it back" });
+  const only =
+    "Only an account that runs signing can bring this document back.";
+
+  await signIn(page);
+  await page.goto(list);
+  await unused.click();
+  await expect(rowOf(paper)).toContainText(only);
+  await expect(button(paper)).toHaveCount(0);
+  await expect(button(video)).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+
+  await page.evaluate(
+    ([key, value]) => window.sessionStorage.setItem(key, value),
+    ["tsws_admin_session", token] as const,
+  );
+  // The list's history entry is the first account's, and a visit to the same
+  // address keeps it: that would open the Overview.
+  await page.goto(ADMIN_URL);
+  await page.goto(list);
+  await unused.click();
+  await expect(button(video)).toBeVisible();
+  await expect(rowOf(paper)).not.toContainText(only);
+  await button(paper).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText(`Use "${paper}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  const summary = rowOf(paper).locator("summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
 });
 
 // @live: imports its tasks. Neither a video nor the W-9 can be given yet, and

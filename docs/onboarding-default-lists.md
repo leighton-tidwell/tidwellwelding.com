@@ -1,8 +1,8 @@
 # The Onboarding page and the default lists
 
 "Onboarding" is an entry in the menu, in the group Team, for who has `onboarding.manage`: HR,
-owners and developers. The pages for documents to sign, "Tasks and documents", the default
-lists and "Give tasks" all light it. The first two kept their addresses.
+owners and developers. The pages for documents to sign, the Videos page, the default lists
+and "Give tasks" all light it. The first two kept their addresses.
 
 ## Onboarding
 
@@ -15,14 +15,16 @@ has a row for each part that has a page:
 - **Default lists**, with how many lists there are.
 - **Documents**, with how many are published, and for the two accounts that run signing also
   how many wait for a look ([The pages for documents to sign](onboarding-papers-screen.md)).
+- **Videos**, with how many are in use and how many of those aren't ready to give yet
+  ([The Videos page](onboarding-tasks-and-documents.md)).
 
 A number that is zero is left out. When the numbers don't load, the rows still open their
 pages. Under "Progress" is [who should have a task and didn't get
 it](onboarding-default-list.md#the-screen). Settings has the same rows in its section
 "Onboarding", under a row "Progress" that leads to this page, for who also has
-`settings.shop`, so HR doesn't see that one. "Default lists" and "Documents for
-signing" have a link back to Onboarding, also when they were opened from Settings. "Give
-tasks" has one too.
+`settings.shop`, so HR doesn't see that one. "Default lists", "Documents for signing" and
+the Videos page have a link back to Onboarding, also when they were opened from Settings.
+"Give tasks" has one too.
 
 ## Default lists
 
@@ -38,11 +40,12 @@ looked at and changed here. When somebody is given theirs is in
   type. From 1100 pixels wide it is beside the others, and the first one is open when the address
   names none. On anything narrower it is a page of its own, with a link back to all lists.
   An address for a list that isn't there for this person leads to all lists.
-- **A task** shows its place in the list, its title, and what someone does with it, as in
-  "Tasks and documents". One that was stopped stays in its place and says "No longer in use".
-  Until it is taken off, the list can't be saved and no task can be added to it. A document to
-  sign that was withdrawn stays too, and says to take it off: the server still lets the list be
-  saved with it, but nobody can be given it.
+- **A task** shows its place in the list, its title, and what someone does with it, in the
+  same words as on the Videos page. A video's length here is always the one a browser gave.
+  One that was stopped stays in its place and says "No longer in use". Until
+  it is taken off, the list can't be saved and no task can be added to it. A document to sign
+  that was withdrawn stays too, and says to take it off: the server still lets the list be saved
+  with it, but nobody can be given it.
 
 ### Changing a list
 
