@@ -176,9 +176,13 @@ describe("several videos that are asked for together", () => {
   });
 
   test("one is gone when the job runs: the others are put in line", async () => {
-    const [gone, kept] = [await video(), await video()];
+    const [gone, alone, kept] = [
+      await video(),
+      await video(true),
+      await video(),
+    ];
     await t.run((ctx) => ctx.db.delete(gone.version._id));
-    await ask(gone.version, kept.version);
+    await ask(gone.version, alone.version, kept.version);
     expect(await rowOf(gone.file)).toBeNull();
     expect(await rowOf(kept.cover)).toHaveProperty("inLineSince");
   });
@@ -198,7 +202,7 @@ describe("several videos that are asked for together", () => {
     }
     expect(await rowOf(next.file)).toBeNull();
     expect(limitFileRead).toHaveBeenCalledTimes(3);
-    expect(await planned("startNext")).not.toEqual([]);
+    expect(await planned("startNext")).toHaveLength(2);
   });
 
   test("the job gets each one with a file to put in line once, whichever file it is", async () => {
@@ -404,6 +408,45 @@ describe("asking for every video in Resources", () => {
     expect(await askForAll()).toEqual({ ready: 0, waiting: 0, failed: 1 });
     expect(await planned("lineUp")).toEqual([]);
     vi.setSystemTime(NOW + 60 * MINUTE);
+    await askForAll();
+    await settle();
+    expect(await rowOf(file)).toMatchObject({ state: "ready", run: 2 });
+  });
+
+  test("after a last try that never ended is a new run, an hour after its end", async () => {
+    const { version, file } = await video(true);
+    const endsAt = NOW + 5 * MINUTE;
+    await setRow(file, {
+      ...{ part: "file", versionId: version._id, run: 1, attempt: 3 },
+      endsAt,
+    });
+    vi.setSystemTime(endsAt);
+    await startNext();
+    expect(await rowOf(file)).toMatchObject({
+      ...{ state: "failed", reason: "noResult", failedAt: endsAt },
+    });
+    vi.setSystemTime(endsAt + 59 * MINUTE);
+    expect(await askForAll()).toEqual({ ready: 0, waiting: 0, failed: 1 });
+    expect(await planned("lineUp")).toEqual([]);
+    vi.setSystemTime(endsAt + 60 * MINUTE);
+    await askForAll();
+    await settle();
+    expect(await rowOf(file)).toMatchObject({ state: "ready", run: 2 });
+  });
+
+  test("picks up a file that was refused on the way, once it may be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const { version, file } = await video(true);
+    const setActive = (active: boolean) =>
+      t.run((ctx) => ctx.db.patch(version.taskId, { active }));
+    await ask(version);
+    await startNext();
+    await setActive(false);
+    await settle();
+    expect(warn.mock.calls).toEqual([["A file wasn't read: refused"]]);
+    warn.mockRestore();
+    expect(await rowOf(file)).not.toHaveProperty("inLineSince");
+    await setActive(true);
     await askForAll();
     await settle();
     expect(await rowOf(file)).toMatchObject({ state: "ready", run: 2 });

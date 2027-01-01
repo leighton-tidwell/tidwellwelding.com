@@ -115,9 +115,9 @@ Nothing changes for the file then, and it can be asked for again later.
 
 ## Videos from before files were read
 
-A save asks for the files of the video it saves, so nothing asks for those of a video
-that was there before. `fileJobs:askForAll` asks for the files of every video in
-Resources that aren't read yet:
+A save asks for the files only when it makes a new version, so not for those of a video
+that was there before and stays as it is. `fileJobs:askForAll` asks for the files of
+every video in Resources that aren't read yet:
 
 ```sh
 npx convex run --prod fileJobs:askForAll
@@ -131,10 +131,18 @@ be asked for again.
 
 The answer says how many of those videos are `ready`, `waiting` and `failed`, going by
 [all their files](onboarding-video-start.md), at the moment it runs. The reads come
-after that, so run it again later to see how they went. A video without a task isn't
-counted: `resourceTasks:makeMissing` makes its task and asks for its files. While a
-failed read can still be tried again in the same run, its reason is only in the log of
-`fileJobs:read`. Once the file is `failed`, its row in `onboardingFiles` has it too.
+after that, so run it again later to see how they went. `waiting` can also mean that the
+limits had no place for a file: running it again asks for that one. A video stays
+`failed` when one of its files can't be asked for again. It then needs another file,
+saved in Resources.
+
+A video without a task isn't counted: `resourceTasks:makeMissing` makes its task and
+asks for its files. Saving a video whose task is retired doesn't ask for them, and
+neither does bringing the task back. Run `askForAll` after that.
+
+While a failed read can still be tried again in the same run, its row in
+`onboardingFiles` doesn't say why it failed. The log of `fileJobs:read` has the reason,
+unless the read threw or never ended. Once the file is `failed`, the row has it too.
 
 ## Which site it asks
 
