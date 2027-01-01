@@ -1,7 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { canBeAsked, rowOf } from "./fileAttempts";
+import { canBeAsked, isPlanned, rowOf } from "./fileAttempts";
 import { filesAreRead } from "./filesAreRead";
 
 /** Reading the files of video tasks' versions is asked for here, and only
@@ -78,4 +78,21 @@ export async function filesStateOf(
   }
   if (rows.some((row) => row?.state === "failed")) return "failed";
   return rows.every(isRead) && lengthIn(video) ? "ready" : "waiting";
+}
+
+/** What to say about a video in the list of tasks. `filesStateOf` decides, and
+ * this only splits its "waiting": "checking" while at least one of the files is in
+ * line or being read, and "notChecked" when nothing is planned for any of them, or
+ * while reading is switched off. */
+export async function videoStateOf(
+  ctx: Ctx,
+  version: Version,
+): Promise<"ready" | "checking" | "notChecked" | "failed"> {
+  const state = await filesStateOf(ctx, version);
+  if (state !== "waiting") return state;
+  if (!filesAreRead()) return "notChecked";
+  for (const part of [version.file, version.captions, version.cover]) {
+    if (part && isPlanned(await rowOf(ctx, part.key))) return "checking";
+  }
+  return "notChecked";
 }
