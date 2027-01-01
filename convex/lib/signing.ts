@@ -16,9 +16,9 @@ import {
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
-import { MAX_NAME } from "../people";
 import { requireAccess, requireSessionEvenLocked, roleOf } from "./access";
 import { checkedWording } from "./consent";
+import { MAX_NAME } from "./names";
 import {
   documentFits,
   finishAssignment,

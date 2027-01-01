@@ -38,6 +38,14 @@ crons.hourly(
   {},
 );
 
+// Every read plans the next one. This takes up what was left behind all the same.
+crons.hourly(
+  "start waiting file reads",
+  { minuteUTC: 5 },
+  internal.fileJobs.startNext,
+  {},
+);
+
 // A quarter of an hour after `sweep`, so a copy it just made needs no email.
 crons.hourly(
   "tell about late signed copies",

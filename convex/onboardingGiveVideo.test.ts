@@ -20,10 +20,12 @@ vi.mock("./lib/onboardingFiles", async (original) => ({
   askToReadFiles: async (
     ctx: MutationCtx,
     { _id }: Doc<"onboardingVersions">,
+    askedBy: Id<"adminUsers">,
   ) => {
     await ctx.db.insert("onboardingFiles", {
       key: `asked:${_id}`,
       state: "waiting",
+      askedBy,
     });
   },
 }));
@@ -199,6 +201,13 @@ const asked = () =>
       .filter(({ key }) => key.startsWith(ASKED))
       .map(({ key }) => key.slice(ASKED.length)),
   );
+/** Who asked, once for each time. */
+const askers = () =>
+  t.run(async (ctx) =>
+    (await ctx.db.query("onboardingFiles").collect())
+      .filter(({ key }) => key.startsWith(ASKED))
+      .map(({ askedBy }) => askedBy),
+  );
 /** Forgets what was asked so far, such as by saving the video. */
 const forgetAsked = () =>
   t.run(async (ctx) => {
@@ -302,6 +311,22 @@ describe("giving a video", () => {
         },
       ]);
       expect(await asked()).toEqual([versionId]);
+    },
+  );
+
+  test.each<[string, (video: Video) => Promise<unknown>]>([
+    ["given", ({ resourceId }) => give([{ resourceId }])],
+    ["given on its own", ({ taskId }) => direct(taskId)],
+    ["not ready", ({ resourceId }) => give([{ resourceId }])],
+    ["open already", ({ resourceId }) => give([{ resourceId }])],
+  ])(
+    "%s: the giver asks for its files, not who saved it",
+    async (how, call) => {
+      const video = await newVideo("Clip", {}, how !== "not ready");
+      if (how === "open already") await call(video);
+      await forgetAsked();
+      await call(video);
+      expect(await askers()).toEqual([hr.id]);
     },
   );
 

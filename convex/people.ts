@@ -43,7 +43,7 @@ import {
 import { inHowLong } from "./lib/accountLinks";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
-import { shownName } from "./lib/names";
+import { MAX_NAME, shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import { mayDecideRefusal } from "./lib/onboardingClose";
 import { lockIsOn } from "./lib/onboardingLock";
@@ -69,8 +69,6 @@ import { hasResources } from "./resources";
  * and, for links and turning accounts off and on, in lib/accountRules.ts; this
  * file applies them to rows.
  */
-
-export const MAX_NAME = 100;
 
 /** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
  * most five typed units become one, such as a two-unit alpha and three accents. */
