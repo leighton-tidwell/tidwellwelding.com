@@ -78,6 +78,7 @@ export const signLoadReason = v.union(
   v.literal("bad name"),
   v.literal("bad SHA-256"),
   v.literal("no owner"),
+  // Only in older rows: nothing gives this reason any more.
   v.literal("bad list"),
   v.literal("not on the list"),
   v.literal("withdrawn"),

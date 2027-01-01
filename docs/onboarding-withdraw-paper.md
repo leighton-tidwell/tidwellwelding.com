@@ -10,9 +10,10 @@ site checks and saves is in `docs/onboarding-papers.md`.
   only the statement or the audience was wrong. To use the paper again it needs a
   visible change, such as a new edition: the same text exported again can give the same
   file. Tell the owner this each time, before they decide.
-- **After it another paper can be published**, such as a corrected one
-  (`docs/onboarding-publish-paper.md`). That is a new document: people are given it anew,
-  and what they answered about the withdrawn one doesn't carry over.
+- **A corrected paper is a new document** (`docs/onboarding-publish-paper.md`), with
+  another title (`docs/onboarding-upload-paper.md`). It can be published before or after
+  this. People are given it anew, and what they answered about the withdrawn one doesn't
+  carry over.
 - It also works while the owner's account is off or isn't set in `ADMIN_OWNER_ID`. The
   open tasks can only be closed once it is on and set again.
 - You have the owner's decision in writing, with the SHA-256 of the cleaned file.

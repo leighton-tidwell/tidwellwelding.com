@@ -22,7 +22,8 @@ is kept" in [Opening and signing a paper](onboarding-papers.md).
 
 | Reason            | What to look at                                                            |
 | ----------------- | -------------------------------------------------------------------------- |
-| `not on the list` | It isn't a test paper, or this isn't a local backend                       |
+| `unknown site`    | This isn't a local backend                                                 |
+| `not on the list` | It isn't a test paper                                                      |
 | `wrong size`      | The file isn't the one that was named, or the script found none to send    |
 | `bad day`         | The day of the yes isn't a real day, or is still to come                   |
 | `bad words`       | The words aren't exactly the six texts, or one can't be used               |

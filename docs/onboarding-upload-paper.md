@@ -3,14 +3,15 @@
 `paperUpload.upload` (`convex/paperUpload.ts`) takes a PDF and its words from a browser.
 The server cleans and checks the file itself and saves it as a draft, or says what is
 wrong with it. Then it can be looked at (`docs/onboarding-look-at-paper.md`) and
-published (`docs/onboarding-publish-paper.md`). No page calls it yet. Only the two accounts that run signing may use anything on this page
-(`requireRunsSigning`). That is asked at the start and again when the draft is saved.
+published (`docs/onboarding-publish-paper.md`). No page calls it yet. Only the two
+accounts that run signing may use anything on this page (`requireRunsSigning`). That is
+asked at the start and again when the draft is saved.
 
 | Call          | What it does                                                               |
 | ------------- | -------------------------------------------------------------------------- |
 | `limits`      | Gives the most bytes and pages, and whether pictures are allowed           |
 | `upload`      | Checks a PDF and saves it with its words, or in the place of another draft |
-| `cancel`      | Stops an upload, so that nothing is saved even if the check goes on        |
+| `cancel`      | Stops an upload, so that nothing is saved. One that is saved already stays |
 | `changeWords` | Gives a draft other words, with the same file                              |
 | `throwAway`   | Deletes a draft that was never published                                   |
 
@@ -35,6 +36,17 @@ uploaded it, who changed its words last, when, the version of the rules (`RULES_
 and a SHA-256 over the words.
 
 ## What a file may be
+
+In short, for whoever sends one:
+
+- A PDF of at most 128 KB and 10 pages, without a password.
+- No pictures, so no scan and no photo. A logo has to be drawn with lines and shapes.
+- No form fields, comments, layers or attached files. Links are fine.
+- Its fonts are inside the file, and nothing in it is see-through.
+
+If a file is refused, saving it again as a new PDF from the program it was written in,
+without what is refused, usually helps. The rest of this part is for whoever changes the
+rules.
 
 The limits are in `UPLOAD_LIMITS` (`src/lib/signed-pdf/limits.ts`), one set for each
 kind of document. For one to sign: 128 KiB, for the file that is sent and for the cleaned
@@ -76,9 +88,9 @@ its font is in the CFF format: then choose another font. Design programs and LaT
 write other formats. The programs inside a font that fit its letters to a small screen
 aren't judged.
 
-That is checked on the cleaned file, the one people read and sign. Only when a file is
-refused does it look at the file as it was sent, to name every reason it finds. The
-codes are in `src/lib/signed-pdf/upload-problems.ts`, in the order to tell them. A page
+That is checked on the cleaned file, the one people read and sign. Only when the cleaning
+itself refuses a file does it look at the file as it was sent, to name the reasons it can
+find. The codes are in `src/lib/signed-pdf/upload-problems.ts`, in the order to tell them. A page
 number is there only when it is sure.
 
 Change what a file may be, or how it is cleaned? Then `RULES_VERSION` goes up by one.
@@ -87,8 +99,7 @@ Change what a file may be, or how it is cleaned? Then `RULES_VERSION` goes up by
 
 The site checks at most 5 files in any 60 minutes, for all accounts together
 (`MOST_IN_AN_HOUR`). Each check fills memory that the server only gives back later. The
-next one gets the answer `limited`, and the page says: "Too many uploads. Try again in an
-hour."
+next one gets the answer `limited`.
 
 `start` counts in the same transaction that lets an upload begin, so two at once can't
 both take the last place. From there on each one counts, also one that is refused,
@@ -97,8 +108,9 @@ taken, a turn that is taken, a file that is too big or no PDF.
 
 ## Titles
 
-No two documents have the same title, whatever the capitals. Archived and withdrawn ones
-count, and so do other drafts.
+An upload, and other words for a draft, can't have the title of another document to sign,
+whatever the capitals. Archived and withdrawn ones count, and so do other drafts. Loading
+a test paper at the command line doesn't check this.
 
 ## Changing a draft and throwing it away
 
@@ -107,8 +119,9 @@ same transaction that saves the new one. If the new one is refused, the old one 
 
 Throwing one away deletes its file too, unless something else uses it (`filesInUse` in
 `convex/uploads.ts`), and adds a `paper.thrownAway` line with its SHA-256 to the audit
-log. An old file that is replaced gets that line too. A draft that is published, or that
-wasn't uploaded, can't be changed or thrown away.
+log. An old file that is replaced gets that line too, unless the new one cleans to the
+same file. A draft that is published, or that wasn't uploaded, can't be changed or thrown
+away.
 
 `signUploads` has one row for each account: the number of its last upload, whether it is
 being checked, canceled or saved, and when its checks of the last hour began.

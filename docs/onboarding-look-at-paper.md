@@ -13,8 +13,9 @@ for a draft that isn't there and for one that isn't theirs to see.
 ## The calls
 
 `paperLook.loaded({ token })` lists the drafts that can be looked at and aren't
-published, the one saved last first. For an account that doesn't run signing it is empty. Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words
-(`wordsSha256`), the pages, the words and when it was saved.
+published, the one saved last first. For an account that doesn't run signing it is empty.
+Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words (`wordsSha256`),
+the pages, the words and when it was saved.
 
 `paperLook.check({ token, sha256 })` gives the same about one paper, plus both files
 and the sample's SHA-256: `file`, `sample` and `sampleSha256`. There is never a link
@@ -23,7 +24,7 @@ to a file or a storage ID. It also shows a paper that is published.
 A draft is only there when the server cleaned and checked its file itself, and its words
 are still the ones it was saved with (`convex/lib/paperDrafts.ts`). It must not be
 withdrawn. On a local backend a test paper counts too (`docs/onboarding-load-paper.md`).
-Anything else gets "This document can't be shown." If the stored file is gone or isn't
+So does a document that was published before there were uploads. Anything else gets "This document can't be shown." If the stored file is gone or isn't
 the file that was saved, the answer says to tell whoever looks after the site.
 
 ## The sample
@@ -93,16 +94,17 @@ own meaning of plain gray, RGB and CMYK is left out of that copy. The block stil
 A file can have at most 32 separate drawings: parts of a page, forms, patterns and drawn
 letters. One that is used many times counts once.
 
-The cleaning refuses all of these already, because it makes such a sample too
-(`docs/onboarding-signed-pdf.md`, "What is refused").
+The cleaning lets none of these through, because it makes such a sample too
+(`docs/onboarding-signed-pdf.md`, "What is refused"). Colors with a profile it writes as
+plain ones.
 
 A refused paper can't be published. The answer is then "We can't make a sample of this
 document.", and to tell whoever looks after the site. What exactly is wrong with the file
 is said and saved nowhere. A sample that needs too much time or memory has no sentence of
 ours.
 Save the original again with another program, one that packs the pages in the plain way
-and exports in plain RGB, without layers, form fields or notes. Then clean and load it
-as a new paper.
+and exports in plain RGB, without layers, form fields or notes. Then upload it again
+(`docs/onboarding-upload-paper.md`).
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made

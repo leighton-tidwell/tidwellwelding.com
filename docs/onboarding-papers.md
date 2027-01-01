@@ -4,7 +4,8 @@
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
 page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
 the page of a published document in the console calls the last one
-([The pages for documents to sign](onboarding-papers-screen.md)). All three work for a person who is locked.
+([The pages for documents to sign](onboarding-papers-screen.md)). All three work for a
+person who is locked.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -122,10 +123,11 @@ A document to sign gets in by uploading it ([Uploading a paper](onboarding-uploa
 
 1. One of the two accounts that run signing sends a PDF and its words. The server cleans
    and checks the file itself and saves it as a draft, in `signDrafts`.
-2. The same account looks at the cleaned file and a sample of the signed copy
-   ([Looking at a draft](onboarding-look-at-paper.md)).
-3. It publishes the draft ([Publishing a draft](onboarding-publish-paper.md)). From then
-   on everything goes by the published version, and the draft is only a record.
+2. One of the two, not always the one who sent it, looks at the cleaned file and a sample
+   of the signed copy ([Looking at a draft](onboarding-look-at-paper.md)).
+3. Whoever looked publishes the draft, in the same session and within 30 minutes
+   ([Publishing a draft](onboarding-publish-paper.md)). From then on everything goes by
+   the published version, and the draft is only a record.
 
 `signDrafts` has the storage ID, the SHA-256, the size, the pages, when it was saved, the
 words (the title, the edition and its date, the act, the statement and the audience) and
@@ -162,10 +164,10 @@ hour, and the daily cleanup does once it is over a day old.
 ## Withdrawing a paper
 
 `paperWithdrawing.withdrawPaper` blocks one file for good, by the SHA-256 of the
-cleaned file. It is an internal mutation that only the command line can run. Nothing undoes it. `docs/onboarding-withdraw-paper.md` says how to run
-it. It takes the SHA-256, the name of who is at the
-command line, and the ID of a version with that file. The version is left out only for
-a paper that was never published.
+cleaned file. It is an internal mutation that only the command line can run. Nothing
+undoes it. `docs/onboarding-withdraw-paper.md` says how to run it. It takes the SHA-256,
+the name of who is at the command line, and the ID of a version with that file. The
+version is left out only for a paper that was never published.
 
 From then on the file is refused in every version that has it:
 
@@ -178,7 +180,8 @@ From then on the file is refused in every version that has it:
 | Setting it behind a starter key | `starterTasks.setTask` ([starter tasks](onboarding-starter-tasks.md))                       |
 | Giving it                       | `paperGiving.give`: it gives nothing. A [default list](onboarding-default-list.md) skips it |
 | Opening it to sign              | `papers.open`, also when the task was given before                                          |
-| Signing it                      | `papers.sign`, before the password, and again when it saves                                 |
+| Giving the password for it      | `signing.confirmPassword`, before the password is compared                                  |
+| Signing it                      | `papers.sign`, at the first check and again when it saves                                   |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.
@@ -199,7 +202,7 @@ and gives the numbers of that moment.
 ## The lasting copy
 
 Each signature is meant to get one PDF: the document exactly as it was, with the
-signature pages after it. Nobody has signed one yet, so there is none.
+signature pages after it.
 
 `papers.sign` calls `signing.recordSignature`, which saves the signature. In the
 same mutation `queueCopy` (`convex/signedCopies.ts`) adds a `signCopyJobs` row and

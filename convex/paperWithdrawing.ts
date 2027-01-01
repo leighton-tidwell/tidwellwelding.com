@@ -92,7 +92,7 @@ async function withdraw(
 
 /**
  * Withdraws one paper for good, from the command line only: its file can't be
- * loaded, given, opened to sign or signed any more, in any version. What was
+ * uploaded, given, opened to sign or signed any more, in any version. What was
  * signed before stays, and its lasting copy is still made. A refusal is an
  * answer, not an error, so that its record is saved. The reason is in
  * `signWithdrawTries`.

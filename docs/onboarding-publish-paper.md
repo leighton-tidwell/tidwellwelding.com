@@ -1,6 +1,7 @@
 # Publishing a draft
 
-Publishing turns a draft (`docs/onboarding-upload-paper.md`) into the document that can be given to sign (`docs/onboarding-give-paper.md`). The code is in
+Publishing turns a draft (`docs/onboarding-upload-paper.md`) into the document that can
+be given to sign (`docs/onboarding-give-paper.md`). The code is in
 `convex/paperPublishing.ts`, and the page that calls it is in
 `docs/onboarding-publish-page.md`.
 
