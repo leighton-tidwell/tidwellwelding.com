@@ -26,8 +26,9 @@ accounts that run signing read that in a note on top instead, and so do owners a
 developers while `runsSigning` is `nobody`. Another account reads such a note only right
 after publishing it, with who can give it.
 
-The way in is the row "Documents" under "Set up", on Onboarding and in Settings
-(`docs/onboarding-default-lists.md`), for who has `onboarding.manage`. "Tasks and documents"
+The way in is the row "Documents" under "Set up" on Onboarding, for who has
+`onboarding.manage`, and the same row in Settings for who also has `settings.shop`
+(`docs/onboarding-default-lists.md`). "Tasks and documents"
 has a row to it too. The link back always leads to Onboarding.
 
 For published documents the server has four calls in `paperState`: `list`, `document`,

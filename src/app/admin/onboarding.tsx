@@ -75,11 +75,14 @@ function ListsCount({ token }: { token: string }) {
 }
 
 function DocumentsCount({ token }: { token: string }) {
-  const drafts = useQuery(api.paperLook.loaded, { token });
+  const me = useQuery(api.people.me, { token });
+  // Only the two accounts that run signing have these to look at.
+  const looks = me?.runsSigning === true;
+  const drafts = useQuery(api.paperLook.loaded, looks ? { token } : "skip");
   const papers = useQuery(api.paperState.list, { token });
-  if (!drafts || !papers) return LOADING;
+  if (!me || !papers || (looks && !drafts)) return LOADING;
   return [
-    drafts.length > 0 && `${drafts.length} to look at`,
+    drafts && drafts.length > 0 && `${drafts.length} to look at`,
     papers.length > 0 && `${papers.length} published`,
   ]
     .filter(Boolean)

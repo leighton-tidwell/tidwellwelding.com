@@ -169,6 +169,25 @@ test("lists that don't load can be asked for again", async () => {
   expect(rows()).toHaveLength(3);
 });
 
+test.each([true, false])(
+  "a list that doesn't load leaves the others to open, wide: %s",
+  async (matches) => {
+    wide.matches = matches;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    show(`${ALL}&id=hr.contractor`);
+    const loaded = server.reads["onboarding:tasks"];
+    if (!matches) await enter(link("Default lists"));
+    server.reads["onboarding:tasks"] = new Error("No connection");
+    await enter(link(/^HR 3 tasks/));
+    expect(main()).toContain("This list didn't load");
+    server.reads["onboarding:tasks"] = loaded;
+    await goBack();
+    if (!matches) await goBack();
+    await waitFor(() => expect(tasks()).toHaveLength(1));
+    expect(main()).not.toContain("didn't load");
+  },
+);
+
 test("waits for the lists, and keeps a list's address until they are in", () => {
   server.reads["onboarding:usualLists"] = undefined;
   const view = show(`${ALL}&id=hr.contractor`);

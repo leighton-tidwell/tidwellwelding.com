@@ -15,9 +15,9 @@ import {
   words,
 } from "./paper-test-setup";
 
-const signIn = (role: Role) => {
+const signIn = (role: Role, runsSigning = role === "owner") => {
   as(...ROLE_PERMISSIONS[role]);
-  Object.assign(server.reads["people:me"] as object, { role });
+  Object.assign(server.reads["people:me"] as object, { role, runsSigning });
 };
 const menu = () => [...document.querySelectorAll(".adm-nav__item")];
 const lit = () =>
@@ -41,19 +41,16 @@ beforeEach(() => {
 });
 
 describe("who gets there", () => {
-  test.each<[Role, string[]]>([
-    ["hr", ["People", "Onboarding", "Time"]],
-    ["owner", ["People", "Onboarding", "Time"]],
-  ])("%s has it in the menu, and each part of it opens", async (role, team) => {
+  test.each<[Role, string]>([
+    ["hr", "Documents 2 published"],
+    ["owner", "Documents 1 to look at, 2 published"],
+  ])("%s has it in the menu, and each part opens", async (role, documents) => {
     signIn(role);
     show("?screen=onboarding");
     expect(heading()).toBe("Onboarding");
     expect(lit()).toEqual(["Onboarding"]);
-    expect(menu().map(words).join()).toContain(team.join());
-    expect(setUp().map(words)).toEqual([
-      "Default lists 2 lists",
-      "Documents 1 to look at, 2 published",
-    ]);
+    expect(menu().map(words).join()).toContain("People,Onboarding,Time");
+    expect(setUp().map(words)).toEqual(["Default lists 2 lists", documents]);
     for (const [name, title] of [
       [/^Default lists/, "Default lists"],
       [/^Documents/, "Documents for signing"],
@@ -104,7 +101,15 @@ describe("who gets there", () => {
 });
 
 describe("the numbers", () => {
+  test("how many wait for a look is only for who runs signing", () => {
+    signIn("owner", false);
+    show("?screen=onboarding");
+    expect(words(setUp()[1])).toBe("Documents 2 published");
+    expect(JSON.stringify(server.asked)).not.toMatch(/paperLook:/);
+  });
+
   test("a part with nothing in it is left out", () => {
+    signIn("owner");
     server.reads["paperState:list"] = [];
     const view = show("?screen=onboarding");
     expect(words(setUp()[1])).toBe("Documents 1 to look at");
@@ -160,7 +165,7 @@ describe("Settings", () => {
     expect(main()).not.toMatch(/Onboarding|Default lists|Documents/);
   });
 
-  test.each([/^Default lists 2/, /^Documents 1/])(
+  test.each([/^Default lists 2/, /^Documents 2/])(
     "asks about unsaved proposal changes before %s opens",
     async (name) => {
       show("?screen=settings");

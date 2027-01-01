@@ -61,9 +61,7 @@ export function DefaultLists(props: Props) {
       fallback={(retry) => (
         <>
           <AllHeader back={back} />
-          <ErrorState title="The lists didn't load" onRetry={retry}>
-            Check the connection, then try again.
-          </ErrorState>
+          <NotLoaded what="The lists" onRetry={retry} />
         </>
       )}
     >
@@ -72,11 +70,19 @@ export function DefaultLists(props: Props) {
   );
 }
 
+function NotLoaded({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <ErrorState title={`${what} didn't load`} onRetry={onRetry}>
+      Check the connection, then try again.
+    </ErrorState>
+  );
+}
+
 function AllHeader({ back }: { back: Back }) {
   return (
     <PageHeader
       title="Default lists"
-      meta="What people get by themselves with an invite, or when their role or work type changes."
+      meta="The tasks for each role and work type."
       back={back}
     />
   );
@@ -195,7 +201,21 @@ function ListRow({
   );
 }
 
-function OpenList({ token, list }: { token: string; list: List }) {
+type Open = { token: string; list: List };
+
+function OpenList(props: Open) {
+  return (
+    // The key gives another list a fresh try.
+    <ScreenBoundary
+      key={idOf(props.list)}
+      fallback={(retry) => <NotLoaded what="This list" onRetry={retry} />}
+    >
+      <Tasks {...props} />
+    </ScreenBoundary>
+  );
+}
+
+function Tasks({ token, list }: Open) {
   // For how long a video is, and the edition of a document.
   const tasks = useQuery(api.onboarding.tasks, { token });
   if (list.entries.length === 0) {

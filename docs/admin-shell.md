@@ -161,8 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `week` is the Monday of a week on Time, `person` is whose
-  task it is on the page of one person's task, and the rest is what a list
+  record, person or default list (`hr.employee`), `week` is the Monday of a
+  week on Time, `person` is whose task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
   the status `overdue`); `from` and `to` as dates, or
@@ -193,8 +193,8 @@ The structure:
   loaded, the tab has its section's name. Back and Forward reach the console
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
   the page while a question is open, and reads out the new name. An open
-  person, and the week and person on Time, are entries of their own, so Back
-  from one returns to the list. A reload stays on the same screen. If someone
+  person or default list, and the week and person on Time, are entries of their
+  own, so Back from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
