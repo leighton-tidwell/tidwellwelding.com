@@ -243,7 +243,7 @@ describe("giving to several people", () => {
     const resources = [{ resourceId, required: false }];
     await refused(
       () => give({ resources, dueOn: SOON }),
-      "Pat: Clip is optional, so it can't have a due date.",
+      "Clip is optional, so it can't have a due date.",
     );
     await give({ resources });
     expect((await stored()).assignments).toMatchObject([
@@ -262,6 +262,34 @@ describe("giving to several people", () => {
     expect((await stored()).assignments).toEqual([]);
     expect(await asked()).toEqual(["asked:Clip"]);
   });
+
+  test("a video that failed for one person counts as failed, whoever comes first", async () => {
+    const { taskId, resourceId } = await newVideo("Clip", false);
+    const open = await had(pat, taskId, { required: false, startedAt: 1 });
+    await t.run(async (ctx) => {
+      // Pat keeps the version they started. Sam gets the one after it.
+      const started = await ctx.db.get(open);
+      const version = started && (await ctx.db.get(started.versionId));
+      if (!version?.file) throw new Error("No version");
+      const { _id, _creationTime, ...fields } = version;
+      await ctx.db.insert("onboardingFiles", {
+        ...{ key: version.file.key, state: "failed" },
+      });
+      const currentVersion = await ctx.db.insert("onboardingVersions", {
+        ...{ ...fields, number: 2, file: { key: "Clip/new" } },
+      });
+      await ctx.db.patch(taskId, { currentVersion });
+    });
+    for (const userIds of [
+      [pat, sam],
+      [sam, pat],
+    ]) {
+      expect(await give({ userIds, resources: [{ resourceId }] })).toEqual({
+        people: [],
+        notReady: [{ taskId, title: "Clip", state: "failed" }],
+      });
+    }
+  });
 });
 
 describe("nobody gets anything", () => {
@@ -275,23 +303,36 @@ describe("nobody gets anything", () => {
       () => give({ userIds: [lee, sam], taskIds }),
       "Sam: Invoices is for contractors only. Untick it, or change the work type.",
     );
-    const off = await account("Kim", { status: "deactivated" });
-    await refused(
-      () => give({ userIds: [lee, off], taskIds }),
-      "Kim: This account is off. Tasks can't be added.",
-    );
   });
 
-  test("when the list has a document to sign", async () => {
+  test("when one account is off, also when it has the task open", async () => {
     const rules = await newPage("Rules");
-    const taskIds = [rules, await newPage("Agreement", { kind: "sign" })];
-    await refused(() => give({ taskIds }), NO_ACCESS);
+    const off = await account("Kim", { status: "deactivated" });
+    const kimIsOff = () =>
+      refused(
+        () => give({ userIds: [pat, off], taskIds: [rules] }),
+        "Kim: This account is off. Tasks can't be added.",
+      );
+    await kimIsOff();
+    await had(off, rules);
+    await kimIsOff();
+  });
+
+  test("when the list has a document to sign, also one that everybody has", async () => {
+    const paper = await newPage("Agreement", { kind: "sign" });
+    const taskIds = [await newPage("Rules"), paper];
     const owner = await person(t, "owner");
     vi.stubEnv("ADMIN_OWNER_ID", owner.id);
-    await refused(
-      () => give({ token: owner.token, taskIds }),
-      "Pat: Agreement is given on its own, with your password. Untick it.",
-    );
+    const refusedForBoth = async () => {
+      await refused(() => give({ taskIds }), NO_ACCESS);
+      await refused(
+        () => give({ token: owner.token, taskIds }),
+        "Agreement is given on its own, with your password. Untick it.",
+      );
+    };
+    await refusedForBoth();
+    for (const userId of [pat, sam]) await had(userId, paper);
+    await refusedForBoth();
   });
 
   test("when the caller may not see somebody, in the words for nobody at all", async () => {
@@ -311,6 +352,17 @@ describe("nobody gets anything", () => {
         await refused(() => give({ userIds, taskIds }), NO_ACCESS);
       }
     }
+  });
+
+  test("when the caller is in the list and there is a date", async () => {
+    const taskIds = [await newPage("Rules")];
+    const userIds = [pat, hr.id];
+    await refused(
+      () => give({ userIds, taskIds, dueOn: SOON }),
+      "You can't set your own due date.",
+    );
+    await give({ userIds, taskIds });
+    expect((await stored()).assignments).toHaveLength(2);
   });
 
   test("when the caller may not give tasks at all", async () => {
@@ -358,7 +410,7 @@ describe("how much at a time", () => {
     const [rules] = taskIds as [TaskId];
     await refused(
       () => give({ taskIds: [rules, rules] }),
-      "Pat: A task is in the list twice.",
+      "A task is in the list twice.",
     );
     const crowd: UserId[] = [];
     for (let i = 0; i <= MAX_PEOPLE; i++) crowd.push(await account(`P${i}`));
@@ -366,15 +418,17 @@ describe("how much at a time", () => {
       () => give({ taskIds, userIds: crowd }),
       "Choose at most 25 people at a time.",
     );
+    const { resourceId } = await newVideo("Clip");
     const each = Math.floor(MAX_PAIRS / MAX_PEOPLE) + 1;
-    await refused(
-      () =>
-        give({
-          taskIds: Array.from({ length: each }, () => rules),
-          userIds: crowd.slice(1),
-        }),
-      "That is more than 100 tasks for everybody together. Choose fewer people or fewer tasks.",
-    );
+    for (const tasks of [
+      { taskIds: Array.from({ length: each }, () => rules) },
+      { resources: Array.from({ length: each }, () => ({ resourceId })) },
+    ]) {
+      await refused(
+        () => give({ ...tasks, userIds: crowd.slice(1) }),
+        "That is more than 100 tasks for everybody together. Choose fewer people or fewer tasks.",
+      );
+    }
   });
 
   test("the most at a time uses less than half of what Convex allows", async () => {
@@ -386,7 +440,7 @@ describe("how much at a time", () => {
     // Everybody has had each of them before, and a long list besides.
     await t.run(async (ctx) => {
       for (const userId of crowd) {
-        for (let i = 0; i < 5 * each; i++) {
+        for (let i = 0; i < 40; i++) {
           const { taskId } = videos[i % each] as Video;
           const id = await saveGiven(ctx, hr.id, userId, taskId);
           await ctx.db.patch(id, { state: "done", finishedAt: 2 });
@@ -467,10 +521,7 @@ describe("changing a due date", () => {
     const open = await had(pat, rules);
     await refused(() => setDate(open, SOON, token), NO_ACCESS);
     const own = await had(hr.id, rules);
-    await refused(
-      () => setDate(own, SOON),
-      "You can't change your own due date.",
-    );
+    await refused(() => setDate(own, SOON), "You can't set your own due date.");
     const off = await account("Kim", { status: "deactivated" });
     const ofOff = await had(off, rules);
     await refused(

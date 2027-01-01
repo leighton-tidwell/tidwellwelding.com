@@ -61,6 +61,7 @@ import type * as lib_onboardingAssign from "../lib/onboardingAssign.js";
 import type * as lib_onboardingCatalog from "../lib/onboardingCatalog.js";
 import type * as lib_onboardingClose from "../lib/onboardingClose.js";
 import type * as lib_onboardingFiles from "../lib/onboardingFiles.js";
+import type * as lib_onboardingGiveList from "../lib/onboardingGiveList.js";
 import type * as lib_onboardingLock from "../lib/onboardingLock.js";
 import type * as lib_onboardingLockNow from "../lib/onboardingLockNow.js";
 import type * as lib_onboardingMessages from "../lib/onboardingMessages.js";
@@ -204,6 +205,7 @@ declare const fullApi: ApiFromModules<{
   "lib/onboardingCatalog": typeof lib_onboardingCatalog;
   "lib/onboardingClose": typeof lib_onboardingClose;
   "lib/onboardingFiles": typeof lib_onboardingFiles;
+  "lib/onboardingGiveList": typeof lib_onboardingGiveList;
   "lib/onboardingLock": typeof lib_onboardingLock;
   "lib/onboardingLockNow": typeof lib_onboardingLockNow;
   "lib/onboardingMessages": typeof lib_onboardingMessages;

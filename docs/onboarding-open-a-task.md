@@ -14,6 +14,21 @@ in and are in no section.
   gets "This task isn't on your list.", whether it is somebody else's or made up.
   The page draws the title (`h1`) and the way back.
 
+## Received or agreed
+
+A paper of the kind `sign` can ask for one of two things: that the person agrees to it,
+or only that they received it. `onboarding.mine` and `onboarding.forPerson` say which
+for each task, in `act`:
+
+- `agreed`: "Read and sign", then "Agreed and signed".
+- `received`: "Open it, then sign that you received it", then "Received". These are the
+  words of the kind `acknowledge`.
+- `null`: the version has no such record, or the task isn't a paper. The words of its
+  kind stay.
+
+`act` belongs to the version the person got, so a later edition doesn't change it. For a
+person's task, pick words with `readsAs` in `required-tasks.tsx`, never from `kind` alone.
+
 ## Adding the page for a kind
 
 Add one line to `TASK_PAGES` in `required-task.tsx`:

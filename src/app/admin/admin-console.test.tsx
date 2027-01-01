@@ -971,6 +971,17 @@ describe("signing out", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  test("closes the screen first, so what it still saves then is sent before", async () => {
+    render(<AdminConsole />);
+    const screens: unknown[] = [];
+    vi.spyOn(server.calls, "push").mockImplementation((call) => {
+      screens.push([call.name, !!screen.queryByText("Sign out")]);
+      return 0;
+    });
+    signOut();
+    expect(screens).toEqual([["auth:logout", false]]);
+  });
+
   test("leaves no search in the address or the history", async () => {
     render(<AdminConsole />);
     const lists = { customers: { name: "customers", q: "555-0120" } };

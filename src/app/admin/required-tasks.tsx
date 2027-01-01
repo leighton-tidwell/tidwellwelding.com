@@ -25,6 +25,14 @@ export type Task = FunctionReturnType<
 >["tasks"][number];
 type Misfit = NonNullable<Task["misfit"]>;
 
+/** The kind whose words fit. A paper to sign that is only received is never
+ * called agreed or signed. */
+export const readsAs = ({
+  kind,
+  act,
+}: Pick<Task, "kind" | "act">): Task["kind"] =>
+  kind === "sign" && act === "received" ? "acknowledge" : kind;
+
 const isOpen = (task: Task) => task.state === "open";
 /** Ended by someone in another way than by doing it here. */
 const isClosed = (task: Task) => !isOpen(task) && task.state !== "done";
@@ -40,14 +48,13 @@ export function stateOf(
 ): PersonState {
   // An ended task always has its own date.
   const on = formatDay(task.closedAt ?? task.givenAt);
+  const kind = readsAs(task);
   switch (task.state) {
     case "open":
       if (task.misfit) return MISFIT_STATE[task.misfit];
       return { kind: task.secondsLeft === null ? "to-do" : "started" };
     case "done":
-      return task.kind === "taxform"
-        ? { kind: "w9-signed", on }
-        : DONE_STATE[task.kind];
+      return kind === "taxform" ? { kind: "w9-signed", on } : DONE_STATE[kind];
     case "waived":
     case "paper":
     case "declined":
@@ -98,7 +105,7 @@ export function lineOf(task: Task, closesTasks: boolean): string {
     sign: "Read and sign",
     taxform: "Fill in and sign. About 10 minutes, in one go",
   };
-  return task.misfit ? misfits[task.misfit] : lines[task.kind];
+  return task.misfit ? misfits[task.misfit] : lines[readsAs(task)];
 }
 
 /** What the button of the next task says. */
@@ -109,7 +116,7 @@ function startOf(task: Task): string {
     sign: "Read and sign",
     taxform: "Start",
   };
-  return starts[task.kind];
+  return starts[readsAs(task)];
 }
 
 /** The required tasks given since the person last had none open, the soonest due

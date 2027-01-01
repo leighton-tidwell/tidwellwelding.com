@@ -142,8 +142,8 @@ function Problem({
 }) {
   const { title, text } = {
     accountOff: {
-      title: "This account is off",
-      text: `${name} can't sign in, so they can't sign it.`,
+      title: "This account isn't active",
+      text: `${name} can't sign in now, so they can't sign it.`,
     },
     noLongerFits: {
       title: "No longer fits",
