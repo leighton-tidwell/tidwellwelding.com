@@ -146,8 +146,7 @@ function NotInUse({ paper }: { paper: Paper }) {
 export const nameIn = ({ by }: { by: string | null }): string =>
   by ?? "someone";
 
-/** Whether the task lets the person who has it open sign: still to do, without a
- * problem, and the document isn't withdrawn. */
+/** Whether the person who has it open can sign it now. */
 export const canSign = ({ holder, withdrawnAt }: Paper): boolean =>
   holder?.state === "toDo" && !holder.problem && !withdrawnAt;
 

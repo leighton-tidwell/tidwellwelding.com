@@ -454,7 +454,7 @@ test("it counts who would become missing, and only them", async () => {
   expect(await count(null)).toBe(0);
 });
 
-test("a document counts only while signing is on", async () => {
+test("a document counts without any row for a switch", async () => {
   const taskId = await paper("sign");
   const paperNow = {
     taskId,
@@ -465,14 +465,6 @@ test("a document counts only while signing is on", async () => {
   await run("pay", paperNow, true);
   await give(taskId, (await person(t, "employee")).id);
   await lock(true);
-  expect((await set("pay", null)).newlyMissing).toBe(0);
-  await t.run((ctx) =>
-    ctx.db.insert("signSettings", {
-      signingOn: true,
-      updatedBy: createdBy,
-      updatedAt: 1,
-    }),
-  );
   expect((await set("pay", null)).newlyMissing).toBe(1);
   await expect(set("pay", null, true)).rejects.toThrow("would miss pay");
 });
@@ -482,13 +474,6 @@ test("a withdrawn document can't be set, and one that is set keeps its key", asy
   const about = { audience: "contractor", edition: "1.0" } as const;
   await run("pay", { taskId: old, title: "A sign", ...about }, true);
   await give(old, (await person(t, "employee")).id);
-  await t.run((ctx) =>
-    ctx.db.insert("signSettings", {
-      signingOn: true,
-      updatedBy: createdBy,
-      updatedAt: 1,
-    }),
-  );
   await withdraw(old);
   const before = await stored();
   // Whoever was given it still has the key.

@@ -3,7 +3,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { ARGS_REFUSED } from "./lib/server";
-import { requireOpened, signingIsOn } from "./lib/signing";
+import { requireOpened } from "./lib/signing";
 import { approvedConsent, person, setup } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
@@ -114,7 +114,7 @@ async function signIn(t: Started["t"]) {
   return again.token;
 }
 
-test("a locked person gets their document with signing off, and the row holds this session", async () => {
+test("a locked person gets their document with no row for a switch, only the password is missing, and the row holds this session", async () => {
   const { t, userId, token, open, opens, ...rest } = await start();
   const { assignmentId, versionId, bytes, sha256, storageId } = rest;
   // Signed in a second time, so there are two sessions to choose from.
@@ -134,7 +134,6 @@ test("a locked person gets their document with signing off, and the row holds th
   const logs = methods.map((name) => vi.spyOn(console, name));
 
   vi.setSystemTime(START + MINUTE);
-  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   const { file, ...details } = await open(again.token);
   expect(Buffer.from(file)).toEqual(Buffer.from(bytes));
   expect(details).toEqual({
@@ -162,6 +161,13 @@ test("a locked person gets their document with signing off, and the row holds th
     t.run((ctx) => requireOpened(ctx, from, assignmentId));
   expect((await opened(again.token))._id).toBe(row?._id);
   await expect(opened(token)).rejects.toThrow("Open the document first.");
+  const signing = t.action(api.papers.sign, {
+    ...{ token: again.token, assignmentId, typedName: "Wanda Example" },
+    ...{ shownSha256: sha256, act: "received", consentVersion: "v1" },
+    statementSha256: await sha256Hex("I received the example."),
+    consentSha256: await sha256Hex("TEST"),
+  });
+  await expect(signing).rejects.toThrow("Give your password again.");
 });
 
 test("somebody else's task answers exactly like one that was never there", async () => {

@@ -66,7 +66,6 @@ beforeEach(async () => {
       ...{ role: "employee", workType: "contractor", createdAt: MADE },
     }),
   );
-  await signing(true);
   paper = await publish();
   await t.run((ctx) =>
     ctx.db.insert("signTrialPapers", { taskId: paper, by: owner.id, at: NOW }),
@@ -86,14 +85,6 @@ const permit = (id: UserId, permission: Permission, effect: "grant" | "deny") =>
       ...{ grantedBy: owner.id, createdAt: NOW },
     }),
   );
-const signing = (signingOn: boolean) =>
-  t.run(async (ctx) => {
-    const row = await ctx.db.query("signSettings").unique();
-    if (row) return await ctx.db.patch(row._id, { signingOn });
-    const by = { updatedBy: owner.id, updatedAt: NOW };
-    await ctx.db.insert("signSettings", { signingOn, ...by });
-  });
-
 const publish = (title = "Example paper", by = hr.id) =>
   t.run(async (ctx) => {
     const file = { key: "secret/doc", sha256: SHA, bytes: 1 };
@@ -196,7 +187,7 @@ const document = () => ({
   ...{ act: "agreed", statement: "I agree to the example." },
   published: { by: "hr", at: NEARLY_NOW },
   ...{ sha256: SHA, active: true, stopped: null, withdrawnAt: null },
-  ...{ signingOn: true, runsSigning: "no", change: "stop" },
+  ...{ runsSigning: "no", change: "stop" },
   ...{ mayGive: false, holder: null },
 });
 /** What everybody is told about who has it. */
@@ -554,14 +545,6 @@ describe("one published document", () => {
     const replacedBy = await publish("Next paper");
     await t.run((ctx) => ctx.db.patch(paper, { active: false, replacedBy }));
     expect(await read(owner)).toMatchObject({ change: null, mayGive: false });
-  });
-
-  test("while signing is off nobody may give it, but stopping it still works", async () => {
-    await signing(false);
-    expect(await read(owner)).toMatchObject({
-      ...{ signingOn: false, runsSigning: "yes" },
-      ...{ change: "stop", mayGive: false },
-    });
   });
 
   test("without a valid owner account nobody runs signing, which only owners and developers are told", async () => {

@@ -93,7 +93,6 @@ const paper = (fields: Partial<Paper> = {}): Paper => ({
   active: true,
   stopped: null,
   withdrawnAt: null,
-  signingOn: true,
   runsSigning: "yes",
   change: "stop",
   mayGive: false,
@@ -415,12 +414,6 @@ describe("one document", () => {
     page(fields);
     // What is wrong with the document or its person is said last, or alone.
     expect(notes().at(-1)?.slice(-note.length)).toBe(note);
-  });
-
-  test("the page never says whether signing is on", () => {
-    page({ signingOn: false, holder: run() });
-    expect(notes()).toEqual([]);
-    expect(main()).toContain("Pat Example gets it under their tasks.");
   });
 });
 

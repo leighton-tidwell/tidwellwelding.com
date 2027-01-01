@@ -40,7 +40,7 @@ New files for the same video and a new edition of the same document are fine: th
 
 Both look at every task the person was ever given, in any version. A task given as required counts however it ended: done, signed on paper, declined or closed. Whether it is required is read as it is now, so one that was made optional later no longer counts.
 
-- **`missingToday`** lists the keys that count today and were never given. A video always counts, a document while signing is on, and the W-9 while signing and W-9s are both on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switches it is given, also for an account that is off.
+- **`missingToday`** lists the keys that count today and were never given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
 - **`hasWholeSet`** says whether every key was given, also the ones that don't count today.
 
 A key with nothing behind it counts as never given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
@@ -96,7 +96,7 @@ It refuses, with or without `save`:
 
 While `onboardingLock` is on, it also refuses to save when `newlyMissing` isn't 0. To replace a task then, give people the new one first and move the key after that. Two keys can't trade tasks in one step, because a task can't be behind two keys: move one of them to a third task first.
 
-`newlyMissing` goes by what counts today, like `missingToday`. While signing is off, moving or clearing `pay`, `safety` or `w9` gives 0 and isn't refused, also for people who were given that task. The same goes for `w9` while W-9s are off.
+`newlyMissing` goes by what counts today, like `missingToday`. While W-9s are off, moving or clearing `w9` gives 0 and isn't refused, also for people who were given that task.
 
 A key with two rows is repaired by setting or clearing it: both rows go, and setting writes one. A key whose task went out of use can be cleared too.
 

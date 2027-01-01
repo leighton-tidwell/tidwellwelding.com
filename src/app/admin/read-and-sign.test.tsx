@@ -36,7 +36,6 @@ const server = vi.hoisted(() => ({
   copy: undefined as unknown as (asked: unknown) => Promise<unknown>,
   /** What the page gets when it reads the tasks again itself. */
   readAgain: undefined as unknown as () => Promise<unknown>,
-  on: undefined as boolean | undefined,
   name: null as string | null,
   account: true,
   locked: false,
@@ -47,7 +46,6 @@ vi.mock("convex/react", () => {
   const answers = (fn: FunctionReference<"query" | "mutation" | "action">) =>
     ({
       "signing:currentConsent": server.consent,
-      "signing:isOn": server.on,
       "people:me": server.account
         ? { name: server.name, email: "sam@example.com", locked: server.locked }
         : undefined,
@@ -158,7 +156,6 @@ beforeEach(() => {
   paper.releasedAt = Date.now();
   server.open = vi.fn(async () => paper);
   server.readAgain = vi.fn(async () => ({ tasks: [task()] }));
-  server.on = true;
   server.account = true;
   server.confirm = vi.fn(async () => ({ ok: true }));
   server.sign = vi.fn(async () => ({ signedAt: SIGNED_AT }));
@@ -1084,144 +1081,18 @@ test("a paper signed in another tab is shown as signed when it is opened", async
   }
 });
 
-const PAUSED = "Signing here is paused.";
-const PAY = "Pay you have earned doesn't depend on this.";
-
-test("paused on arrival: says so at once, and the paper can still be read", async () => {
-  server.on = undefined;
-  const { rerender } = render(page());
-  expect(card()).toBeVisible();
-  expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(document.body).not.toHaveTextContent(PAUSED);
-
-  server.on = false;
-  rerender(page());
-  expect(screen.getByText(PAUSED)).toBeVisible();
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  // They did nothing yet, so there is nothing to say about it.
-  expect(document.body).not.toHaveTextContent(NOTHING);
-  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-  await press("Download");
-  expect(saved).toHaveLength(1);
-  await userEvent.click(
-    screen.getByRole("link", { name: "Your required tasks" }),
-  );
-  expect(goBack).toHaveBeenCalledOnce();
-
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
-  expect(step()).toHaveFocus();
-});
-
-test("paused in the middle, and turned on again: what they typed is still there", async () => {
-  const { rerender } = render(page());
+test("a draft wording is said here, and what they typed stays", async () => {
+  const draft =
+    "The wording to agree to before signing is still a draft. Ask the office for paper.";
+  render(page());
   await fillIn();
-  server.on = false;
-  rerender(page());
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  expect(screen.queryByRole("button", { name: SIGN })).toBeNull();
-
-  server.on = true;
-  rerender(page());
-  expect(document.body).not.toHaveTextContent(PAUSED);
+  vi.mocked(server.sign).mockRejectedValueOnce(refusal(draft));
+  await press(SIGN);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    `${NOTHING}${draft}`,
+  );
   expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-  expect(step()).toHaveFocus();
   expect(signature()).toBe("Sam Example");
-  await userEvent.type(passwordBox(), "made-up");
-  await press(SIGN);
-  await screen.findByRole("heading", { name: "Signed" });
-});
-
-test("a paper that only has to be received is paused like any other", async () => {
-  const { rerender } = render(page());
-  await fillInReceived();
-  server.on = false;
-  rerender(page());
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
-  await press("Download");
-  expect(saved).toHaveLength(2);
-  expect(server.sign).not.toHaveBeenCalled();
-
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-  await userEvent.type(passwordBox(), "made-up");
-  await press("Sign: I received it");
-  await screen.findByRole("heading", { name: "Received" });
-});
-
-test("the server's own word that signing is paused counts too", async () => {
-  const { rerender } = render(page());
-  await fillIn();
-  vi.mocked(server.sign).mockRejectedValueOnce(
-    refusal("Signing here is off. Ask the office for paper."),
-  );
-  await press(SIGN);
-  await screen.findByText(PAUSED);
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-
-  // The page hears of the pause, and of its end, a moment later.
-  server.on = false;
-  rerender(page());
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-});
-
-test("a pause waits for the answer to a signature on its way", async () => {
-  const answer = later();
-  server.sign = answer.call;
-  const { rerender } = render(page());
-  await fillIn();
-  const pressThenPause = async (calls: number) => {
-    await press(SIGN);
-    await waitFor(() => expect(answer.call).toHaveBeenCalledTimes(calls));
-    server.on = false;
-    rerender(page());
-    expect(button(SIGN)).toHaveAttribute("aria-busy", "true");
-    expect(document.body).not.toHaveTextContent(PAUSED);
-  };
-  await pressThenPause(1);
-  // Unclear: that stays on screen, whatever the switch says.
-  await answer.no(new Error("lost"));
-  expect(await screen.findByRole("alert")).toHaveTextContent(NO_ANSWER);
-  expect(document.body).not.toHaveTextContent(PAUSED);
-
-  await pressThenPause(2);
-  await answer.yes({ signedAt: SIGNED_AT });
-  expect(step()).toHaveAccessibleName("Signed");
-});
-
-test("a clear no while signing gets paused ends at the pause", async () => {
-  const answer = later();
-  server.sign = answer.call;
-  const { rerender } = render(page());
-  await fillIn();
-  await press(SIGN);
-  await waitFor(() => expect(answer.call).toHaveBeenCalled());
-  server.on = false;
-  rerender(page());
-  await answer.no(refusal("Your role has changed. Ask the office."));
-  await screen.findByText(PAUSED);
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-});
-
-test("a signed paper stays signed while signing is paused", () => {
-  server.on = false;
-  const { unmount } = render(page());
-  expect(document.body).toHaveTextContent(PAUSED);
-  unmount();
-
-  render(page(SIGNED));
-  expect(step()).toHaveAccessibleName("Signed");
-  expect(document.body).not.toHaveTextContent(PAUSED);
 });
 
 test("new wording while it is being signed: a yes counts, a no waits", async () => {

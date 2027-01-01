@@ -29,10 +29,9 @@ const setting = (onboardingLock = true) =>
       updatedAt: 1,
     }),
   );
-const switches = (signingOn: boolean, w9On: boolean) =>
+const switches = (w9On: boolean) =>
   t.run((ctx) =>
     ctx.db.insert("signSettings", {
-      signingOn,
       w9On,
       updatedBy: worker,
       updatedAt: 1,
@@ -140,11 +139,29 @@ describe("with the setting off", () => {
   ])("nobody is locked and nothing else is read: %s", async (_, set) => {
     await set();
     // It would throw on these two if it read them.
-    await switches(true, true);
-    await switches(true, true);
+    await switches(true);
+    await switches(true);
     await give("video");
     expect(await ask()).toEqual({ locked: false, read: ["shopSettings"] });
   });
+
+  test.each(["open", "never given"])(
+    "a document that is %s locks nobody without a row for the lock, and does with one",
+    async (what) => {
+      await starters("safety");
+      if (what === "open") {
+        const rows = await t.run((ctx) =>
+          ctx.db.query("onboardingStarterTasks").collect(),
+        );
+        const taskId = rows.find(({ key }) => key === "safety")?.taskId;
+        await give("sign", { taskId });
+      }
+      expect(await ask()).toEqual({ locked: false, read: ["shopSettings"] });
+      // No row for the W-9's switch either.
+      await setting();
+      expect(await locked()).toBe(true);
+    },
+  );
 });
 
 describe("with the setting on", () => {
@@ -174,7 +191,7 @@ describe("with the setting on", () => {
 
   describe("a new hire", () => {
     test("isn't locked once every starter task is done", async () => {
-      await switches(true, true);
+      await switches(true);
       await starters();
       expect(await locked()).toBe(false);
     });
@@ -203,13 +220,13 @@ describe("with the setting on", () => {
     });
 
     test.each(KEYS)("is locked when %s was never given", async (key) => {
-      await switches(true, true);
+      await switches(true);
       await starters(key);
       expect(await locked()).toBe(true);
     });
 
     test.each(KEYS)("is locked when no task is behind %s", async (key) => {
-      await switches(true, true);
+      await switches(true);
       await starters();
       await clear(key);
       expect(await locked()).toBe(true);
@@ -229,46 +246,41 @@ describe("with the setting on", () => {
 
   describe("the switches", () => {
     test.each([
-      { signingOn: false, w9On: false, waiting: ["w9", "pay", "safety"] },
-      { signingOn: false, w9On: true, waiting: ["w9", "pay", "safety"] },
-      { signingOn: true, w9On: false, waiting: ["w9"] },
-      { signingOn: true, w9On: true, waiting: [] },
-    ])(
-      "signing $signingOn, W-9s $w9On",
-      async ({ signingOn, w9On, waiting }) => {
-        await switches(signingOn, w9On);
-        await starters();
-        for (const key of KEYS) {
-          const counts = !waiting.includes(key);
-          const open = await give(SET[key]);
-          expect(await locked(), `open: ${key}`).toBe(counts);
-          await t.run((ctx) => ctx.db.delete(open));
-        }
-        for (const key of KEYS) {
-          const counts = !waiting.includes(key);
-          const rows = await t.run((ctx) =>
-            ctx.db.query("onboardingStarterTasks").collect(),
-          );
-          const row = rows.find((one) => one.key === key);
-          if (!row) throw new Error("No row");
-          await clear(key);
-          expect(await locked(), `never given: ${key}`).toBe(counts);
-          const { taskId } = row;
-          await t.run((ctx) =>
-            ctx.db.insert("onboardingStarterTasks", {
-              key,
-              taskId,
-              updatedAt: 1,
-            }),
-          );
-        }
-      },
-    );
+      { w9On: false, waiting: ["w9"] },
+      { w9On: true, waiting: [] },
+    ])("W-9s $w9On", async ({ w9On, waiting }) => {
+      await switches(w9On);
+      await starters();
+      for (const key of KEYS) {
+        const counts = !waiting.includes(key);
+        const open = await give(SET[key]);
+        expect(await locked(), `open: ${key}`).toBe(counts);
+        await t.run((ctx) => ctx.db.delete(open));
+      }
+      for (const key of KEYS) {
+        const counts = !waiting.includes(key);
+        const rows = await t.run((ctx) =>
+          ctx.db.query("onboardingStarterTasks").collect(),
+        );
+        const row = rows.find((one) => one.key === key);
+        if (!row) throw new Error("No row");
+        await clear(key);
+        expect(await locked(), `never given: ${key}`).toBe(counts);
+        const { taskId } = row;
+        await t.run((ctx) =>
+          ctx.db.insert("onboardingStarterTasks", {
+            key,
+            taskId,
+            updatedAt: 1,
+          }),
+        );
+      }
+    });
 
     test("two rows for them are an error, not an answer", async () => {
       await starters();
-      await switches(true, true);
-      await switches(true, true);
+      await switches(true);
+      await switches(true);
       await expect(locked()).rejects.toThrow("unique");
     });
   });
@@ -335,8 +347,8 @@ describe("now or later, whatever the switches say", () => {
     await setting();
     await starters("w9");
     // Reading these two would throw.
-    await switches(false, false);
-    await switches(false, false);
+    await switches(false);
+    await switches(false);
     const later = await askLater();
     expect(later.locked).toBe(true);
     expect(later.read).not.toContain("signSettings");

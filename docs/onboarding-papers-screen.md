@@ -84,7 +84,7 @@ for any other ID. Otherwise:
 | `audience`                                                          | Who can have it: `employee`, `contractor` or `both`. `null` when it doesn't say                 |
 | `published`, `stopped`                                              | By whom and when, as in `docs/onboarding-publish-paper.md`                                      |
 | `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                                 |
-| `active`, `withdrawnAt`, `signingOn`                                | Whether it is in use and when it was withdrawn. The page doesn't use `signingOn`                |
+| `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
 | `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person      |

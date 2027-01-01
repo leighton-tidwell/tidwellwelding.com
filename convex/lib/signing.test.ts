@@ -10,7 +10,7 @@ import { person, setup, type T } from "../testing.setup";
 import * as signing from "./signing";
 import * as signSwitches from "./signSwitches";
 
-const { saveConsent, signerEvidence, signingIsOn } = signing;
+const { saveConsent, signerEvidence } = signing;
 
 const MINUTE = 60 * 1000;
 const NAME = "Wanda Exámple";
@@ -120,25 +120,6 @@ async function start(inviteAgain = false) {
 
 const tokenIn = (link: string) => new URL(link).searchParams.get("token") ?? "";
 
-describe("signingIsOn", () => {
-  test.each([
-    { row: "no row", signingOn: undefined, on: false },
-    { row: "false", signingOn: false, on: false },
-    { row: "true", signingOn: true, on: true },
-  ])("$row reads as $on", async ({ signingOn, on }) => {
-    const t = setup();
-    const { id: updatedBy } = await person(t, "owner");
-    const read = await t.run(async (ctx) => {
-      if (signingOn !== undefined) {
-        const row = { signingOn, updatedBy, updatedAt: Date.now() };
-        await ctx.db.insert("signSettings", row);
-      }
-      return await signingIsOn(ctx);
-    });
-    expect(read).toBe(on);
-  });
-});
-
 /** Every file that could be backend code or the site's, but no tests. The
  * file's own name says whether it is one, not its folder's. */
 const sources = Object.fromEntries(
@@ -214,9 +195,34 @@ const uses = (file: string) => [
   ...(sources[file]?.match(/\binternal\b[\w.[\]"]*/g) ?? []),
 ];
 
-describe("nothing can turn signing on", () => {
-  // Slice 6 adds the one function that may, and changes this test.
+describe("signing has no switch, and nothing can turn W-9s on", () => {
+  test("no code asks for a switch, and no text says that signing is off", () => {
+    for (const word of ["signingOn", "signingIsOn", "signingOff"]) {
+      expect(filesNaming(word), word).toEqual([]);
+    }
+    const off = /\bsigning(\s+here)?\s+(is|was)\s+(turned\s+)?(off|paused)\b/i;
+    for (const said of [
+      "Signing is off, so nothing was given.",
+      "Signing here is paused.",
+      "while signing\n  is turned off",
+    ]) {
+      expect(said).toMatch(off);
+    }
+    const saying = Object.entries(sources)
+      .filter(([, text]) => off.test(withoutComments(text)))
+      .map(([file]) => file);
+    expect(saying).toEqual([]);
+  });
+
+  // The slice that adds the one function that may changes this test.
   test("no backend code writes the switch", () => {
+    // It is the only one there is.
+    const { fields } = schema.tables.signSettings.validator;
+    expect(Object.keys(fields).sort()).toEqual([
+      "updatedAt",
+      "updatedBy",
+      "w9On",
+    ]);
     // The tests here search all the backend's code: what it imports is in
     // `backend` too, but for the packages and the generated files listed here.
     expect(importedBy(backend)).toEqual([
@@ -317,13 +323,10 @@ describe("nothing can turn signing on", () => {
       "saveConsent",
       "saveSignature",
       "signerEvidence",
-      "signingIsOn",
     ]);
     expect(Object.keys(signSwitches).sort()).toEqual([
       "requireW9CanBeSigned",
-      "signingIsOn",
       "w9CanBeSigned",
-      "w9IsOn",
     ]);
     for (const [name, exported] of Object.entries({
       ...signing,
