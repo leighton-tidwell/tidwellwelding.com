@@ -735,6 +735,8 @@ describe("a document that took another's place", () => {
       `${catalog} resourceId`,
       `${catalog} resourceId`,
       `${catalog} resourceId`,
+      // What `onboardingLists.saveLists` takes.
+      './lib/onboardingUsualLists.ts resourceId: v.id("resources")',
       // What the tests save by hand.
       "./lock.setup.ts resourceId",
       // A task and a version.
