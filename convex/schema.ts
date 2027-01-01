@@ -974,10 +974,12 @@ export default defineSchema({
     begun: v.optional(
       v.object({ at: v.number(), recordId: v.string(), version: v.number() }),
     ),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_record", ["begun.recordId"]),
 
-  // One signed W-9: where the encrypted file is, and who signed. Rows are
-  // only ever added, and nothing adds one yet. The highest version is the
+  // One signed W-9: where the encrypted file is, and who signed. Rows are only
+  // ever added, by `finish` (convex/taxForms.ts). The highest version is the
   // current one.
   taxForms: defineTable({
     /** Random, and part of what the file is encrypted for. */

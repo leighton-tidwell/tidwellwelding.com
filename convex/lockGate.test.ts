@@ -86,6 +86,8 @@ function valueFor(json: ValidatorJSON, all: boolean): unknown {
       return 1;
     case "boolean":
       return true;
+    case "bytes":
+      return new ArrayBuffer(1);
     case "null":
       return null;
     case "literal":
@@ -173,6 +175,8 @@ const STAYS_OPEN = [
   "people.signedIn",
   "signing.confirmPassword",
   "signing.currentConsent",
+  "taxForms.begin",
+  "taxForms.finish",
   "taxForms.start",
   "taxForms.state",
   "taxForms.status",

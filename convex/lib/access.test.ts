@@ -202,6 +202,8 @@ describe("what works for a locked person", () => {
       "signing.confirmPassword",
       "signing.currentConsent",
       "signing.recordSignature",
+      "taxForms.begin",
+      "taxForms.finish",
       "taxForms.start",
       "taxForms.state",
       "taxForms.status",
