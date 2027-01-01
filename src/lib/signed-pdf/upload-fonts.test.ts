@@ -163,6 +163,7 @@ describe("an uploaded PDF can have a font", () => {
         ],
       ),
       // Its drawings.
+      ["with a letter 80 units from its start", withSquare(box(400, 130))],
       [
         "with a letter that says it is empty",
         withSquare(put(square, 2, 50, 0, 50, 0)),

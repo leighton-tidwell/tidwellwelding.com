@@ -74,8 +74,8 @@ may only have this:
 - **Letters that are filled**, not drawn as lines. Each outline in a letter has an area, or
   is a single point.
 - **Shapes with a size** (`drawn-shapes.ts`): a shape that is filled, closed or cut out is at
-  least 0.15 points thick across its longest way, and a line has a length. A curve with a
-  line along it turns by a right angle at most.
+  least 0.15 points thick (a box across its longer side, another shape across its longest
+  way). A line has a length. A curve with a line along it turns by a right angle at most.
 - **Whole pages**: a page that shows only a part of itself (`/CropBox`) is refused.
 - **Letters drawn in the PDF**, if each one gives its size first and then only fills lines
   inside that size. They are filled with a plain color.

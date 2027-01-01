@@ -29,6 +29,8 @@ const draw = (data: string) => {
   const [table] = file.letterTables();
   return file.isBlank(table?.find(97) ?? 0);
 };
+const withPart = (lines: number, how: number) =>
+  withSquare(two(lines, 50, 0, 450, 700, how, TALL, 0, 0, 0));
 const OUTLINE = two(1, 50, 0, 450, 400);
 /** A square, and then an outline of three points: each one is a step from the last. */
 const withMore = (...steps: [x: number, y: number][]) => {
@@ -83,6 +85,10 @@ describe("a font file", () => {
       "more points than it says",
       withSquare(`${OUTLINE}${two(3, 0)}\x39\x09${"\0".repeat(40)}`),
     ],
+    ["a repeat count of zero", withSquare(`${OUTLINE}${two(0, 0)}\x39\0`)],
+    ["a line count below -1", withPart(-2, 3)],
+    ["a reserved bit on a part", withPart(-1, 0x2003)],
+    ["two sizes on a part", withPart(-1, 3 | 8 | 64)],
     ["more lists of letters than a real font", fontFile(Array(33).fill(MAC))],
     ["letters in an unknown format", withLetters(2, 30, ...Array(20).fill(0))],
     [
@@ -105,8 +111,8 @@ describe("a font file", () => {
   });
 
   test("can have a letter near to where it says", () => {
-    expect(draw(withSquare(box(400, 99)))).toBe(false);
-    expect(() => draw(withSquare(box(400, 101)))).toThrow(UnreadablePdf);
+    expect(draw(withSquare(box(400, 130)))).toBe(false);
+    expect(() => draw(withSquare(box(400, 131)))).toThrow(UnreadablePdf);
   });
 
   test.each<[string, [number, number][]]>([

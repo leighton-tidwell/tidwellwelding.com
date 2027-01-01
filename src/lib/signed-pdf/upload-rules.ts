@@ -36,7 +36,7 @@ import {
 
 /** Goes up with every change to what an upload may hold or how it is cleaned. It is
  * saved with each draft. */
-export const RULES_VERSION = 6;
+export const RULES_VERSION = 7;
 
 /** What the cleaning leaves out, so it is no reason to refuse a file. */
 const LEFT_OUT = ["StructTreeRoot", "Outlines", "Metadata", "PieceInfo"].map(

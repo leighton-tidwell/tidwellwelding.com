@@ -52,10 +52,25 @@ describe("the shapes of drawing code", () => {
     expect(() => draw(code)).toThrow(UnreadablePdf);
   });
 
+  test("measure a box across its longer side on the page", () => {
+    expect(() => draw("0 0 .1 50 re f")).toThrow(UnreadablePdf);
+    expect(() => draw("0 0 50 .1 re f")).toThrow(UnreadablePdf);
+
+    const corner = (scale: number) =>
+      draw("0 0 .24 .24 re f", [scale, 0, 0, scale, 0, 0]);
+    expect(() => corner(0.85)).not.toThrow();
+    expect(() => corner(0.65)).not.toThrow();
+    expect(() => corner(0.6)).toThrow(UnreadablePdf);
+  });
+
   test("have the size that they get on the page", () => {
+    expect(() => draw("0 0 0 0 re f")).toThrow(UnreadablePdf);
+    expect(() => draw("0 0 0 9 re f")).toThrow(UnreadablePdf);
     const thin = "0 0 99 1 re f";
     expect(() => draw(thin, [0.5, 0, 0, 0.5, 9, 9])).not.toThrow();
     expect(() => draw(thin, [0, 1, -1, 0, 0, 0])).not.toThrow();
+    expect(() => draw(thin, [0, 1, -0.14, 0, 0, 0])).toThrow(UnreadablePdf);
+    expect(() => draw(thin, [1, 0, 1, 0.14, 0, 0])).toThrow(UnreadablePdf);
     expect(() => draw(thin, [0.1, 0, 0, 0.1, 0, 0])).toThrow(UnreadablePdf);
     expect(() => draw(thin, [1, 0, 0, 0.1, 0, 0])).toThrow(UnreadablePdf);
   });
