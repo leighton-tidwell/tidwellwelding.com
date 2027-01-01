@@ -79,6 +79,13 @@ const load = async () => {
   fireEvent(video, new Event("loadedmetadata"));
   await wait(100);
 };
+/** With what the console shows above it. */
+const inConsole = (task: Task) => (
+  <div className="adm">
+    <a href="#tasks">Your required tasks</a>
+    {page(task)}
+  </div>
+);
 const open = async (task: Task = TASK) => {
   const shown = render(page(task));
   await wait();
@@ -331,6 +338,34 @@ describe("when it can't start", () => {
     await wait(100);
     expect(scrolled).toHaveBeenCalledTimes(1);
     expect(startButton()).toHaveFocus();
+  });
+
+  test("a late reason takes the focus of a link that it scrolls off the screen", async () => {
+    start.mockImplementation(() => new Promise(() => {}));
+    let top = 10;
+    let toTop = -10;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      top = toTop;
+    });
+    vi.spyOn(
+      HTMLAnchorElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    render(inConsole(TASK));
+    const link = screen.getByRole("link", { name: "Your required tasks" });
+    const failWhileOnLink = async () => {
+      await pressStart();
+      link.focus();
+      await wait(10_000);
+      await wait(100);
+      expect(top).toBe(toTop);
+      return screen.getByRole("alert").parentElement;
+    };
+    await failWhileOnLink();
+    // Most of it still shows.
+    expect(link).toHaveFocus();
+    [top, toTop] = [10, -100];
+    expect(await failWhileOnLink()).toHaveFocus();
   });
 
   test("no access to the files says that the video didn't load", async () => {
