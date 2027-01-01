@@ -122,22 +122,22 @@ that person. `mayGiveAnyone` always runs only the checks that need no person, an
 
 An entry of `holders`, the newest task first:
 
-| Field                 | Who gets it                   | What it is                                                                                                                     |
-| --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `assignmentId`        | Everybody who may ask         | The person's own task                                                                                                          |
-| `name`, `state`       | Everybody who may ask         | `toDo`, `signed` or `closed`. A refusal is `toDo`                                                                              |
-| `givenAt`, `signedAt` | Everybody who may ask         | When                                                                                                                           |
-| `closed`              | Everybody who may ask         | By whom and when                                                                                                               |
-| `problem`             | Everybody who may ask         | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
-| `copy`                | Everybody who may ask         | The signed copy, see below. `null` until it is signed                                                                          |
-| `userId`, `email`     | The two accounts              | Whose account it is. No `userId` for their own document, because nobody gives it to themselves                                 |
-| `reason`              | The two accounts              | Why the task was closed (not told about their own document)                                                                    |
-| `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
-| `otherDecides`        | The two accounts              | `true` after a refusal, for the one that doesn't decide about it                                                               |
-| `mayClose`            | The two accounts              | Whether this account can close the task                                                                                        |
-| `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                               |
-| `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                     |
-| `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if it was removed, when, who dealt with it, its `messageId`        |
+| Field                 | Who gets it                   | What it is                                                                                                                                                                                                |
+| --------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assignmentId`        | Everybody who may ask         | The person's own task                                                                                                                                                                                     |
+| `name`, `state`       | Everybody who may ask         | `toDo`, `signed` or `closed`. A refusal is `toDo`                                                                                                                                                         |
+| `givenAt`, `signedAt` | Everybody who may ask         | When                                                                                                                                                                                                      |
+| `closed`              | Everybody who may ask         | By whom and when                                                                                                                                                                                          |
+| `problem`             | Everybody who may ask         | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. `accountOff` is also given for somebody who is invited and not active yet. Else `null` |
+| `copy`                | Everybody who may ask         | The signed copy, see below. `null` until it is signed                                                                                                                                                     |
+| `userId`, `email`     | The two accounts              | Whose account it is. No `userId` for their own document, because nobody gives it to themselves                                                                                                            |
+| `reason`              | The two accounts              | Why the task was closed (not told about their own document)                                                                                                                                               |
+| `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                                                                                                |
+| `otherDecides`        | The two accounts              | `true` after a refusal, for the one that doesn't decide about it                                                                                                                                          |
+| `mayClose`            | The two accounts              | Whether this account can close the task                                                                                                                                                                   |
+| `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                                                                                                          |
+| `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                                                                                                |
+| `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if it was removed, when, who dealt with it, its `messageId`                                                                                   |
 
 `copy` is `no` for somebody else's copy without `signedpapers.read`, whatever became of it.
 Otherwise it is `ready`, `making` while the site still tries, or `stopped` when it no longer

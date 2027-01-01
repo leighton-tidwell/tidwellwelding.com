@@ -33,8 +33,9 @@ given to anyone yet.
   be finished. The server gives no edition yet, so no row has one. A video in
   use says, once opened, that its name and files are changed in Resources.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
-  new. **Bring it back** gives it to nobody by itself. Both ask first, and the
-  question goes away with its row.
+  new. **Bring it back** gives it to nobody by itself, but a task on a
+  [default list](onboarding-default-list.md) is given with that list again. Both
+  ask first, and the question goes away with its row.
 - **The W-9** is a plain row under Documents, for contractors only, once
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be

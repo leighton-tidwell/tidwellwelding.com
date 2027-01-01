@@ -671,13 +671,57 @@ async function sign(
 }
 
 test("with no row for a switch it is published, given, opened and signed", async () => {
-  const { userId, mine } = await readyToSign();
+  const { taskId, userId, mine } = await readyToSign();
+  // All that a document published on January 1, 2027 has. One with only these
+  // fields has to go the whole way below, whatever publishing saves later.
+  const at = expect.any(Number);
+  const own = { _id: expect.any(String), _creationTime: at };
+  const { title, audience, editionDate, ...words } = testWords(ONE);
+  const { version, sha256: consentSha256 } = await currentWording();
+  const [task] = await rows("onboardingTasks");
+  const versionId = task && "currentVersion" in task && task.currentVersion;
+  expect(await Promise.all(SAVED.map(rows))).toEqual([
+    [
+      {
+        ...{ ...own, _id: taskId, kind: "sign", title, audience, active: true },
+        ...{ currentVersion: versionId, createdBy: hr.id, updatedAt: at },
+      },
+    ],
+    [
+      {
+        ...{ ...own, _id: versionId, taskId, number: 1, title },
+        bucket: "signing",
+        file: { key: expect.any(String), sha256: ONE, bytes: one.byteLength },
+        ...{ createdBy: hr.id, createdAt: at },
+      },
+    ],
+    [
+      {
+        ...{ ...own, versionId, ...words, pages: 2 },
+        editionDate: Date.parse(editionDate),
+        ...{ consentVersion: version, consentSha256 },
+      },
+    ],
+  ]);
+
   await sign(mine);
   expect(await rows("signRecords")).toMatchObject([{ userId, sha256: ONE }]);
   expect(await rows("onboardingAssignments")).toMatchObject([
     { state: "done" },
   ]);
   expect(await rows("signSettings")).toEqual([]);
+
+  // The signed copy is made by itself, and the signer can open it.
+  await vi.waitFor(
+    async () => expect(await rows("signFiles")).toHaveLength(1),
+    10_000,
+  );
+  await t.finishInProgressScheduledFunctions();
+  const copy = await t.action(api.papers.openSigned, mine);
+  if (copy.state !== "ready") throw new Error(copy.state);
+  const bytes = new Uint8Array(copy.file);
+  expect(bytes.slice(0, one.length)).toEqual(one);
+  expect(bytes.length).toBeGreaterThan(one.length);
 });
 
 test("one to agree to is given, opened, signed and copied, and both lists say agreed", async () => {
