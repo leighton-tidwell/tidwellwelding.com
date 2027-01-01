@@ -102,7 +102,7 @@ for any other ID. Otherwise:
 | `sha256`                                                            | For `paperLook.check`, until somebody was given it. Then `null`                                 |
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
-| `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
+| `change`                                                            | What this account may do to the document: `stop`, `bringBack` or `null`, see below              |
 | `mayGive`                                                           | Whether this account may give it, see below. Later, to who had it last. The page doesn't use it |
 | `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
@@ -110,6 +110,9 @@ for any other ID. Otherwise:
 | `mayReadOpenings`                                                   | The same field for `holder` alone. The page doesn't use it                                      |
 
 `nobody` is only told to owners and developers. Everybody else gets `no`.
+
+`change` is `null` for a document that was withdrawn or replaced, for a starter task in use, and
+for one that is no longer in use when the account doesn't run signing.
 
 `mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
 `convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
