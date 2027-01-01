@@ -9,10 +9,6 @@ import { RequiredTasks } from "./required-tasks";
 
 const h = vi.hoisted(() => ({ mine: undefined as unknown }));
 vi.mock("convex/react", () => ({ useQuery: () => h.mine }));
-// Without this no video can be given yet.
-vi.mock("../../../convex/lib/videosCanBeGiven", () => ({
-  requireVideosCanBeGiven: () => undefined,
-}));
 
 const MINUTE = 60_000;
 beforeEach(() => {

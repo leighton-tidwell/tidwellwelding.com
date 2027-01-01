@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already. `onboardingGroups.giveToPeople` gives to several people by the same rules, and can set a [due date](onboarding-due-dates.md#setting-a-due-date). A video on a default list is also given with that list, or later from it. Then the caller's own right isn't asked, but to give it later they have to see the video in Resources ([giving the default list](onboarding-default-list.md)).
 
-**No video can be given as required yet, unless its files were read by hand.** The server doesn't read a video's files so far ([Files of a video task](onboarding-video-files.md)), except [by hand](onboarding-video-files.md#reading-one-file-by-hand). Until all of them are read, a video to be required comes back as `waiting` in `notReady`. An optional one doesn't wait for its files, but no screen gives one as optional. The page [Give tasks](onboarding-give-tasks.md) gives videos as required, and says "Not ready yet" at each that isn't.
+**No video can be given as required yet, unless its files were read by hand.** The server doesn't read a video's files so far ([Files of a video task](onboarding-video-files.md)), except [by hand](onboarding-video-files.md#reading-one-file-by-hand). Until all of them are read, a video to be required comes back in `notReady`, as `waiting`, or as `failed` when one couldn't be read. An optional one doesn't wait for its files, but no screen gives one as optional. The page [Give tasks](onboarding-give-tasks.md) gives videos as required, and says "Not ready yet" at each that isn't.
 
 ## What to send
 
