@@ -291,9 +291,9 @@ export const isRequired = ({
 /**
  * The work type that counts for somebody, for which documents fit and for the
  * finished mark: the stored one, or `contractor` when none is stored. An owner
- * or developer without one has none here either. Nothing saves or shows this
- * answer. Which other server code may read the stored one is in
- * workTypeReads.test.ts.
+ * or developer without one has none here either. Nothing saves this answer, and
+ * only `onboardingMissing.list` returns it, to say which list it means. Which
+ * other server code may read the stored one is in workTypeReads.test.ts.
  */
 export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
   if (person.workType) return person.workType;
