@@ -64,6 +64,8 @@ may only have this:
   the same one (`font-rules.ts`). A font with one byte a letter has the letters of Windows
   or of a Mac, or only symbols, without letters that the PDF names again
   (`/Differences`). One with two bytes uses the number of the drawing itself.
+- **Letters that are painted**: filled, drawn as lines, or both.
+- **Whole pages**: a page that shows only a part of itself (`/CropBox`) is refused.
 - **Letters drawn in the PDF**, if each one gives its size first and then only fills lines
   inside that size. They are filled with a plain color.
 - **Drawing code** with commands that exist, the values that they take, and each in a
