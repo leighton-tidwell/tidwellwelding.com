@@ -216,13 +216,22 @@ function Player(props: Props) {
     // Only while the browser still counts it as a press. Else they press again.
     if (navigator.userActivation?.isActive) player.current?.play();
   }, [unready, player]);
-  /** A message can go while the focus is on its button. */
+  /** A message can go while the focus is on its button, or on itself: then what
+   * it took the focus from gets it back. */
   const message = useCallback(
     (box: HTMLDivElement) => {
       failure.current = box;
+      let from: EventTarget | null = null;
+      box.onfocus = ({ relatedTarget }) => {
+        from = relatedTarget;
+      };
       return () => {
         failure.current = null;
-        if (box.contains(document.activeElement)) playButton.current?.focus();
+        const at = document.activeElement;
+        if (!box.contains(at)) return;
+        if (at === box && from instanceof HTMLElement && from.isConnected)
+          from.focus();
+        else playButton.current?.focus();
       };
     },
     [failure],
