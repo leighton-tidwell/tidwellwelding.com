@@ -113,8 +113,8 @@ async function review(ctx: MutationCtx, asked: Asked) {
 /**
  * Publishes a loaded paper as the one document that can be given to sign. Another
  * can follow only once that one is withdrawn. The caller has to be the one who
- * opened the file and its sample, in this session and at most 30 minutes ago. The words come from the loaded paper, never from the
- * browser.
+ * opened the file and its sample, in this session and at most 30 minutes ago. The
+ * words come from the loaded paper, never from the browser.
  *
  * What the page can act on is an answer, not an error. For a wrong password that
  * is needed: an error would undo the count of tries.

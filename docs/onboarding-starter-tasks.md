@@ -102,4 +102,4 @@ A key with two rows is repaired by setting or clearing it: both rows go, and set
 
 Setting writes the row in `onboardingStarterTasks` and one `onboarding.starterTask.set` line in the audit log. Clearing deletes the row and writes one `onboarding.starterTask.clear` line. Both lines name the tasks before and after, have the reason "by hand" and no person. Setting the same task again, or clearing a key that has none, writes nothing. Neither one gives anybody a task, takes one away or changes the task itself.
 
-A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Set another task behind the key once there is one. For now no other document can be published after a withdrawn one.
+A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Another document can be published after that ([publishing a paper](onboarding-publish-paper.md)). Set its task behind the key once there is one.

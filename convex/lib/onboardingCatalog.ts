@@ -278,9 +278,10 @@ async function saveTask(
  * A document has to say who it is for, and a video can't. Nothing changes that
  * later: a document for other people is a new document.
  *
- * A new edition of a document there is a task for is never a new task: it is a
- * next version of the same one, brought back first if it is retired. A refusal
- * counts for the task it was given on, so a second task would lose it.
+ * A new edition of a document there is a task for is a next version of the same
+ * task, brought back first if it is retired: a refusal counts for the task it was
+ * given on. A document to sign that was withdrawn is different: the corrected one
+ * is a new text and a new task, and nothing said about the old one counts for it.
  */
 export async function makeTask(
   ctx: MutationCtx,
@@ -403,8 +404,8 @@ export async function makePaperTask(
  * permissions as `makeTask`, and refuses a retired task, a resource's and every
  * document.
  *
- * A new edition of a document is always a next version of the same task, never
- * a new task: an earlier refusal must still count.
+ * A new edition of a document is a next version of the same task, so an earlier
+ * refusal still counts. Only what follows a withdrawn document is a new task.
  */
 export async function addVersion(
   ctx: MutationCtx,

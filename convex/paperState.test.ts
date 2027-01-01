@@ -359,6 +359,20 @@ describe("one published document", () => {
     }
   });
 
+  test.each(["owner", "developer"] as const)(
+    "closed, and it was the %s account's own: only the other one is told why",
+    async (own) => {
+      const [me, other] =
+        own === "owner" ? [owner, developer] : [developer, owner];
+      worker = me.id;
+      await given({ ...closed(), assignedBy: other.id });
+      const mine = await holder(me);
+      expect(mine).toMatchObject({ state: "closed", closed: { at: LATER } });
+      expect(mine).not.toHaveProperty("reason");
+      expect(await holder(other)).toMatchObject({ reason: REASON });
+    },
+  );
+
   test("closed after a refusal: only the owner account may give it again", async () => {
     await refuse(await given(closed()));
     expect(await read(owner)).toMatchObject({ mayGive: true });
