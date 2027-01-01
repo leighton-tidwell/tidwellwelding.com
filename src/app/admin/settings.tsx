@@ -10,7 +10,8 @@ import { SaveNews } from "./clashes";
 import { FromTo } from "./contact-history";
 import { useDateGate } from "./date-field";
 import { HistoryList } from "./history-list";
-import { PapersDoor } from "./papers";
+import type { View } from "./links";
+import { SetUpRows } from "./onboarding";
 import { whichOnes } from "./record-history";
 import { LoadingState, PageHeader } from "./shell";
 import {
@@ -29,30 +30,38 @@ import { useClearedOnceSaved, useWork } from "./use-work";
 /** What the shop sets once for all of its paperwork. */
 export default function ShopSettings({
   token,
-  onOpenPapers,
+  onOpenSetUp,
 }: {
   token: string;
-  /** Left out for who may not open them. */
-  onOpenPapers?: () => void;
+  /** Opens a part of onboarding. Left out for who may not. */
+  onOpenSetUp?: (to: View) => void;
 }) {
   const defaults = useQuery(api.settings.getProposalDefaults, { token });
   const history = useQuery(api.settings.proposalDefaultsHistory, { token });
   return (
     <>
       <PageHeader title="Settings" />
-      {defaults === undefined ? (
-        <LoadingState rows={5} />
-      ) : (
-        <>
-          <ProposalDefaults token={token} defaults={defaults} />
-          {onOpenPapers ? (
-            <PapersDoor className="adm-signing-door" onOpen={onOpenPapers} />
-          ) : null}
-          {history && history.changes.length > 0 ? (
-            <DefaultsHistory {...history} />
-          ) : null}
-        </>
-      )}
+      <div className="adm-stack">
+        {onOpenSetUp ? (
+          <section className="adm-stack">
+            <h2 className="adm-section-title">Onboarding</h2>
+            <SetUpRows token={token} onOpen={onOpenSetUp} />
+          </section>
+        ) : null}
+        <section className="adm-stack">
+          <h2 className="adm-section-title">Proposals</h2>
+          {defaults === undefined ? (
+            <LoadingState rows={5} />
+          ) : (
+            <div>
+              <ProposalDefaults token={token} defaults={defaults} />
+              {history && history.changes.length > 0 ? (
+                <DefaultsHistory {...history} />
+              ) : null}
+            </div>
+          )}
+        </section>
+      </div>
     </>
   );
 }
