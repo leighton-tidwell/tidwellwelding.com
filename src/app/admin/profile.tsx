@@ -15,6 +15,8 @@ import { SaveNews } from "./clashes";
 import { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { formatDay } from "./figures";
+import type { View } from "./links";
+import { OptionalVideosCard } from "./required-tasks";
 import { Email, LoadingState, PageHeader, TitleBlock } from "./shell";
 import { SAVED_BEFORE, useBoxes, without } from "./use-boxes";
 import { useClearedOnceSaved, useWork } from "./use-work";
@@ -27,14 +29,22 @@ const MAX_NAME = 100;
 
 const BOX_ID = { name: "profile-name", phone: "profile-phone" };
 
-/** The signed-in person's own details. It asks the server only for those, so
- * it can be open to everyone. */
-export default function Profile({ token }: { token: string }) {
+/** The signed-in person's own details, and the way to their optional videos. It
+ * asks the server only for what is their own, so it can be open to everyone. */
+export default function Profile({
+  token,
+  onOpen,
+}: {
+  token: string;
+  /** Goes to another screen. */
+  onOpen: (view: View) => void;
+}) {
   // Null once the session has ended: the console is about to say so.
   const details = useQuery(api.people.myProfile, { token });
   return (
     <>
       <PageHeader title="Profile" />
+      <OptionalVideosCard token={token} onOpen={onOpen} />
       {details ? (
         <div className="adm-profile">
           <YourDetails token={token} details={details} />

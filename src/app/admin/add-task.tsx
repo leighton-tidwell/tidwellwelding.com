@@ -13,7 +13,8 @@ import { WORK_TYPE_LABELS } from "./work-type";
 export type List = FunctionReturnType<typeof api.onboarding.usualLists>[number];
 export type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 
-export const idOf = ({ role, workType }: List) => `${role}.${workType}`;
+export const idOf = ({ role, workType }: Pick<List, "role" | "workType">) =>
+  `${role}.${workType}`;
 
 /** "HR, on payroll". Only the work type is in lower case. */
 export const nameOf = ({ role, workType }: List) =>
