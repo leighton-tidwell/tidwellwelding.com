@@ -6,8 +6,9 @@ lists all light it. The first two kept their addresses.
 
 ## Onboarding
 
-`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. Under "Set up" is a row for each
-part that has a page:
+`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. "Progress" says
+[who still has tasks to do](onboarding-progress.md#the-screen). Beside it, and under it on a
+narrower window, "Set up" has a row for each part that has a page:
 
 - **Default lists**, with how many lists there are.
 - **Documents**, with how many are published, and for the two accounts that run signing also

@@ -5755,6 +5755,18 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   cursor: default;
 }
 
+/* On a phone the parts of the Onboarding page stand as far apart as sections
+ * do. */
+@media (max-width: 639.98px) {
+  .op-split.adm-split {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-all {
+  justify-self: start;
+}
+
 /* Clear of the list of documents above it. */
 .tf-files:not(:empty) {
   margin-top: calc(var(--adm-space-5) + var(--adm-space-4));

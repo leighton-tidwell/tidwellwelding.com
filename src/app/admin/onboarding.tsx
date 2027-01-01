@@ -6,19 +6,31 @@ import { Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import { api } from "../../../convex/_generated/api";
 import { ScreenLink, type View } from "./links";
+import { OnboardingProgress } from "./onboarding-progress";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
 /** Where everything about onboarding starts, for who may manage it. */
-export function Onboarding(props: Props) {
+export function Onboarding({
+  opensPeople,
+  ...props
+}: Props & { opensPeople: boolean }) {
   return (
     <>
-      <PageHeader title="Onboarding" meta="What new people get." />
-      <section className="adm-stack">
-        <h2 className="adm-section-title">Set up</h2>
-        <SetUpRows {...props} />
-      </section>
+      <PageHeader
+        title="Onboarding"
+        meta="Who still has something to do, and what new people get."
+      />
+      <div className="adm-split op-split">
+        <div className="adm-split__main">
+          <OnboardingProgress {...props} opensPeople={opensPeople} />
+        </div>
+        <section className="adm-stack adm-split__side">
+          <h2 className="adm-section-title">Set up</h2>
+          <SetUpRows {...props} />
+        </section>
+      </div>
     </>
   );
 }

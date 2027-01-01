@@ -21,7 +21,11 @@ import { WORK_TYPE_LABELS } from "./work-type";
 
 const isOpen = (task: Task) => task.state === "open";
 
-const particulars = ({ role, workType }: Person) =>
+/** "Employee" and "on payroll", as far as they are known. */
+export const particulars = ({
+  role,
+  workType,
+}: Pick<Person, "role" | "workType">) =>
   [
     role ? ROLE_LABELS[role] : null,
     workType ? WORK_TYPE_LABELS[workType].toLowerCase() : null,

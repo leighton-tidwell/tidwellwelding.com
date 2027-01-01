@@ -38,6 +38,7 @@ import {
   visibleSections,
 } from "./nav";
 import { Onboarding } from "./onboarding";
+import { OnboardingDoor } from "./onboarding-progress";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
@@ -576,6 +577,11 @@ function Screens({
       {onFirst && (
         <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
       )}
+      {onFirst &&
+        view?.name !== "onboarding" &&
+        can("onboarding.manage") &&
+        // Who has Settings gets there from its rows too.
+        !can("settings.shop") && <OnboardingDoor token={token} onOpen={go} />}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
@@ -683,7 +689,9 @@ function Screens({
           onOpenPerson={() => go({ name: "people", id: view.person })}
         />
       )}
-      {view?.name === "onboarding" && <Onboarding token={token} onOpen={go} />}
+      {view?.name === "onboarding" && (
+        <Onboarding token={token} opensPeople={can("users.read")} onOpen={go} />
+      )}
       {view?.name === "onboarding-lists" && (
         <DefaultLists
           token={token}

@@ -3008,6 +3008,84 @@ test.describe("on a phone", () => {
     }
   });
 
+  test("HR goes from the first screen to who still has tasks, and to a person", async ({
+    page,
+    context,
+  }) => {
+    const hr = await addStaff(context, "hr");
+    const name = uniqueName("Luis Example");
+    const userId = convexRun("auth:createAdminUser", {
+      email: `e2e-progress-${Date.now()}@tidwellwelding.test`,
+      role: "employee",
+      name,
+    });
+    const task = { title: "How do I clock in and out?", kind: "video" };
+    const undated = {
+      ...{ role: "employee", workType: "contractor", invited: false },
+      ...{ left: 5, done: 0, tasks: [task, task, task] },
+    };
+    const dueOn = "2020-01-08";
+    const people = [
+      { ...undated, userId, name, left: 1, dueOn, tasks: [{ ...task, dueOn }] },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        ...undated,
+        userId: `made-up-${i}`,
+        // One word that is wider than the narrowest phone.
+        name: i ? `Person ${i}` : `Jo ${"Examplename".repeat(5)}`,
+      })),
+    ];
+    // No screen gives tasks yet, so these are put in the server's answer.
+    await page.routeWebSocket(/\/sync$/, (socket) => {
+      const server = socket.connectToServer();
+      const asked = new Set<number>();
+      socket.onMessage((message) => {
+        for (const query of JSON.parse(String(message)).modifications ?? []) {
+          if (query.udfPath === "onboardingProgress:list")
+            asked.add(query.queryId);
+        }
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const said = JSON.parse(String(message));
+        for (const answer of said.modifications ?? []) {
+          if (asked.has(answer.queryId)) answer.value = people;
+        }
+        socket.send(JSON.stringify(said));
+      });
+    });
+
+    await page.goto(ADMIN_URL);
+    await page.getByLabel("Email").fill(hr.email);
+    await page.getByLabel("Password").fill(hr.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page
+      .getByRole("link", { name: "7 people aren't finished, 1 is late" })
+      .click();
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toHaveText("Onboarding");
+
+    const progress = page.getByRole("region", { name: "Progress" });
+    const names = progress.locator(".admin-row__title");
+    await expect(names).toHaveCount(5);
+    await expect(progress.getByText("Was due Jan 8, 2020")).toBeVisible();
+    await progress.getByRole("button", { name: "Show all 7" }).click();
+    await expect(names).toHaveCount(7);
+    await expect(progress.locator("li:focus")).toContainText("Person 4");
+    for (const width of [390, 320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, String(width)).toEqual([]);
+    }
+
+    await progress.getByRole("link", { name }).click();
+    await expect(heading).toHaveText(name);
+  });
+
   test("the terms in Settings fit the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signIn(page);
