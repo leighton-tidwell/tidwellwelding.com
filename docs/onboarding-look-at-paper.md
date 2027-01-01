@@ -3,6 +3,7 @@
 A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
 before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
 onboarding: the paper's file, its words, and a sample of the copy a signer gets.
+The screen for it is in `docs/onboarding-papers-screen.md`.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
 by default. No other setting or account matters, and neither does whose account the
@@ -88,7 +89,9 @@ box. The page itself draws only the band and then that block. The page keeps its
 and a copy of the paper's lists (fonts, colors, pictures and the rest). Only the paper's
 own meaning of plain gray, RGB and CMYK is left out of that copy. The block still has it.
 
-A refused paper can't be published. The answer is then an error without a sentence of
+A refused paper can't be published. The answer is then "We can't make a sample of this
+document.", and to tell whoever looks after the site. What exactly is wrong with the file
+is said and saved nowhere. A sample that needs too much time or memory has no sentence of
 ours.
 Save the original again with another program, one that packs the pages in the plain way
 and exports in plain RGB, without layers, form fields or notes. Then clean and load it

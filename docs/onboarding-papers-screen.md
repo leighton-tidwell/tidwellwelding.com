@@ -1,16 +1,19 @@
 # The pages for documents to sign
 
-Two screens of the console show published documents to sign: the list, at
-`/admin?screen=papers`, and one document, at `/admin?screen=paper&id=<its task>`. They have
-no button that changes a document or a task. "Try again" in the list starts a signed copy
-again, see [Files that need attention](#files-that-need-attention). The code is in
-`src/app/admin/papers.tsx`, `files-attention.tsx`, `paper.tsx`, `paper-holder.tsx` and
-`convex/paperState.ts`.
-Papers that wait to be published are in `docs/onboarding-look-at-paper.md`.
+Two screens of the console show documents to sign: the list, at `/admin?screen=papers`,
+and one document, at `/admin?screen=paper&id=<its task>`. One that waits to be published
+has no task, so its address holds the SHA-256 of its file. When it is published, the list
+leads to it under its task. Neither screen has a button that changes a document or a task.
+"Try again" in the list starts a signed copy again, see
+[Files that need attention](#files-that-need-attention).
 
-The page of one document shows its title, edition and date, who published it and when, its
-pages, who can get it, what signing means and the exact statement. A note says when it was
-withdrawn or is no longer in use.
+The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, `paper.tsx`,
+`paper-draft.tsx`, `paper-files.tsx`, `paper-holder.tsx` and `convex/paperState.ts`. What the
+server gives for a paper that waits is in `docs/onboarding-look-at-paper.md`.
+
+The page of a published document shows its title, edition and date, who published it and
+when, its pages, who can get it, what signing means and the exact statement. A note says
+when it was withdrawn or is no longer in use.
 
 "Who has it" names the person and says how far they are, and when they signed or said no. It
 also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
@@ -22,8 +25,10 @@ The way in is a row in "Tasks and documents" and one in Settings, for who has
 link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
 An account that can't open "Tasks and documents" gets Settings, or no link back at all.
 
-For the documents the server has three calls, `list`, `document` and `openedBy`. All three need
-`onboarding.manage`. Who asks decides what else is in an answer. What an account may not know
+For published documents the server has three calls in `paperState`: `list`, `document` and
+`openedBy`. The documents that wait, and the files of both kinds, come from the two calls in
+`paperLook`. All five need `onboarding.manage`.
+In `paperState`, who asks decides what else is in an answer. What an account may not know
 is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
 that is added later shows only for what the answer says this account may do, and its own
 call checks it again.
@@ -32,6 +37,8 @@ The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 `ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
 
 ## The list
+
+"Ready to look at" has the papers from `paperLook.loaded`, and "Published" the ones below.
 
 `paperState.list({ token })` gives a row for every published document to sign, archived
 ones too, the newest first: title, edition and its date, what signing it means (`act`), when it
@@ -120,6 +127,22 @@ Without a valid `ADMIN_OWNER_ID` nobody gets the last four rows.
 `approveAgain` is for a task that is still open. The words for signing electronically have
 changed since the document was approved, and with other words it can't be opened or signed.
 
+## Looking at both files
+
+The page of a paper that waits calls `paperLook.check` once, when it opens. The server
+saves every such call as a look and counts it, so the page keeps both files for as long as
+it is open and never asks at each press. After an error "Try again" asks again. There is no
+such button when the file isn't the one that was loaded, or when its sample can't be made.
+
+Each file opens from the page's memory in a new tab, and the page then says "Opened". When
+the browser blocks the tab, the file can be downloaded instead, and the page then says
+"Downloaded". Both marks are only on the page: the server doesn't know them, and they are
+gone when the page is left.
+
+A published one shows the same two buttons, without the marks, for as long as it is in use,
+not withdrawn and nobody was given it. There the first press gets the files. When they come
+after the person left the page, nothing is opened or saved.
+
 ## Who opened the signed copy
 
 `paperState.openedBy({ token, taskId })` gives the newest 10 times that somebody else than
@@ -139,9 +162,9 @@ the new tab before it asks for the file, because a browser allows that only in t
 itself. When the tab is blocked, nothing is asked for, so no opening is noted.
 
 The server sends the file itself, not a link to where it is stored, and the browser makes
-an address for it. That address works in this browser only, and ends a minute after the
-person leaves the page. When they leave before the file comes, it gets no address and the
-empty tab closes.
+an address for it. That address works in this browser only, and ends at the latest a minute
+after the person leaves the page. When they leave before the file comes, it gets no address
+and the empty tab closes.
 
 ## Dates
 

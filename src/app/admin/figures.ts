@@ -98,6 +98,10 @@ export function formatEditionDay(ms: number): string {
   });
 }
 
+/** The same day from "2027-01-02", as a loaded document's words have it. */
+export const editionDayOf = (day: string): number =>
+  Date.parse(`${day}T00:00:00Z`);
+
 export const NO_END_DATE = "No end date";
 
 /** How long a quote's price holds, on its line in a list. */

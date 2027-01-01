@@ -40,9 +40,11 @@ const made = v.union(
     consent: v.object({ version: v.string(), sha256: v.string() }),
   }),
   v.literal("changed"),
+  /** The band can't go on this paper, now or later. */
+  v.literal("noSample"),
 );
 
-/** The file and its sample, or that the file isn't the loaded one. */
+/** The file and its sample, or why there is none. */
 async function makeSample(
   ctx: ActionCtx,
   { storageId, sha256, bytes, words }: Infer<typeof paper>,
@@ -73,7 +75,8 @@ async function makeSample(
     LAYOUT_VERSION,
     facts,
   );
-  const sample = await addSampleBand(copy);
+  const sample = await addSampleBand(copy).catch(() => null);
+  if (!sample) return "noSample";
   return {
     ...{ file, sample: sample.buffer },
     consent: { version, sha256: wordingSha256 },
