@@ -34,7 +34,7 @@ It is skipped and never stops the change. Each task comes back in `notGiven`, wi
 
 `title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. Nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it by hand.
 
-A retired task stays on the list and is given again once it is brought back, a document to sign too. To stop giving it for good, take it off the list.
+A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign. To stop giving it for good, take it off the list.
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
 

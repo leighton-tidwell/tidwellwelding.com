@@ -479,4 +479,43 @@ describe("a document to sign", () => {
       { taskId: page, state: "open" },
     ]);
   });
+
+  test("HR can't bring back a stopped one, so the list goes without it, and the two accounts can", async () => {
+    const [paper, film] = [await makePaper(), await makeVideo("How to")];
+    await list("employee", "contractor", [paper]);
+    const bringBack = (taskId: TaskId, { token }: Signed) =>
+      t.mutation(api.onboarding.unretireTask, { token, taskId });
+    const stop = (taskId: TaskId, { token }: Signed) =>
+      t.mutation(api.onboarding.retireTask, { token, taskId });
+    const saved = async () => ({
+      task: await t.run((ctx) => ctx.db.get(paper)),
+      audit: await rows("auditLog"),
+    });
+
+    await stop(paper, owner);
+    const before = await saved();
+    await expect(bringBack(paper, hr)).rejects.toMatchObject({
+      data: "Only an account that runs signing can bring this document back.",
+    });
+    expect(await saved()).toEqual(before);
+    expect(await invite()).toMatchObject({
+      notGiven: [{ taskId: paper, title: "Example paper", reason: "notInUse" }],
+    });
+    expect(await idsOf(await invited())).toEqual([]);
+
+    // HR stops and brings back a video as before.
+    await stop(film, hr);
+    await bringBack(film, hr);
+    expect(await t.run((ctx) => ctx.db.get(film))).toMatchObject({
+      active: true,
+    });
+
+    for (const by of [owner, developer]) {
+      await stop(paper, hr);
+      await bringBack(paper, by);
+      expect((await saved()).task).toMatchObject({ active: true });
+    }
+    await setType("contractor");
+    expect(await idsOf(worker.id)).toEqual([paper]);
+  });
 });
