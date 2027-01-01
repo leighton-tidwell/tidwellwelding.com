@@ -8,7 +8,7 @@ import type { Id, TableNames } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { currentWording } from "./lib/consent";
 import { wordsSha256 } from "./lib/paperWords";
-import type { Permission } from "./lib/permissions";
+import { type Permission, ROLES } from "./lib/permissions";
 import type { SignPaper, signPaperWords } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
@@ -174,7 +174,9 @@ async function expectAnswer(sent: Sent, result: Answer["result"]) {
 /** Refused with these words, and nothing is saved. */
 async function expectError(sent: Sent, data: string) {
   const before = await counts();
+  const drafts = await rows("signDrafts");
   await expect(publish(sent)).rejects.toMatchObject({ data });
+  expect(await rows("signDrafts")).toEqual(drafts);
   expect(await counts()).toEqual(before);
 }
 
@@ -252,9 +254,16 @@ describe("who can publish", () => {
     },
   );
 
-  test.each(["employee", "manager", "hr"] as const)(
+  test.each(ROLES)(
     "a person who is %s can't, also with the permission",
     async (role) => {
+      // Free the email person() uses for a second account of the same role.
+      if (role === "owner" || role === "developer") {
+        const signing = role === "owner" ? owner : dev;
+        await t.run((ctx) =>
+          ctx.db.patch(signing.id, { email: `signing-${role}@example.com` }),
+        );
+      }
       const { id, token } = await person(t, role);
       await setPermission(id, "onboarding.manage", "grant");
       const seen = { ...(await look()), token };

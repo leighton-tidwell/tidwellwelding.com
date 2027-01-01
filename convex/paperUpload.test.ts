@@ -5,6 +5,7 @@ import { RULES_VERSION } from "../src/lib/signed-pdf/upload-rules";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_PAPER } from "./lib/paperAnswers";
 import { wordsSha256 } from "./lib/paperWords";
 import { ROLES } from "./lib/permissions";
 // Loaded here because its first load never ends once the clock below is fake.
@@ -151,21 +152,52 @@ describe("uploading a document", () => {
           ctx.db.patch(signing.id, { email: `signing-${role}@example.com` }),
         );
       }
-      const token =
-        role === "no session" ? "nobody" : (await person(t, role)).token;
+      let token = "nobody";
+      if (role !== "no session") {
+        const account = await person(t, role);
+        token = account.token;
+        await t.run((ctx) =>
+          ctx.db.insert("permissionOverrides", {
+            ...{
+              userId: account.id,
+              permission: "onboarding.manage",
+              effect: "grant",
+            },
+            ...{ grantedBy: owner.id, reason: "Made up", createdAt: NOW },
+          }),
+        );
+      }
       const refusal =
         role === "no session" ? { data: "Not signed in." } : NO_ACCESS;
+      const state = async () => ({
+        drafts: await drafts(),
+        files: await files(),
+        turns: await turns(),
+        looks: await t.run((ctx) => ctx.db.query("signLooks").collect()),
+      });
+      const before = await state();
+      const list = t.query(api.paperLook.loaded, { token });
+      if (role === "no session")
+        await expect(list).rejects.toMatchObject(refusal);
+      else expect(await list).toEqual([]);
+      await expect(
+        t.action(api.paperLook.check, { token, sha256 }),
+      ).rejects.toMatchObject(
+        role === "no session" ? refusal : { data: NO_PAPER },
+      );
+      const fresh = testPaper("third", 1);
       const calls = {
-        upload: () => upload(ONE, { token }),
+        upload: () => upload(fresh, { token, words: testWords("third") }),
+        replace: () => upload(fresh, { token, changes: sha256 }),
         limits: () => t.query(api.paperUpload.limits, { token }),
         cancel: () => cancel("attempt-0", token),
-        changeWords: () => changeWords(sha256, otherWords, token),
+        changeWords: () => changeWords(sha256, testWords("third"), token),
         throwAway: () => throwAway(sha256, token),
       };
       for (const [name, call] of Object.entries(calls)) {
         await expect(call(), name).rejects.toMatchObject(refusal);
       }
-      expect(await drafts()).toHaveLength(2);
+      expect(await state()).toEqual(before);
     },
   );
 
