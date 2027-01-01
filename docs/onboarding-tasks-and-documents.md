@@ -15,8 +15,9 @@ given to anyone yet.
   also needs `users.read`; its way back leads there. Anyone else gets their
   opening screen. The console only decides what to show: `onboarding.tasks`,
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
-- **Documents for signing.** A row at the top leads to the published documents to
-  sign and who has each one ([The pages for documents to sign](onboarding-papers-screen.md)).
+- **Documents for signing.** A row at the top leads to the documents to sign: the ones
+  that wait to be published, and the published ones with who has each
+  ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.
 - **What a row says.** The title; "Video" with its length, or what someone does
