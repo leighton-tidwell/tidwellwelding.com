@@ -5752,6 +5752,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* Inside the row: the list cuts off what sticks out. */
 .ob-tasks > li:focus-visible {
   outline-offset: -2px;
+  box-shadow: none;
 }
 
 /* A row with nothing to open. */

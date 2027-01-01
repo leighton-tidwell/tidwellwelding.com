@@ -3069,9 +3069,12 @@ test.describe("on a phone", () => {
     const names = progress.locator(".admin-row__title");
     await expect(names).toHaveCount(5);
     await expect(progress.getByText("Was due Jan 8, 2020")).toBeVisible();
-    await progress.getByRole("button", { name: "Show all 7" }).click();
+    await progress.getByRole("button", { name: "Show all 7" }).press("Enter");
     await expect(names).toHaveCount(7);
-    await expect(progress.locator("li:focus")).toContainText("Person 4");
+    const brought = progress.locator("li:focus-visible");
+    await expect(brought).toContainText("Person 4");
+    // The list would cut off a ring outside the row.
+    await expect(brought).toHaveCSS("box-shadow", "none");
     for (const width of [390, 320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       expect(
