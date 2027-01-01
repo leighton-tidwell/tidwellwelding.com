@@ -314,7 +314,8 @@ export function RequiredTasks({
       )}
       {optional.length > 0 && (
         <section
-          className="adm-split ob-optional"
+          // As wide as the box or the list over it.
+          className={`adm-split ob-optional${left === 0 ? " adm-split--alone" : ""}`}
           aria-labelledby="optional-videos"
         >
           <div className="adm-split__main">
