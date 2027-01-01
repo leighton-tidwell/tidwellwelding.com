@@ -993,7 +993,10 @@ test("a published document that was withdrawn can't be brought back, and its fil
   const taskId = await published(seen);
   const sent = { token: hr.token, taskId };
   await t.mutation(api.onboarding.retireTask, sent);
-  await t.mutation(api.onboarding.unretireTask, sent);
+  await t.mutation(api.onboarding.unretireTask, {
+    ...sent,
+    token: owner.token,
+  });
   const [version] = await rows("onboardingVersions");
   expect(await withdraw(version?._id)).toMatchObject({ result: "accepted" });
   const marks = await rows("signWithdrawals");

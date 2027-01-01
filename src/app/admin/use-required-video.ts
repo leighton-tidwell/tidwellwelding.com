@@ -428,6 +428,9 @@ function drive(
     const { error, src } = video;
     broken = retried ? "unsure" : "load";
     if (!retried) return;
+    // Chromium says just before the error that it stopped loading, which ends the
+    // sign that it tries. It still does, until the answer is here.
+    renewed = true;
     const answer = await fetch(src, {
       headers: { Range: "bytes=0-0" },
       cache: "no-store",
