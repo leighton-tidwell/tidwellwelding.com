@@ -13,19 +13,26 @@ const attemptFields = {
   attempt: v.number(),
 };
 
-/** Puts the files of a version in line and plans their starts. `askToReadFiles`
- * plans it, with who asked. A file that gets no place stays as it was. */
+/** Puts the files of all these versions in line and plans their starts.
+ * `askToReadFiles` plans it, with who asked. A file that gets no place stays as it
+ * was. */
 export const lineUp = internalMutation({
-  args: { versionId: v.id("onboardingVersions"), askedBy: v.id("adminUsers") },
+  args: {
+    versionIds: v.array(v.id("onboardingVersions")),
+    askedBy: v.id("adminUsers"),
+  },
   returns: v.null(),
-  handler: async (ctx, { versionId, askedBy }): Promise<null> => {
-    const version = await ctx.db.get(versionId);
-    if (!version || !filesAreRead()) return null;
+  handler: async (ctx, { versionIds, askedBy }): Promise<null> => {
+    if (!filesAreRead()) return null;
     // One start for all that are due at the same moment.
     const due = new Set<number>();
-    for (const part of ["file", "captions", "cover"] as const) {
-      const at = await putInLine(ctx, askedBy, version, part);
-      if (at !== null) due.add(at);
+    for (const versionId of versionIds) {
+      const version = await ctx.db.get(versionId);
+      if (!version) continue;
+      for (const part of ["file", "captions", "cover"] as const) {
+        const at = await putInLine(ctx, askedBy, version, part);
+        if (at !== null) due.add(at);
+      }
     }
     for (const at of due) {
       await ctx.scheduler.runAt(at, internal.fileJobs.startNext, {});

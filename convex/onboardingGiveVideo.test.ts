@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { requireSession } from "./lib/access";
 import { assignVersion } from "./lib/onboardingAssign";
+import { askToReadFiles } from "./lib/onboardingFiles";
 import type { Permission } from "./lib/permissions";
 import type { ResourceFile } from "./lib/resources";
 import { person, saveDocument, setup, type T } from "./testing.setup";
@@ -14,20 +15,24 @@ import { person, saveDocument, setup, type T } from "./testing.setup";
 vi.mock("./lib/videosCanBeGiven", () => ({
   requireVideosCanBeGiven: () => undefined,
 }));
-/** Asking saves a row for the version, so a refused call takes it back. */
+/** Asking saves a row for each version, so a refused call takes them back. */
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
-  askToReadFiles: async (
-    ctx: MutationCtx,
-    { _id }: Doc<"onboardingVersions">,
-    askedBy: Id<"adminUsers">,
-  ) => {
-    await ctx.db.insert("onboardingFiles", {
-      key: `asked:${_id}`,
-      state: "waiting",
-      askedBy,
-    });
-  },
+  askToReadFiles: vi.fn(
+    async (
+      ctx: MutationCtx,
+      versions: Doc<"onboardingVersions">[],
+      askedBy: Id<"adminUsers">,
+    ) => {
+      for (const { _id } of versions) {
+        await ctx.db.insert("onboardingFiles", {
+          key: `asked:${_id}`,
+          state: "waiting",
+          askedBy,
+        });
+      }
+    },
+  ),
 }));
 
 type Person = Awaited<ReturnType<typeof person>>;
@@ -329,6 +334,33 @@ describe("giving a video", () => {
       expect(await askers()).toEqual([hr.id]);
     },
   );
+
+  test("several in one call: their files are asked for once, all together", async () => {
+    const open = await newVideo("Open");
+    await give([{ resourceId: open.resourceId }]);
+    const required = await newVideo("Required");
+    const optional = await newVideo("Optional", {}, false);
+    const waiting = await newVideo("Waiting", {}, false);
+    const videos = [open, required, optional, waiting];
+    const ids = await Promise.all(
+      videos.map(({ taskId }) => currentVersion(taskId)),
+    );
+    const list = videos.map(({ resourceId }) => ({
+      resourceId,
+      required: resourceId !== optional.resourceId,
+    }));
+    await forgetAsked();
+    vi.mocked(askToReadFiles).mockClear();
+    expect(await give(list)).toMatchObject({ given: 0 });
+    expect(askToReadFiles).toHaveBeenCalledTimes(1);
+    expect(await asked()).toEqual([ids[0], ids[3]]);
+
+    await forgetAsked();
+    vi.mocked(askToReadFiles).mockClear();
+    expect(await give(list.slice(0, 3))).toEqual({ given: 2 });
+    expect(askToReadFiles).toHaveBeenCalledTimes(1);
+    expect(await asked()).toEqual(ids.slice(0, 3));
+  });
 
   test("by its task it is given too, and always required", async () => {
     const { taskId } = await newVideo();
