@@ -17,6 +17,7 @@ import {
   Again,
   type Did,
   NO_OWNER,
+  nameId,
   type PaperProps,
   Refused,
   Unanswered,
@@ -249,7 +250,7 @@ export function GiveAgain(props: PaperProps & { holder: Holder }) {
 }
 
 function GivingAgain({
-  holder: { name, problem, mayGive },
+  holder: { assignmentId, name, problem, mayGive },
   userId,
   ...props
 }: PaperProps & { holder: Holder; userId: UserId }) {
@@ -283,6 +284,7 @@ function GivingAgain({
         <Button
           variant="secondary"
           ariaBusy={looking}
+          ariaDescribedBy={nameId(assignmentId)}
           onClick={() =>
             void ask(userId, {
               ...againWords(title),

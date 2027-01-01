@@ -5562,6 +5562,12 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
 }
 
+/* More than between the parts of one person. */
+.ob-people > li + li {
+  margin-top: var(--adm-space-6);
+  padding-top: var(--adm-space-6);
+}
+
 @media (min-width: 640px) {
   .ob-files > li {
     grid-template-columns: 1fr auto;

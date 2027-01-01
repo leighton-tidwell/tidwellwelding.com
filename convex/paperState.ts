@@ -53,7 +53,7 @@ const stateOf = ({ state }: Assignment): typeof stateValidator.type =>
 const messageValidator = v.object({
   messageId: v.id("onboardingMessages"),
   text: v.union(v.string(), v.null()),
-  /** There was a text, and the owner removed it. */
+  /** There was a text, and it was removed. */
   textRemoved: v.boolean(),
   at: v.number(),
   handled: v.union(doneValidator, v.null()),

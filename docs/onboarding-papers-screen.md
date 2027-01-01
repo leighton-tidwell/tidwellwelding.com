@@ -51,9 +51,10 @@ was published, whether it is in use (`active`), whether it was `withdrawn`, and 
 name and state of everybody who has it or had it. `holder` is the first of them. The answer is
 the same for everybody who may ask.
 
-While only one person ever had it, a row names them and their state. Otherwise it says how many
-people have it open or signed it, and a closed task doesn't count there. When all of them are
-closed, the row names the one with the newest task.
+While only one person ever had it, a row names them and their state. With more than one it says
+how many people have it open or signed it, and a closed task doesn't count there. When all of
+them are closed, the row names the one with the newest task. When nobody ever had it, the row
+says nothing about people.
 
 Before that, a row says "Withdrawn", or "No longer in use" for one that was stopped and not
 withdrawn.
@@ -145,8 +146,8 @@ heading on the page and different sentences. The button to start it again is onl
 
 Which account decides about a "no" is in `docs/onboarding-give-paper.md`, "After a no".
 
-Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
-for every holder. It doesn't count for `mayGive` and `mayClose` either.
+Rank doesn't decide which rows an account gets, unlike on a person's page. It doesn't count for
+`mayGive` and `mayClose` either.
 
 Without a valid `ADMIN_OWNER_ID` nobody gets `userId`, `email`, `reason`, `refused`,
 `otherDecides`, `mayClose` or `message`.

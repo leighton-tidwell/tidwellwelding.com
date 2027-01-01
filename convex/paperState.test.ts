@@ -711,6 +711,24 @@ describe("several people", () => {
     }
   });
 
+  test("why one was closed is told to both accounts, but not about their own", async () => {
+    const own = await given({ ...closed(), userId: owner.id });
+    const sams = await given({ ...closed(), userId: await colleague() });
+    const told = async (by: Signed) =>
+      (await read(by))?.holders.map(({ assignmentId, reason }) => [
+        assignmentId,
+        reason,
+      ]);
+    expect(await told(owner)).toEqual([
+      [sams, REASON],
+      [own, undefined],
+    ]);
+    expect(await told(developer)).toEqual([
+      [sams, REASON],
+      [own, REASON],
+    ]);
+  });
+
   test("who decides about a no goes by each person's own task", async () => {
     const sam = await colleague();
     const own = await given({ userId: owner.id });

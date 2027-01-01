@@ -8,7 +8,7 @@ import { formatClock, formatDay } from "./figures";
 import { Note } from "./note";
 import { type HrState, OnboardingState } from "./onboarding-state";
 import { canSign, Field, nameIn, type Paper } from "./paper";
-import { NO_OWNER, type PaperProps } from "./paper-common";
+import { NO_OWNER, nameId, type PaperProps } from "./paper-common";
 import { GiveAgain } from "./paper-give";
 import { Dotted, Email, ScreenBoundary } from "./shell";
 import { useOpenPdf } from "./use-open-pdf";
@@ -66,7 +66,7 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
         <Problem holder={holder} problem={problem} />
       ) : null}
       <Field label="Person">
-        {name}
+        <span id={nameId(holder.assignmentId)}>{name}</span>
         {email ? (
           <span className="admin-note">
             <Email address={email} />
@@ -200,7 +200,8 @@ function nextWords(paper: Paper, holder: Holder): string | null {
     const still = refused.earlier ? "can" : "can still";
     return `${canSign(paper, holder) ? `${name} ${still} sign it here. ` : ""}Only you can close this task or give it again.`;
   }
-  const ended = state === "closed" && !paper.withdrawnAt;
+  // Nobody can give one again that is no longer in use, so nothing comes next.
+  const ended = state === "closed" && paper.active && !paper.withdrawnAt;
   if (!refused || !otherDecides || !(state === "toDo" || ended)) return null;
   const before = refused.earlier || ended;
   const no =
@@ -256,6 +257,7 @@ function SignedCopy({
           variant="secondary"
           iconLeft={<Icon name="external-link" />}
           ariaBusy={busy}
+          ariaDescribedBy={nameId(assignmentId)}
           onClick={() =>
             open(get, {
               blocked: `Your browser blocked the new tab. Allow new tabs for this site, then press “${OPEN_COPY}” again.`,

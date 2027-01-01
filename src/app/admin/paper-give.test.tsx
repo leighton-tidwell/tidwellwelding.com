@@ -555,9 +555,10 @@ describe("giving", () => {
       account({ name: "Sam Sample" });
       const view = open({ holders });
       expect(main()).toContain("You can give it to Sam Sample again.");
-      expect(
-        screen.getAllByRole("button", { name: "Give again" }),
-      ).toHaveLength(1);
+      const again = { name: "Give again" };
+      expect(screen.getAllByRole("button", again)).toEqual([
+        screen.getByRole("button", { ...again, description: "Sam Sample" }),
+      ]);
       await press(/^Give again$/);
       await screen.findByRole("dialog");
       // Their turn is over, while the other one's task can be given again.

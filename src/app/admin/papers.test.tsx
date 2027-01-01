@@ -313,6 +313,11 @@ describe("who has it", () => {
       `${email}To do${given}`,
     ],
     [
+      "open, with an account that is off",
+      { holder: run({ problem: "accountOff" }) },
+      `This account is offPat Example can't sign in, so they can't sign it. You can still close the task.${email}To do${given}`,
+    ],
+    [
       "open, for others",
       { holder: holder() },
       `PersonPat Example To do${given}`,
@@ -366,6 +371,17 @@ describe("who has it", () => {
         }),
       },
       `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Wrong.Refused earlier, Jan 7, 2027Pat Example refused it before, so the other account that runs signing decides what happens next.`,
+    ],
+    [
+      "closed after a refusal, for the second account, and no longer in use",
+      {
+        active: false,
+        holder: run({
+          ...{ ...refusedState, state: "closed", ...second },
+          ...{ closed: { by: "Robin Example", at: day(8) }, reason: "Wrong." },
+        }),
+      },
+      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Wrong.Refused earlier, Jan 7, 2027`,
     ],
     [
       "closed, for others",
@@ -459,6 +475,18 @@ describe("several people", () => {
     expect(screen.getAllByRole("heading", { name: "Who has it" })).toHaveLength(
       1,
     );
+  });
+
+  test("a screen reader hears whose copy each button opens", () => {
+    const names = ["Sam Sample", "Pat Example"];
+    const holders = names.map((name, n) =>
+      each(signed({ name, assignmentId: `task-${n}` as never })),
+    );
+    page({ holders });
+    const name = /^Open the signed copy/;
+    for (const description of names) {
+      expect(screen.getByRole("button", { name, description })).toBeVisible();
+    }
   });
 
   test("who opened a copy is asked for each person the server allows it for", () => {
