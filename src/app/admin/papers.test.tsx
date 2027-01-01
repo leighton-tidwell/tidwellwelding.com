@@ -1,205 +1,39 @@
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import type { FunctionReference, FunctionReturnType } from "convex/server";
-import { getFunctionName } from "convex/server";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { api } from "../../../convex/_generated/api";
 import { NO_SAMPLE, WRONG_FILE } from "../../../convex/lib/paperAnswers";
-import AdminConsole from "./admin-console";
-import { startSession } from "./unsaved-changes";
-
-type Row = FunctionReturnType<typeof api.paperState.list>[number];
-type Paper = NonNullable<FunctionReturnType<typeof api.paperState.document>>;
-type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
-type Holder = NonNullable<Paper["holder"]>;
-
-const server = vi.hoisted(() => ({
-  /** By function name. An error is thrown, and nothing means it is loading. */
-  reads: {} as Record<string, unknown>,
-  /** What it did answer. An open page keeps it until it asks again. */
-  sent: {} as Record<string, unknown>,
-  /** Whether an open page isn't told of a change, as when only the time moves on. */
-  keeps: false,
-  asked: [] as unknown[],
-  runs: [] as unknown[],
-  run: async (): Promise<unknown> => null,
-}));
-
-vi.mock("convex/react", () => {
-  const runs = new Map<string, (args: unknown) => Promise<unknown>>();
-  const run = (fn: FunctionReference<"mutation">) => {
-    const name = getFunctionName(fn);
-    // The same one every time, as the real one is.
-    const known =
-      runs.get(name) ??
-      (async (args: unknown) => {
-        server.runs.push([name, args]);
-        return server.run();
-      });
-    runs.set(name, known);
-    return known;
-  };
-  return {
-    useQuery: (fn: FunctionReference<"query">, args: unknown) => {
-      const name = getFunctionName(fn);
-      if (args === "skip") {
-        delete server.sent[name];
-        return undefined;
-      }
-      server.asked.push([name, args]);
-      const read = server.sent[name] ?? server.reads[name];
-      if (read instanceof Error) throw read;
-      if (server.keeps) server.sent[name] = read;
-      return read;
-    },
-    useAction: run,
-    useMutation: run,
-    useConvexConnectionState: () => ({ inflightMutations: 0 }),
-  };
-});
-
-/** Noon in the shop, some days into 2027. */
-const day = (n: number) => Date.UTC(2027, 0, n, 18);
-const row = (fields: Partial<Row> = {}): Row => ({
-  taskId: "paper-1" as Row["taskId"],
-  title: "Example paper",
-  editionLabel: "1.0",
-  editionDate: Date.UTC(2027, 0, 2),
-  act: "agreed",
-  publishedAt: day(5),
-  active: true,
-  holder: null,
-  ...fields,
-});
-const paper = (fields: Partial<Paper> = {}): Paper => ({
-  taskId: "paper-1" as Paper["taskId"],
-  title: "Example paper",
-  editionLabel: "1.0",
-  editionDate: Date.UTC(2027, 0, 2),
-  pages: 2,
-  audience: "contractor",
-  act: "agreed",
-  statement: "I agree to the example.",
-  published: { by: "Robin Example", at: day(5) },
-  sha256: null,
-  active: true,
-  stopped: null,
-  withdrawnAt: null,
-  runsSigning: "yes",
-  change: "stop",
-  mayGive: false,
-  holder: null,
-  ...fields,
-});
-const SHA = "a".repeat(64);
-/** One that waits to be published. */
-const draft = (fields: Partial<Draft> = {}): Draft => ({
-  sha256: SHA,
-  wordsSha256: "b".repeat(64),
-  pages: 2,
-  words: {
-    ...{ title: "Example paper", editionLabel: "1.0" },
-    ...{ editionDate: "2027-01-02", act: "agreed" },
-    ...{ statement: "I agree to the example.", audience: "contractor" },
-  },
-  loadedAt: day(3),
-  ...fields,
-});
-/** As an account that doesn't run signing gets it. */
-const holder = (fields: Partial<Holder> = {}): Holder => ({
-  assignmentId: "assignment-1" as Holder["assignmentId"],
-  name: "Pat Example",
-  state: "toDo",
-  givenAt: day(6),
-  closed: null,
-  signedAt: null,
-  problem: null,
-  copy: null,
-  ...fields,
-});
-/** As one of the two accounts that do. */
-const run = (fields: Partial<Holder> = {}) =>
-  holder({ email: "pat@example.com", mayClose: true, ...fields });
-const signed = (fields: Partial<Holder> = {}) =>
-  holder({ state: "signed", signedAt: day(7), copy: "ready", ...fields });
-const refused = (
-  earlier: boolean,
-  said: "refused" | "wontSign" = "wontSign",
-) => ({
-  refused: { said, earlier, at: day(7) },
-});
-
-const as = (...permissions: string[]) => {
-  server.reads["people:me"] = {
-    ...{ id: "me", name: "Sam Example", role: "admin", permissions },
-  };
-};
-const show = (search: string) => {
-  window.history.replaceState(null, "", `/admin${search}`);
-  return render(<AdminConsole />);
-};
-const list = (...rows: Row[]) => {
-  server.reads["paperState:list"] = rows;
-  show("?screen=papers");
-};
-const page = (fields: Partial<Paper> | null = {}) => {
-  server.reads["paperState:document"] = fields && paper(fields);
-  show("?screen=paper&id=paper-1");
-};
-const waiting = (...drafts: Draft[]) => {
-  server.reads["paperLook:loaded"] = drafts;
-  show(`?screen=paper&id=${SHA}`);
-};
-const words = (at: Element | null | undefined) =>
-  at?.textContent?.replace(/\s+/g, " ").trim();
-const main = () => words(screen.getByRole("main"));
-const heading = () => words(screen.getByRole("heading", { level: 1 }));
-const notes = () => [...document.querySelectorAll(".ob-note")].map(words);
-const link = (name: string | RegExp) =>
-  within(screen.getByRole("main")).getByRole("link", { name });
-/** With the keyboard: clicks in jsdom all land on one spot, where the console
- * drops a quick second one. */
-const enter = async (at: HTMLElement) => {
-  act(() => at.focus());
-  await userEvent.keyboard("{Enter}");
-};
-
-beforeEach(() => {
-  server.reads = {
-    "people:list": [],
-    "onboarding:tasks": [],
-    "signedCopyOpens:list": { rows: [], more: false },
-    "paperLook:loaded": [],
-    "settings:getProposalDefaults": {
-      daysToPay: 30,
-      terms: {
-        ...{ progress: "", suspend: "", changes: "", acceptance: "" },
-        ...{ exclusions: "", other: "" },
-      },
-    },
-  };
-  Object.assign(server, { sent: {}, keeps: false });
-  server.asked = [];
-  server.runs = [];
-  server.run = async () => null;
-  as("users.read", "onboarding.manage", "settings.shop");
-  window.sessionStorage.setItem("tsws_admin_session", "the-token");
-});
-
-afterEach(() => {
-  cleanup();
-  startSession();
-  window.sessionStorage.clear();
-  vi.restoreAllMocks();
-});
+import {
+  as,
+  blobs,
+  button,
+  day,
+  draft,
+  enter,
+  files,
+  type Holder,
+  heading,
+  holder,
+  link,
+  list,
+  looked,
+  main,
+  notes,
+  openTabs,
+  type Paper,
+  page,
+  paper,
+  press,
+  refused,
+  row,
+  run,
+  SHA,
+  server,
+  show,
+  signed,
+  tab,
+  waiting,
+  words,
+} from "./paper-test-setup";
 
 describe("the ways in", () => {
   test.each([
@@ -793,24 +627,7 @@ describe("documents that wait to be published", () => {
 });
 
 describe("looking at both files", () => {
-  const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
-  const blobs: Blob[] = [];
-  const files = () => ({
-    ...{ ...draft(), sampleSha256: "d".repeat(64) },
-    ...{ file: new ArrayBuffer(4), sample: new ArrayBuffer(9) },
-  });
-  const button = (name: RegExp) => screen.findByRole("button", { name });
-  const press = async (name: RegExp) => enter(await button(name));
-  const looked = ["paperLook:check", { token: "the-token", sha256: SHA }];
-  beforeEach(() => {
-    blobs.length = 0;
-    Object.assign(tab, { opener: window, location: { href: "" } });
-    tab.close = vi.fn();
-    vi.spyOn(window, "open").mockReturnValue(tab as never);
-    URL.createObjectURL = (blob) => `blob:${blobs.push(blob as Blob)}`;
-    URL.revokeObjectURL = () => {};
-    server.run = async () => files();
-  });
+  beforeEach(openTabs);
 
   test("gets them once, and marks each one that was opened", async () => {
     waiting(draft());

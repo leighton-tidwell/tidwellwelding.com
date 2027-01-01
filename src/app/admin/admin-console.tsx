@@ -715,6 +715,9 @@ function Screens({
             to: { name: "papers" },
             onOpen: openPapers,
           }}
+          onOpenPeople={
+            can("users.read") ? () => go({ name: "people" }) : undefined
+          }
         />
       )}
       {view?.name === "time" && (

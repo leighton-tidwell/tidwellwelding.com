@@ -34,6 +34,7 @@ import {
   type Access,
   isInTeam,
   isKeptAccount,
+  mayRunSigning,
   requireAccess,
   requireSession,
   requireSessionEvenLocked,
@@ -329,6 +330,8 @@ export const me = query({
       seesResources: await hasResources(ctx, access),
       /** Whether open tasks lock the console for them. */
       locked: await isLockedNow(ctx, access.user),
+      /** Whether they are one of the two accounts that run signing now. */
+      runsSigning: await mayRunSigning(ctx, access.user),
     };
   },
 });
