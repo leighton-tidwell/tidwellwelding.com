@@ -3452,16 +3452,29 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   ).toBeDefined();
 
   await signIn(page);
-  await page.getByRole("link", { name: "People", exact: true }).click();
-  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  await page.getByRole("link", { name: "Onboarding", exact: true }).click();
+  await page.getByRole("link", { name: /^Videos/ }).click();
   const heading = page.locator("h1.admin-title");
-  await expect(heading).toHaveText("Tasks and documents");
+  await expect(heading).toHaveText("Videos");
   const row = page.getByRole("listitem").filter({ hasText: title });
   const summary = row.locator("summary");
   const question = page.getByRole("alertdialog");
   const unused = page.locator("summary", { hasText: "No longer in use" });
 
+  await expect(summary).toContainText("The file hasn't been checked yet.");
   await summary.click();
+  await expect(row).toContainText("It isn't on any of your default lists.");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, String(width)).toEqual([]);
+  }
+
   await row.getByRole("button", { name: "Stop using it" }).click();
   await expect(question).toContainText(`Stop using "${title}"?`);
   await question.getByRole("button", { name: "Stop using it" }).click();

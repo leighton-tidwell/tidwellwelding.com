@@ -18,11 +18,13 @@ import { startSession } from "./unsaved-changes";
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 /** The server's own answer has no edition yet. */
 type Fields = Partial<Omit<Task, "edition">> & { edition?: string };
+type List = FunctionReturnType<typeof api.onboarding.usualLists>[number];
 
 const server = vi.hoisted(() => ({
   me: {} as unknown,
   /** Undefined while loading. */
   tasks: undefined as unknown[] | undefined,
+  lists: [] as unknown[],
   failure: null as Error | null,
   asked: [] as unknown[],
   sent: [] as unknown[],
@@ -34,6 +36,7 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(fn);
     if (name === "people:me") return server.me;
     if (name === "people:list") return [];
+    if (name === "onboarding:usualLists") return server.lists;
     if (name !== "onboarding:tasks") return undefined;
     server.asked.push(args);
     if (server.failure) throw server.failure;
@@ -48,6 +51,15 @@ vi.mock("convex/react", () => ({
   useConvexConnectionState: () => ({ inflightMutations: 0 }),
 }));
 
+type Video = NonNullable<Task["video"]>;
+const video = (state: Video["state"], lengthMs: number | null = null) => ({
+  ...{ state, lengthMs },
+});
+const list = (
+  role: List["role"],
+  workType: List["workType"],
+  ...on: Task[]
+) => ({ role, workType, entries: on.map(({ taskId }) => ({ taskId })) });
 let made = 0;
 const task = (fields: Fields = {}): Task => ({
   taskId: `task-${++made}` as Task["taskId"],
@@ -56,6 +68,7 @@ const task = (fields: Fields = {}): Task => ({
   active: true,
   audience: null,
   seconds: 97,
+  ...(fields.kind === undefined && { video: video("ready") }),
   edition: null,
   replacement: null,
   notice: null,
@@ -83,7 +96,9 @@ const groups = () =>
   [...document.querySelectorAll(".ob-task-groups h2")].map((h2) => [
     words(h2),
     ...[
-      ...(h2.closest("section, .ob-unused")?.querySelectorAll("li") ?? []),
+      ...(h2
+        .closest("section, .ob-unused")
+        ?.querySelectorAll(".ob-tasks > li") ?? []),
     ].map((li) => words(li.querySelector(".admin-row__main"))),
   ]);
 /** With the keyboard: clicks in jsdom all land on one spot, where the console
@@ -102,7 +117,8 @@ const answer = async (name: string) => {
 };
 
 beforeEach(() => {
-  as("users.read", "onboarding.manage");
+  as("onboarding.manage");
+  server.lists = [list("hr", "employee")];
   server.failure = null;
   server.asked = [];
   server.sent = [];
@@ -118,32 +134,29 @@ afterEach(() => {
 });
 
 describe("who gets there", () => {
-  test("People links to it, and it links back", async () => {
-    show([], "?screen=people");
-    await enter(screen.getByRole("link", { name: "Tasks and documents" }));
-    expect(heading()).toBe("Tasks and documents");
+  test("Onboarding links to it, and it links back", async () => {
+    show([task()], "?screen=onboarding");
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
+    expect(heading()).toBe("Videos");
     expect(server.asked).toContainEqual({ token: "the-token" });
-    await enter(
-      within(screen.getByRole("main")).getByRole("link", { name: "People" }),
-    );
-    await waitFor(() => expect(heading()).toBe("People"));
+    const main = within(screen.getByRole("main"));
+    await enter(main.getByRole("link", { name: "Onboarding" }));
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
   });
 
-  test("only the permission gives the link and the page", () => {
-    show([task()], "?screen=people");
-    expect(screen.getByText("Tasks and documents")).toBeTruthy();
-    cleanup();
-    show([task()]);
-    expect(heading()).toBe("Tasks and documents");
-    cleanup();
-    server.asked = [];
-    as("users.read");
+  test("only the permission opens it, and People has no link to it", () => {
+    as("users.read", "onboarding.manage");
     show([task()], "?screen=people");
     expect(heading()).toBe("People");
     expect(screen.queryByText("Tasks and documents")).toBeNull();
     cleanup();
     show([task()]);
-    expect(screen.queryByText("Tasks and documents")).toBeNull();
+    expect(heading()).toBe("Videos");
+    cleanup();
+    server.asked = [];
+    as("users.read");
+    show([task()]);
+    expect(heading()).toBe("People");
     expect(server.asked).toEqual([]);
   });
 });
@@ -157,9 +170,14 @@ describe("the list", () => {
       task({ title: "D", active: false }),
       paper({ title: "E", kind: "acknowledge" }),
       w9(),
+      task({ title: "F", video: video("checking") }),
     ]);
     expect(groups()).toEqual([
-      ["Videos", "C Video, 2 minutes"],
+      ["Ready to give", "C Video, 2 minutes · On none of your lists"],
+      [
+        "Not ready yet",
+        "F Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
+      ],
       [
         "Documents",
         "B Read and sign · Both",
@@ -168,15 +186,24 @@ describe("the list", () => {
       ],
       ["No longer in use", "A Read and sign · Both", "D Video, 2 minutes"],
     ]);
+    // Nobody can be given a video yet.
+    expect(screen.queryByText(/Give it/)).toBeNull();
     const unused = document.querySelector(".ob-unused");
     expect(unused).not.toHaveAttribute("open");
     expect(words(unused?.querySelector("summary"))).toBe("No longer in use2");
   });
 
   test.each<[string, Task]>([
-    ["Video", task({ seconds: null })],
-    ["Video, less than a minute", task({ seconds: 59 })],
-    ["Video, 1 minute", task({ seconds: 60 })],
+    ["Video · On none of your lists", task({ seconds: null })],
+    [
+      "Video, less than a minute · On none of your lists",
+      task({ seconds: 59 }),
+    ],
+    ["Video, 1 minute · On none of your lists", task({ seconds: 60 })],
+    [
+      "Video, 3 minutes · On none of your lists",
+      task({ seconds: 60, video: video("ready", 150_000) }),
+    ],
     ["Read and sign, edition 1.0 · Both", paper({ edition: "1.0" })],
     ["Read and sign · Employees only", paper({ audience: "employee" })],
     ["Read and sign · Contractors only", paper({ audience: "contractor" })],
@@ -191,7 +218,39 @@ describe("the list", () => {
     ["Fill in and sign · Contractors only", w9()],
   ])("a row reads: %s", (line, it) => {
     show([{ ...it, title: "It" }]);
-    expect(groups()[0]?.[1]).toBe(`It ${line}`);
+    expect(groups().flat()).toContain(`It ${line}`);
+  });
+
+  test.each<[string, string, Task["video"]]>([
+    [
+      "its file is being read",
+      "Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
+      video("checking"),
+    ],
+    [
+      "nobody has read its file",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
+      video("notChecked"),
+    ],
+    [
+      "the server says nothing about its file",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
+      undefined,
+    ],
+    [
+      "a file couldn't be read and it has no length yet",
+      "Video · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      video("failed"),
+    ],
+    [
+      "a file couldn't be read and it has a length",
+      "Video, 1 minute · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      video("failed", 60_000),
+    ],
+  ])("a video isn't ready yet when %s", (_, line, files) => {
+    show([task({ title: "It", video: files })]);
+    expect(groups()[0]).toEqual(["Not ready yet", `It ${line}`]);
+    expect(screen.queryByText("Ready to give")).toBeNull();
   });
 
   test("the W-9 is a plain row: nothing to press and nothing to open", () => {
@@ -210,27 +269,78 @@ describe("the list", () => {
     expect(words(row)).toBe("W-9 Fill in and sign · Contractors only");
   });
 
-  test("only a video without a length says it can't be finished", () => {
-    show([task({ seconds: null }), task(), paper()]);
-    expect(screen.getAllByText(/could not read how long/)).toHaveLength(1);
-  });
-
   test("the header says what the page lists", () => {
     show([task()]);
-    screen.getByText("Every video and document for onboarding.");
+    screen.getByText("The videos in Resources that you can give to people.");
   });
 
-  test("only a video in use says where its name and files change", () => {
-    show([
-      task({ title: "In use" }),
-      paper(),
-      paper({ kind: "acknowledge" }),
-      task({ active: false }),
-      paper({ active: false, replacement: paper() }),
+  test("a video names the lists it is on, and each one opens", async () => {
+    const it = task({ title: "Ladders" });
+    server.lists = [
+      list("hr", "employee", task(), it),
+      list("manager", "employee"),
+      list("hr", "contractor", it),
+    ];
+    show([it, task({ title: "Other" })]);
+    expect(groups()[0]).toEqual([
+      "Ready to give",
+      "Ladders Video, 2 minutes · On 2 lists",
+      "Other Video, 2 minutes · On none of your lists",
     ]);
-    const line = screen.getByText("Change its name or its files in Resources.");
-    expect(line.closest("li")).toHaveTextContent("In use");
-    expect(line.querySelector("a")).toBeNull();
+    await open("Ladders");
+    const on = screen.getByRole("list", { name: "On these lists" });
+    expect(within(on).getAllByRole("link").map(words)).toEqual([
+      "HR, on payroll",
+      "HR, contractor",
+    ]);
+    await enter(within(on).getByRole("link", { name: "HR, contractor" }));
+    expect(window.location.search).toBe(
+      "?screen=onboarding-lists&id=hr.contractor",
+    );
+    expect(heading()).toBe("HR, contractor");
+  });
+
+  test("a video on no list says so, with the way to the lists", async () => {
+    const it = task({ title: "Ladders" });
+    show([it]);
+    await open("Ladders");
+    screen.getByText(/^It isn't on any of your default lists\./);
+    await enter(screen.getByRole("link", { name: "Default lists" }));
+    expect(heading()).toBe("Default lists");
+  });
+
+  test("who may see no list isn't told that a video is on none", () => {
+    server.lists = [];
+    show([task({ title: "Ladders" })]);
+    expect(groups()[0]).toEqual(["Ready to give", "Ladders Video, 2 minutes"]);
+    expect(screen.queryByText(/default list/)).toBeNull();
+  });
+
+  test.each([true, false])(
+    "only a video in use says where its name and file change, as a link: %s",
+    (seesResources) => {
+      Object.assign(server.me as object, { seesResources });
+      show([
+        task({ title: "In use" }),
+        paper(),
+        paper({ kind: "acknowledge" }),
+        task({ active: false }),
+        paper({ active: false, replacement: paper() }),
+      ]);
+      const line = screen.getByText(/^Change its name or its file in/);
+      expect(words(line)).toBe("Change its name or its file in Resources.");
+      expect(line.closest("li")).toHaveTextContent("In use");
+      expect(line.querySelector("a") !== null).toBe(seesResources);
+    },
+  );
+
+  test("a video deleted in Resources says so, and can't come back", () => {
+    const gone = { ...video("ready"), deleted: true as const };
+    show([task({ active: false, video: gone }), task({ active: false })]);
+    screen.getByText(
+      "It was deleted in Resources, so it can't be brought back.",
+    );
+    expect(screen.getAllByText("Bring it back")).toHaveLength(1);
   });
 
   test("a replaced document says by what, and can't come back", () => {
@@ -240,22 +350,25 @@ describe("the list", () => {
     expect(screen.queryByText("Bring it back")).toBeNull();
   });
 
-  test("with no tasks it says when there will be some", () => {
-    show([]);
-    screen.getByText("No tasks yet");
-    screen.getByText("A new video shows here once it is saved in Resources.");
+  test("with no videos it says when there will be some", () => {
+    show([paper({ title: "Rules" })]);
+    screen.getByText("No videos yet");
+    screen.getByText("A video shows here once it is saved in Resources.");
+    expect(groups()).toEqual([["Documents", "Rules Read and sign · Both"]]);
   });
 
   test("while it loads it doesn't say there are none", () => {
     show(undefined);
-    expect(heading()).toBe("Tasks and documents");
-    expect(screen.queryByText("No tasks yet")).toBeNull();
+    expect(heading()).toBe("Videos");
+    expect(screen.queryByText("No videos yet")).toBeNull();
   });
 
   test("when it can't be read, it can be tried again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     server.failure = new Error("down");
     show([task({ title: "Ladders" })]);
+    expect(heading()).toBe("Videos");
+    screen.getByText("The videos didn't load");
     server.failure = null;
     await press("Try again");
     screen.getByText("Ladders");
@@ -288,6 +401,7 @@ describe("stop and bring back", () => {
       ["onboarding:retireTask", { token: "the-token", taskId: it.taskId }],
     ]);
     expect(groups()).toEqual([
+      ["Documents"],
       ["No longer in use", "Ladders Video, 2 minutes"],
     ]);
     expect(words(document.activeElement)).toBe("No longer in use1");
@@ -332,6 +446,7 @@ describe("stop and bring back", () => {
     server.tasks = [it];
     await act(async () => page.rerender(<AdminConsole />));
     expect(groups()).toEqual([
+      ["Documents"],
       ["No longer in use", "Ladders Video, 2 minutes"],
     ]);
   });
@@ -347,7 +462,10 @@ describe("stop and bring back", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That task doesn't exist.",
     );
-    expect(groups()).toEqual([["Videos", "Ladders Video, 2 minutes"]]);
+    expect(groups()[0]).toEqual([
+      "Ready to give",
+      "Ladders Video, 2 minutes · On none of your lists",
+    ]);
   });
 
   test("a question goes when its task does", async () => {

@@ -11,6 +11,7 @@ import { HasItNow, type Given as Missed, NotGivenYet } from "./not-given-yet";
 import { Note } from "./note";
 import { HowMany, OnboardingProgress } from "./onboarding-progress";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
+import { isReady } from "./task-list";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
@@ -97,7 +98,7 @@ export function SetUpRows({
   withProgress = false,
 }: Props & { withProgress?: boolean }) {
   const row = (
-    name: "onboarding" | "onboarding-lists" | "papers",
+    name: "onboarding" | "onboarding-lists" | "papers" | "task-list",
     icon: IconName,
     title: string,
     meta: ReactNode,
@@ -134,6 +135,7 @@ export function SetUpRows({
         "Documents",
         <DocumentsCount token={token} />,
       )}
+      {row("task-list", "video", "Videos", <VideosCount token={token} />)}
     </div>
   );
 }
@@ -158,6 +160,19 @@ function DocumentsCount({ token }: { token: string }) {
   return [
     drafts && drafts.length > 0 && `${drafts.length} to look at`,
     papers.length > 0 && `${papers.length} published`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function VideosCount({ token }: { token: string }) {
+  const tasks = useQuery(api.onboarding.tasks, { token });
+  if (!tasks) return LOADING;
+  const videos = tasks.filter((t) => t.kind === "video" && t.active);
+  const waiting = videos.filter((t) => !isReady(t));
+  return [
+    videos.length > 0 && countOf(videos.length, "video"),
+    waiting.length > 0 && `${waiting.length} not ready yet`,
   ]
     .filter(Boolean)
     .join(", ");

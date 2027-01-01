@@ -76,6 +76,9 @@ export const tasks = query({
           /** The length the server read, and the one that counts. `null` while
            * it has none. */
           lengthMs: v.union(v.number(), v.null()),
+          /** Only there when it was deleted in Resources, so it can't be
+           * brought back. */
+          deleted: v.optional(v.literal(true)),
         }),
       ),
       /** The label on a document, such as "1.0". Never our own version number.
@@ -106,17 +109,20 @@ export const tasks = query({
             ? await ctx.db.get(task.currentVersion)
             : null;
         const newest = await newestReplacement(ctx, task);
+        const active = await isInUse(ctx, task);
+        const deleted = !active && (await isVideoGone(ctx, task));
         return {
           taskId: task._id,
           kind: task.kind,
           title: task.title,
-          active: await isInUse(ctx, task),
+          active,
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
           ...(version && {
             video: {
               state: await videoStateOf(ctx, version),
               lengthMs: await lengthOf(ctx, version),
+              ...(deleted && { deleted }),
             },
           }),
           edition: null,
