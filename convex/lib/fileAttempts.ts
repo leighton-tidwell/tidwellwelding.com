@@ -87,9 +87,9 @@ export const hasRoom = (
   askers.length < MOST_AT_ONCE.all &&
   askers.filter((one) => one === askedBy).length < MOST_AT_ONCE.person;
 
-/** Whether a new run may start. Not for a file that is read, in line or being
- * read, whoever asked for that, and for a failed one only if it can help. */
-function canBeAsked(row: Row | null) {
+/** Whether a file may be put in line. Not for a file that is read, in line or
+ * being read, whoever asked for that, and for a failed one only if it can help. */
+export function canBeAsked(row: Row | null) {
   if (!row) return true;
   if (row.inLineSince !== undefined || row.endsAt !== undefined) return false;
   if (row.state !== "failed") return row.state === "waiting";

@@ -54,7 +54,9 @@ read. A file without a row counts as `waiting`.
   files as they are doesn't call it. Giving the video calls it too, but
   [no video can be given yet](onboarding-giving-videos.md). Whoever saves or gives the
   video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
-  the person who added the video. The call only plans the job `lineUp`.
+  the person who added the video. The call only plans the job `lineUp`, one for all
+  videos that are given together. When none of their files can be put in line, it
+  plans nothing.
 - **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
   the file can be read. A run that left the line before its first try goes on instead.
   `putInLine` does nothing for a file that is read, in line or being read, whoever
@@ -73,8 +75,8 @@ read. A file without a row counts as `waiting`.
   and isn't in line. It is read only when it is asked for again.
 
 A file may be read while its task isn't retired, its resource still has it, and it
-isn't withdrawn. That is checked when it is asked for, when its attempt starts, and for
-each ticket. The key always comes from the saved version.
+isn't withdrawn. That is checked when it is put in line, when its attempt starts, and
+for each ticket. The key always comes from the saved version.
 
 A `failed` file can be asked for again an hour later, with three runs in all. That is
 only for the reasons above that are tried again, and for `notSetUp`.
@@ -98,8 +100,8 @@ Nothing changes for the file then, and it can be asked for again later.
 
 `convex/fileJobs.ts` has four internal functions:
 
-- `lineUp` calls `putInLine` for each file of a version, and plans a `startNext` for
-  each time from which one can be read.
+- `lineUp` calls `putInLine` for each file of the versions it gets, and plans a
+  `startNext` for each time from which one can be read.
 - `startNext` calls `endLate` and `startReads`, and plans a `read` for each attempt. It
   is planned for each time a read can start: when a file is due, when a read ended, and
   at the end time of each attempt. It also runs every hour (`convex/crons.ts`). With

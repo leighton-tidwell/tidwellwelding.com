@@ -529,7 +529,7 @@ export async function saveResourceTask(
     after: { resourceId, versionId, number },
   });
   const version = await ctx.db.get(versionId);
-  if (version) await askToReadFiles(ctx, version, createdBy);
+  if (version) await askToReadFiles(ctx, [version], createdBy);
 }
 
 /**
