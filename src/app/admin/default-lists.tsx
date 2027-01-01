@@ -95,7 +95,7 @@ function AllHeader({ back }: { back: Back }) {
   return (
     <PageHeader
       title="Default lists"
-      meta="The tasks for each role and work type."
+      meta="What people get by themselves with an invite, or when their role or work type changes."
       back={back}
     />
   );
@@ -418,7 +418,11 @@ function EditList({
     };
     if (busy || !(await sendEdits(() => send([sent], "save")))) return;
     setEdit(null);
-    setDone("Saved.");
+    setDone(
+      entries.length === 0
+        ? "Saved. This list is empty."
+        : "Saved. Used from the next invite.",
+    );
   };
   /** Puts it at the end of each of these lists as they are saved now. What isn't
    * saved yet on the open one stays that way, with the new task under it. */

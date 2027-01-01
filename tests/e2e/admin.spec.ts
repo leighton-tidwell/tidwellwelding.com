@@ -3410,7 +3410,9 @@ test("a default list is changed, saved and read back", {
   }
   await fits("the list");
   await page.getByRole("button", { name: "Save this list" }).click();
-  await expect(page.getByText("Saved.").first()).toBeVisible();
+  await expect(
+    page.getByText("Saved. Used from the next invite.").first(),
+  ).toBeVisible();
 
   await page.reload();
   await expect(mine).toContainText([second, first]);

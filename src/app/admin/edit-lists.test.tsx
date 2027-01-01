@@ -134,7 +134,7 @@ test("HR moves a task and saves the list", async () => {
       ],
     },
   ]);
-  expect(main()).toContain("Saved.");
+  expect(main()).toContain("Saved. Used from the next invite.");
   expect(tasks()).toEqual(["Pay agreement", "Welcome", "Shop tour"]);
   // Nothing is left to ask about.
   await enter(link("HR 1 task"));
@@ -205,6 +205,15 @@ test("Undo goes back one task at a time, also from an empty list", async () => {
   expect(sent()).toMatchObject([
     { lists: [{ entries: [{ taskId: "Welcome" }, { taskId: PAY.taskId }] }] },
   ]);
+});
+
+test("an empty list can be saved, and says what it is", async () => {
+  const view = show(`${ALL}&id=hr.contractor`);
+  saves(view);
+  await press(/^Take Welcome off/);
+  await press(/^Save this list/);
+  expect(main()).toContain("Saved. This list is empty.");
+  expect(main()).toContain("start without tasks");
 });
 
 test("somebody else's change comes up first, and theirs can be shown", async () => {
