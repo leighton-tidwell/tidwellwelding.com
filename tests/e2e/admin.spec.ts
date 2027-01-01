@@ -1603,7 +1603,7 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 
-  test("a required task opens from the list, and Back returns to it", async ({
+  test("a required task opens from the card and the list, and Back returns to it", async ({
     page,
   }) => {
     // Nobody here has a task, so one is put in the server's answer.
@@ -1620,6 +1620,7 @@ test.describe("jobs", () => {
       secondsLeft: null,
       askedAgain: null,
       sent: [],
+      dueOn: "2099-01-08",
     };
     await page.routeWebSocket(/\/sync$/, (socket) => {
       socket.connectToServer().onMessage((message) => {
@@ -1629,8 +1630,10 @@ test.describe("jobs", () => {
       });
     });
     await signIn(page);
-    await page.goto(`${ADMIN_URL}?screen=tasks`);
     const heading = page.locator("h1.admin-title");
+    // Anywhere on the card over the first screen, not only on its title.
+    await page.getByText("Until Jan 8, 2099").click({ force: true });
+    await expect(heading).toHaveText("Your required tasks");
     const start = page.getByRole("link", {
       name: `Start video: ${task.title}`,
     });

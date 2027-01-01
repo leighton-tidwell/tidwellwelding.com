@@ -3175,6 +3175,7 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
+  .ob-card--done div.admin-row:hover,
   .ob-tasks div.admin-row:hover {
     background: none;
   }
@@ -3184,6 +3185,65 @@
 
 .ob-card {
   margin-bottom: var(--adm-space-5);
+}
+
+.ob-card__row {
+  position: relative;
+  align-items: flex-start;
+}
+
+.ob-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--adm-space-3);
+}
+
+.adm .ob-card__link {
+  text-decoration: none;
+}
+
+/* The whole card opens the list, and a screen reader hears only the title as
+ * the link. */
+.ob-card__link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.ob-card__tasks {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: var(--adm-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--adm-text-small);
+  overflow-wrap: anywhere;
+}
+
+.ob-card__tasks span {
+  display: block;
+}
+
+@container (min-width: 520px) {
+  .ob-card__tasks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--adm-space-4);
+  }
+}
+
+.ob-due--late,
+.ob-due--today {
+  font-weight: var(--adm-weight-medium);
+}
+
+.admin-row__meta.ob-due--late {
+  color: var(--adm-danger);
+}
+
+.admin-row__meta.ob-due--today {
+  color: var(--adm-ink);
 }
 
 .ob-progress {
@@ -5690,6 +5750,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 }
 
 /* A row with nothing to open. */
+.ob-card--done div.admin-row,
 .ob-tasks div.admin-row {
   cursor: default;
 }

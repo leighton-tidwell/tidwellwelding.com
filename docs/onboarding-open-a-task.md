@@ -5,8 +5,9 @@ Each row of Your required tasks (`/admin?screen=tasks`,
 `/admin?screen=task&id=<assignmentId>`. Both screens open for everybody signed
 in and are in no section.
 
-- **The next one** is the first open task without a `misfit`. It keeps its place
-  in the list and has the page's only red button. With no such task there is no
+- **The next one** is the first open task without a `misfit`, in the order of the
+  list: the soonest due date first. It keeps its place there and has the page's
+  only red button. With no such task there is no
   red button. The button only opens the task: nothing starts on the list.
 - **The task's page** (`src/app/admin/required-task.tsx`) reads
   `onboarding.mine` and finds the task by its id. An id that isn't in that answer

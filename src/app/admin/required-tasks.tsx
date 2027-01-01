@@ -5,6 +5,8 @@ import type { FunctionReturnType } from "convex/server";
 import { useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
+import { dayOf } from "../../../convex/lib/dates";
+import { dueOf, inDueOrder } from "./due-words";
 import { formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import { OnboardingState, type PersonState } from "./onboarding-state";
@@ -15,6 +17,7 @@ import {
   PageHeader,
   ScreenBoundary,
 } from "./shell";
+import { useMinuteTick } from "./use-minute-tick";
 
 /** One row of a person's own list. */
 export type Task = FunctionReturnType<
@@ -109,10 +112,9 @@ function startOf(task: Task): string {
   return starts[task.kind];
 }
 
-/** The tasks given since the person last had none open, in the order given.
- * None when nothing is open. */
-function currentRound(tasks: Task[]): Task[] {
-  if (!tasks.some(isOpen)) return [];
+/** The tasks given since the person last had none open, the soonest due first.
+ * With nothing open, the ones they had last. */
+function lastRound(tasks: Task[]): Task[] {
   let round: Task[] = [];
   let lastEnd = 0;
   for (const task of tasks) {
@@ -121,7 +123,7 @@ function currentRound(tasks: Task[]): Task[] {
     const end = isOpen(task) ? Infinity : (task.closedAt ?? task.givenAt);
     lastEnd = Math.max(lastEnd, end);
   }
-  return round;
+  return inDueOrder(round);
 }
 
 function watchConnection(onChange: () => void) {
@@ -168,14 +170,23 @@ function useJustClosed(tasks: Task[] | undefined): Task[] {
   return closed;
 }
 
+/** Until when an open task is to be done. Without a date it says nothing. */
+function DueDay({ task, today }: { task: Task; today: string }) {
+  const { kind, words } = dueOf(task.dueOn, today);
+  if (kind === "none" || !isOpen(task)) return null;
+  return <span className={`admin-row__meta ob-due--${kind}`}>{words}</span>;
+}
+
 /** One task, all of it a link. The next one says so on a button. */
 function Row({
   task,
+  today,
   next,
   closesTasks,
   onOpen,
 }: {
   task: Task;
+  today: string;
   next: boolean;
   closesTasks: boolean;
   onOpen: () => void;
@@ -185,7 +196,8 @@ function Row({
     <>
       <span className="admin-row__main">
         <span className="admin-row__title">{task.title}</span>{" "}
-        <span className="admin-row__meta">{lineOf(task, closesTasks)}</span>
+        <span className="admin-row__meta">{lineOf(task, closesTasks)}</span>{" "}
+        <DueDay task={task} today={today} />
       </span>{" "}
       <State task={task} />
     </>
@@ -226,8 +238,9 @@ export function RequiredTasks({
   onOpen: (id: Task["assignmentId"]) => void;
 }) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
+  const today = dayOf(useMinuteTick());
   const justClosed = useJustClosed(tasks);
-  const round = currentRound(tasks ?? []);
+  const round = lastRound(tasks ?? []);
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
   const next = round.find((task) => isOpen(task) && !task.misfit);
@@ -274,6 +287,7 @@ export function RequiredTasks({
                 <li key={task.assignmentId}>
                   <Row
                     task={task}
+                    today={today}
                     next={task === next}
                     closesTasks={closesTasks}
                     onOpen={() => onOpen(task.assignmentId)}
@@ -291,29 +305,72 @@ export function RequiredTasks({
 
 type CardProps = { token: string; onOpen: () => void };
 
+/** How many tasks the card names. */
+const NAMED = 3;
+
 function Card({ token, onOpen }: CardProps) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
-  const open = tasks?.filter(isOpen).length ?? 0;
-  if (open === 0) return null;
+  const today = dayOf(useMinuteTick());
+  const round = lastRound(tasks ?? []);
+  const open = round.filter(isOpen);
+  if (open.length === 0) return <DoneCard round={round} today={today} />;
+  const more = open.length - NAMED;
   return (
     <div className="admin-list ob-card">
-      <ScreenLink className="admin-row" to={{ name: "tasks" }} onOpen={onOpen}>
-        <span className="admin-row__main">
-          <span className="admin-row__title">
-            You have {countOf(open, "required task")}
-          </span>{" "}
-          <span className="admin-row__meta">
-            See your {open === 1 ? "task" : "tasks"}
-          </span>
-        </span>
+      <div className="admin-row ob-card__row">
+        <div className="admin-row__main">
+          <div className="ob-card__head">
+            <ScreenLink
+              className="admin-row__title ob-card__link"
+              to={{ name: "tasks" }}
+              onOpen={onOpen}
+            >
+              You have {countOf(open.length, "required task")}
+            </ScreenLink>
+            {open.some((task) => dueOf(task.dueOn, today).kind === "late") && (
+              <span className="adm-status adm-status--overdue">Late</span>
+            )}
+          </div>
+          <ul role="list" className="ob-card__tasks">
+            {open.slice(0, NAMED).map((task) => (
+              <li key={task.assignmentId}>
+                <span>{task.title}</span> <DueDay task={task} today={today} />
+              </li>
+            ))}
+            {more > 0 && <li className="admin-row__meta">and {more} more</li>}
+          </ul>
+        </div>
         <Icon name="chevron-right" className="admin-row__chev" />
-      </ScreenLink>
+      </div>
     </div>
   );
 }
 
-/** Over a person's first screen while they have open tasks. When it fails it
- * isn't there: the screen under it matters more. */
+/** For the rest of the day on which the person did the last one themselves. */
+function DoneCard({ round, today }: { round: Task[]; today: string }) {
+  const end = Math.max(...round.map((task) => task.closedAt ?? 0));
+  const last = round.find((task) => task.closedAt === end);
+  if (last?.state !== "done" || dayOf(end) !== today) return null;
+  const one = round.length === 1;
+  return (
+    <div className="admin-list ob-card ob-card--done">
+      <div className="admin-row">
+        <div className="admin-row__main">
+          <span className="admin-row__title">
+            You finished your required {one ? "task" : "tasks"}
+          </span>
+          <span className="admin-row__meta ob-state ob-state--done">
+            <Icon name="circle-check" size={18} />
+            {one ? "It's done." : `All ${round.length} are done.`}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Over a person's first screen while they have open tasks, and on the day they
+ * finish them. When it fails it isn't there: the screen under it matters more. */
 export const RequiredTasksCard = (props: CardProps) => (
   <ScreenBoundary quiet>
     <Card {...props} />
