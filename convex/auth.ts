@@ -51,6 +51,7 @@ type PasswordRecheck =
  * account their session belongs to, never anything the browser sent. Every call
  * that asks for the password again uses this, so that all share both limits. A
  * right password uses one of the 20, none of the 5, and clears neither count.
+ * Both counts are written each time a password is compared.
  *
  * It never throws for a wrong password or a limit. The caller must return those
  * too, not throw: throwing undoes the count. */
@@ -60,7 +61,7 @@ export async function recheckPassword(
   password: string,
 ): Promise<PasswordRecheck> {
   const key = { key: user._id };
-  // `check` only reads a limit; `limit` uses one up.
+  // `check` only reads a limit; `limit` writes it, and uses up `count` (or 1).
   const reached = [
     await passwordLimiter.check(ctx, "passwordRecheck", key),
     await passwordLimiter.check(ctx, "passwordRecheckTotal", key),
@@ -70,9 +71,10 @@ export async function recheckPassword(
     return { result: "limited", retryAt: Date.now() + wait };
   }
   await passwordLimiter.limit(ctx, "passwordRecheckTotal", key);
-  if (await isCurrentPassword(user, password)) return { result: "right" };
-  await passwordLimiter.limit(ctx, "passwordRecheck", key);
-  return { result: "wrong" };
+  const right = await isCurrentPassword(user, password);
+  const count = right ? 0 : 1;
+  await passwordLimiter.limit(ctx, "passwordRecheck", { ...key, count });
+  return { result: right ? "right" : "wrong" };
 }
 
 function toHex(bytes: Uint8Array): string {
