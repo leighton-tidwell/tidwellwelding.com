@@ -66,7 +66,7 @@ beforeEach(async () => {
     seconds: 57,
     file,
   });
-  // By hand: a video can't be given yet, and nothing reads its file.
+  // By hand: nothing reads its file.
   await h.t.run(async (ctx) => {
     const task = await ctx.db.query("onboardingTasks").unique();
     const version = await ctx.db.query("onboardingVersions").unique();

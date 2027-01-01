@@ -23,9 +23,9 @@ export NEXT_PUBLIC_CONVEX_URL := $(CONVEX_SELF_HOSTED_URL)
 help: ## List every command
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  make %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-install: ## Install dependencies from the lockfile, plus the e2e browser
+install: ## Install dependencies from the lockfile, plus the e2e browsers
 	pnpm install --frozen-lockfile
-	pnpm exec playwright install $(if $(CI),--with-deps) chromium
+	pnpm exec playwright install $(if $(CI),--with-deps) chromium webkit
 	@# Relative on purpose: worktrees share .git/config, and an absolute path
 	@# would break every other worktree when this one is removed.
 	@git config commit.template .gitmessage

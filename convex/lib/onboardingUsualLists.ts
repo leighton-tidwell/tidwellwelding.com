@@ -23,7 +23,7 @@ import {
   type Role,
   roleValidator,
 } from "./permissions";
-import { seenResource } from "./resourceAccess";
+import { mayGiveVideos, seenResource } from "./resourceAccess";
 import { ARGS_REFUSED } from "./server";
 
 /**
@@ -215,13 +215,14 @@ async function refusalOn(
         : `is for ${audience === "employee" ? "employees" : "contractors"} only`;
     return `Not saved. ${onList} ${why}. Take it off, then save.`;
   }
-  // Who may change the list can keep a document to sign that is on it, or take
-  // it off. Putting one on it is for the accounts that run signing.
-  if (
-    kind === "sign" &&
-    !list.stored.includes(taskId) &&
-    !(await mayRunSigning(ctx, access.user))
-  ) {
+  // Who may change the list can keep what is on it, or take it off. Putting a
+  // video on it is for who may give videos, and a document to sign for the
+  // accounts that run signing: giving the list doesn't ask for either again.
+  if (list.stored.includes(taskId)) return null;
+  if (kind === "video" && !mayGiveVideos(access)) {
+    return `Not saved. Only somebody who manages Resources can put ${title} on a list.`;
+  }
+  if (kind === "sign" && !(await mayRunSigning(ctx, access.user))) {
     return `Not saved. Only the owner can put ${title} on a list, because people sign it.`;
   }
   return null;

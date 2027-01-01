@@ -11,8 +11,8 @@ import type { signInvitedBy } from "./signPapers";
  * What giving a document to sign asks on top of any other task. By hand, only the
  * two accounts that run signing give one, to anybody who can have it but
  * themselves: `assignPaper` (onboardingAssign.ts). One on a default list also comes
- * with that list: `giveDefaultList` (onboardingGiveList.ts). Opening and signing ask
- * about the person again (signing.ts).
+ * with that list, or later from it: `giveDefaultList` (onboardingGiveList.ts).
+ * Opening and signing ask about the person again (signing.ts).
  */
 
 type Ctx = Pick<QueryCtx, "db">;

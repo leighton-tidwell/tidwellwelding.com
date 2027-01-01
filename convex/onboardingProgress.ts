@@ -1,6 +1,7 @@
 import { type Infer, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { requireAccess, roleOf, statusOf } from "./lib/access";
+import { emailIfAlike } from "./lib/emailIfAlike";
 import { shownName } from "./lib/names";
 import {
   isRequired,
@@ -20,6 +21,8 @@ const rowValidator = v.object({
   role: v.union(roleValidator, v.null()),
   /** The one on their page. `null` when nobody has said. */
   workType: v.union(workTypeValidator, v.null()),
+  /** Only when somebody else here looks the same and the caller may see it. */
+  email: v.optional(v.string()),
   /** They were invited and haven't set a password yet. */
   invited: v.boolean(),
   /** How many required tasks are open. */
@@ -94,11 +97,19 @@ export const list = query({
         maySeeTasksOf(access, person) &&
         canBeGiven(person),
     );
-    const rows = await Promise.all(
-      people.map((person) => progressOf(ctx, person)),
+    const found = await Promise.all(
+      people.map(async (person) => {
+        const row = await progressOf(ctx, person);
+        return row && { person, row };
+      }),
     );
-    return rows
-      .filter((row) => row !== null)
+    const listed = found.filter((one) => one !== null);
+    const emailOf = emailIfAlike(
+      access,
+      listed.map(({ person }) => person),
+    );
+    return listed
+      .map(({ person, row }) => ({ ...row, ...emailOf(person) }))
       .sort((a, b) => byDueDate(a, b) || a.name.localeCompare(b.name, "en-US"));
   },
 });

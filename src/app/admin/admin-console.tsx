@@ -22,6 +22,8 @@ import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
 import { DefaultLists } from "./default-lists";
 import { unbroken } from "./figures";
+import { focusScreenHeading } from "./focus";
+import { type Given, GiveTasks } from "./give-tasks";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import { filtersOf, isList, SECTION_OF, type View } from "./links";
@@ -39,6 +41,7 @@ import {
   visibleSections,
 } from "./nav";
 import { Onboarding } from "./onboarding";
+import { OnboardingDoor } from "./onboarding-progress";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
@@ -394,7 +397,7 @@ function mayOpen(
     return can("resources.manage");
   }
   // The way there, and the way back, is People.
-  if (view.name === "task-list" || view.name === "person-task") {
+  if (view.name === "person-task") {
     return can("onboarding.manage") && can("users.read");
   }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
@@ -485,9 +488,18 @@ function Screens({
   // What they just did on a screen that is gone now, until they leave the one
   // it took them to.
   // `quiet` is for a screen reader only: the page shows it in its own way.
-  const [done, setDone] = useState({ text: "", on: "", quiet: false });
-  if (done.text && view?.name !== done.on)
+  const [done, setDone] = useState<{
+    text: string;
+    on: string;
+    quiet: boolean;
+    given?: Given & { visit: number };
+  }>({ text: "", on: "", quiet: false });
+  // Back can lead to an older Onboarding, which what they gave isn't about.
+  const isOlder = done.given !== undefined && done.given.visit !== visit;
+  if (done.text && (view?.name !== done.on || isOlder))
     setDone({ text: "", on: "", quiet: false });
+  /** Who is ticked in Progress, by ID, until they are given something. */
+  const [ticked, setTicked] = useState<readonly string[]>([]);
   // How each list was last left, for the way back from one of its records.
   const [lists, setLists] = useState(() => listsBefore(me.id));
   const listsNow = withList(lists, view);
@@ -577,10 +589,17 @@ function Screens({
       {onFirst && (
         <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
       )}
+      {onFirst &&
+        view?.name !== "onboarding" &&
+        can("onboarding.manage") &&
+        // Who has Settings finds the parts of onboarding there. This page is in
+        // their menu.
+        !can("settings.shop") && <OnboardingDoor token={token} onOpen={go} />}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
           closesTasks={closesTasks}
+          atOptional={view.id === "optional-videos"}
           onOpen={(id) => go({ name: "task", id })}
         />
       )}
@@ -666,12 +685,12 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
-          onOpenTasks={
+          onOpenTask={(id, person) => go({ name: "person-task", id, person })}
+          onOpenOnboarding={
             can("onboarding.manage")
-              ? () => go({ name: "task-list" })
+              ? () => go({ name: "onboarding", id: "not-given" })
               : undefined
           }
-          onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           {...filtered("people")}
         />
       )}
@@ -684,7 +703,43 @@ function Screens({
           onOpenPerson={() => go({ name: "people", id: view.person })}
         />
       )}
-      {view?.name === "onboarding" && <Onboarding token={token} onOpen={go} />}
+      {view?.name === "onboarding" && (
+        <Onboarding
+          token={token}
+          opensPeople={can("users.read")}
+          opensNotGiven={view.id !== undefined}
+          onOpen={go}
+          given={done.given}
+          ticked={ticked}
+          onTicked={setTicked}
+        />
+      )}
+      {view?.name === "onboarding-give" && (
+        <GiveTasks
+          token={token}
+          me={me}
+          back={toOnboarding}
+          onOpenPapers={openPapers}
+          start={ticked}
+          onGiven={(given) => {
+            flushSync(() => {
+              setTicked([]);
+              setDone({
+                text: [given.title, given.more].filter(Boolean).join(" "),
+                on: "onboarding",
+                // Onboarding shows it under its heading.
+                quiet: true,
+                given: { ...given, visit },
+              });
+              // In place of this page, which Back would open to give it again.
+              settle({ name: "onboarding" });
+            });
+            // This page can be the first one they opened, and then the next one
+            // doesn't take the focus by itself.
+            focusScreenHeading();
+          }}
+        />
+      )}
       {view?.name === "onboarding-lists" && (
         <DefaultLists
           token={token}
@@ -699,8 +754,9 @@ function Screens({
       {view?.name === "task-list" && (
         <TaskList
           token={token}
-          back={{ ...back("people"), label: "People" }}
-          onOpenPapers={openPapers}
+          back={toOnboarding}
+          onOpen={go}
+          seesResources={sections.some(({ id }) => id === "resources")}
         />
       )}
       {view?.name === "papers" && (
@@ -866,7 +922,7 @@ function Screens({
           onOpenSetUp={can("onboarding.manage") ? go : undefined}
         />
       )}
-      {view?.name === "profile" && <Profile token={token} />}
+      {view?.name === "profile" && <Profile token={token} onOpen={go} />}
 
       {view?.name === "resources" && (
         <ResourceList
