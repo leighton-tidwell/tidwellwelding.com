@@ -7,7 +7,7 @@ import { BackLink } from "./back-link";
 import { cannotFocus, focusScreenHeading } from "./focus";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
-import { lineOf, State, type Task } from "./required-tasks";
+import { lineOf, opensW9, State, type Task } from "./required-tasks";
 import { type Back, LoadingState, PageHeader } from "./shell";
 import { TaskNoteInPlace } from "./task-note";
 
@@ -22,12 +22,35 @@ export type TaskPageProps = {
   onOpen: (view: View) => void;
 };
 
+/** For a link straight to the task: the list opens the W-9's own page. */
+function W9Task({ task }: TaskPageProps) {
+  return (
+    <>
+      <p>{lineOf(task, false)}</p>
+      <State task={task} />
+      {opensW9(task) && (
+        <div className="ob-buttons">
+          <a
+            className="tsws-btn tsws-btn--primary tsws-btn--md"
+            href="/admin/w9"
+          >
+            <span className="tsws-btn__label">
+              {task.state === "done" ? "Go to your W-9" : "Start"}
+            </span>
+          </a>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** What a kind of task opens, under its title. It stays on screen when its task
  * gets done, so it shows its own end. */
 export const TASK_PAGES: Partial<
   Record<Task["kind"], ComponentType<TaskPageProps>>
 > = {
   sign: ReadAndSign,
+  taxform: W9Task,
 };
 
 const isPaper = ({ kind }: Task) => kind === "sign" || kind === "acknowledge";

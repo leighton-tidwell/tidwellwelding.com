@@ -131,7 +131,7 @@ describe("the list", () => {
     ],
     ["Read and sign Agreed and signed", { state: "done", kind: "sign" }],
     [
-      "Fill in and sign. About 10 minutes, in one go Signed",
+      "Send a new one if something in it is wrong or changes Signed",
       { state: "done", kind: "taxform" },
     ],
     ...(["waived", "paper", "declined"] as const).map(
@@ -282,7 +282,6 @@ describe("the list", () => {
     ["Carry on", { seconds: 97, secondsLeft: 60 }],
     ["Read and sign", { kind: "sign" }],
     ["Open and sign", { kind: "acknowledge" }],
-    ["Start", { kind: "taxform" }],
   ])("the next one has the only red button: %s", (words, fields) => {
     const misfit = task({ title: "Misfit", kind: "sign", misfit: "notMarked" });
     const done = task({ title: "Done", state: "done", closedAt: day(2) });
@@ -302,6 +301,40 @@ describe("the list", () => {
     expect(links[2]).toHaveTextContent(words);
     expect(links[3]).toHaveAccessibleName(/^Later .* (To do|Started)$/);
     expect([...buttons()]).toEqual([links[2]]);
+  });
+
+  test("a W-9 opens its own page, to sign it and after that", () => {
+    const w9 = { title: "Form W-9", kind: "taxform" } as const;
+    show([
+      task({ ...w9, state: "done", closedAt: day(2) }),
+      task({ ...w9, state: "waived", closedAt: day(2) }),
+      task({ ...w9, misfit: "wrongWorkType" }),
+      task(w9),
+    ]);
+    const links = within(list()).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/admin/w9",
+      expect.stringContaining("/admin?screen=task"),
+      expect.stringContaining("/admin?screen=task"),
+      "/admin/w9",
+    ]);
+    expect(links[3]).toHaveAccessibleName("Start: Form W-9");
+    expect(links[3]).not.toHaveAttribute("target");
+    expect([...buttons()]).toEqual([links[3]]);
+  });
+
+  test("a signed W-9 stays in reach when nothing is left to do", () => {
+    const signed = { kind: "taxform", state: "done" } as const;
+    show([
+      task({ ...signed, title: "Old W-9", closedAt: day(2) }),
+      task({ ...signed, title: "Form W-9", closedAt: day(3) }),
+    ]);
+    expect(screen.getByText(/no required tasks/)).toBeVisible();
+    const row = within(
+      screen.getByRole("list", { name: "Your signed W-9" }),
+    ).getByRole("link");
+    expect(row).toHaveAccessibleName(/^Form W-9 Send a new one/);
+    expect(row).toHaveAttribute("href", "/admin/w9");
   });
 
   test("no red button when none of the open ones fits", () => {

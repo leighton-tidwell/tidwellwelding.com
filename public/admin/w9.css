@@ -24,6 +24,9 @@
     --danger: #ff8a80;
   }
 }
+html {
+  scroll-padding-block: 96px;
+}
 * {
   box-sizing: border-box;
 }
@@ -40,17 +43,9 @@ main {
   padding: 16px 16px 64px;
   overflow-wrap: anywhere;
 }
-#test {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin: 0;
-  padding: 8px 16px;
-  background: var(--ink);
-  color: var(--ground);
-}
 h1,
-h2 {
+h2,
+h3 {
   font-weight: 500;
   line-height: 1.15;
 }
@@ -62,6 +57,14 @@ h1 {
 h2 {
   margin: 48px 0 0;
   font-size: 1.25rem;
+}
+h3 {
+  margin: 32px 0 0;
+  font-size: 1rem;
+}
+/* The part's own heading comes right after the page's. */
+.part > h2 {
+  margin-top: 24px;
 }
 a {
   color: var(--accent-ink);
@@ -89,12 +92,14 @@ dt {
 }
 .error {
   color: var(--danger);
+  scroll-margin: 24px;
 }
 .option {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 44px;
+  padding-block: 6px;
 }
 .option input {
   flex: none;
@@ -102,8 +107,7 @@ dt {
   height: 20px;
   margin: 0;
 }
-.box > input,
-select {
+.box > input {
   width: 100%;
   height: 48px;
   padding: 0 16px;
@@ -151,6 +155,29 @@ button,
   border-color: var(--edge);
   background: var(--surface);
   color: var(--ink);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+ol {
+  padding-left: 24px;
+}
+li {
+  margin-top: 8px;
+}
+/* Only for somebody who listens to the page. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 dl > div {
   padding: 12px 0;

@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState, useSyncExternalStore } from "react";
+import { type ComponentProps, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { formatDay } from "./figures";
@@ -93,7 +93,10 @@ export function lineOf(task: Task, closesTasks: boolean): string {
     video: videoLine(task),
     acknowledge: "Open it, then sign that you received it",
     sign: "Read and sign",
-    taxform: "Fill in and sign. About 10 minutes, in one go",
+    taxform:
+      task.state === "done"
+        ? "Send a new one if something in it is wrong or changes"
+        : "Fill in and sign. About 10 minutes, in one go",
   };
   return task.misfit ? misfits[task.misfit] : lines[task.kind];
 }
@@ -168,6 +171,28 @@ function useJustClosed(tasks: Task[] | undefined): Task[] {
   return closed;
 }
 
+/** The W-9 has a page of its own outside the admin, for a new one too. It loads
+ * in this tab, as the sign-in is known to this tab only. */
+export const opensW9 = ({ kind, state, misfit }: Task) =>
+  kind === "taxform" && (state === "done" || (state === "open" && !misfit));
+
+/** To what a row opens. */
+function TaskLink({
+  task,
+  onOpen,
+  ...link
+}: { task: Task; onOpen: () => void } & ComponentProps<"a">) {
+  return opensW9(task) ? (
+    <a {...link} href="/admin/w9" />
+  ) : (
+    <ScreenLink
+      {...link}
+      to={{ name: "task", id: task.assignmentId }}
+      onOpen={onOpen}
+    />
+  );
+}
+
 /** One task, all of it a link. The next one says so on a button. */
 function Row({
   task,
@@ -180,7 +205,6 @@ function Row({
   closesTasks: boolean;
   onOpen: () => void;
 }) {
-  const to = { name: "task", id: task.assignmentId } as const;
   const words = (
     <>
       <span className="admin-row__main">
@@ -192,24 +216,24 @@ function Row({
   );
   if (!next) {
     return (
-      <ScreenLink className="admin-row ob-row" to={to} onOpen={onOpen}>
+      <TaskLink className="admin-row ob-row" task={task} onOpen={onOpen}>
         {words}
         <Icon name="chevron-right" className="admin-row__chev" />
-      </ScreenLink>
+      </TaskLink>
     );
   }
   return (
     <div className="admin-row ob-row ob-row--now">
       {words}
       <span className="ob-row__start">
-        <ScreenLink
+        <TaskLink
           className="tsws-btn tsws-btn--primary tsws-btn--md"
           aria-label={`${startOf(task)}: ${task.title}`}
-          to={to}
+          task={task}
           onOpen={onOpen}
         >
           <span className="tsws-btn__label">{startOf(task)}</span>
-        </ScreenLink>
+        </TaskLink>
       </span>
     </div>
   );
@@ -231,6 +255,9 @@ export function RequiredTasks({
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
   const next = round.find((task) => isOpen(task) && !task.misfit);
+  const signedW9 = tasks
+    ?.filter(({ kind, state }) => kind === "taxform" && state === "done")
+    .at(-1);
 
   return (
     <>
@@ -284,6 +311,18 @@ export function RequiredTasks({
             <p>Need help? Ask the office.</p>
           </div>
         </div>
+      )}
+      {signedW9 && !round.includes(signedW9) && (
+        <ul role="list" className="admin-list" aria-label="Your signed W-9">
+          <li>
+            <Row
+              task={signedW9}
+              next={false}
+              closesTasks={closesTasks}
+              onOpen={() => onOpen(signedW9.assignmentId)}
+            />
+          </li>
+        </ul>
       )}
     </>
   );

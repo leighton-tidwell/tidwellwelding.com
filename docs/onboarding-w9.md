@@ -16,10 +16,10 @@ The permission `taxforms.read` belongs to the Owner role only: a developer doesn
 
 ## The form page
 
-`/admin/w9` asks the questions on the official form, has the server fill in the
-PDF, and shows it to be checked. Signing isn't built yet, and no task opens the
-page yet. Until the server answers `state` with `canSign: true`, the page says
-"W-9s can't be signed right now. Tell the owner."
+`/admin/w9` is where a contractor fills in, reads and signs the official form,
+and saves the signed copy. The W-9's row in "Your required tasks" opens it in
+the same tab, for an open W-9 and for a signed one. It has to be the same tab,
+because only that tab knows the sign-in.
 
 It isn't a Next page. `src/app/admin/w9/route.ts` returns a whole document
 (`html.ts`), because a Next page would also load the scripts that every page of
@@ -29,31 +29,46 @@ can't use the admin's components: `w9.css` repeats the colors of
 `src/app/admin/tokens.css`, and a change to one of those has to be made in
 `w9.css` too.
 
-The two calls send the admin sign-in in the `Authorization` header:
+The steps:
 
-| Call                     | Sends                                               | Gets                                                                                                               |
-| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `GET /admin/w9/state`    | nothing                                             | `{ canSign: false }`, `{ canSign: true, test: false }` or `{ canSign: true, test: true, people: [{ id, label }] }` |
-| `POST /admin/w9/preview` | `{ answers, taxNumber }`, or `{ person }` in a test | the unsigned PDF with a `W9-Proof` header, or status 422 with `{ box, message }`                                   |
+1. **The questions.** The form is for one person: in their own name, or for an
+   LLC that they own alone and that is taxed as part of their own taxes. For
+   anything else, for somebody who isn't a U.S. person and for somebody without
+   a number yet, the page stops and gives the office's phone number.
+2. **The check.** The person opens the filled-in form and shows the number
+   before they can go on. They can save and print it too. That file is named
+   "W-9 not signed.pdf".
+3. **Signing.** They agree to sign electronically, read the certification of the
+   official form, type their name and password, and press "Sign and send my
+   W-9". The certification in `html.ts` is the form's own text, word for word. A
+   new revision of the form means a new text there.
+4. **Done.** The date and "Save my copy". The site gives the copy once. Later
+   the page shows only the date and "Send a new W-9".
 
-`answers` is `W9Answers` in `tax/w9-form.ts`. `box` is one of its keys,
-`taxNumber`, `business.code` or `business.text`. The message is shown at that
-box, or under the button if that box isn't shown. Any other answer, also a
-PDF without that header, shows "That didn't work. Nothing was saved. Try again."
+The calls send the admin sign-in in the `Authorization` header:
 
-- **Only `test: false` brings the real form.** With `test: true` there is only a
-  list of made-up people, no box to type in, and TEST stays at the top. Any other
-  answer counts as off.
-- **Answers are kept only in the page's memory** and sent only in the body of
-  `preview`. They are never in the address or in the browser's storage. Leaving
-  or reloading the page loses them, and the page says so.
-- **A check belongs to the answers it was made from.** Nothing can be changed
-  while a check runs or is shown. "Change my answers" throws the check away and
-  keeps the answers, with the number as dots. After 30 minutes the page does the
-  same by itself.
-- The PDF opens in the browser's own viewer, in a new tab, and the page asks the
-  person to close that tab once they have read it. A browser without a viewer
-  saves the file, and the page asks them to delete it.
+| Call                     | Sends                                                                     | Gets                                                                            |
+| ------------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `GET /admin/w9/state`    | nothing                                                                   | `{ canSign, consent, signed, attempt }`                                         |
+| `POST /admin/w9/preview` | `{ answers, taxNumber }`                                                  | the unsigned PDF with the headers `W9-Proof` and `W9-Attempt`, or a refusal     |
+| `POST /admin/w9/sign`    | the same, and `{ attemptId, proof, typedName, password, consentVersion }` | the signed PDF, or a refusal                                                    |
+| `POST /admin/w9/status`  | `{ attemptId }`                                                           | `{ status }`: `ready`, `pending`, `committed`, `failed`, `expired` or `unknown` |
 
-To see the real form locally, answer `state` and `preview` in your own browser,
-as `tests/e2e/w9.spec.ts` does, and type only made-up answers.
+`answers` is `W9Answers` in `tax/w9-form.ts`. A refusal is `{ code }`, or
+`{ box, message }` with one of the keys of `answers` or `taxNumber` as `box`. The
+page shows that message at the box. It has its own words for every code.
+
+- **Answers are kept only in the page's memory.** They are never in the address
+  or in the browser's storage. Leaving or reloading the page loses them, and the
+  page says so.
+- **What is signed is what was checked.** Nothing can be changed while a check
+  runs or is shown, and signing sends the checked answers again. "Change my
+  answers" throws the check away and keeps the answers.
+- **An old form asks for the number again.** The other answers stay.
+- **"Nothing was saved" is only said when that is sure.** After a lost answer to
+  `sign`, the page asks `status`. Until the answer is `failed` or `expired`,
+  nobody can start again there. With `ready` the same W-9 can be sent again.
+- A browser that can't show a PDF saves the file instead of opening it.
+
+To see the page locally without the server's part, answer the calls in your own
+browser, as `tests/e2e/w9.spec.ts` does, and type only made-up answers.

@@ -76,6 +76,8 @@ function FakePage({ back, next, onOpen, ...props }: TaskPageProps) {
 }
 const page = () => screen.queryByRole("button", { name: /pressed/ });
 
+const { taxform: W9Page } = TASK_PAGES;
+
 beforeEach(() => {
   // Real pages too: a test brings its own.
   for (const kind of ["video", "sign", "acknowledge", "taxform"] as const) {
@@ -246,4 +248,26 @@ test("shows bars while loading, and the standard message when it fails", () => {
   server.failure = new Error("down");
   render(<AdminConsole />);
   expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test.each([
+  ["open", "Start"],
+  ["done", "Go to your W-9"],
+] as const)(
+  "the task of a W-9 that is %s links to its page",
+  (state, words) => {
+    TASK_PAGES.taxform = W9Page;
+    show("w9", task("w9", { kind: "taxform", state, closedAt: 1 }));
+    expect(screen.getByRole("link", { name: words })).toHaveAttribute(
+      "href",
+      "/admin/w9",
+    );
+  },
+);
+
+test("the task of a W-9 that the office closed has no link to its page", () => {
+  TASK_PAGES.taxform = W9Page;
+  show("w9", task("w9", { kind: "taxform", state: "waived", closedAt: 1 }));
+  expect(title()).toHaveTextContent("Task w9");
+  expect(document.querySelector('[href="/admin/w9"]')).toBeNull();
 });
