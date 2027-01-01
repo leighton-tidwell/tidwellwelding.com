@@ -33,8 +33,9 @@ looked at and changed here. Nothing gives one to a person yet.
   An address for a list that isn't there for this person leads to all lists.
 - **A task** shows its place in the list, its title, and what someone does with it, as in
   "Tasks and documents". One that was stopped stays in its place and says "No longer in use".
-  A document that was withdrawn stays too, and says to take it off: the server still lets the
-  list be saved with it, but nobody can be given it.
+  Until it is taken off, the list can't be saved and no task can be added to it. A document to
+  sign that was withdrawn stays too, and says to take it off: the server still lets the list be
+  saved with it, but nobody can be given it.
 
 ### Changing a list
 
@@ -42,7 +43,8 @@ Each task has buttons to move it up, move it down and take it off. Nothing is ke
 this list", which sends the whole list ([Saving the usual lists](onboarding-save-lists.md)).
 Until then:
 
-- "Undo" puts back the task that was taken off last, then the one before it.
+- "Undo" puts back the task that was taken off last, then the one before it. Once the list is
+  saved, only the accounts that run signing can put a document to sign back on it.
 - Leaving asks first, also for another list. Turning a phone or making the window smaller loses
   nothing.
 - The number at the top counts what is on the screen. The row among the lists keeps the saved
@@ -58,8 +60,14 @@ else saved the list first, "Show the latest" shows theirs and drops the changes 
 goes on. It is saved at once, at the end of each of those lists, in one call. Changes to the
 open list that aren't saved yet stay that way, with the new task under them.
 
-A task that is no longer in use, or a document that was withdrawn, isn't there to pick. A
-document to sign is last, and only the accounts that run signing can pick it (`runsSigning` in
-`people.me`). A list that can't take the task says why: it is already on it, it was taken off
-and that isn't saved yet, the document is for the other work type, or the list holds only
-videos. With more than 10 tasks there is a box to find one. The server checks all of this again.
+A task that is no longer in use, or a document that was withdrawn, isn't there to pick. Only
+the accounts that run signing can pick a document to sign (`runsSigning` in `people.me`). For
+everybody else those are last, with the reason. A list that can't take the task says why: it is
+already on it, it was taken off and that isn't saved yet, the document is for the other work
+type or doesn't say who it is for, or the list holds only videos. With more than 10 tasks there
+is a box to find one.
+
+If one of the lists is refused, the task is added to none, and the sheet stays open with the
+server's words. What the server checks is in
+[Saving the usual lists](onboarding-save-lists.md#when-it-is-refused). A withdrawn document
+isn't part of that.
