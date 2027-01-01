@@ -26,6 +26,19 @@ describe("Select", () => {
     expect(option).toHaveValue("asap");
   });
 
+  test("an option can be shown without being one to pick", async () => {
+    const onChange = vi.fn();
+    const taken = { value: "a", label: "Sam", disabled: true };
+    render(
+      <Select label="Person" options={[taken, "Alex"]} onChange={onChange} />,
+    );
+    const select = screen.getByLabelText("Person");
+    await userEvent.selectOptions(select, "Sam");
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.selectOptions(select, "Alex");
+    expect(onChange).toHaveBeenCalledWith("Alex", expect.anything());
+  });
+
   test("placeholder renders as a disabled empty first option and is preselected", () => {
     render(
       <Select label="Material" options={OPTIONS} placeholder="Pick one" />,

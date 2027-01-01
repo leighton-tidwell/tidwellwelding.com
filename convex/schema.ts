@@ -564,7 +564,7 @@ export default defineSchema({
 
   // What somebody told HR about an open task of theirs. It never changes the
   // task, and only convex/lib/onboardingMessages.ts writes it. Only two
-  // things change one: marking it handled, and the owner removing its text.
+  // things change one: marking it handled, and removing its text.
   // Nothing deletes one: who may close the task depends on it
   // (lib/onboardingClose.ts).
   onboardingMessages: defineTable({
@@ -572,9 +572,9 @@ export default defineSchema({
     assignmentId: v.id("onboardingAssignments"),
     kind: messageKindValidator,
     /** Plain text, at most 500 characters. A question always has one, unless
-     * the owner removed it. */
+     * it was removed. */
     text: v.optional(v.string()),
-    /** When the owner removed the text. auditLog has who. */
+    /** When the text was removed. auditLog has by whom. */
     textRemovedAt: v.optional(v.number()),
     at: v.number(),
     /** Set together, once. */

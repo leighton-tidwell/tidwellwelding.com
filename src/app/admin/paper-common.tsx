@@ -25,6 +25,10 @@ export type PaperProps = {
   onDid: (did: Did) => void;
 };
 
+/** The ID of somebody's name in "Who has it". It tells their buttons from the same ones
+ * of the others. */
+export const nameId = (assignmentId: string) => `ob-name-${assignmentId}`;
+
 export const NO_OWNER =
   "The owner's account isn't set for signing, or it isn't an active Owner account. Ask whoever looks after the site.";
 

@@ -9,6 +9,8 @@ import {
   type Draft,
   day,
   draft,
+  type Each,
+  each,
   enter,
   files,
   type Holder,
@@ -140,6 +142,29 @@ describe("the list", () => {
       `Stopped${made}No longer in use · Pat Example: To do`,
       `Never used${made}No longer in use`,
     ]);
+    expect(document.querySelectorAll(".lucide-info")).toHaveLength(2);
+  });
+
+  test("a withdrawn one says so first, also when it is no longer in use", () => {
+    const withdrawn = true;
+    const pat = { name: "Pat Example" };
+    list(
+      row({ title: "Nobody", withdrawn }),
+      row({ title: "Open", withdrawn, holder: { ...pat, state: "toDo" } }),
+      row({
+        ...{ title: "Both", withdrawn, active: false },
+        holder: { ...pat, state: "signed" },
+      }),
+    );
+    const states = [...document.querySelectorAll("main .ob-state")];
+    expect(states.map(words)).toEqual([
+      "Withdrawn",
+      "Withdrawn · Pat Example: To do",
+      "Withdrawn · Pat Example: Agreed and signed here",
+    ]);
+    for (const state of states) {
+      expect(state.querySelector(".lucide-circle-slash-2")).toBeTruthy();
+    }
   });
 
   test("says when nothing is published, but not while it loads", () => {
@@ -175,8 +200,9 @@ describe("one document", () => {
       "Nobody has it yet. Only the accounts that run signing can give it to someone.",
     );
     cleanup();
-    page({ runsSigning: "nobody" });
+    page({ runsSigning: "nobody", mayGive: false, mayGiveAnyone: false });
     expect(notes()).toEqual([
+      "Published. Nobody has it yet.",
       expect.stringMatching(/^Nobody can give this right now.*looks after/),
     ]);
   });
@@ -212,8 +238,13 @@ describe("one document", () => {
       `Stopped by Robin Example, Jan 8, 2027.${old} Pat Example can still sign it. To stop that, close the task.`,
     ],
     [
+      "not in use, open, for the one of the two who can't close it",
+      { ...stop, holder: run({ mayClose: false }) },
+      `${old} Pat Example can still sign it. To stop that, ask the other account that runs signing.`,
+    ],
+    [
       "not in use, open, for others",
-      { ...stop, holder: holder() },
+      { ...stop, runsSigning: "no", holder: holder() },
       `${old} Pat Example can still sign it. To stop that, ask the owner.`,
     ],
     [
@@ -268,12 +299,23 @@ describe("who has it", () => {
     );
   const given = "Given Jan 6, 2027, 12:00 PM";
   const email = "PersonPat Examplepat@example.com ";
+  const second = { mayClose: false, otherDecides: true } as const;
   const refusedState = { copy: null, ...refused(false, "refused") };
   test.each<[string, Partial<Paper>, string]>([
     [
       "open",
       { holder: run() },
-      `${email}To do${given}Pat Example gets it under their tasks. It can't be moved to somebody else.`,
+      `${email}To do${given}Pat Example gets it under their tasks.`,
+    ],
+    [
+      "open, but the document is no longer in use",
+      { active: false, holder: run() },
+      `${email}To do${given}`,
+    ],
+    [
+      "open, with an account that is off",
+      { holder: run({ problem: "accountOff" }) },
+      `This account is offPat Example can't sign in, so they can't sign it. You can still close the task.${email}To do${given}`,
     ],
     [
       "open, for others",
@@ -296,13 +338,13 @@ describe("who has it", () => {
     ],
     [
       "said no, for the second account",
-      { holder: run({ ...refused(false), mayClose: false }) },
-      `${email}Said they don't want to sign${given} · Told us Jan 7, 2027, 12:00 PMPat Example said they don't want to sign it, so the owner decides what happens next.`,
+      { holder: run({ ...refused(false), ...second }) },
+      `${email}Said they don't want to sign${given} · Told us Jan 7, 2027, 12:00 PMPat Example said they don't want to sign it, so the other account that runs signing decides what happens next.`,
     ],
     [
       "refused, for the second account",
-      { holder: run({ ...refusedState, mayClose: false }) },
-      `${email}Refused to sign${given}Pat Example refused to sign it, so the owner decides what happens next.`,
+      { holder: run({ ...refusedState, ...second }) },
+      `${email}Refused to sign${given}Pat Example refused to sign it, so the other account that runs signing decides what happens next.`,
     ],
     [
       "said no before it was given again",
@@ -313,12 +355,33 @@ describe("who has it", () => {
       "closed after a no, for the second account",
       {
         holder: run({
-          ...{ state: "closed", mayClose: false, reason: "Not needed." },
+          ...{ state: "closed", reason: "Not needed.", ...second },
           closed: { by: "Robin Example", at: day(8) },
           ...refused(false),
         }),
       },
-      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Not needed.Said no earlier, Jan 7, 2027Pat Example said before that they don't want to sign it, so the owner decides what happens next.`,
+      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Not needed.Said no earlier, Jan 7, 2027Pat Example said before that they don't want to sign it, so the other account that runs signing decides what happens next.`,
+    ],
+    [
+      "closed after a refusal, for the second account",
+      {
+        holder: run({
+          ...{ ...refusedState, state: "closed", ...second },
+          ...{ closed: { by: "Robin Example", at: day(8) }, reason: "Wrong." },
+        }),
+      },
+      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Wrong.Refused earlier, Jan 7, 2027Pat Example refused it before, so the other account that runs signing decides what happens next.`,
+    ],
+    [
+      "closed after a refusal, for the second account, and no longer in use",
+      {
+        active: false,
+        holder: run({
+          ...{ ...refusedState, state: "closed", ...second },
+          ...{ closed: { by: "Robin Example", at: day(8) }, reason: "Wrong." },
+        }),
+      },
+      `${email}Closed by Robin Example, Jan 8, 2027, 12:00 PM Reason: Wrong.Refused earlier, Jan 7, 2027`,
     ],
     [
       "closed, for others",
@@ -358,7 +421,7 @@ describe("who has it", () => {
 
   test.each([
     ["never had a text shows no empty quotes", false, ""],
-    ["lost its text says so", true, "The owner removed this text."],
+    ["lost its text says so", true, "This text was removed."],
   ])("a refusal that %s", (_, textRemoved, shown) => {
     const message = { messageId: "message-1" as never, text: null, at: day(7) };
     page({
@@ -384,6 +447,122 @@ describe("who has it", () => {
     expect(card()).toContain(
       "“I don't want to sign”Jan 7, 2027, 12:00 PM · Dealt with by Robin Example, Jan 8, 2027, 12:00 PM",
     );
+  });
+});
+
+describe("several people", () => {
+  const person = (name: string, fields: Partial<Holder>, may?: Partial<Each>) =>
+    each(run({ assignmentId: name as never, name, ...fields }), may);
+  const sam = person("Sam Sample", {});
+  const pat = person("Pat Example", { mayClose: false });
+  const signer = (name: string, may?: Partial<Each>) =>
+    person(name, signed({ name, assignmentId: name as never }), may);
+  const closed = person("Lee Sample", {
+    ...{ state: "closed", mayClose: false },
+    closed: { by: "Robin Example", at: day(8) },
+  });
+  const stopped = { active: false };
+  const gone = { withdrawnAt: day(9) };
+
+  test("each has their own part, in the order the server gives", () => {
+    page({ holders: [sam, signer("Pat Example"), closed] });
+    const parts = [...document.querySelectorAll(".ob-people > li")].map(words);
+    expect(parts).toEqual([
+      expect.stringMatching(/Sam Sample.*To do.*Sam Sample gets it under/),
+      expect.stringMatching(/Pat Example.*Agreed and signed here/),
+      expect.stringMatching(/Lee Sample.*Closed by Robin Example/),
+    ]);
+    expect(screen.getAllByRole("heading", { name: "Who has it" })).toHaveLength(
+      1,
+    );
+  });
+
+  test("a screen reader hears whose copy each button opens", () => {
+    const names = ["Sam Sample", "Pat Example"];
+    const holders = names.map((name, n) =>
+      each(signed({ name, assignmentId: `task-${n}` as never })),
+    );
+    page({ holders });
+    const name = /^Open the signed copy/;
+    for (const description of names) {
+      expect(screen.getByRole("button", { name, description })).toBeVisible();
+    }
+  });
+
+  test("who opened a copy is asked for each person the server allows it for", () => {
+    server.reads["paperState:openedCopy"] = { rows: [], more: false };
+    const may = { mayReadOpenings: true as const };
+    page({
+      holders: [
+        signer("Sam Sample", may),
+        signer("Lee Sample"),
+        signer("Pat Example", may),
+      ],
+    });
+    const asked = server.asked.filter((one) =>
+      JSON.stringify(one).includes("openedCopy"),
+    );
+    expect(asked).toEqual(
+      ["Sam Sample", "Pat Example"].map((assignmentId) => [
+        "paperState:openedCopy",
+        { token: "the-token", assignmentId },
+      ]),
+    );
+  });
+
+  test.each<[string, Partial<Paper>, string]>([
+    [
+      "withdrawn, two open",
+      { ...gone, holders: [sam, pat] },
+      "Nobody can sign it any more. Sam Sample still has an open task. Close it, so that it doesn't wait for them. Pat Example still has an open task.",
+    ],
+    [
+      "withdrawn, one open and one signed",
+      { ...gone, holders: [pat, signer("Sam Sample")] },
+      "Nobody can sign it any more. Pat Example still has an open task. The signed copy stays.",
+    ],
+    [
+      "withdrawn, two signed",
+      { ...gone, holders: [signer("Pat Example"), signer("Sam Sample")] },
+      "Nobody can get it or sign it any more. The signed copies stay.",
+    ],
+    [
+      "not in use, two open and one signed",
+      { ...stopped, holders: [sam, pat, signer("Lee Sample")] },
+      "Signed copies stay and still open. Sam Sample can still sign it. To stop that, close the task. Pat Example can still sign it. To stop that, ask the other account that runs signing.",
+    ],
+  ])("%s", (_, fields, note) => {
+    page(fields);
+    expect(notes().at(-1)?.slice(-note.length)).toBe(note);
+  });
+
+  test("only the two accounts read about the other one", () => {
+    const people = [holder({ name: "Sam Sample" }), holder(), signed()];
+    const holders = people.map((one, n) =>
+      each({ ...one, assignmentId: `task-${n}` as never }),
+    );
+    for (const runsSigning of ["no", "nobody"] as const) {
+      for (const state of [{}, stopped, gone]) {
+        page({ ...state, runsSigning, holders });
+        expect(document.querySelectorAll(".ob-people > li")).toHaveLength(3);
+        expect(main()).not.toContain("the other account");
+        cleanup();
+      }
+    }
+  });
+
+  test("the list counts who has it open or signed it", () => {
+    list(
+      row({ title: "Three", holders: [sam, pat, signer("Lee Sample")] }),
+      row({ title: "One", holders: [closed, sam] }),
+      row({ title: "None", holders: [closed, { ...closed, name: "Pat" }] }),
+    );
+    const rows = [...document.querySelectorAll("main .admin-row")].map(words);
+    expect(rows).toEqual([
+      expect.stringMatching(/^Three.*Jan 5, 20273 people have it$/),
+      expect.stringMatching(/^One.*Jan 5, 20271 person has it$/),
+      expect.stringMatching(/^None.*Jan 5, 2027Lee Sample: Closed$/),
+    ]);
   });
 });
 
@@ -532,10 +711,10 @@ describe("an open page", () => {
 
 describe("who opened the signed copy", () => {
   const openings = { mayReadOpenings: true as const, holder: signed() };
-  const asked = () => JSON.stringify(server.asked).includes("openedBy");
+  const asked = () => JSON.stringify(server.asked).includes("openedCopy");
 
   test("the newest first, and whether there are more", () => {
-    server.reads["paperState:openedBy"] = {
+    server.reads["paperState:openedCopy"] = {
       rows: [
         { by: "Nora Example", at: day(8) },
         { by: "Robin Example", at: day(7) },
@@ -551,7 +730,7 @@ describe("who opened the signed copy", () => {
   });
 
   test("nobody yet", () => {
-    server.reads["paperState:openedBy"] = { rows: [], more: false };
+    server.reads["paperState:openedCopy"] = { rows: [], more: false };
     page(openings);
     expect(main()).toContain("Opened byNobody else yet");
     expect(main()).not.toContain("There are more");
@@ -576,11 +755,11 @@ describe("who opened the signed copy", () => {
 
   test("when it can't be read, the rest stays and it can be tried again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    server.reads["paperState:openedBy"] = new Error("offline");
+    server.reads["paperState:openedCopy"] = new Error("offline");
     page(openings);
     expect(main()).toContain("We couldn't get who opened it. Try again.");
     expect(main()).toContain("Pat Example");
-    server.reads["paperState:openedBy"] = { rows: [], more: false };
+    server.reads["paperState:openedCopy"] = { rows: [], more: false };
     await enter(screen.getByRole("button", { name: "Try again" }));
     expect(main()).toContain("Opened byNobody else yet");
   });

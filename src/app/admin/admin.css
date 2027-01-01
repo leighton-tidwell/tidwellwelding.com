@@ -542,6 +542,24 @@
   color: var(--adm-ink-2);
 }
 
+/* Whose account it is, in a question about giving them something. */
+.ob-person {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin-top: var(--adm-space-3);
+}
+
+.ob-person__who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--adm-space-3);
+  align-items: baseline;
+}
+
+.ob-person__who > * {
+  min-width: 0;
+}
+
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
   .adm-ask {
@@ -5524,8 +5542,9 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   list-style: none;
 }
 
-/* Both files of a document, each with its button. */
-.ob-files {
+/* Both files of a document, each with its button, and everybody who has it. */
+.ob-files,
+.ob-people {
   display: grid;
   margin: 0;
   padding: 0;
@@ -5537,10 +5556,16 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   gap: var(--adm-space-3);
 }
 
-.ob-files > li + li {
+:is(.ob-files, .ob-people) > li + li {
   margin-top: var(--adm-space-4);
   padding-top: var(--adm-space-4);
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+/* More than between the parts of one person. */
+.ob-people > li + li {
+  margin-top: var(--adm-space-6);
+  padding-top: var(--adm-space-6);
 }
 
 @media (min-width: 640px) {

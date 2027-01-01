@@ -153,6 +153,7 @@ test("the queries that actions, routes and pages ask, and which of them take a t
   const names = askedOnce.map(({ file, name }) => `${file} ${name}`);
   // A query that checks a staff session doesn't belong here: make it a mutation.
   expect([...new Set(names)].sort()).toEqual([
+    "../src/app/admin/paper-give.tsx paperGiving.person",
     "../src/app/admin/resources/session/route.ts people.signedIn",
     "../src/app/admin/set-password/page.tsx auth.checkSetupToken",
     "../src/app/admin/signed-now.ts onboarding.mine",
@@ -179,10 +180,13 @@ test("the queries that actions, routes and pages ask, and which of them take a t
     if (/"token"/.test(argsOf(made))) withToken.add(name);
   }
   // `signedIn` is for the cookie, which only says who asks. `checkSetupToken`
-  // only picks the page to show, and `onboarding.mine` runs in the browser.
+  // only picks the page to show, and `onboarding.mine` runs in the browser. So
+  // does `person`: it fills the question before a document is given, and
+  // `paperGiving.give` checks the session again.
   expect([...withToken].sort()).toEqual([
     "auth.checkSetupToken",
     "onboarding.mine",
+    "paperGiving.person",
     "people.signedIn",
   ]);
 });

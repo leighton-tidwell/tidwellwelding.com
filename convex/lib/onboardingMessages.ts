@@ -192,7 +192,7 @@ export const messageRowValidator = v.object({
   messageId: v.id("onboardingMessages"),
   kind: messageKindValidator,
   text: v.union(v.string(), v.null()),
-  /** There was a text, and the owner removed it. */
+  /** There was a text, and it was removed. */
   textRemoved: v.boolean(),
   /** Whether the caller may remove the text. No when there is none. */
   mayRemoveText: v.boolean(),
