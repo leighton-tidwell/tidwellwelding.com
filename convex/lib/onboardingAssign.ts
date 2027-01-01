@@ -934,6 +934,9 @@ const sharedFields = {
   misfit: v.union(misfitValidator, v.null()),
   /** The last day to do it, "YYYY-MM-DD" in Central time. Missing: no date. */
   dueOn: v.optional(v.string()),
+  /** What signing their version of a document means. `null` when nothing is
+   * known about that, and for anything else than a document. */
+  act: v.union(v.literal("received"), v.literal("agreed"), v.null()),
 };
 
 export const ownTaskValidator = v.object({
@@ -991,6 +994,15 @@ async function versionOf(ctx: Ctx, assignment: Assignment): Promise<Version> {
   return version;
 }
 
+async function actOf(ctx: Ctx, { versionId }: Assignment) {
+  // Not `unique`: a second row must not take somebody's whole list away.
+  const signVersion = await ctx.db
+    .query("signVersions")
+    .withIndex("by_version", (q) => q.eq("versionId", versionId))
+    .first();
+  return signVersion?.act ?? null;
+}
+
 async function shownOf(
   ctx: Ctx,
   person: Person,
@@ -1013,6 +1025,7 @@ async function shownOf(
     closedBy: ended ? await nameOf(ctx, ended.by) : null,
     misfit: fit && !fit.fits ? fit.cause : null,
     ...(dueOn && { dueOn }),
+    act: await actOf(ctx, assignment),
   };
 }
 

@@ -355,7 +355,8 @@ describe("signVersions and signOpens", () => {
     // first writes is held below, the second in starterTasks.test.ts and the
     // third in paperGiving.test.ts. onboardingCatalog.ts adds one with the
     // document it belongs to. paperState.ts reads the edition's words to show
-    // them, and writes nothing (see below).
+    // them, and writes nothing (see below). onboardingAssign.ts reads one for
+    // the lists, and what it writes is held below too.
     expect(filesNaming("signVersions")).toEqual([
       "../lock.setup.ts", // For tests only.
       "../paperState.ts",
@@ -363,6 +364,7 @@ describe("signVersions and signOpens", () => {
       "../signedCopies.ts",
       "../starterTasks.ts",
       "./growOnly.ts",
+      "./onboardingAssign.ts",
       "./onboardingCatalog.ts",
       "./paperTrial.ts",
       "./signing.ts",
@@ -373,9 +375,15 @@ describe("signVersions and signOpens", () => {
     ]);
     const opening = ["../papers.ts", ...allowed];
     expect(filesNaming("signOpens")).toEqual(opening);
-    const papers = sources["../papers.ts"] ?? "";
-    expect(papers.match(/\.(insert|patch|replace|delete)\b.*/g)).toEqual([
-      '.insert("signOpens", {',
+    // Also one without a dot in front, such as `const { patch } = ctx.db`.
+    const write = /\b(insert|patch|replace|delete)\b.*/g;
+    expect(sources["../papers.ts"]?.match(write)).toEqual([
+      'insert("signOpens", {',
+    ]);
+    expect(sources["./onboardingAssign.ts"]?.match(write)).toEqual([
+      "patch(assignmentId, { required: undefined, dueOn });",
+      'insert("onboardingAssignments", {',
+      "patch(assignmentId, { versionId, startedAt: Date.now() });",
     ]);
     // Nor does other code name the module, so none calls its two steps. A name
     // for the module comes after one of these; a variable of that name doesn't.
