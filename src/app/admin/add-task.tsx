@@ -70,6 +70,9 @@ export function AddTask({
   const [typed, setTyped] = useState("");
   const [taskId, setTaskId] = useState<string>();
   const [ticked, setTicked] = useState([idOf(open)]);
+  /** The lists that couldn't take the task when it was picked. One that can
+   * meanwhile stays without a tick until they set it. */
+  const [barred, setBarred] = useState<string[]>([]);
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
     if (dialog.current?.open === false) dialog.current.showModal();
@@ -85,12 +88,17 @@ export function AddTask({
     (one) => one.taskId === taskId || found(textOf([one.title])),
   );
   const task = inUse.find((one) => one.taskId === taskId);
+  const whyFor = (one: Task, list: List) =>
+    idOf(list) === idOf(open) && isOff(one)
+      ? "Taken off, but not saved yet"
+      : whyNot(one, list);
   const choices = lists.map((list) => {
-    const why =
-      task && idOf(list) === idOf(open) && isOff(task)
-        ? "Taken off, but not saved yet"
-        : task && whyNot(task, list);
-    return { list, why, on: !why && ticked.includes(idOf(list)) };
+    const why = task && whyFor(task, list);
+    const at = idOf(list);
+    return {
+      ...{ list, why },
+      on: !why && ticked.includes(at) && !barred.includes(at),
+    };
   });
   const chosen = choices.filter(({ on }) => on).map(({ list }) => list);
   const missing = !task
@@ -151,7 +159,12 @@ export function AddTask({
                   name={`${id}-task`}
                   checked={one === task}
                   disabled={ownerOnly(one)}
-                  onChange={() => setTaskId(one.taskId)}
+                  onChange={() => {
+                    setTaskId(one.taskId);
+                    setBarred(
+                      lists.filter((list) => whyFor(one, list)).map(idOf),
+                    );
+                  }}
                 />
                 <span className="adm-option__label">
                   {one.title}{" "}
@@ -183,13 +196,14 @@ export function AddTask({
               }
               checked={on}
               disabled={Boolean(why)}
-              onChange={(now) =>
-                setTicked(
-                  now
-                    ? [...ticked, idOf(list)]
-                    : ticked.filter((one) => one !== idOf(list)),
-                )
-              }
+              onChange={(now) => {
+                const others = (one: string) => one !== idOf(list);
+                setBarred(barred.filter(others));
+                setTicked([
+                  ...ticked.filter(others),
+                  ...(now ? [idOf(list)] : []),
+                ]);
+              }}
             />
           ))}
         </section>

@@ -29,7 +29,7 @@ import {
 } from "./shell";
 import { kindOf } from "./task-list";
 import { useUnsavedChanges } from "./unsaved-changes";
-import { useWork } from "./use-work";
+import { buttonState, useWork } from "./use-work";
 
 type Entry = List["entries"][number];
 
@@ -280,7 +280,7 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
   const isWithdrawn = (taskId: string) =>
     papers?.some((one) => one.taskId === taskId && one.withdrawn) ?? false;
   const saveLists = useMutation(api.onboardingLists.saveLists);
-  const { busy, doing, error, setError, run } = useWork();
+  const { busy, doing, error, failed, setError, run } = useWork();
   const [edit, setEdit] = useState<Edit | null>(null);
   const { markEdited, sendEdits } = useUnsavedChanges({ same: edit === null });
   /** The task that the error is about. */
@@ -319,16 +319,15 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
   /** Drawn at once, so that the focus can go to what is new. */
   const change = (next: Entry[], nextOff: Edit["off"], words = "") =>
     flushSync(() => {
-      const were = edit?.were ?? idsOf(list.entries);
+      const now = idsOf(list.entries);
+      const were = edit?.were ?? now;
+      const undone = isSame(idsOf(next), were);
       clear();
-      setSaid(words);
+      // With nothing left to save, the page shows what somebody else saved.
+      setSaid(undone && !isSame(were, now) ? "" : words);
       markEdited();
       onEdit();
-      setEdit(
-        isSame(idsOf(next), were)
-          ? null
-          : { were, entries: next, off: nextOff },
-      );
+      setEdit(undone ? null : { were, entries: next, off: nextOff });
     });
 
   const move = (entry: Entry, from: number, by: 1 | -1) => {
@@ -445,7 +444,8 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
       {head(entries.length)}
       {entries.length === 0 ? (
         <EmptyState title="No tasks yet">
-          New people with this role and work type start without tasks.
+          {!edit &&
+            "New people with this role and work type start without tasks."}
         </EmptyState>
       ) : (
         <ol role="list" className="admin-list ob-tasks" ref={rows}>
@@ -554,13 +554,16 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
           >
             <Icon name="plus" /> Add a task
           </Button>
-          <Button ariaBusy={doing === "save"} onClick={save}>
+          <Button
+            {...buttonState("save", { doing, working: busy })}
+            onClick={save}
+          >
             Save this list
           </Button>
         </div>
         {error && !adding && (
           <div className="admin-gate__error" role="alert" ref={failure}>
-            {error.endsWith(CLASH) ? (
+            {failed === "save" && error.endsWith(CLASH) ? (
               <div className="dl-clash">
                 <div>
                   <strong>{error.slice(0, -CLASH.length).trim()}</strong>
@@ -592,7 +595,11 @@ function EditList({ token, lists, list, runsSigning, onEdit, head }: Open) {
           isOff={({ taskId }) =>
             edit?.off.some(({ entry }) => entry.taskId === taskId) ?? false
           }
-          tasks={tasks?.filter(({ taskId }) => !isWithdrawn(taskId))}
+          tasks={
+            signs && !papers
+              ? undefined
+              : tasks?.filter(({ taskId }) => !isWithdrawn(taskId))
+          }
           runsSigning={runsSigning}
           busy={busy}
           error={error}

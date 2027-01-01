@@ -110,6 +110,7 @@ beforeEach(() => {
   as("onboarding.manage", "users.read");
   server.reads["onboarding:usualLists"] = LISTS;
   server.reads["onboarding:tasks"] = TASKS;
+  server.reads["paperState:list"] = [];
   return () => vi.unstubAllGlobals();
 });
 
@@ -193,6 +194,8 @@ test("Undo goes back one task at a time, also from an empty list", async () => {
   await press(/^Take Welcome off/);
   await press(/^Take Pay agreement off/);
   expect(main()).toContain("No tasks yet");
+  // Not true before it is saved.
+  expect(main()).not.toContain("start without tasks");
   expect(await button(/^Add a task/)).toHaveFocus();
   await press(/^Undo/);
   await press(/^Undo/);
@@ -230,6 +233,20 @@ test("somebody else's change comes up first, and theirs can be shown", async () 
   expect(tasks()).toEqual(["Shop tour", "Welcome"]);
   expect(row("Shop tour")).toHaveFocus();
   expect(alerts()).toEqual([]);
+});
+
+test("moving back shows somebody else's order without a wrong number", async () => {
+  const view = show(ALL);
+  await press(/^Move Welcome down/);
+  nowIs(view, {
+    "onboarding:usualLists": [
+      list("hr", "employee", "Shop tour", "Pay agreement", "Welcome"),
+      ...LISTS.slice(1),
+    ],
+  });
+  await press(/^Move Welcome up/);
+  expect(tasks()).toEqual(["Shop tour", "Pay agreement", "Welcome"]);
+  expect(said()).toBe("");
 });
 
 test("a refusal about one task leads to its row, and the list stays as it is", async () => {
@@ -348,6 +365,61 @@ describe("adding a task", () => {
       "HR, on payroll Taken off, but not saved yet",
       "HR, contractor Already on it",
     ]);
+  });
+
+  test("a list that gets free meanwhile isn't ticked by itself", async () => {
+    const view = show(ALL);
+    await press(/^Add a task/);
+    await pick(/^Shop tour/);
+    await userEvent.click(choice(/^HR, contractor/));
+    nowIs(view, {
+      "onboarding:usualLists": [
+        list("hr", "employee", "Welcome", "Pay agreement"),
+        ...LISTS.slice(1),
+      ],
+    });
+    expect(choice(/^HR, on payroll/)).toBeEnabled();
+    expect(choice(/^HR, on payroll/)).not.toBeChecked();
+    await userEvent.click(choice(/^HR, on payroll/));
+    expect(await button(/^Add to 2 lists/)).toBeTruthy();
+  });
+
+  test("a clash on another list leaves the unsaved changes alone", async () => {
+    show(ALL);
+    await press(/^Take Welcome off/);
+    await press(/^Add a task/);
+    await pick(/^New tour/);
+    await userEvent.click(choice(/^HR, on payroll/));
+    await userEvent.click(choice(/^HR, contractor/));
+    let refuse = () => {};
+    const clash =
+      "Not saved. Someone else changed the list for HR, contractor. Look at theirs before you save.";
+    server.run = () =>
+      new Promise((_, reject) => {
+        refuse = () => reject(new ConvexError(clash));
+      });
+    await press(/^Add to 1 list/);
+    await press(/^Close$/);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await button(/^Save this list/)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await act(async () => refuse());
+    expect(alerts()).toEqual([clash]);
+    expect(
+      screen.queryByRole("button", { name: "Show the latest" }),
+    ).toBeNull();
+    expect(tasks()).toEqual(["Pay agreement", "Shop tour"]);
+  });
+
+  test("waits with the tasks until it knows what was withdrawn", async () => {
+    server.reads["paperState:list"] = undefined;
+    const view = show(ALL);
+    await press(/^Add a task/);
+    expect(within(box()).queryAllByRole("radio")).toEqual([]);
+    nowIs(view, { "paperState:list": [] });
+    expect(within(box()).getAllByRole("radio")).toHaveLength(5);
   });
 
   test("a withdrawn document is marked on the list and isn't there to pick", async () => {
