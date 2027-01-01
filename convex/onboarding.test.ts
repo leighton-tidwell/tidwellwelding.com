@@ -1272,7 +1272,7 @@ describe("reading the tasks", () => {
   const byTitle = async (title: string) =>
     (await list()).find((task) => task.title === title);
 
-  test("exactly nine fields for a video and a document, and nothing is written", async () => {
+  test("exactly nine fields, one more for a video, and nothing is written", async () => {
     const resourceId = await resource();
     const videoId = await make("video", "A video", { ...video(), resourceId });
     const signId = await makeFor("contractor", "sign", "Contract");
@@ -1299,6 +1299,7 @@ describe("reading the tasks", () => {
         title: "A video",
         audience: null,
         seconds: 90,
+        video: { state: "notChecked", lengthMs: null },
       },
       {
         ...same,
