@@ -18,12 +18,12 @@ Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `Y
 
 ### Giving tasks to several people
 
-`giveToPeople` takes `userIds`, `taskIds`, and optionally `resources` and `dueOn`. The tasks, the videos and the rules for each person are those of `onboarding.assign` ([giving somebody a video](onboarding-giving-videos.md)), and it runs the same code. `onboarding.assign` itself takes no date.
+`giveToPeople` takes `userIds`, `taskIds`, and optionally `resources` and `dueOn`. The tasks, the videos and the rules for each person are those of `onboarding.assign` ([giving somebody a video](onboarding-giving-videos.md)), and it runs the same code. `onboarding.assign` itself takes no date. Who and what can be chosen comes from [`choices`](onboarding-give-choices.md).
 
 - Everybody gets everything, or nobody gets anything.
 - `dueOn` goes on everything given in the call. Left out, nothing gets a date. With an optional video in the list, a date is refused.
 - What somebody has open already stays as it is, with the date it had or none. An open optional video that is asked for as required becomes required, and takes the date if there is one.
-- One call takes up to 25 people, each once, and up to 100 tasks for everybody together: people times tasks, so 10 people can get 10 tasks each. One person still gets at most 50. `convex/onboardingGroups.test.ts` measures the largest call for people with 40 ended tasks each: it uses less than half of what Convex lets one call read and write. Longer lists use more, because the call reads each person's whole list.
+- One call takes up to 25 people, each once, and up to 100 tasks for everybody together: people times tasks, so 10 people can get 10 tasks each. One person still gets at most 50. `convex/onboardingGroups.test.ts` measures a call for 25 people with 4 tasks each, who all have 40 ended tasks: it uses less than half of what Convex lets one call read and write. Two people with 50 tasks each cost a little more. Longer lists use more too, because the call reads each person's whole list.
 
 The answer has `people`, in the order that was sent, each with `userId`, `given`, `madeRequired` (open optional videos that are required now) and `alreadyHad`. When a video to be required isn't ready, `people` is empty and `notReady` lists the videos, each once, as for one person. People can do different versions of a video: when one of those has failed, it says `failed`.
 
