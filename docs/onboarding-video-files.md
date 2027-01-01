@@ -7,6 +7,7 @@ exact piece of one of them, for a ticket that works once.
 `readFile` in `convex/lib/readFile.ts` asks for the pieces, and `convex/fileJobs.ts`
 runs it. That is switched off: while `filesAreRead` in `convex/lib/filesAreRead.ts`
 says `false`, no file is put in line and no read starts, so every request is refused.
+The one exception is a file that somebody [reads by hand](#reading-one-file-by-hand).
 
 ## Reading a file
 
@@ -38,8 +39,8 @@ five times in a row, `readFile` throws too.
 | `badAnswer`           | No answer, or its status, headers or bytes aren't right                      |
 | `noResult`            | The attempt reached its end time without a result                            |
 
-`readFile` never gives `noResult`: `endLate` saves it. Like `timeout`, it says nothing
-about the file.
+`readFile` never gives `noResult`: `endLate` saves it, or `startOne` for a file read by
+hand. Like `timeout`, it says nothing about the file.
 
 A video can also get one of the reasons on the page about its length.
 
@@ -119,7 +120,7 @@ itself, so it can be there while the captions or cover wait, or when one of them
 
 ## The jobs
 
-`convex/fileJobs.ts` has four internal functions:
+`convex/fileJobs.ts` has five internal functions:
 
 - `lineUp` calls `putInLine` for each file of the versions it gets, and plans a
   `startNext` for each time from which one can be read. It stops at the first file the
@@ -128,9 +129,45 @@ itself, so it can be there while the captions or cover wait, or when one of them
   is planned for each time a read can start: when a file is due, when a read ended, and
   at the end time of each attempt. It also runs every hour (`convex/crons.ts`). With
   nothing to do, it plans nothing.
-- `read` runs `readFile` and gives the result to `end`. When it throws, nothing is
+- `read` runs `readFile` and gives the result to `end`. Without facts it also logs why:
+  one of the reasons above, or `refused` after `null`. When it throws, nothing is
   saved, and the attempt ends at its end time.
 - `end` calls `endRead` and plans the next `startNext`.
+- `tryOne` is only run by hand, see below.
+
+## Reading one file by hand
+
+`fileJobs:tryOne` reads one file of one video while reading is switched off, to see
+whether a real read works:
+
+```sh
+npx convex run --prod fileJobs:tryOne '{"resourceId":"<id>","part":"file"}'
+```
+
+`<id>` is the video's `_id` in `resources`, not the one of its task. `part` is `file`
+(the video), `captions` or `cover`. It takes the current version of the video's task.
+The read counts for the person who added the video, or for whoever asked for it when the
+file is already in line. The switch is the only thing it passes over: the checks, limits,
+attempts and tickets are the same as for every read. It starts no other file, also not
+one in line.
+
+It answers `Started`, with the time by which the read ends, or `Not started`, with the
+reason. The result is in the file's row in `onboardingFiles`, whose `key` is the one the
+video has for that part in `resources`. While a failed read can still be tried again in
+the same run, the row doesn't say why it failed. The log of `fileJobs:read` always does,
+unless the read threw or never ended.
+
+Nothing tries again by itself. To try again, run the same command:
+
+- After a failed try that can be tried again, once the pause of 1 or 10 minutes is over.
+  The answer says from when. The run goes on with its next attempt.
+- After a try that never ended, from its end time and the same pause on.
+- After `refused`, at once, if the file may be read. That is a new run.
+- When the limits gave a later time, from then on. The file stays in line until then.
+- Once the file is `failed`, by the rules for asking again above. For most reasons about
+  the file itself, that is never.
+
+With reading switched on, it always refuses.
 
 ## Which site it asks
 

@@ -26,8 +26,10 @@ given to anyone yet, so the page has no button for it.
 - **Ready or not** is the `state` the server gives with each video
   ([Files of a video task](onboarding-video-files.md)). A video that isn't ready
   says why: the file hasn't been checked yet, it is being checked, or we
-  couldn't read it. While reading is switched off, every video hasn't been
-  checked yet.
+  couldn't read it. While reading is switched off, a video hasn't been checked
+  yet unless its files were
+  [read by hand](onboarding-video-files.md#reading-one-file-by-hand): all of
+  them, or one that failed.
 - **What a video's row says.** Its title, its length, and, while it is in use,
   on how many default lists it is. The length is the one the server read. Until
   there is one it is what a browser gave (`onboardingVersions.seconds`), or none
