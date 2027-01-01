@@ -19,8 +19,6 @@ export CONVEX_DEPLOYMENT :=
 export CONVEX_SELF_HOSTED_URL := http://127.0.0.1:$(CONVEX_PORT)
 export CONVEX_SELF_HOSTED_ADMIN_KEY := tsws-local|0162f19744026baa6e6d2144b832c9a9b37b3927db9695311d78814f6761487636891648cf
 export NEXT_PUBLIC_CONVEX_URL := $(CONVEX_SELF_HOSTED_URL)
-# Remote targets drop the local settings so the Convex CLI uses its deploy key.
-REMOTE = env -u CONVEX_SELF_HOSTED_URL -u CONVEX_SELF_HOSTED_ADMIN_KEY -u CONVEX_DEPLOYMENT E2E_BASE_URL="$(URL)"
 
 help: ## List every command
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  make %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -94,13 +92,11 @@ test: ## Unit and integration tests (Vitest)
 	pnpm exec vitest run
 
 e2e: up ## End-to-end tests (Playwright) against the local stack
-	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= pnpm exec playwright test
-
-e2e-remote: ## E2E against a deployed site, minus @live specs: make e2e-remote URL=https://...
-	$(REMOTE) pnpm exec playwright test --grep-invert @live
+	node scripts/check-stack-owner.mjs --port && env CONVEX_DEPLOY_KEY= CONVEX_DEPLOYMENT_TOKEN= E2E_BASE_URL= pnpm exec playwright test
 
 smoke: ## Read-only page checks against a deployed site, one at a time: make smoke URL=https://...
-	$(REMOTE) pnpm exec playwright test --no-deps --workers=1 tests/e2e/smoke.spec.ts tests/e2e/seo.spec.ts
+	@test -n "$(URL)" || { echo "usage: make smoke URL=https://..."; exit 1; }
+	E2E_BASE_URL="$(URL)" pnpm exec playwright test --workers=1 tests/e2e/smoke.spec.ts tests/e2e/seo.spec.ts
 
 screenshot: up seed ## Screenshot a local page: make screenshot URL=/quote [VIEWPORT=phone] [ADMIN=1] [AS=employee] [SCHEME=dark] [CLICK="A|B"]
 	node scripts/check-stack-owner.mjs --port && URL="$(URL)" VIEWPORT="$(VIEWPORT)" ADMIN="$(ADMIN)" AS="$(AS)" SCHEME="$(SCHEME)" CLICK="$(CLICK)" node scripts/screenshot.mjs
@@ -110,4 +106,4 @@ fail-first: ## Fail if a new unit test also passes against main's code
 
 ci: lint typecheck test fail-first e2e ## Every check the PR pipeline runs, in its order
 
-.PHONY: help install up dev down reset claim seed seed-preview logs lint fix typecheck test e2e e2e-remote smoke screenshot fail-first ci
+.PHONY: help install up dev down reset claim seed seed-preview logs lint fix typecheck test e2e smoke screenshot fail-first ci

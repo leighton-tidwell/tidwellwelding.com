@@ -19,7 +19,8 @@ export const check = internalQuery({
     /** No link to set a password that could still be used. */
     noOpenSetupLink: v.boolean(),
     notAdminOwner: v.boolean(),
-    /** Only after the setting is changed, and while the owner's account may too. */
+    /** For a second account: only after the setting is changed, and while the
+     * owner's account may too. */
     mayRunSigning: v.boolean(),
   }),
   handler: async (ctx, { id }) => {
