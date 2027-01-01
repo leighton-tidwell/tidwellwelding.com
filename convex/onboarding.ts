@@ -32,6 +32,7 @@ import {
   saveActive,
 } from "./lib/onboardingCatalog";
 import { closeAssignment } from "./lib/onboardingClose";
+import { lengthOf, videoStateOf } from "./lib/onboardingFiles";
 import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
 import { isWithdrawn } from "./lib/paperJobs";
 import { openShiftOf } from "./timeClock";
@@ -62,6 +63,21 @@ export const tasks = query({
       audience: v.union(audienceValidator, v.null()),
       /** How long a browser said a video is, not the length that counts. */
       seconds: v.union(v.number(), v.null()),
+      /** What the server knows about the files of a video's newest version. Left
+       * out for a document. */
+      video: v.optional(
+        v.object({
+          state: v.union(
+            v.literal("ready"),
+            v.literal("checking"),
+            v.literal("notChecked"),
+            v.literal("failed"),
+          ),
+          /** The length the server read, and the one that counts. `null` while
+           * it has none. */
+          lengthMs: v.union(v.number(), v.null()),
+        }),
+      ),
       /** The label on a document, such as "1.0". Never our own version number.
        * Always `null` until signing gives it. */
       edition: v.union(v.string(), v.null()),
@@ -97,6 +113,12 @@ export const tasks = query({
           active: await isInUse(ctx, task),
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
+          ...(version && {
+            video: {
+              state: await videoStateOf(ctx, version),
+              lengthMs: await lengthOf(ctx, version),
+            },
+          }),
           edition: null,
           replacement: newest && {
             taskId: newest._id,
