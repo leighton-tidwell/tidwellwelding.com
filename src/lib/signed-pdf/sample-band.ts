@@ -88,7 +88,7 @@ const PLAIN_COLORS = ["DeviceGray", "DeviceRGB", "DeviceCMYK"].map((name) =>
 );
 
 /** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
-const PIECE =
+export const PIECE =
   /%[^\r\n]*|<<|>>|<[\da-f\0\t\n\f\r ]*>|\/?[^\0\t\n\f\r ()<>[\]{}/%]+|[\s\S]/giy;
 /** What a file has when it has layers or form fields. */
 const LAYERS_AND_FIELDS = ["OCProperties", "AcroForm"].map((name) =>
@@ -113,7 +113,7 @@ const MOST_CODE = 256_000;
  * and 255. */
 const UNCLEAR =
   /^(?:[<>{}]$|(?![/%<]|[qQ]$).*(?:q|Q|BI|ID)|\/.*#(?:00|(?![\da-fA-F]{2}))|\/.{255}|[^%].*[\x80\xff]|[\x80\xff])/;
-const IN_TEXT = /\\[\s\S]|[()]/g;
+export const IN_TEXT = /\\[\s\S]|[()]/g;
 const NOTHING = /^[\0\t\n\f\r %]/;
 
 /** Whether this code closes, with Q, exactly what it opened itself, with q.

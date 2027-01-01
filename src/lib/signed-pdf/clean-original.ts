@@ -27,7 +27,8 @@ import {
 import { addSampleBand, SAMPLE_TEXT } from "./sample-band";
 import { SignedPdfError } from "./signature-page";
 
-const MAX_PAGES = 150;
+const LIMITS = { bytes: MAX_ORIGINAL_BYTES, pages: 150 };
+type Limits = { bytes: number; pages: number; work?: number };
 const MAX_TREE_DEPTH = 50;
 /** How long all texts in pairs of digits may be together. */
 const MAX_DIGITS = 64 * 1024;
@@ -72,7 +73,7 @@ const REFUSED_TYPES = keys(
 const REFUSED_STREAM_KEYS = keys(
   "F FFilter FDecodeParms Ref DP CS D W H IM BPC I Subtype2 PS",
 );
-const FONT_FILES = keys("FontFile FontFile2 FontFile3");
+export const FONT_FILES = keys("FontFile FontFile2 FontFile3");
 const FONT_FILE_3 = /^\/(Type1C|CIDFontType0C|OpenType)$/;
 /** A part says by one of these what it is. */
 const TYPE = /^\/(Pattern|Shading|Function)Type$/;
@@ -152,8 +153,11 @@ class Copy {
   private size = 0;
   private digits = 0;
 
-  constructor(file: string) {
-    this.pdf = new PdfReader(file);
+  constructor(
+    file: string,
+    private readonly limits: Limits,
+  ) {
+    this.pdf = new PdfReader(file, limits.work);
     this.fits = new FitsTogether(this.pdf);
   }
 
@@ -191,7 +195,7 @@ class Copy {
     bodies.forEach((body, i) => {
       index += `${String(file.length).padStart(10, "0")} 00000 n \n`;
       file += `${i + 1} 0 obj\n${body}\nendobj\n`;
-      must(file.length <= MAX_ORIGINAL_BYTES);
+      must(file.length <= this.limits.bytes, "size");
     });
     return `${file}${index}trailer\n<</Size ${bodies.length + 1} /Root 1 0 R>>\nstartxref\n${file.length}\n%%EOF\n`;
   }
@@ -213,7 +217,7 @@ class Copy {
     );
     if (node.get("/Type") === "/Page") {
       pages.push({ ref, page: new Map([...own, ...node]) });
-      must(pages.length <= MAX_PAGES);
+      must(pages.length <= this.limits.pages, "pages");
       return 1;
     }
     must(node.get("/Type") === "/Pages");
@@ -601,20 +605,25 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
  * and links with an area on the page stay; the title, bookmarks, page labels,
  * marks for screen readers, frames around links and print-shop page sizes are
  * left out. The same input always gives the same bytes. All it refuses ends in
- * the same SignedPdfError.
+ * the same SignedPdfError, with what went wrong as its cause.
  */
 export async function cleanOriginal(
   original: Uint8Array,
-): Promise<{ bytes: Uint8Array; sha256: string; pages: number }> {
+  limits: Limits = LIMITS,
+): Promise<{
+  bytes: Uint8Array<ArrayBuffer>;
+  sha256: string;
+  pages: number;
+}> {
   try {
-    must(original.length <= MAX_ORIGINAL_BYTES);
-    const copy = new Copy(Buffer.from(original).toString("latin1"));
+    must(original.length <= limits.bytes, "size");
+    const copy = new Copy(Buffer.from(original).toString("latin1"), limits);
     const bytes = new Uint8Array(Buffer.from(copy.write(), "latin1"));
-    must(bytes.length <= MAX_ORIGINAL_BYTES);
+    must(bytes.length <= limits.bytes, "size");
     const sha256 = await sha256Hex(bytes);
     await readBack(bytes, sha256, copy.contents);
     return { bytes, sha256, pages: copy.contents.length };
-  } catch {
-    throw new SignedPdfError("This PDF can't be used for signing");
+  } catch (cause) {
+    throw new SignedPdfError("This PDF can't be used for signing", { cause });
   }
 }

@@ -1,4 +1,5 @@
 import { inflateSync } from "node:zlib";
+import type { UploadProblem } from "./upload-problems";
 
 export class Ref {
   constructor(
@@ -54,9 +55,19 @@ const ATOM = new RegExp(
 );
 const END = new RegExp(`startxref${S}+(\\d{1,10})${S}+%%EOF${S}*$`);
 
-/** Everything that isn't as it should be ends here: the caller has one answer. */
-export function must(ok: unknown): asserts ok {
-  if (!ok) throw new Error("Not a PDF this can read");
+/** Why a file can't be read, if that is a reason somebody can do something about. */
+export class UnreadablePdf extends Error {
+  constructor(readonly problem: UploadProblem) {
+    super("Not a PDF this can read");
+  }
+}
+
+/** Everything that isn't as it should be ends here. */
+export function must(
+  ok: unknown,
+  problem: UploadProblem = "unreadable",
+): asserts ok {
+  if (!ok) throw new UnreadablePdf(problem);
 }
 
 /** A single value, spelled as it should be. A list or an object never is. */
@@ -89,7 +100,7 @@ export function dictOf(value: Value | undefined): Dict {
 }
 
 /** Two spellings of one name come out as one. */
-function plainName(raw: string): string {
+export function plainName(raw: string): string {
   must(!raw.includes("#00"));
   return raw
     .replace(/#([\dA-Fa-f]{2})/g, (_, hex) =>
@@ -110,7 +121,6 @@ function plainName(raw: string): string {
  */
 export class PdfReader {
   readonly root: Ref;
-  private left = WORK;
   private letters = 0;
   private readonly names = new Set<string>();
   private readonly rows = new Map<number, Row>();
@@ -119,7 +129,10 @@ export class PdfReader {
     { text: string; first: number; pairs: number[] }
   >();
 
-  constructor(private readonly file: string) {
+  constructor(
+    private readonly file: string,
+    private left = WORK,
+  ) {
     this.root = this.readIndex();
   }
 
@@ -323,7 +336,7 @@ export class PdfReader {
       const prev: Value | undefined = part.get("/Prev");
       at = prev === undefined ? undefined : whole(prev);
     }
-    must(!parts.some((part) => part.has("/Encrypt")));
+    must(!parts.some((part) => part.has("/Encrypt")), "password");
     const size = whole(parts[0]?.get("/Size"));
     must(size <= file.length / 3); // No file can hold more objects than that.
     for (const n of rows.keys()) must(n < size);

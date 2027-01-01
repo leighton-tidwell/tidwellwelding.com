@@ -10,6 +10,7 @@ import { SignedPdfError } from "./signature-page";
 
 /** The most separate drawings in one paper. */
 const MOST_DRAWINGS = 32;
+export const TOO_MANY_DRAWINGS = "A file has too many separate drawings";
 
 const CONTENTS = PDFName.of("Contents");
 export const SUBTYPE = PDFName.of("Subtype");
@@ -66,6 +67,6 @@ export function checkDrawings(pdf: PDFDocument) {
     if (isDrawing(part)) found.add(ref);
   }
   if (found.size > MOST_DRAWINGS) {
-    throw new SignedPdfError("A file has too many separate drawings");
+    throw new SignedPdfError(TOO_MANY_DRAWINGS);
   }
 }
