@@ -9,9 +9,9 @@ again, see [Files that need attention](#files-that-need-attention).
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
 beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
 `docs/onboarding-look-at-paper.md`. What can be done with a document is in
-`docs/onboarding-publish-paper.md`, `docs/onboarding-give-page.md`,
-`docs/onboarding-give-paper.md`, `docs/onboarding-close-task.md` and, for stopping its use and
-bringing it back,
+`docs/onboarding-publish-page.md`, `docs/onboarding-publish-paper.md`,
+`docs/onboarding-give-page.md`, `docs/onboarding-give-paper.md`,
+`docs/onboarding-close-task.md` and, for stopping its use and bringing it back,
 `docs/onboarding-tasks-and-documents.md`.
 
 The page of a published document shows its title, edition and date, who published it and
@@ -21,8 +21,9 @@ when it was withdrawn, and only otherwise that it is no longer in use.
 "Who has it" has a part for each person who has the document or had it, the one who was given
 it last first. It says how far they are, and when they signed or said no, what they wrote, the
 signed copy, and who opened that copy. Each of these shows only as far as the server tells it
-to this account. While nobody has a document that is in use and
-not withdrawn, the two accounts that run signing read that in a note on top instead.
+to this account. While nobody has a document that is in use and not withdrawn, the two
+accounts that run signing read that in a note on top instead. Another account reads such a
+note only right after publishing it, with who can give it.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
@@ -155,10 +156,11 @@ changed since the document was approved, and with other words it can't be opened
 
 ## Looking at both files
 
-The page of a paper that waits calls `paperLook.check` once, when it opens. The server
-saves every such call as a look and counts it, so the page keeps both files for as long as
-it is open and never asks at each press. After an error "Try again" asks again. There is no
-such button when the file isn't the one that was loaded, or when its sample can't be made.
+The page of a paper that waits calls `paperLook.check` when it opens. The server saves every
+such call as a look and counts it, so the page keeps both files and never asks at each press.
+It asks again only when "Try again" is pressed after an error, and by itself when publishing
+answers `changed` or `lookAgain` (`docs/onboarding-publish-page.md`). There is no "Try again"
+when the file isn't the one that was loaded, or when its sample can't be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
 the browser blocks the tab, the file can be downloaded instead, and the page then says

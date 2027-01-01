@@ -130,7 +130,7 @@ describe("publishing", () => {
         "paperPublishing:publish",
         {
           ...{ token: "the-token", sha256: SHA },
-          ...{ sampleSha256: "d".repeat(64), wordsSha256: "b".repeat(64) },
+          ...{ sampleSha256: "d".repeat(64), wordsSha256: "e".repeat(64) },
           ...{ statementChecked: true, sampleChecked: true },
           password: "my-own-password",
         },
@@ -262,9 +262,33 @@ describe("publishing", () => {
       true,
     );
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(main()).not.toContain("Not published yet");
     await press(/^Look at the list/);
     expect(heading()).toBe("Documents for signing");
   });
+
+  test.each([
+    ["a wrong password", () => ({ result: "wrong" })],
+    ["a refusal", () => ({ result: "changed" })],
+    [
+      "a refusal in the server's words",
+      () => {
+        throw new ConvexError("Try again in 15 minutes.");
+      },
+    ],
+  ])(
+    "after %s the page still sees that the document is gone",
+    async (_what, answer) => {
+      const view = await ask();
+      answers(answer);
+      await send();
+      await waitFor(() => expect(screen.queryByText("Publishing…")).toBeNull());
+      expect(heading()).toBe("Example paper");
+      nowIs(view, { "paperLook:loaded": [] });
+      expect(heading()).toBe("This document can't be shown");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
 
   test("a refusal in the server's words is shown, and it can be tried again", async () => {
     const text =

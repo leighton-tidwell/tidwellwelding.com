@@ -22,7 +22,13 @@ export function PaperDraft({ id, ...props }: DraftProps & { id: string }) {
   const wasHere = useRef(false);
   if (draft) {
     wasHere.current = true;
-    return <DraftPage {...props} draft={draft} onSent={() => setSent(draft)} />;
+    return (
+      <DraftPage
+        {...props}
+        draft={draft}
+        onSent={(on) => setSent(on ? draft : null)}
+      />
+    );
   }
   if (!drafts) return <LoadingState rows={5} />;
   return <RecordGone noun="document" back={back} wasHere={wasHere.current} />;
@@ -30,14 +36,20 @@ export function PaperDraft({ id, ...props }: DraftProps & { id: string }) {
 
 type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
 
-function DraftPage(props: Omit<PublishProps, "look">) {
+function DraftPage(props: Omit<PublishProps, "look" | "onUnanswered">) {
   const { token, draft, back } = props;
   const { sha256, pages, words } = draft;
   const look = useLook(token, sha256, true);
   const editionDate = editionDayOf(words.editionDate);
+  /** No answer came, so the page can't say that it isn't published. */
+  const [unanswered, setUnanswered] = useState(false);
   return (
     <>
-      <PageHeader title={words.title} meta="Not published yet" back={back} />
+      <PageHeader
+        title={words.title}
+        meta={unanswered ? undefined : "Not published yet"}
+        back={back}
+      />
       <div className="adm-paper adm-stack">
         <About paper={{ ...words, pages, editionDate }}>
           <p className="admin-note">
@@ -46,7 +58,11 @@ function DraftPage(props: Omit<PublishProps, "look">) {
           </p>
         </About>
         <PaperFiles title={words.title} look={look} />
-        <PublishIt {...props} look={look} />
+        <PublishIt
+          {...props}
+          look={look}
+          onUnanswered={() => setUnanswered(true)}
+        />
       </div>
     </>
   );

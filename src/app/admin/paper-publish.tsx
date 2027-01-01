@@ -25,8 +25,10 @@ export type PublishProps = {
   draft: Draft;
   look: Look;
   back: Back;
-  /** The password is on its way: from now on the document may be published. */
-  onSent: () => void;
+  /** Yes once the password is on its way: from now on the document may be
+   * published. No once an answer says that this didn't publish it. */
+  onSent: (sent: boolean) => void;
+  onUnanswered: () => void;
   onPublished: (taskId: Paper["taskId"]) => void;
 };
 
@@ -169,6 +171,7 @@ function PublishForm({
   look,
   isOpen,
   onSent,
+  onUnanswered,
   onSending,
   onPublished,
   onRefused,
@@ -218,7 +221,7 @@ function PublishForm({
     if (!files) return { show: () => {} };
     const { sampleSha256, wordsSha256 } = files;
     look.setAgain(null);
-    onSent();
+    onSent(true);
     onSending(true);
     try {
       const said = await publish({
@@ -227,8 +230,11 @@ function PublishForm({
         sampleChecked: ticks.sample,
       });
       const wrong = passwordProblem(said);
-      if (wrong) onSending(false);
-      if (wrong) return wrong;
+      if (wrong) {
+        onSending(false);
+        onSent(false);
+        return wrong;
+      }
       return {
         show: () => finish(said),
         failure: said.result === "published" ? undefined : NOT_PUBLISHED,
@@ -239,8 +245,12 @@ function PublishForm({
         show: () => {
           if (!here.current) return;
           onSending(false);
-          if (!(err instanceof ConvexError)) onRefused("unanswered");
-          else if (isFinal(failure)) look.giveUp(failure);
+          if (!(err instanceof ConvexError)) {
+            onUnanswered();
+            return onRefused("unanswered");
+          }
+          onSent(false);
+          if (isFinal(failure)) look.giveUp(failure);
           else setProblem(failure);
         },
         failure,
@@ -252,6 +262,7 @@ function PublishForm({
     if (!here.current) return;
     if (said.result === "published") return onPublished(said.taskId);
     onSending(false);
+    onSent(false);
     const why = LOOK_AGAIN[said.result];
     if (why) look.lookAgain(why);
     else if (said.result === "already" || said.result === "draftWording") {
