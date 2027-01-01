@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -1305,6 +1306,11 @@ const MORE = "They got 1 more task.";
 test.each([
   [{ given: 1, notGiven: [W9] }, `${MORE}The W-9 couldn't`],
   [{ given: 2 }, "They got 2 more tasks."],
+  // Not that they have no tasks: nobody asked.
+  [
+    { given: 0, notGiven: [W9] },
+    "The W-9 couldn't be given yet, because it isn't turned on. See it in Onboarding",
+  ],
 ])("a new work type answered with %o says what they got", async (got, says) => {
   h.says["people:setWorkType"] = got;
   const { user, save } = await openEli({ workType: "employee" });
@@ -1315,18 +1321,26 @@ test.each([
   );
 });
 
-test.each([[null], [{ notGiven: [] }], [{ given: 0, notGiven: [W9] }]])(
-  "a new work type answered with %o says nothing about tasks",
-  async (got) => {
+test("a work type that gave nothing new says nothing about tasks, also right after one that did", async () => {
+  const { user, save } = await openEli({ workType: "employee" });
+  for (const [got, says] of [
+    [{ given: 1, notGiven: [] }, MORE],
+    [{ given: 0, notGiven: [] }, ""],
+    [{ given: 1, notGiven: [] }, MORE],
+    [{ notGiven: [] }, ""],
+    [{ given: 1, notGiven: [] }, MORE],
+    [null, ""],
+  ] as const) {
     h.says["people:setWorkType"] = got;
-    const { user, save } = await openEli({ workType: "employee" });
     await user.click(choice(/Contractor/));
     await save();
-    expect((await screen.findByText(/^Work type saved/)).textContent).toBe(
-      "Work type saved.",
+    await waitFor(() =>
+      expect(screen.getByText(/^Work type saved/).textContent).toBe(
+        `Work type saved.${says}`,
+      ),
     );
-  },
-);
+  }
+});
 
 test("a new role says what they got, also once they are out of reach", async () => {
   h.says["people:setRole"] = { given: 1, notGiven: [] };

@@ -193,7 +193,9 @@ describe("the four places", () => {
       }),
     ).rejects.toThrow();
 
-    expect(await invite()).toEqual({ emailed: false, email: "refused" });
+    expect(await invite()).toEqual({
+      ...{ emailed: false, email: "refused", given: 2 },
+    });
     const userId = await invited();
     const saved = await tasksOf(userId);
     expect(saved).toEqual(
@@ -243,7 +245,7 @@ describe("the four places", () => {
     });
     const before = await tasksOf(worker.id);
 
-    expect(await setType("contractor")).toEqual({ notGiven: [] });
+    expect(await setType("contractor")).toEqual({ given: 1, notGiven: [] });
     const after = await tasksOf(worker.id);
     expect(after.slice(0, 2)).toEqual(before);
     expect(after.slice(2)).toMatchObject([{ taskId: fresh, order: 3 }]);
@@ -253,7 +255,7 @@ describe("the four places", () => {
     const [page, other] = [await make("Page"), await make("Other")];
     await list("manager", "contractor", [page]);
     await list("employee", "contractor", [other]);
-    expect(await setRole("manager")).toEqual({ notGiven: [] });
+    expect(await setRole("manager")).toEqual({ given: 1, notGiven: [] });
     expect(await idsOf(worker.id)).toEqual([page]);
   });
 
@@ -275,8 +277,14 @@ describe("the four places", () => {
     await change(worker.id, { status: "deactivated" });
     expect(await setType("contractor")).toEqual({ notGiven: [] });
     expect(await idsOf(worker.id)).toEqual([]);
-    expect(await turnOn()).toEqual({ on: "now", email: "refused" });
+    expect(await turnOn()).toEqual({ on: "now", email: "refused", given: 1 });
     expect(await idsOf(worker.id)).toEqual([page]);
+  });
+
+  test("says 0 for no saved list, and nothing when none is meant for them", async () => {
+    expect(await invite()).toMatchObject({ given: 0 });
+    // An owner without a work type gets no list.
+    expect(await setRole("owner")).toEqual({ notGiven: [] });
   });
 });
 
@@ -304,6 +312,7 @@ describe("what can't be given now", () => {
     ]);
     const answer = await invite();
     expect(answer).toMatchObject({
+      given: 1,
       notGiven: [
         { taskId: retired, title: "Retired", reason: "notInUse" },
         { taskId: paper, title: "Not approved", reason: "notApproved" },
@@ -326,7 +335,7 @@ describe("what can't be given now", () => {
     await list("employee", "contractor", [w9]);
     await change(worker.id, { status: "deactivated", workType: "contractor" });
     expect(await turnOn()).toMatchObject({
-      ...{ on: "now", email: "refused" },
+      ...{ on: "now", email: "refused", given: 0 },
       notGiven: [{ taskId: w9, reason: "w9Off" }],
     });
   });
@@ -348,6 +357,7 @@ describe("what can't be given now", () => {
     );
     // HR may not give a video by hand now. The list still gives it.
     expect(await setType("contractor")).toEqual({
+      given: 1,
       notGiven: [{ taskId: waiting, reason: "notReady" }],
     });
     expect(await idsOf(worker.id)).toEqual([ready]);
@@ -356,6 +366,7 @@ describe("what can't be given now", () => {
       [expect.anything(), versions, hr.id],
     ]);
     expect(await setType("employee", owner)).toEqual({
+      given: 0,
       notGiven: [{ taskId: waiting, title: "Clip", reason: "notReady" }],
     });
   });
@@ -443,6 +454,7 @@ describe("a document to sign", () => {
     const paper = await makePaper();
     await list("employee", "employee", [both, paper]);
     expect(await setType("employee")).toEqual({
+      given: 0,
       notGiven: [
         { taskId: both, title: "For both", reason: "workType" },
         { taskId: paper, title: "Example paper", reason: "workType" },

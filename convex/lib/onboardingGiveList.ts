@@ -36,6 +36,10 @@ export const notGivenValidator = v.object({
   reason: cantGiveReason,
 });
 export type NotGiven = Infer<typeof notGivenValidator>;
+/** `given` is how many tasks they got now. Left out when no list is meant for
+ * them: they have no role, an owner or developer has no work type, or the
+ * account is off. */
+export type GivenList = { given?: number; notGiven: NotGiven[] };
 
 /** The version to give, or a `CantGive`. */
 async function requireListed(
@@ -60,7 +64,8 @@ async function requireListed(
 
 /**
  * Gives this person what is on their default list and they never had, in any
- * state, and returns what couldn't be given now. It closes and reopens nothing.
+ * state, and returns how many that were and what couldn't be given now. It closes
+ * and reopens nothing.
  * What can't be given is no error, so it never stops the change that calls this.
  *
  * Call it in the mutation that changed the person, after its checks and its audit
@@ -72,25 +77,26 @@ export async function giveDefaultList(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
-): Promise<NotGiven[]> {
+): Promise<GivenList> {
   // Nobody gives themselves a video or a document to sign.
   if (personId === access.user._id) throw new Error("Not for yourself");
   const person = await ctx.db.get(personId);
   if (!person) throw new Error(`No person ${personId}`);
   const role = roleOf(person);
   const workType = workTypeOf(person);
-  if (!role || !workType || !canBeGiven(person)) return [];
+  if (!role || !workType || !canBeGiven(person)) return { notGiven: [] };
   const list = await ctx.db
     .query("onboardingDefaults")
     .withIndex("by_role_type", (q) =>
       q.eq("role", role).eq("workType", workType),
     )
     .unique();
-  if (!list) return [];
+  if (!list) return { given: 0, notGiven: [] };
 
   const before = await assignmentsOf(ctx, personId);
   const had = new Set(before.map(({ taskId }) => taskId));
-  let order = nextOrder(before);
+  const first = nextOrder(before);
+  let order = first;
   let account: PaperAccount | undefined;
   const notGiven: NotGiven[] = [];
   const toRead: Doc<"onboardingVersions">[] = [];
@@ -124,5 +130,5 @@ export async function giveDefaultList(
   }
   // Empty while no video can be given.
   await askToReadFiles(ctx, toRead, access.user._id);
-  return notGiven;
+  return { given: order - first, notGiven };
 }

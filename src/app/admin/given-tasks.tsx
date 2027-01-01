@@ -1,15 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { NotGiven } from "../../../convex/lib/onboardingGiveList";
+import type {
+  GivenList,
+  NotGiven,
+} from "../../../convex/lib/onboardingGiveList";
 import { listed } from "./clashes";
 import { ScreenLink } from "./links";
 import { Note } from "./note";
 import { countOf } from "./shell";
 
-/** What the server says a change gave somebody from their default list. No
- * `given`: no list is meant for them, so there is nothing to say. */
-export type Given = { given?: number; notGiven?: NotGiven[] };
+type Given = Partial<GivenList>;
 
 /** Undefined for somebody who can't open Onboarding. */
 export type OpenOnboarding = (() => void) | undefined;
@@ -39,28 +40,31 @@ function leftOutText(leftOut: NotGiven[]): string {
   return `${leftOut.length} tasks couldn't be given: ${names}.`;
 }
 
+/** Without a title, what was left out is all there is to say. */
 function GivenNote({
   title,
   leftOut = [],
   onOpenOnboarding,
 }: {
-  title: string;
+  title?: string;
   leftOut?: NotGiven[];
   onOpenOnboarding: OpenOnboarding;
 }) {
+  const missing = leftOut.length > 0 ? leftOutText(leftOut) : "";
+  const link = missing && onOpenOnboarding && (
+    <ScreenLink to={{ name: "onboarding" }} onOpen={onOpenOnboarding}>
+      See it in Onboarding
+    </ScreenLink>
+  );
+  const more = title ? missing : "";
   return (
-    <Note icon="circle-check" title={title}>
-      {leftOut.length > 0 ? (
+    <Note
+      icon={title ? "circle-check" : "circle-alert"}
+      title={title ?? missing}
+    >
+      {more || link ? (
         <p>
-          {leftOutText(leftOut)}
-          {onOpenOnboarding ? (
-            <>
-              {" "}
-              <ScreenLink to={{ name: "onboarding" }} onOpen={onOpenOnboarding}>
-                See it in Onboarding
-              </ScreenLink>
-            </>
-          ) : null}
+          {more} {link}
         </p>
       ) : null}
     </Note>
@@ -95,18 +99,19 @@ export function invitedNote(
   );
 }
 
-/** What somebody who was here already got by a change. Null when that is
- * nothing new. */
+/** What somebody who was here already got by a change. Null when there is
+ * nothing to say. */
 export function moreGivenNote(
   // Null when the change was none.
   answer: Given | null | undefined,
   onOpenOnboarding: OpenOnboarding,
 ): ReactNode {
-  if (!answer?.given) return null;
+  const { given, notGiven } = answer ?? {};
+  if (!given && !notGiven?.length) return null;
   return (
     <GivenNote
-      title={`They got ${answer.given} more ${answer.given === 1 ? "task" : "tasks"}.`}
-      leftOut={answer.notGiven}
+      title={given ? `They got ${countOf(given, "more task")}.` : undefined}
+      leftOut={notGiven}
       onOpenOnboarding={onOpenOnboarding}
     />
   );

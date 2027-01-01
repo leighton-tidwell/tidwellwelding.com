@@ -22,8 +22,8 @@ import {
 } from "./lib/accountRules";
 import { writeAudit } from "./lib/audit";
 import {
+  type GivenList,
   giveDefaultList,
-  type NotGiven,
   notGivenValidator,
 } from "./lib/onboardingGiveList";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
@@ -110,21 +110,24 @@ const turnOnArgs = {
 
 /** It was on already, so nothing changed and nothing was sent. */
 const alreadyOn = v.object({ on: v.literal("already") });
-/** What is on their default list and couldn't be given now. Left out when there
- * is nothing. */
-const notGiven = v.optional(v.array(notGivenValidator));
+/** From their default list: how many tasks they got now, and what couldn't be
+ * given, which is left out when there is nothing. */
+const listed = {
+  given: v.optional(v.number()),
+  notGiven: v.optional(v.array(notGivenValidator)),
+};
 /** It is on, but this person or the sender had too many links today. `retryAt`
  * is when the same sender can send one. */
 const onWithoutLink = v.object({
   on: v.literal("now"),
   email: v.literal("limited"),
   retryAt: v.number(),
-  notGiven,
+  ...listed,
 });
 const turnOnAnswer = v.union(
   alreadyOn,
   onWithoutLink,
-  v.object({ on: v.literal("now"), email: emailOutcome, notGiven }),
+  v.object({ on: v.literal("now"), email: emailOutcome, ...listed }),
   wrongPassword,
   passwordLimited,
 );
@@ -135,7 +138,7 @@ export const prepareTurnOn = internalMutation({
     ctx,
     { token, userId, password },
   ): Promise<
-    | { link: Link; notGiven?: NotGiven[] }
+    | ({ link: Link } & Partial<GivenList>)
     | Infer<typeof alreadyOn | typeof onWithoutLink>
     | PasswordRefused
   > => {
@@ -145,17 +148,17 @@ export const prepareTurnOn = internalMutation({
     const refused = await ownPasswordRefusal(ctx, actor, target, password);
     if (refused) return refused;
     const { user, purpose } = await reopenAccount(ctx, target, actor);
-    const missing = await giveDefaultList(ctx, actor, userId);
-    const listed = missing.length > 0 ? { notGiven: missing } : {};
+    const { given, notGiven } = await giveDefaultList(ctx, actor, userId);
+    const got = { given, ...(notGiven.length > 0 && { notGiven }) };
     // No 15 minutes between links here: the account has just lost any it had.
     // Sending one later is subject to them, so `retryAt` is too.
     const sender = actor.user._id;
     const retryAt = await linkWait(ctx, userId, sender);
     const full = await linkWait(ctx, userId, sender, { gap: false });
     if (retryAt !== null && full !== null) {
-      return { on: "now", email: "limited", retryAt, ...listed };
+      return { on: "now", email: "limited", retryAt, ...got };
     }
-    return { link: await makeLink(ctx, actor, user, purpose), ...listed };
+    return { link: await makeLink(ctx, actor, user, purpose), ...got };
   },
 });
 
@@ -171,7 +174,7 @@ export const turnOn = action({
   handler: async (ctx, args): Promise<Infer<typeof turnOnAnswer>> => {
     const done = await ctx.runMutation(internal.accounts.prepareTurnOn, args);
     if (!("link" in done)) return done;
-    const { link, ...listed } = done;
-    return { on: "now", email: await sendLinkEmail(ctx, link), ...listed };
+    const { link, ...got } = done;
+    return { on: "now", email: await sendLinkEmail(ctx, link), ...got };
   },
 });
