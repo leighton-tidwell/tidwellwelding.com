@@ -662,6 +662,9 @@ describe("a document that took another's place", () => {
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      // What `choices` returns, and its validator.
+      "./onboardingChoices.ts audience: task.audience ?? null",
+      "./onboardingChoices.ts audience: v.union(audienceValidator, v.null())",
       // What `document` returns, and its validator.
       "./paperState.ts audience: v.union(audienceValidator, v.null())",
       "./paperState.ts audience: task.audience ?? null",

@@ -31,6 +31,7 @@ vi.mock("convex/react", () => {
   };
   return {
     useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+      if (getFunctionName(fn) === "onboarding:mine") return { tasks: [] };
       only(fn, "people:myProfile");
       return h.details;
     },
@@ -71,7 +72,7 @@ const save = () =>
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 const show = (over: object = {}) => {
   h.details = { ...ELI, ...over };
-  return render(<Profile token="t" />);
+  return render(<Profile token="t" onOpen={() => {}} />);
 };
 
 beforeEach(() => {
@@ -221,7 +222,7 @@ describe("a save of your own details", () => {
     type("Full name", "Eli J. Parker");
     expect(h.sent).toEqual([{ token: "t", name: "Eli J. Park" }]);
     h.details = { ...ELI, name: "Eli J. Park" };
-    page.rerender(<Profile token="t" />);
+    page.rerender(<Profile token="t" onOpen={() => {}} />);
     arrive();
     await screen.findByRole("button", { name: "Save changes" });
     expect(screen.queryByText(/Someone else/)).toBeNull();
@@ -232,7 +233,7 @@ describe("a save of your own details", () => {
     const page = show();
     type("Full name", "Eli J. Park");
     h.details = { ...ELI, name: "Eli Parks" };
-    page.rerender(<Profile token="t" />);
+    page.rerender(<Profile token="t" onOpen={() => {}} />);
     expect(
       screen.getByText(/Someone else changed Full name to “Eli Parks”/),
     ).toBeInTheDocument();
@@ -306,7 +307,7 @@ describe("a save of your own details", () => {
     save();
     expect(await screen.findByText(TAKEN)).toBeInTheDocument();
     h.details = { ...ELI, name: "Mark Lowry" };
-    page.rerender(<Profile token="t" />);
+    page.rerender(<Profile token="t" onOpen={() => {}} />);
     expect(screen.queryByText(TAKEN)).toBeNull();
     expect(box("Full name")).toHaveValue("Mark Lowry");
     expect(hasUnsaved()).toBe(false);
@@ -361,7 +362,7 @@ describe("a refused save that Sign out waits for", () => {
       h.details = ELI;
       render(
         <>
-          <Profile token="t" />
+          <Profile token="t" onOpen={() => {}} />
           <Questions />
         </>,
       );
