@@ -470,37 +470,40 @@ describe("ending a read", () => {
 });
 
 describe("how many can be asked for", () => {
+  type Place = Awaited<ReturnType<typeof putInLine>>;
   /** One person asks for this many new files, all in one mutation. */
   async function fill(by: Id<"adminUsers">, count: number, name: string) {
     const made: Video[] = [];
     for (let i = 0; i < count; i++) made.push(await video(`${name}${i}`));
     const now = later();
     const places = await t.run(async (ctx) => {
-      const all: (number | null)[] = [];
+      const all: Place[] = [];
       for (const { version } of made) {
         all.push(await putInLine(ctx, by, version, "file"));
       }
       return all;
     });
     // How long after asking, in minutes, to the nearest half.
-    return places.map((at) => at && Math.round((at - now) / 30_000) / 2);
+    return places.map((at) =>
+      typeof at === "number" ? Math.round((at - now) / 30_000) / 2 : at,
+    );
   }
-  const now = (places: (number | null)[]) =>
-    places.filter((wait) => wait === 0).length;
+  const now = (places: Place[]) => places.filter((wait) => wait === 0).length;
 
   test("30 now for one person, 120 more a minute apart, then none", async () => {
     const places = await fill(owner, 151, "a");
     expect(now(places)).toBe(30);
     expect(places.slice(30)).toEqual([
       ...Array.from({ length: 120 }, (_, i) => i + 1),
-      null,
+      "full",
     ]);
     expect(await row("a150")).toBeNull();
     // The one without a place used up nothing in the limit for all, 300 at most.
-    expect(await fill(other, 100, "b")).not.toContain(null);
+    const second = await fill(other, 100, "b");
+    expect(second.filter(Number.isFinite)).toHaveLength(100);
     const third = (await person(t, "manager")).id;
     const rest = await fill(third, 52, "c");
-    expect(rest.indexOf(null)).toBe(50);
+    expect(rest.indexOf("full")).toBe(50);
     expect(rest[49]).toBe(120);
   });
 
@@ -514,7 +517,7 @@ describe("how many can be asked for", () => {
     const third = (await person(t, "manager")).id;
     await fill(owner, 150, "a");
     await fill(other, 150, "b");
-    expect(await fill(third, 40, "c")).toEqual(Array(40).fill(null));
+    expect(await fill(third, 40, "c")).toEqual(Array(40).fill("full"));
     vi.setSystemTime(NOW + 3 * HOUR);
     expect(now(await fill(third, 31, "d"))).toBe(30);
   });
@@ -527,7 +530,7 @@ describe("how many can be asked for", () => {
     const failed = await row("a");
     vi.setSystemTime(NOW + 2 * HOUR);
     await fill(owner, 150, "b");
-    expect(await ask(owner, made)).toBeNull();
+    expect(await ask(owner, made)).toBe("full");
     expect(await row("a")).toEqual(failed);
   });
 });

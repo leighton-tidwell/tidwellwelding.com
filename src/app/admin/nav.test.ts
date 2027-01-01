@@ -58,18 +58,20 @@ describe("visibleSections", () => {
       "Proposals",
       "Customers",
       "People",
+      "Onboarding",
       "Time",
       "Settings",
       "Resources",
     ]);
   });
 
-  it("gives HR the overview for its hours, jobs, customers, People and the time clock, with no money screens", () => {
+  it("gives HR the overview for its hours, jobs, customers, People, Onboarding and the time clock, with no money screens", () => {
     expect(labelsFor("hr")).toEqual([
       "Overview",
       "Jobs",
       "Customers",
       "People",
+      "Onboarding",
       "Time",
       "Resources",
     ]);
