@@ -865,7 +865,8 @@ export default defineSchema({
     yesOn: v.optional(v.string()),
   })
     .index("by_storage", ["storageId"])
-    .index("by_sha256", ["sha256"]),
+    .index("by_sha256", ["sha256"])
+    .index("by_raw_sha256", ["upload.rawSha256"]),
 
   // The last upload of each account, so that it can be canceled while the file is
   // checked. At most one row for each. Only convex/paperUpload.ts writes it.

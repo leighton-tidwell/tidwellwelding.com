@@ -276,6 +276,16 @@ export const start = internalMutation({
   },
 });
 
+/** The SHA-256 of each draft, published since or not, that was made from this same
+ * file. Under other rules it can have been cleaned into another one. */
+async function madeFrom(ctx: QueryCtx, rawSha256: string): Promise<string[]> {
+  const drafts = await ctx.db
+    .query("signDrafts")
+    .withIndex("by_raw_sha256", (q) => q.eq("upload.rawSha256", rawSha256))
+    .collect();
+  return drafts.map(({ sha256 }) => sha256);
+}
+
 /** The title and edition of the document with this file, if there is one. */
 async function sameFile(ctx: QueryCtx, sha256: string) {
   const draft = await draftWith(ctx, sha256);
@@ -340,13 +350,18 @@ export const save = internalMutation({
     const checked = await checkWords(ctx, made.words, changes);
     if (checked.result !== "fine") return checked;
     const { storageId, sha256, bytes, pages, words } = made;
-    if (await isWithdrawn(ctx, { sha256 })) {
-      return { result: "withdrawn" as const };
-    }
     const { old } = checked;
     const isSame = old?.sha256 === sha256;
-    const other = isSame ? undefined : await sameFile(ctx, sha256);
-    if (other) return other;
+    const same = new Set([sha256, ...(await madeFrom(ctx, made.rawSha256))]);
+    for (const one of same) {
+      if (await isWithdrawn(ctx, { sha256: one })) {
+        return { result: "withdrawn" as const };
+      }
+    }
+    for (const one of same) {
+      const other = one === old?.sha256 ? undefined : await sameFile(ctx, one);
+      if (other) return other;
+    }
 
     if (old) await drop(ctx, old);
     if (old && !isSame) await noteThrownAway(ctx, userId, old.sha256);

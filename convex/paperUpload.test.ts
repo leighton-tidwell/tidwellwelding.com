@@ -215,6 +215,45 @@ describe("uploading a document", () => {
     expect(await drafts()).toEqual([]);
   });
 
+  describe("a file that was cleaned into another one under other rules", () => {
+    const EARLIER = "e".repeat(64);
+    beforeEach(async () => {
+      await saved();
+      const [draft] = await drafts();
+      if (!draft) throw new Error("No draft");
+      await t.run((ctx) => ctx.db.patch(draft._id, { sha256: EARLIER }));
+    });
+
+    test("is refused while it is a draft, but can take the place of that one", async () => {
+      const { title, editionLabel } = words;
+      const again = { result: "sameFile", title, editionLabel };
+      expect(await upload(ONE, { words: otherWords })).toEqual(again);
+      const sha256 = await saved(ONE, { changes: EARLIER });
+      expect(sha256).not.toBe(EARLIER);
+      expect(await drafts()).toMatchObject([{ sha256 }]);
+    });
+
+    test("is refused once it is published", async () => {
+      await publish(EARLIER, "Made up rules");
+      expect(await upload(ONE, { words: otherWords })).toMatchObject({
+        ...{ result: "sameFile", title: "Made up rules" },
+      });
+      expect(await drafts()).toHaveLength(1);
+      expect(await files()).toHaveLength(1);
+      // Another file still gets in.
+      await saved(TWO, { words: otherWords });
+    });
+
+    test("is refused once it was withdrawn", async () => {
+      await publish(EARLIER, "Made up rules");
+      const withdrawal = { sha256: EARLIER, at: NOW };
+      await t.run((ctx) => ctx.db.insert("signWithdrawals", withdrawal));
+      const again = await upload(ONE, { words: otherWords });
+      expect(again).toEqual({ result: "withdrawn" });
+      expect(await drafts()).toHaveLength(1);
+    });
+  });
+
   test("checks at most 5 files in any 60 minutes for the whole site", async () => {
     const limited = { result: "limited" };
     const developer = await signingDeveloper();

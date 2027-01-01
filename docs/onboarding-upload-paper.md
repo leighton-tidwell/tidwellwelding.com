@@ -28,8 +28,9 @@ number. The server sends no sentences for it.
    and compares its size and SHA-256.
 3. `save` checks the account, the turn, the words and the title again. It refuses a file
    that was withdrawn, or that a draft or a document has already, also an archived one.
-   Then it saves the draft. If it doesn't, the cleaned file is deleted again. After a
-   crash the daily cleanup does that.
+   It compares the cleaned file, and also the file as it was sent: after a change of the
+   rules the same file can be cleaned into another one. Then it saves the draft. If it
+   doesn't, the cleaned file is deleted again. After a crash the daily cleanup does that.
 
 The file as it was sent is never stored. The draft keeps its SHA-256, and also who
 uploaded it, who changed its words last, when, the version of the rules (`RULES_VERSION`)
