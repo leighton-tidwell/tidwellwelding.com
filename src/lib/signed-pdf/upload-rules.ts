@@ -36,7 +36,7 @@ import {
 
 /** Goes up with every change to what an upload may hold or how it is cleaned. It is
  * saved with each draft. */
-export const RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 
 /** What the cleaning leaves out, so it is no reason to refuse a file. */
 const LEFT_OUT = ["StructTreeRoot", "Outlines", "Metadata", "PieceInfo"].map(
@@ -423,7 +423,10 @@ export async function cleanUpload(original: Uint8Array, kind: UploadKind) {
   if (problems.length > 0) return { problems };
   let found: FoundProblem[];
   try {
-    const made = await cleanOriginal(original, limits);
+    const made = await cleanOriginal(original, {
+      ...limits,
+      emptyFontPrograms: true,
+    });
     found = look(made.bytes, limits);
     if (found.length === 0) return made;
   } catch (error) {

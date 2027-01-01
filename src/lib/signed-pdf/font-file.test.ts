@@ -9,7 +9,7 @@ import {
   two,
   WINDOWS,
 } from "../../../convex/testUpload.setup";
-import { FontFile } from "./font-file";
+import { FontFile, withoutPrograms } from "./font-file";
 import { UnreadablePdf } from "./pdf-reader";
 
 // Every font here is made up.
@@ -157,5 +157,58 @@ describe("a font file", () => {
     ],
   ])("can't have a letter with %s in it", (_, steps) => {
     expect(() => draw(withMore(...steps))).toThrow(UnreadablePdf);
+  });
+});
+
+describe("a font without its programs", () => {
+  const TABLES = ["fpgm", "prep", "cvt "];
+  const square = box(400);
+  /** A letter of lines and one made of others, both with a program this long. */
+  const letters = (bytes: string, long = bytes.length) =>
+    drawings(
+      `${square.slice(0, 12)}${two(long)}${bytes}${square.slice(14)}`,
+      two(0x23, SQUARE, 0, 0, 0x103, TALL, 0, 0, bytes.length) + bytes,
+    );
+  const withPrograms = (bytes: string) =>
+    fontFile(
+      [WINDOWS],
+      Object.fromEntries(TABLES.map((name) => [name, bytes])),
+      letters(bytes),
+    );
+  const emptied = (data: string) => withoutPrograms(data, () => {});
+
+  test("has zeros in their place and nothing else is changed", () => {
+    const font = withPrograms("made up!");
+    expect(font.split("made up!")).toHaveLength(6);
+    const plain = emptied(font);
+    expect(plain).toBe(withPrograms("\0".repeat(8)));
+    expect(emptied(plain)).toBe(plain);
+  });
+
+  test("is the same font if it has none", () => {
+    expect(emptied(fontFile())).toBe(fontFile());
+  });
+
+  const made = (pair: string) =>
+    fontFile([WINDOWS], {}, drawings(undefined, pair));
+  const both = fontFile([WINDOWS], { fpgm: "ab", "cvt ": "abcd" });
+  const entry = both.indexOf("fpgm") + 8;
+  const place = both.indexOf("cvt ") + 10;
+  test.each([
+    [
+      "a program that goes on after its letter",
+      fontFile([WINDOWS], {}, letters("made up!", 9000)),
+    ],
+    [
+      "a program that goes on after a letter made of others",
+      made(two(0x103, SQUARE, 0, 0, 9000)),
+    ],
+    ["a letter whose parts go on after it", made(two(0x23, SQUARE, 0, 0))],
+    [
+      "a program in the place of another table's entry",
+      both.slice(0, entry) + two(0, place, 0, 2) + both.slice(entry + 8),
+    ],
+  ])("can't be made from one with %s", (_, font) => {
+    expect(() => emptied(font)).toThrow(UnreadablePdf);
   });
 });

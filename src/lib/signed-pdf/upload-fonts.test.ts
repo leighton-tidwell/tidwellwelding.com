@@ -18,6 +18,7 @@ import {
   WINDOWS,
   WINDOWS_LETTERS,
 } from "../../../convex/testUpload.setup";
+import { cleanOriginal } from "./clean-original";
 import { cleanUpload } from "./upload-rules";
 
 // Every font here is made up. Each one writes the same line on both pages.
@@ -457,4 +458,40 @@ describe("an uploaded PDF can't have a font", () => {
       ],
     ],
   );
+});
+
+describe("the programs in a font", () => {
+  const square = box(400);
+  const withPrograms = (bytes: string, long = bytes.length) =>
+    paper({
+      file: fontFile(
+        [WINDOWS],
+        { fpgm: bytes, prep: bytes, "cvt ": bytes },
+        drawings(
+          `${square.slice(0, 12)}${two(long)}${bytes}${square.slice(14)}`,
+        ),
+      ),
+    });
+  const [some, none] = [withPrograms("made up!"), withPrograms("\0".repeat(8))];
+  const cleaned = async (file: Uint8Array) => {
+    const made = await cleanUpload(file, "sign");
+    if ("problems" in made) throw new Error("The file is refused.");
+    return made;
+  };
+
+  test("are emptied in an upload", async () => {
+    const made = await cleaned(some);
+    expect(made.sha256).toBe((await cleaned(none)).sha256);
+    expect((await cleaned(made.bytes)).sha256).toBe(made.sha256);
+  });
+
+  test("stay in a document that isn't an upload", async () => {
+    const [one, other] = [await cleanOriginal(some), await cleanOriginal(none)];
+    expect(one.sha256).not.toBe(other.sha256);
+  });
+
+  test("end inside their letter", async () => {
+    const made = await cleanUpload(withPrograms("made up!", 9000), "sign");
+    expect(made).toMatchObject({ problems: [{ code: "font" }] });
+  });
 });
