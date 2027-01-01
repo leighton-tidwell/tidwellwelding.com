@@ -18,6 +18,15 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   uploadUrlGlobal: { kind: "fixed window", rate: 300, period: HOUR },
   profileSavePerPerson: { kind: "fixed window", rate: 20, period: HOUR },
   onboardingMessagePerKind: { kind: "fixed window", rate: 10, period: HOUR },
+  // One person can give 50 videos with three files each at once: 30 and 120.
+  fileReadPerPerson: {
+    ...{ kind: "token bucket", rate: 60, period: HOUR },
+    ...{ capacity: 30, maxReserved: 120 },
+  },
+  fileReadGlobal: {
+    ...{ kind: "token bucket", rate: 120, period: HOUR },
+    ...{ capacity: 60, maxReserved: 240 },
+  },
 });
 
 type LimiterCtx = Parameters<typeof rateLimiter.limit>[0];
@@ -105,6 +114,25 @@ export async function limitOnboardingMessage(
       "You've sent this kind of message 10 times in the last hour. Wait a while, then try again. The other kinds still work.",
     );
   }
+}
+
+/** Reserves a place for the read of one file, and gives in how many ms it is due.
+ * Null when there is none left. A file that one of the two limits refuses uses up
+ * nothing in the other. */
+export async function limitFileRead(
+  ctx: LimiterCtx,
+  askedBy: Id<"adminUsers">,
+): Promise<number | null> {
+  const reserve = true;
+  const room = await rateLimiter.check(ctx, "fileReadGlobal", { reserve });
+  if (!room.ok) return null;
+  const perPerson = await rateLimiter.limit(ctx, "fileReadPerPerson", {
+    key: askedBy,
+    reserve,
+  });
+  if (!perPerson.ok) return null;
+  const global = await rateLimiter.limit(ctx, "fileReadGlobal", { reserve });
+  return Math.ceil(Math.max(perPerson.retryAfter ?? 0, global.retryAfter ?? 0));
 }
 
 /** Reject junk session ids before they become rate-limiter keys. */

@@ -7,6 +7,7 @@ import { lineItemValidator, slipLineValidator } from "./lib/lineItems";
 import {
   assignmentStateValidator,
   audienceValidator,
+  fileFailure,
   filePart,
   messageKindValidator,
   taskKindValidator,
@@ -44,24 +45,6 @@ const fileCount = v.object({
   missing: v.number(),
   changed: v.number(),
 });
-
-const fileFailure = v.union(
-  v.literal("notMp4"),
-  v.literal("unsupported"),
-  v.literal("damaged"),
-  v.literal("unclear"),
-  v.literal("tooShort"),
-  v.literal("tooLong"),
-  v.literal("tooLarge"),
-  v.literal("overLimit"),
-  v.literal("empty"),
-  v.literal("missing"),
-  v.literal("changed"),
-  v.literal("changedWhileReading"),
-  v.literal("notSetUp"),
-  v.literal("timeout"),
-  v.literal("badAnswer"),
-);
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -471,8 +454,7 @@ export default defineSchema({
 
   // Lets the site read one piece of a version's file, once
   // (docs/onboarding-video-files.md). `readFile` requests each ticket through
-  // `makeTicket`, which calls `saveTicket` in fileReads.ts. No job calls `readFile`
-  // yet.
+  // `makeTicket`, which calls `saveTicket` in fileReads.ts.
   fileReadTickets: defineTable({
     /** SHA-256 of the ticket. The ticket itself is never stored. */
     hash: v.string(),
@@ -625,9 +607,9 @@ export default defineSchema({
     .index("by_user_playing", ["userId", "playing"]),
 
   // What the server read of one file of a video's version, at most one row for
-  // each key. No row counts as waiting. Only `putInLine`, `startReads` and
-  // `endRead` in lib/fileAttempts.ts write it, and nothing calls them yet, so no
-  // video can be started or finished.
+  // each key. No row counts as waiting. Only lib/fileAttempts.ts writes it, and
+  // `filesAreRead` (lib/filesAreRead.ts) is still off, so no video can be started
+  // or finished.
   // lib/onboardingFiles.ts says when a version's files are ready (`filesStateOf`)
   // and how long its video is (`lengthOf`). The site's server never sends the etag
   // to a browser. `onboardingOpenFile.openFile` gives it to that server with the
@@ -656,7 +638,8 @@ export default defineSchema({
      * ended it in time. */
     attempt: v.optional(v.number()),
     endsAt: v.optional(v.number()),
-    /** Since when it is in line for a place. Only there while it is. */
+    /** From when it is in line for a place, which can be later than now. Only
+     * there while it is. */
     inLineSince: v.optional(v.number()),
     /** Who asked for the run, and the version and part it reads the file for. */
     askedBy: v.optional(v.id("adminUsers")),
@@ -665,6 +648,8 @@ export default defineSchema({
     /** Why it failed. One of these codes only, never a key, an address or the
      * text of an error. */
     reason: v.optional(fileFailure),
+    /** When it failed. */
+    failedAt: v.optional(v.number()),
   })
     .index("by_key", ["key"])
     .index("by_end", ["endsAt"])
