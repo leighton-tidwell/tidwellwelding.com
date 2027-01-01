@@ -18,8 +18,11 @@ in and are in no section.
 Add one line to `TASK_PAGES` in `required-task.tsx`:
 
 ```ts
-video: RequiredVideoTask,
+video: VideoPage,
 ```
+
+A page that needs more than `TaskPageProps` gets a small wrapper there, as `VideoPage` gives
+`RequiredVideoTask` its `start`.
 
 - The page gets `TaskPageProps`, from `required-task.tsx`. `Task` is one row of
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
