@@ -520,7 +520,7 @@ class Copy {
       if (OWN_WHITE.test(String(this.pdf.resolve(value[0])))) {
         must(!(this.pdf.resolve(value[1]) instanceof Map)); // Else it's an ink.
       }
-      // Viewers use a profile each in their own way, or not at all.
+      // Written as the plain colors with as many numbers.
       if (this.pdf.resolve(value[0]) === "/ICCBased") {
         return this.fits.plainName(value);
       }

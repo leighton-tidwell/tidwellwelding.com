@@ -33,25 +33,38 @@ export type LetterList = {
   letters?: Letters;
   /** What is added to each code. */
   from?: number;
+  /** More letters, for format 12 only. */
+  more?: { from: number; letters: Letters }[];
+  /** The length that the list gives for itself, if not its real one. */
+  length?: number;
 };
-function letterList({ format, letters = squares, from = 0 }: LetterList) {
+function letterList(list: LetterList) {
+  const { format, letters = squares, from = 0, more = [], length } = list;
   const all = Array.from({ length: 95 }, (_, i) => letters(i + 32));
   const first = from + 32;
   if (format === 0) {
     const bytes = [...Array(32).fill(0), ...all, ...Array(129).fill(0)];
-    return two(0, 262, 0) + String.fromCharCode(...bytes);
+    return two(0, length ?? 262, 0) + String.fromCharCode(...bytes);
   }
-  if (format === 6) return two(6, 10 + 2 * 95, 0, first, 95, ...all);
+  if (format === 6) return two(6, length ?? 10 + 2 * 95, 0, first, 95, ...all);
   if (format === 4) {
     // Two groups: the letters, and the last one, which each such table has.
     const ends = [first + 94, 0xffff];
     const rest = [0, first, 0xffff, 0, 1, 4, 0, ...all];
     return two(4, 32 + 2 * 95, 0, 4, 4, 1, 0, ...ends, ...rest);
   }
-  const groups = all.map((drawing, i) =>
-    [first + i, first + i, drawing].map(four).join(""),
+  const groups = [{ from, letters }, ...more].flatMap((one) =>
+    Array.from({ length: 95 }, (_, i) => {
+      const code = one.from + 32 + i;
+      return [code, code, one.letters(i + 32)].map(four).join("");
+    }),
   );
-  return two(12, 0) + four(16 + 12 * 95) + four(0) + four(95) + groups.join("");
+  const count = groups.length;
+  return (
+    two(12, 0) +
+    [length ?? 16 + 12 * count, 0, count].map(four).join("") +
+    groups.join("")
+  );
 }
 
 export const WINDOWS: LetterList = { owner: 3, kind: 1, format: 4 };

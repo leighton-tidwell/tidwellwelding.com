@@ -27,6 +27,7 @@ describe("drawing code", () => {
     ["names a part of the text", "/P <</MCID 0/A [1 <<>>]>> BDC EMC"],
     ["has lines of dashes", "[3 2] 0 d [] 0 d"],
     ["has a color of its own", "/S cs .1 .2 scn /P scn"],
+    ["draws a line after a box", "0 0 9 9 re 0 0 m 9 9 l S"],
   ])("that %s is fine", (_, ...codes) => {
     expect(() => namesIn(...codes)).not.toThrow();
   });
@@ -50,13 +51,15 @@ describe("drawing code", () => {
     // Commands.
     ["a command that doesn't exist", "0 0 m 9 9 l S xyz"],
     ["a command in capitals", "0 0 M 9 9 l S"],
-    ["a command for old viewers", "BX EX"],
+    ["a mark for other commands", "BX EX"],
     // Places.
     ["text outside its block", "(a) Tj"],
     ["a block in a block", "BT BT ET ET"],
     ["a block that stays open", "BT (a) Tj"],
     ["lines that are never painted", "0 0 m 9 9 l"],
     ["a line without a start", "9 9 l S"],
+    ["a line that goes on from a box", "0 0 9 9 re 5 5 l f"],
+    ["a box that is closed again", "0 0 9 9 re h f"],
     ["lines in a block of text", inText("0 0 9 9 re f")],
     ["a new color between two lines", "0 0 m 1 g 9 9 l S"],
     ["a cut that nothing ends", "0 0 9 9 re W 0 0 m 9 9 l S"],
@@ -71,6 +74,15 @@ describe("drawing code", () => {
     ["a list that ends as another", inText("[(a)>> TJ")],
   ])("with %s is refused", (_, ...codes) => {
     expect(() => namesIn(...codes)).toThrow(UnreadablePdf);
+  });
+
+  test("with very many values for one command is too detailed", () => {
+    const withTexts = (count: number) =>
+      namesIn(inText(`[${"(a)".repeat(count)}] TJ`));
+    expect(withTexts(9000)).toBe("BT TJ ET");
+    expect(() => withTexts(11_000)).toThrow(
+      expect.objectContaining({ problem: "detailed" }),
+    );
   });
 
   test("gives the letters of a text", () => {

@@ -43,26 +43,33 @@ file may cost, so a small file can't unpack to very much. It is a quarter of wha
 `cleanOriginal` takes without limits of its own.
 
 `cleanUpload` (`src/lib/signed-pdf/upload-rules.ts`) refuses all that `cleanOriginal`
-refuses ([The signed PDF](onboarding-signed-pdf.md#what-is-refused)). It also refuses what can look
-different in another viewer:
+refuses ([The signed PDF](onboarding-signed-pdf.md#what-is-refused)). Of the rest, a file
+may only have this:
 
-- A font that isn't in the file as a whole TrueType font. Other formats (CFF, Type 1)
-  are refused, and so is a file with a second way to draw its letters, such as colors or
-  pictures (`font-file.ts`).
-- A font in which a letter that is used isn't there, or can be read in two ways: all
-  tables that give a letter its drawing have to agree (`font-rules.ts`). A font with one
-  byte a letter has the letters of Windows or of a Mac, or only symbols, without letters
-  that the PDF names again (`/Differences`). One with two bytes uses the number of the
-  drawing itself.
-- A font with letters drawn in the PDF, unless each letter gives its size first and then
-  only fills lines inside that size.
-- Drawing code with a command that doesn't exist, with other values than the command
-  takes, or in a place where it may not be (`drawing-code.ts`).
-- A font, form, color, pattern, shading or state that the code uses and its own lists
-  don't have. A form doesn't get the lists of its page.
-- A pattern that takes its color from the page around it.
-- Anything see-through, a soft mask, a way of mixing colors other than the normal one,
-  and overprint.
+- **Fonts** that are in the file as a whole TrueType font with one way to draw its letters
+  (`font-file.ts`). Other formats (CFF, Type 1) are refused, and so are letters in colors
+  or as pictures. A list of letters is as long as it says.
+- **Letters** with one drawing each: all places in all tables that have a letter give it
+  the same one (`font-rules.ts`). A font with one byte a letter has the letters of Windows
+  or of a Mac, or only symbols, without letters that the PDF names again
+  (`/Differences`). One with two bytes uses the number of the drawing itself.
+- **Letters drawn in the PDF**, if each one gives its size first and then only fills lines
+  inside that size. They are filled with a plain color.
+- **Drawing code** with commands that exist, the values that they take, and each in a
+  place where it may be (`drawing-code.ts`). One command has at most 10,000 values. After
+  a box (`re`), a new line starts with `m`.
+- **Names** from the code's own lists, for a font, form, color, pattern, shading or state.
+  A form doesn't get the lists of its page.
+- **Colors** that are set before something is painted, with numbers from 0 to 1, or the
+  number of a color that is in its list (`upload-values.ts`).
+- **Sizes and places** from 1,000 times smaller to 1,000 times bigger than the page's own,
+  and not flat. Nothing starts more than 20,000 points from the page's corner.
+- **Forms and patterns** on a page. A form has no form or pattern inside, and is drawn
+  while the color is plain and letters are filled. A pattern has its own colors.
+- **Shadings** that go from one place to another, without a background or a box of their
+  own.
+- **Plain paint**: nothing see-through, no groups, no soft mask, no way of mixing colors
+  other than the normal one, and no overprint.
 
 Ordinary PDFs from Word and Google Docs have such fonts. One from Pages does too, unless
 its font is in the CFF format: then choose another font. Design programs and LaTeX often

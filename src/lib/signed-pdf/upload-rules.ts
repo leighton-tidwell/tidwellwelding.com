@@ -24,10 +24,17 @@ import {
   seemsToHavePicture,
   type UploadProblem,
 } from "./upload-problems";
+import {
+  checkNumbers,
+  isColor,
+  placeIn,
+  type Place as Scale,
+  START,
+} from "./upload-values";
 
 /** Goes up with every change to what an upload may hold or how it is cleaned. It is
  * saved with each draft. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 3;
 
 /** What the cleaning leaves out, so it is no reason to refuse a file. */
 const LEFT_OUT = ["StructTreeRoot", "Outlines", "Metadata", "PieceInfo"].map(
@@ -48,6 +55,8 @@ const LIST_FOR = new Map([
   ["sh", "/Shading"],
 ]);
 const SHOWS_TEXT = ["Tj", "TJ", "'", '"'];
+/** What needs colors: lines, filled parts, texts and other drawings. */
+const PAINTS = "f F f* B B* b b* S s Do".split(" ").concat(SHOWS_TEXT);
 const MOST_LEVELS = 50;
 const idOf = ({ n, generation }: Ref) => `${n} ${generation}`;
 
@@ -76,10 +85,28 @@ type Shown = Place & {
   /** How many bytes a letter has. */
   size: number;
   codes: Set<number>;
+  /** Whether all are filled with a plain color. */
+  isPlain: boolean;
+};
+/** A color to paint with. Without a count it is the one around a form. */
+type Color = {
+  /** How many numbers it has. */
+  count?: number;
+  /** The last number of a list of colors, if it is from one. */
+  last?: number;
+  isSet: boolean;
+};
+/** What drawing code has set. */
+type State = {
+  font?: Value;
+  /** How letters are written: 0 fills them. */
+  letters: string;
+  fill: Color;
+  line: Color;
+  scale: Scale;
 };
 
-/** Everything in the file that not every viewer draws in the same way, or that
- * isn't always on the page. Goes through all that the file uses, one part at a
+/** Everything in the file that an uploaded document may not have. Goes through all that the file uses, one part at a
  * time. Throws when a part can't be read. */
 function* problemsIn(
   pdf: PdfReader,
@@ -90,25 +117,31 @@ function* problemsIn(
   const shown = new Map<unknown, Shown>();
   let here: Place = {};
 
-  const show = (value: Value | undefined, text: string) => {
+  const show = (value: Value | undefined, text: string, isPlain: boolean) => {
     const id = value instanceof Ref ? idOf(value) : value;
     let now = shown.get(id);
     if (!now) {
       const font = pdf.resolve(value);
       const isWide = font instanceof Map && font.get("/Subtype") === WIDE;
-      now = { font, size: isWide ? 2 : 1, codes: new Set(), ...here };
+      const size = isWide ? 2 : 1;
+      now = { font, size, codes: new Set(), isPlain, ...here };
       shown.set(id, now);
     }
     must(text.length % now.size === 0);
+    now.isPlain &&= isPlain;
     for (let i = 0; i < text.length; i += now.size) {
       const more = now.size === 2 ? 256 * text.charCodeAt(i) : 0;
       now.codes.add(more + text.charCodeAt(i + now.size - 1));
     }
   };
 
-  /** Goes through drawing code as a viewer does. Each name must be in the code's own
-   * lists, or a viewer can take any part. On a page the colors start as gray. */
-  const draw = (parts: (Value | undefined)[], lists: Dict, colors?: number) => {
+  /** Goes through drawing code, and follows what it sets. Each name must be in the
+   * code's own lists. On a page the colors start as gray. */
+  const draw = (
+    parts: (Value | undefined)[],
+    lists: Dict,
+    { colors, scale }: { colors?: number; scale?: Scale },
+  ) => {
     const known = new Map<string, Value | undefined>();
     const listed = (list: string, name: string) => {
       const id = `${list}${name}`;
@@ -118,14 +151,14 @@ function* problemsIn(
       }
       return known.get(id);
     };
-    const spaces = new Map<string, number>();
-    const numbersOf = (space: string) => {
-      const found =
-        spaces.get(space) ??
-        fits.colors(
-          OWN_COLORS.test(space) ? space : listed("/ColorSpace", space),
-        );
-      spaces.set(space, found);
+    const spaces = new Map<string, Color>();
+    const colorIn = (name: string): Color => {
+      const space = OWN_COLORS.test(name) ? name : listed("/ColorSpace", name);
+      const found = spaces.get(name) ?? {
+        ...{ count: fits.colors(space), last: fits.last(space) },
+        isSet: false,
+      };
+      spaces.set(name, found);
       return found;
     };
     const codes = function* () {
@@ -133,9 +166,11 @@ function* problemsIn(
         if (part instanceof Stream) yield pdf.unpack(part);
       }
     };
-    /** The font, and how many numbers make a color to fill with and for lines. */
-    type State = { font?: Value; fill?: number; line?: number };
-    let now: State = { fill: colors, line: colors };
+    const atFirst: Color = { count: colors, isSet: true };
+    let now: State = {
+      ...{ letters: "0", fill: atFirst, line: atFirst },
+      scale: scale ?? START,
+    };
     const before: State[] = [];
     for (const { name, values } of commandsIn(codes())) {
       const [first = ""] = values;
@@ -143,13 +178,27 @@ function* problemsIn(
       must(!list || listed(list, first));
       const what = name === name.toLowerCase() ? "fill" : "line";
       const count = PLAIN_COLORS.get(name);
-      if (count) now = { ...now, [what]: count };
-      if (/^cs$/i.test(name)) now = { ...now, [what]: numbersOf(first) };
-      if (/^scn?$/i.test(name)) {
-        const isPattern = first.startsWith("/");
-        must(now[what] === (isPattern ? 0 : values.length));
-        must(!isPattern || listed("/Pattern", first));
+      if (count) {
+        must(isColor(values));
+        now = { ...now, [what]: { count, isSet: true } };
       }
+      if (/^cs$/i.test(name)) now = { ...now, [what]: colorIn(first) };
+      if (/^scn?$/i.test(name)) {
+        const color = now[what];
+        const isPattern = first.startsWith("/");
+        must(color.count === (isPattern ? 0 : values.length));
+        must(isPattern ? !scale : isColor(values, color.last));
+        must(!isPattern || listed("/Pattern", first));
+        now = { ...now, [what]: { ...color, isSet: true } };
+      }
+      if (name === "Tr") now = { ...now, letters: first };
+      if (name === "cm") {
+        now = { ...now, scale: placeIn(now.scale, values.map(Number)) };
+      }
+      must(!PAINTS.includes(name) || (now.fill.isSet && now.line.isSet));
+      const isPlain = now.letters === "0" && now.fill.count !== 0;
+      // A form starts with what is set here, and has no other one inside.
+      must(name !== "Do" || (isPlain && !scale));
       if (name === "q") before.push(now);
       if (name === "Q") {
         const last = before.pop();
@@ -159,15 +208,15 @@ function* problemsIn(
       if (name === "Tf") now = { ...now, font: listed("/Font", first) };
       if (SHOWS_TEXT.includes(name)) {
         const texts = values.filter((one) => /^[(<]/.test(one));
-        show(now.font, texts.map(lettersIn).join(""));
+        show(now.font, texts.map(lettersIn).join(""), isPlain);
       }
       must(name !== "d1"); // Only for the letters of a font.
     }
   };
 
-  function* inCode(...code: Parameters<typeof draw>): Generator<UploadProblem> {
+  function* trying(check: () => void): Generator<UploadProblem> {
     try {
-      draw(...code);
+      check();
     } catch (error) {
       if (!(error instanceof UnreadablePdf)) throw error;
       yield error.problem;
@@ -181,6 +230,15 @@ function* problemsIn(
       at = dictOf(pdf.resolve(at.get("/Parent")) ?? new Map());
     }
     return dictOf(pdf.resolve(at.get("/Resources")) ?? new Map());
+  };
+
+  const scaleOf = (part: Dict): Scale => {
+    const own = pdf.resolve(part.get("/Matrix")) ?? START.map(String);
+    must(Array.isArray(own));
+    return placeIn(
+      START,
+      own.map((one) => Number(pdf.resolve(one))),
+    );
   };
 
   function* inPart(part: Dict, stream?: Stream): Generator<UploadProblem> {
@@ -211,13 +269,19 @@ function* problemsIn(
     if (at("/Type") === "/Page") {
       const contents = at("/Contents");
       const parts = Array.isArray(contents) ? contents : [contents];
-      yield* inCode(parts, listsOf(part), 1);
+      yield* trying(() => draw(parts, listsOf(part), { colors: 1 }));
     }
     const isPattern = part.has("/PatternType");
     if (stream && (at("/Subtype") === "/Form" || isPattern)) {
+      // Only what is see-through needs a group.
+      if (part.has("/Group")) yield "seeThrough";
       const lists = dictOf(at("/Resources") ?? new Map());
-      yield* inCode([stream], lists, isPattern ? 1 : undefined);
-    }
+      const colors = isPattern ? 1 : undefined;
+      yield* trying(() =>
+        draw([stream], lists, { colors, scale: scaleOf(part) }),
+      );
+    } else if (isPattern) yield* trying(() => void scaleOf(part));
+    yield* trying(() => checkNumbers(pdf, part));
   }
 
   const seen = new Set(pages.map(idOf));
@@ -254,9 +318,9 @@ function* problemsIn(
       }
     }
   }
-  for (const { font, codes, page, way } of shown.values()) {
+  for (const { font, codes, isPlain, page, way } of shown.values()) {
     try {
-      checkFont(pdf, dictOf(font), codes);
+      checkFont(pdf, dictOf(font), codes, isPlain);
     } catch (error) {
       if (!(error instanceof UnreadablePdf)) throw error;
       found.set("font", { page, way });
@@ -305,10 +369,9 @@ function problemOf({ cause }: SignedPdfError): UploadProblem {
 
 /**
  * Cleans an uploaded PDF, or says all that is wrong with it. It takes less than
- * `cleanOriginal`: a font that isn't in the file and anything see-through can look
- * different in another viewer, so they are refused. That is checked on the cleaned
- * file, the one people read and sign. The file as it was sent is only looked at
- * again to say why it was refused.
+ * `cleanOriginal`: only whole fonts that are in the file, plain colors and plain
+ * drawing code. That is checked on the cleaned file, the one people read and sign.
+ * The file as it was sent is only looked at again to say why it was refused.
  */
 export async function cleanUpload(original: Uint8Array, kind: UploadKind) {
   const limits = UPLOAD_LIMITS[kind];

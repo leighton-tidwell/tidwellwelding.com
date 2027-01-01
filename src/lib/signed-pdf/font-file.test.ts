@@ -23,7 +23,7 @@ const withSquare = (square: string) =>
 /** A list of letters with this body. */
 const withLetters = (...list: number[]) =>
   withTable("cmap", two(0, 1, 3, 1, 0, 12, ...list));
-/** Reads all that a viewer needs for the letter "a". */
+/** Reads all that is needed to draw the letter "a". */
 const draw = (data: string) => {
   const file = new FontFile(data, () => {});
   const [table] = file.letterTables();
