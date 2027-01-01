@@ -750,7 +750,7 @@ function PersonDetail({
       <PageHeader back={back} title={displayName(person)} meta={person.title} />
 
       <div
-        className={outOfReach ? "admin-note" : "admin-sr-only"}
+        className={outOfReach ? "admin-note adm-person-said" : "admin-sr-only"}
         role="status"
       >
         {outOfReach ? roleSaved : ""}
