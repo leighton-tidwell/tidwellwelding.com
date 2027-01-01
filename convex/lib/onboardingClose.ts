@@ -1,4 +1,4 @@
-import { ConvexError } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type Access, isAdminOwnerId, mayRunSigning, roleOf } from "./access";
@@ -21,15 +21,25 @@ type Assignment = Doc<"onboardingAssignments">;
  * close. `at` is when the refusal was recorded, or their message "I don't want to
  * sign" was sent (`wontSign`). "Earlier": about another time this person had the
  * same task. */
-export type MayClose =
-  | { may: true }
-  | { may: false; cause: "signing" | "own" | "rank" }
-  | {
-      may: false;
-      cause: "ownerDecides";
-      why: "refused" | "refusedEarlier" | "wontSign" | "wontSignEarlier";
-      at: number;
-    };
+export const mayCloseValidator = v.union(
+  v.object({ may: v.literal(true) }),
+  v.object({
+    may: v.literal(false),
+    cause: v.union(v.literal("signing"), v.literal("own"), v.literal("rank")),
+  }),
+  v.object({
+    may: v.literal(false),
+    cause: v.literal("ownerDecides"),
+    why: v.union(
+      v.literal("refused"),
+      v.literal("refusedEarlier"),
+      v.literal("wontSign"),
+      v.literal("wontSignEarlier"),
+    ),
+    at: v.number(),
+  }),
+);
+export type MayClose = Infer<typeof mayCloseValidator>;
 
 const NO_ACCESS = "You do not have access to that.";
 
@@ -42,6 +52,24 @@ export const mayDecideRefusal = ({
   role,
 }: Pick<Access, "user" | "role">): boolean =>
   role === "owner" && isAdminOwnerId(user._id);
+
+/** Whether the viewer decides about this task after the person refused it, or
+ * said they don't want to sign it. Never about their own. That is
+ * `mayDecideRefusal`, and for a document to sign of the owner account itself the
+ * other account that runs signing. */
+export async function mayDecideAbout(
+  ctx: Ctx,
+  access: Access,
+  { kind, userId }: Pick<Assignment, "kind" | "userId">,
+): Promise<boolean> {
+  if (userId === access.user._id) return false;
+  if (mayDecideRefusal(access)) return true;
+  return (
+    kind === "sign" &&
+    isAdminOwnerId(userId) &&
+    (await mayRunSigning(ctx, access.user))
+  );
+}
 
 /** Every time this person had the same task, also this one. */
 const sameTask = (ctx: Ctx, { userId, taskId }: Assignment) =>
@@ -113,11 +141,14 @@ export async function mayClose(
   if (assignment.userId === access.user._id)
     return { may: false, cause: "own" };
   const person = await ctx.db.get(assignment.userId);
-  if (!person || !outranks(access.role, roleOf(person))) {
-    return { may: false, cause: "rank" };
-  }
+  // The two accounts that run signing close a document to sign for anybody else,
+  // also for each other.
+  const ranks =
+    assignment.kind === "sign" ||
+    (person && outranks(access.role, roleOf(person)));
+  if (!person || !ranks) return { may: false, cause: "rank" };
   const refusal = await refusalOf(ctx, assignment);
-  if (refusal && !mayDecideRefusal(access)) {
+  if (refusal && !(await mayDecideAbout(ctx, access, assignment))) {
     return { may: false, cause: "ownerDecides", ...refusal };
   }
   return { may: true };

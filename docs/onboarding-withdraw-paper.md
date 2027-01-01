@@ -10,15 +10,20 @@ site checks and saves is in `docs/onboarding-papers.md`.
   only the statement or the audience was wrong. To use the paper again it needs a
   visible change, such as a new edition: the same text exported again can give the same
   file. Tell the owner this each time, before they decide.
-- **No other paper can be published after it for now.** Only one can ever be published
-  (`docs/onboarding-publish-paper.md`), and a withdrawn one counts.
+- **After it another paper can be published**, such as a corrected one
+  (`docs/onboarding-publish-paper.md`). That is a new document: people are given it anew,
+  and what they answered about the withdrawn one doesn't carry over.
+- It also works while the owner's account is off or isn't set in `ADMIN_OWNER_ID`. The
+  open tasks can only be closed once it is on and set again.
 - You have the owner's decision in writing, with the SHA-256 of the cleaned file.
 - You have the ID of a version with that file: in the dashboard, the `_id` of its row in
   `onboardingVersions`. A paper that was never published has none.
 - You have a production deploy key made for this one time, in the Convex dashboard.
 
 This is also the emergency stop: withdraw the paper, then have its open tasks closed
-(step 3 under "After it was accepted"). Signing can't be paused instead.
+(step 3 under "After it was accepted"). Signing can't be paused instead. Archiving the
+document (`onboarding.retireTask`) is no stop either: nobody new is given it, but whoever
+has it open can still open and sign it. Withdrawing stops them too.
 
 ## Run it
 
@@ -56,8 +61,9 @@ After two tries without a clear answer: stop, delete the key, and look at
    date, the reason and who decided.
 2. Give the owner the two numbers it shows: the open tasks with this file and the saved
    signatures on it. The owner decides what the people who signed get.
-3. Have the open tasks closed with `onboarding.closeTask`. No screen does it yet. Who
-   can is under "Closing it" in `docs/onboarding-give-paper.md`.
+3. Have the open tasks closed, each on its page (`docs/onboarding-close-task.md`). For
+   somebody whose tasks the account can't see there, use `onboarding.closeTask`. Who
+   can close them is under "Closing it" in `docs/onboarding-give-paper.md`.
 4. Take the paper off its list in `convex/lib/signPapers.ts` with the next change.
 
 ## After a restore, or with older code

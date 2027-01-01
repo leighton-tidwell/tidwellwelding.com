@@ -1104,7 +1104,7 @@ describe("one person's tasks, for whoever may give them", () => {
   /** Gives the worker these tasks and returns the ids of the assignments. */
   const giveWorker = (...taskIds: TaskId[]) => giveByHand(taskIds, worker);
 
-  test("exactly twelve fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly thirteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
     await setAccount(hr.id, { name: "Hana Example" });
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
@@ -1145,6 +1145,7 @@ describe("one person's tasks, for whoever may give them", () => {
       closedAt: null,
       closedBy: null,
       misfit: null,
+      mayEnd: null,
     };
     expect(answer).toEqual({
       canGive: true,
@@ -1178,6 +1179,7 @@ describe("one person's tasks, for whoever may give them", () => {
           title: "Film",
           required: false,
           givenAt: 46,
+          mayEnd: { may: true },
         },
         {
           ...OPEN,
@@ -1186,20 +1188,17 @@ describe("one person's tasks, for whoever may give them", () => {
           kind: "acknowledge",
           title: "Page",
           givenAt: 47,
+          mayEnd: { may: false, cause: "ownerDecides", why: "refused", at: 5 },
         },
       ],
     });
-    const text = JSON.stringify(answer);
+    // Only `mayEnd` tells that there is a refusal.
+    const text = JSON.stringify(
+      answer.tasks.map(({ mayEnd: _, ...rest }) => rest),
+    );
     expect(text).not.toMatch(/private reason|Wanda|refus|secret|a{64}|@/i);
     expect(text).not.toContain(String(FILE_SIZE));
     expect(await stored()).toEqual(before);
-  });
-
-  test("a refusal changes nothing in the answer", async () => {
-    const [id] = await giveWorker(await make("Form", "sign"));
-    const before = await forPerson();
-    await refuse(id as AssignmentId);
-    expect(await forPerson()).toEqual(before);
   });
 
   test.each(["hr", "owner", "developer"] as const)(
@@ -1223,10 +1222,70 @@ describe("one person's tasks, for whoever may give them", () => {
           taskId: [film, form][i],
           edition: null,
           givenBy: null,
+          // Without the two settings nobody runs signing.
+          mayEnd: { may: false, cause: i === 0 ? "own" : "signing" },
         })),
       );
     },
   );
+
+  describe("the two accounts that run signing", () => {
+    let owner: Signed;
+    let developer: Signed;
+    beforeEach(async () => {
+      owner = await person(t, "owner");
+      developer = await person(t, "developer");
+      vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    });
+
+    test("the owner account gets only the documents to sign of the second account, gives nothing from there, and nobody else sees either's", async () => {
+      const [form, page] = [await make("Form", "sign"), await make("Page")];
+      const [paper] = await giveByHand([form, page], developer.id);
+      expect(await forPerson(developer.id, owner.token)).toMatchObject({
+        canGive: false,
+        tasks: [{ assignmentId: paper, title: "Form", mayEnd: { may: true } }],
+      });
+      expect((await forPerson(developer.id, owner.token)).tasks).toHaveLength(
+        1,
+      );
+      const other = await make("Other");
+      await refused(
+        () => assign([other], developer.id, owner.token),
+        NO_ACCESS,
+      );
+      // The second account sees everything of the owner account.
+      await giveByHand([form, page], owner.id);
+      expect(await forPerson(owner.id, developer.token)).toMatchObject({
+        ...{ canGive: true, tasks: [{ title: "Form" }, { title: "Page" }] },
+      });
+      const second = await person(t, "manager");
+      for (const role of ["owner", "manager"] as const) {
+        await setAccount(second.id, { role });
+        for (const { id } of [owner, developer]) {
+          await refused(() => forPerson(id, second.token), NO_ACCESS);
+          await refused(() => forPerson(id), NO_ACCESS);
+        }
+      }
+      // Nor does the owner account without the permission.
+      await override(owner.id, "onboarding.manage", "deny");
+      await refused(() => forPerson(developer.id, owner.token), NO_ACCESS);
+    });
+
+    test("only they are told that a document to sign was refused, and who decides", async () => {
+      const [id] = await giveWorker(await make("Form", "sign"));
+      const before = await forPerson();
+      await refuse(id as AssignmentId);
+      const mayEnd = async ({ token }: Signed) =>
+        (await forPerson(worker, token)).tasks[0]?.mayEnd;
+      expect(await mayEnd(owner)).toEqual({ may: true });
+      expect(await mayEnd(developer)).toEqual({
+        ...{ may: false, cause: "ownerDecides", why: "refused", at: 5 },
+      });
+      expect(await mayEnd(hr)).toEqual({ may: false, cause: "signing" });
+      expect(await forPerson()).toEqual(before);
+    });
+  });
 
   test("who gave it and who closed it: a role for an account without a name, and nobody once it is gone", async () => {
     const giver = await person(t, "owner");

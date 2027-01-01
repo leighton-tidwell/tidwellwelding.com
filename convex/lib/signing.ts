@@ -119,8 +119,8 @@ export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
  * document to sign, its file wasn't withdrawn, it fits their work type, their
- * account may have one, and it has its signVersions row, approved with the current
- * consent wording. */
+ * account may have one, and it has exactly one signVersions row, approved with the
+ * current consent wording. */
 async function requireSignVersion(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -134,11 +134,11 @@ async function requireSignVersion(
   if (await isWithdrawn(ctx, version.file)) throw new ConvexError(WITHDRAWN);
   await requireFits(ctx, person, version._id);
   requireMaySign(person, assignment);
-  const signVersion = await ctx.db
+  const [signVersion, second] = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
-    .unique();
-  if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
+    .take(2);
+  if (!signVersion || second) throw new ConvexError(CANT_SIGN_HERE);
   if (!(await hasCurrentConsent(signVersion))) {
     throw new ConvexError(APPROVE_AGAIN);
   }

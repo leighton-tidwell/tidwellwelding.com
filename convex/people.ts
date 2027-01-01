@@ -48,7 +48,6 @@ import { workTypeValidator } from "./lib/onboarding";
 import { mayDecideRefusal } from "./lib/onboardingClose";
 import { lockIsOn } from "./lib/onboardingLock";
 import { isLockedNow, isLockedNowOrLater } from "./lib/onboardingLockNow";
-import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
   neverGranted,
@@ -719,9 +718,6 @@ export const setRole = mutation({
       throw new ConvexError("This account's role can't be changed here.");
     }
     if (before === role) return;
-    if (role === "owner" || role === "developer") {
-      await requireNoOpenPaper(ctx, userId);
-    }
     if (!target.workType && !mayLackWorkType(role)) {
       const workType = "contractor";
       await ctx.db.patch(userId, { role, workType });

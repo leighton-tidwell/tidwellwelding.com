@@ -278,9 +278,10 @@ async function saveTask(
  * A document has to say who it is for, and a video can't. Nothing changes that
  * later: a document for other people is a new document.
  *
- * A new edition of a document there is a task for is never a new task: it is a
- * next version of the same one, brought back first if it is retired. A refusal
- * counts for the task it was given on, so a second task would lose it.
+ * A new edition of a document there is a task for is a next version of the same
+ * task, brought back first if it is retired: a refusal counts for the task it was
+ * given on. A document to sign that was withdrawn is different: the corrected one
+ * is a new text and a new task, and nothing said about the old one counts for it.
  */
 export async function makeTask(
   ctx: MutationCtx,
@@ -348,9 +349,9 @@ export async function makeW9Task(
 }
 
 /**
- * The document to sign, made from a loaded paper: the task and its version 1, what
- * signing it means with the consent wording in the approved sample, and the row
- * that lets it be given. Needs `onboarding.manage`.
+ * The document to sign, made from a loaded paper: the task and its version 1, and
+ * what signing it means with the consent wording in the approved sample. Needs
+ * `onboarding.manage`.
  *
  * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
  * mutation: that the caller looked at both files, that there is no document to
@@ -394,7 +395,6 @@ export async function makePaperTask(
     ...{ versionId, act, statement, editionLabel, editionDate, pages },
     ...{ consentVersion, consentSha256 },
   });
-  await ctx.db.insert("signTrialPapers", { taskId, by, at: Date.now() });
   return taskId;
 }
 
@@ -404,8 +404,8 @@ export async function makePaperTask(
  * permissions as `makeTask`, and refuses a retired task, a resource's and every
  * document.
  *
- * A new edition of a document is always a next version of the same task, never
- * a new task: an earlier refusal must still count.
+ * A new edition of a document is a next version of the same task, so an earlier
+ * refusal still counts. Only what follows a withdrawn document is a new task.
  */
 export async function addVersion(
   ctx: MutationCtx,

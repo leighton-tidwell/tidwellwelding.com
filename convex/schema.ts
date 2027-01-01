@@ -885,8 +885,9 @@ export default defineSchema({
     sha256: v.string(),
     /** The version it was asked for with. None for a paper that was only loaded. */
     versionId: v.optional(v.id("onboardingVersions")),
-    /** The designated owner at that moment. It doesn't say who ran it. */
-    ownerId: v.id("adminUsers"),
+    /** The designated owner at that moment, if there was an active one. It doesn't
+     * say who ran it. */
+    ownerId: v.optional(v.id("adminUsers")),
     at: v.number(),
   }).index("by_sha256", ["sha256"]),
 
@@ -909,18 +910,13 @@ export default defineSchema({
     signatures: v.optional(v.number()),
   }),
 
-  // The one document that can be given to sign for now. At most one row, which
-  // stays whatever happens to the document. Rows are only ever added, by
-  // `makePaperTask` (convex/lib/onboardingCatalog.ts), once there is none.
+  // This table and the next one stay empty: nothing reads or writes them any more.
   signTrialPapers: defineTable({
     taskId: v.id("onboardingTasks"),
     by: v.id("adminUsers"),
     at: v.number(),
   }),
 
-  // The one person who can be given that document for now. At most one row, which
-  // stays however their task ends. Rows are only ever added, by `assignPaper`
-  // (convex/lib/onboardingAssign.ts).
   signTrialPeople: defineTable({
     userId: v.id("adminUsers"),
     /** The first time they were given it. */
