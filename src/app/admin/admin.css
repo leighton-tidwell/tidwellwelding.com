@@ -5864,10 +5864,28 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-bottom: 0;
 }
 
+/* Inside the row: the list cuts off what sticks out. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 /* A row with nothing to open. */
 .ob-card--done div.admin-row,
 .ob-tasks div.admin-row {
   cursor: default;
+}
+
+/* On a phone the parts of the Onboarding page stand as far apart as sections
+ * do. */
+@media (max-width: 639.98px) {
+  .op-split.adm-split {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-all {
+  justify-self: start;
 }
 
 /* Clear of the list of documents above it. */

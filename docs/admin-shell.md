@@ -586,7 +586,9 @@ never says "you".
 
 Someone with open required tasks has a card over that first screen, or over the
 empty state, that leads to Your required tasks. On the day they finish the last
-one it says so instead, and leads nowhere.
+one it says so instead, and leads nowhere. On a phone HR has a row to the
+Onboarding page under that card, with [how many people aren't
+finished](onboarding-progress.md#the-screen).
 
 ## Rules the styles keep
 
