@@ -65,7 +65,11 @@ may only have this:
   the same one (`font-rules.ts`). A font with one byte a letter has the letters of Windows
   or of a Mac, or only symbols, without letters that the PDF names again
   (`/Differences`). One with two bytes uses the number of the drawing itself.
-- **Letters that are painted**: filled, drawn as lines, or both.
+- **Letters that are filled**, not drawn as lines. Each outline in a letter has an area, or
+  is a single point.
+- **Shapes with a size** (`drawn-shapes.ts`): a shape that is filled, closed or cut out is at
+  least 0.15 points thick across its longest way, and a line has a length. A curve with a
+  line along it turns by a right angle at most.
 - **Whole pages**: a page that shows only a part of itself (`/CropBox`) is refused.
 - **Letters drawn in the PDF**, if each one gives its size first and then only fills lines
   inside that size. They are filled with a plain color.
@@ -82,7 +86,8 @@ may only have this:
 - **Sizes and places** from 1,000 times smaller to 1,000 times bigger than the page's own,
   and not flat. Nothing starts more than 20,000 points from the page's corner.
 - **Forms and patterns** on a page. A form has no form or pattern inside, and is drawn
-  while the color is plain and letters are filled. A pattern has its own colors.
+  while the color is plain and letters are filled, at no less than about half its size. A
+  pattern has its own colors.
 - **Shadings** that go from one place to another, without a background or a box of their
   own.
 - **Plain paint**: nothing see-through, no groups, no soft mask, no way of mixing colors

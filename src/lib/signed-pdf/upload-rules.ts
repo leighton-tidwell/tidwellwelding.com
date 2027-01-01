@@ -1,6 +1,7 @@
 import { cleanOriginal } from "./clean-original";
 import { TOO_MANY_DRAWINGS } from "./count-drawings";
 import { commandsIn, lettersIn } from "./drawing-code";
+import { DrawnShapes } from "./drawn-shapes";
 import { FitsTogether } from "./fits-together";
 import { checkFont, WIDE } from "./font-rules";
 import { UPLOAD_LIMITS, type UploadKind } from "./limits";
@@ -27,6 +28,7 @@ import {
 import {
   checkNumbers,
   isColor,
+  isMuchSmaller,
   placeIn,
   type Place as Scale,
   START,
@@ -187,8 +189,11 @@ function* problemsIn(
       scale: scale ?? START,
     };
     const before: State[] = [];
-    for (const { name, values } of commandsIn(codes())) {
+    const shapes = new DrawnShapes();
+    for (const command of commandsIn(codes())) {
+      const { name, values } = command;
       const [first = ""] = values;
+      shapes.add(command, now.scale);
       const list = LIST_FOR.get(name);
       must(!list || listed(list, first));
       if (name === "gs")
@@ -213,9 +218,12 @@ function* problemsIn(
         now = { ...now, scale: placeIn(now.scale, values.map(Number)) };
       }
       must(!PAINTS.includes(name) || (now.fill.isSet && now.line.isSet));
-      const isPlain = now.letters === "0" && now.fill.count !== 0;
-      // A form starts with what is set here, and has no other one inside.
-      must(name !== "Do" || (isPlain && !scale));
+      const isPlain = now.fill.count !== 0;
+      if (name === "Do") {
+        // A form starts with what is set here, and has no other one inside.
+        must(isPlain && now.letters === "0" && !scale);
+        must(!isMuchSmaller(now.scale)); // Its shapes were measured as they are.
+      }
       if (name === "q") before.push(now);
       if (name === "Q") {
         const last = before.pop();
@@ -225,6 +233,7 @@ function* problemsIn(
       if (name === "Tf") now = { ...now, font: listed("/Font", first) };
       if (SHOWS_TEXT.includes(name)) {
         must(now.letters !== "3", "hidden"); // 3 paints nothing.
+        must(now.letters === "0", "font"); // The others draw lines around them.
         const texts = values.filter((one) => /^[(<]/.test(one));
         show(now.font, texts.map(lettersIn).join(""), isPlain);
       }

@@ -256,6 +256,10 @@ describe("the font of an uploaded PDF", () => {
       drawn(`500 0 50 0 450 400 d1 50 0 400 600 re f`),
     ],
     [
+      "a drawn letter with a flat shape",
+      drawn("500 0 50 0 450 400 d1 50 0 m 450 0 l f"),
+    ],
+    [
       "a drawn letter in a color",
       drawn(`500 0 50 0 450 400 d1 100 g ${LINES}`),
     ],
