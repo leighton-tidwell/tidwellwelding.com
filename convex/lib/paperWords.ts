@@ -15,7 +15,8 @@ import type { signPaperWords } from "./signPapers";
 /** The words of a paper: what the signer reads about it, and who it is for. */
 export type PaperWords = Infer<typeof signPaperWords>;
 
-/** The same words before they are checked, as the command line sends them. */
+/** The same words before they are checked, as the command line or the page
+ * that uploads one sends them. */
 export const sentPaperWords = v.object({
   title: v.string(),
   editionLabel: v.string(),
@@ -49,16 +50,26 @@ const isPrintable = (text: string, max: number) =>
 const isLine = (text: string, max: number) =>
   isPrintable(text, max) && !HIDDEN.test(text) && !/\s{2}/.test(text);
 
-/** Whether a signature page can print the words, and they are of a kind that can
- * be published. Only the statement may have more than one line. */
+/** The names of the words that a signature page can't print, or that aren't of a
+ * kind that can be published. Only the statement may have more than one line. */
+export function wrongWords(words: SentWords): (keyof SentWords)[] {
+  const { title, editionLabel, editionDate, act, statement, audience } = words;
+  const fine = {
+    title: isLine(title, TITLE_MAX),
+    editionLabel: isLine(editionLabel, EDITION_MAX),
+    editionDate: dayAt(editionDate) !== undefined,
+    act: act === "received" || act === "agreed",
+    statement:
+      isPrintable(statement, STATEMENT_MAX) &&
+      statement.split("\n").every((line) => !HIDDEN.test(line)),
+    audience: audience === "contractor",
+  };
+  const names = Object.keys(fine) as (keyof SentWords)[];
+  return names.filter((name) => !fine[name]);
+}
+
 export const areWords = (words: SentWords): words is PaperWords =>
-  isLine(words.title, TITLE_MAX) &&
-  isLine(words.editionLabel, EDITION_MAX) &&
-  dayAt(words.editionDate) !== undefined &&
-  (words.act === "received" || words.act === "agreed") &&
-  isPrintable(words.statement, STATEMENT_MAX) &&
-  words.statement.split("\n").every((line) => !HIDDEN.test(line)) &&
-  words.audience === "contractor";
+  wrongWords(words).length === 0;
 
 /** One SHA-256 over all the words, exactly as they are. The order is part of it. */
 export const wordsSha256 = (words: PaperWords): Promise<string> =>

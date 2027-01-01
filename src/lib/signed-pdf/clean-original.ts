@@ -1,8 +1,10 @@
+import { deflateSync } from "node:zlib";
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { currentWording } from "../../../convex/lib/consent";
 import { isDrawnOneWay } from "./drawn-values";
 import { finishSignedPdf, sha256Hex } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
+import { withoutPrograms } from "./font-file";
 import { MAX_ORIGINAL_BYTES } from "./limits";
 import {
   EDITION_MAX,
@@ -27,7 +29,12 @@ import {
 import { addSampleBand, SAMPLE_TEXT } from "./sample-band";
 import { SignedPdfError } from "./signature-page";
 
-const MAX_PAGES = 150;
+const LIMITS = { bytes: MAX_ORIGINAL_BYTES, pages: 150 };
+type Limits = { bytes: number; pages: number; work?: number };
+type Options = Limits & {
+  /** Empties the programs in TrueType fonts. */
+  emptyFontPrograms?: boolean;
+};
 const MAX_TREE_DEPTH = 50;
 /** How long all texts in pairs of digits may be together. */
 const MAX_DIGITS = 64 * 1024;
@@ -62,7 +69,15 @@ const IN_PLACE_OF_PLAIN = new Map([
 const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
 /** Resources and lists have keys that the paper chose, or lists inside. Notes
  * say something about a piece of the page: nothing is drawn with them. */
-type Role = "" | "resources" | "dictionaries" | "list" | "notes" | "note";
+type Role =
+  | ""
+  | "resources"
+  | "dictionaries"
+  | "colors"
+  | "list"
+  | "notes"
+  | "note"
+  | "font file";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys(
@@ -72,7 +87,7 @@ const REFUSED_TYPES = keys(
 const REFUSED_STREAM_KEYS = keys(
   "F FFilter FDecodeParms Ref DP CS D W H IM BPC I Subtype2 PS",
 );
-const FONT_FILES = keys("FontFile FontFile2 FontFile3");
+export const FONT_FILES = keys("FontFile FontFile2 FontFile3");
 const FONT_FILE_3 = /^\/(Type1C|CIDFontType0C|OpenType)$/;
 /** A part says by one of these what it is. */
 const TYPE = /^\/(Pattern|Shading|Function)Type$/;
@@ -152,8 +167,11 @@ class Copy {
   private size = 0;
   private digits = 0;
 
-  constructor(file: string) {
-    this.pdf = new PdfReader(file);
+  constructor(
+    file: string,
+    private readonly limits: Options,
+  ) {
+    this.pdf = new PdfReader(file, limits.work);
     this.fits = new FitsTogether(this.pdf);
   }
 
@@ -191,7 +209,7 @@ class Copy {
     bodies.forEach((body, i) => {
       index += `${String(file.length).padStart(10, "0")} 00000 n \n`;
       file += `${i + 1} 0 obj\n${body}\nendobj\n`;
-      must(file.length <= MAX_ORIGINAL_BYTES);
+      must(file.length <= this.limits.bytes, "size");
     });
     return `${file}${index}trailer\n<</Size ${bodies.length + 1} /Root 1 0 R>>\nstartxref\n${file.length}\n%%EOF\n`;
   }
@@ -213,7 +231,7 @@ class Copy {
     );
     if (node.get("/Type") === "/Page") {
       pages.push({ ref, page: new Map([...own, ...node]) });
-      must(pages.length <= MAX_PAGES);
+      must(pages.length <= this.limits.pages, "pages");
       return 1;
     }
     must(node.get("/Type") === "/Pages");
@@ -388,9 +406,11 @@ class Copy {
   }
 
   private object(value: Value, role: Role): string {
+    const isFont = role === "font file";
+    must(!isFont || value instanceof Stream);
     if (!(value instanceof Stream)) return this.text(value, role);
-    must(!role);
-    const { dict, data } = value;
+    must(!role || isFont);
+    const { dict, data } = isFont ? this.emptied(value) : value;
     must(!REFUSED_STREAM_KEYS.some((key) => dict.has(key)));
     must(dict.get("/Subtype") !== "/PS");
     must(dict.get("/Subtype") !== "/Image"); // A paper has no pictures.
@@ -404,6 +424,16 @@ class Copy {
     }
     const kept = new Map(dict).set("/Length", String(data.length));
     return `${this.text(kept, "", true)}\nstream\n${data}\nendstream`;
+  }
+
+  /** The file of a font, without its programs. */
+  private emptied(file: Stream): Stream {
+    const { pdf } = this;
+    const plain = withoutPrograms(pdf.unpack(file), (cost) => pdf.spend(cost));
+    const packed = deflateSync(Buffer.from(plain, "latin1"));
+    const dict = new Map(file.dict).set("/Filter", "/FlateDecode");
+    dict.delete("/DecodeParms");
+    return new Stream(dict, packed.toString("latin1"));
   }
 
   /** A value in the way that the list of kinds spells it. */
@@ -451,7 +481,7 @@ class Copy {
         must(isDrawnOneWay([key], () => this.described(what)));
         if (key === "/ColorSpace") this.fits.colors(part);
       }
-      return "list";
+      return key === "/ColorSpace" ? "colors" : "list";
     }
     if (role === "dictionaries") {
       // A part can be long: it is checked when it is copied.
@@ -461,6 +491,9 @@ class Copy {
     if (role === "notes") return "note";
     if (role && role !== "note") return "";
     if (key === "/Resources") return "resources";
+    if (key === "/FontFile2" && this.limits.emptyFontPrograms) {
+      return "font file";
+    }
     return NAMED_BY_PAPER.includes(key) ? "list" : "";
   }
 
@@ -515,6 +548,10 @@ class Copy {
       if (OWN_WHITE.test(String(this.pdf.resolve(value[0])))) {
         must(!(this.pdf.resolve(value[1]) instanceof Map)); // Else it's an ink.
       }
+      // Written as the plain colors with as many numbers.
+      if (this.pdf.resolve(value[0]) === "/ICCBased") {
+        return this.fits.plainName(value);
+      }
       return `[${value.map((one) => this.text(one)).join(" ")}]`;
     }
     if (value instanceof Map) {
@@ -530,16 +567,21 @@ class Copy {
         this.together(value);
       }
       // In a list such a key is a name that the paper chose, so it's needed.
-      const isNamed = ["list", "dictionaries", "notes"].includes(role);
+      const isNamed = ["colors", "list", "dictionaries", "notes"].includes(
+        role,
+      );
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
       // Only this kind of font has small drawings. In a list, a letter or an
       // ink can have that name.
       const isDrawn = !role && value.get("/Subtype") === "/Type3";
       const drawings = this.pdf.resolve(value.get("/CharProcs"));
-      const isName = role === "list" && !(drawings instanceof Map);
+      const isName =
+        ["colors", "list"].includes(role) && !(drawings instanceof Map);
       must(isDrawn || isName || !value.has("/CharProcs"));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
+        // Checked above: once written, these are the plain colors themselves.
+        .filter(([key]) => role !== "colors" || !IN_PLACE_OF_PLAIN.has(key))
         .map(([key, one]) => {
           const as = this.roleOf(key, one, role);
           return `${this.text(key)} ${this.text(one, as)}`;
@@ -601,20 +643,25 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
  * and links with an area on the page stay; the title, bookmarks, page labels,
  * marks for screen readers, frames around links and print-shop page sizes are
  * left out. The same input always gives the same bytes. All it refuses ends in
- * the same SignedPdfError.
+ * the same SignedPdfError, with what went wrong as its cause.
  */
 export async function cleanOriginal(
   original: Uint8Array,
-): Promise<{ bytes: Uint8Array; sha256: string; pages: number }> {
+  limits: Options = LIMITS,
+): Promise<{
+  bytes: Uint8Array<ArrayBuffer>;
+  sha256: string;
+  pages: number;
+}> {
   try {
-    must(original.length <= MAX_ORIGINAL_BYTES);
-    const copy = new Copy(Buffer.from(original).toString("latin1"));
+    must(original.length <= limits.bytes, "size");
+    const copy = new Copy(Buffer.from(original).toString("latin1"), limits);
     const bytes = new Uint8Array(Buffer.from(copy.write(), "latin1"));
-    must(bytes.length <= MAX_ORIGINAL_BYTES);
+    must(bytes.length <= limits.bytes, "size");
     const sha256 = await sha256Hex(bytes);
     await readBack(bytes, sha256, copy.contents);
     return { bytes, sha256, pages: copy.contents.length };
-  } catch {
-    throw new SignedPdfError("This PDF can't be used for signing");
+  } catch (cause) {
+    throw new SignedPdfError("This PDF can't be used for signing", { cause });
   }
 }
