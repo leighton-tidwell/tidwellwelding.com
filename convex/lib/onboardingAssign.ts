@@ -462,6 +462,20 @@ export async function assignVersion(
   taskId: Id<"onboardingTasks">,
   required = true,
 ): Promise<Assignment> {
+  const given = await giveVersion(ctx, access, personId, taskId, required);
+  if (given.video) await askToReadFiles(ctx, [given.video], access.user._id);
+  return given.assignment;
+}
+
+/** What `assignVersion` does, without asking for the files. `video` is the
+ * version that was given, for a video only. */
+async function giveVersion(
+  ctx: MutationCtx,
+  access: Access,
+  personId: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  required: boolean,
+): Promise<{ assignment: Assignment; video: Version | null }> {
   const givable = await requireGivable(ctx, access, personId, taskId, "alone");
   const isVideo = givable.task.kind === "video";
   if (!required && !isVideo) {
@@ -476,8 +490,7 @@ export async function assignVersion(
     access,
     required ? givable : { ...givable, required },
   );
-  if (version) await askToReadFiles(ctx, version, access.user._id);
-  return assignment;
+  return { assignment, video: version };
 }
 
 /** Somebody the caller could give the document to sign, as their account is now,
@@ -633,13 +646,13 @@ export async function assignTasks(
   const fresh: { taskId: Id<"onboardingTasks">; required: boolean }[] = [];
   const optional: { open: Assignment; version: Version }[] = [];
   const notReady: Outcome["notReady"] = [];
+  const toRead: Version[] = [];
   for (const { task, required = true } of asked) {
     const isVideo = task.kind === "video";
     const open = await findOne(ctx, personId, task._id, "open");
     if (open && (isRequired(open) || !required)) {
       if (isVideo && !(await isStarted(ctx, open))) {
-        const version = await currentVersionOf(ctx, task._id);
-        await askToReadFiles(ctx, version, access.user._id);
+        toRead.push(await currentVersionOf(ctx, task._id));
       }
       continue;
     }
@@ -655,17 +668,23 @@ export async function assignTasks(
       isVideo && required ? await notReadyOf(ctx, task, version) : null;
     if (missing) {
       notReady.push(missing);
-      await askToReadFiles(ctx, version, access.user._id);
+      toRead.push(version);
     }
   }
-  if (notReady.length > 0) return { given: [], madeRequired: [], notReady };
+  // Asked for once, for all of them together: each call plans a job of its own.
+  if (notReady.length > 0) {
+    await askToReadFiles(ctx, toRead, access.user._id);
+    return { given: [], madeRequired: [], notReady };
+  }
 
   for (const { open, version } of optional) {
     await saveRequired(ctx, access, open, version._id);
   }
   for (const { taskId, required } of fresh) {
-    await assignVersion(ctx, access, personId, taskId, required);
+    const given = await giveVersion(ctx, access, personId, taskId, required);
+    if (given.video) toRead.push(given.video);
   }
+  await askToReadFiles(ctx, toRead, access.user._id);
   return {
     given: fresh.map(({ taskId }) => taskId),
     madeRequired: optional.map(({ open }) => open.taskId),

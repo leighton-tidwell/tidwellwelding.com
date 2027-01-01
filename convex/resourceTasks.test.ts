@@ -410,9 +410,11 @@ describe("saving a resource still works", () => {
 
 test("reading the files is asked for once for each version, once it is saved", async () => {
   const seen: unknown[] = [];
-  vi.mocked(askToReadFiles).mockImplementation(async (ctx, version) => {
-    const task = await ctx.db.get(version.taskId);
-    seen.push([await ctx.db.get(version._id), task?.currentVersion]);
+  vi.mocked(askToReadFiles).mockImplementation(async (ctx, asked) => {
+    for (const version of asked) {
+      const task = await ctx.db.get(version.taskId);
+      seen.push([await ctx.db.get(version._id), task?.currentVersion]);
+    }
   });
   const { id } = await newVideo();
   expect(askToReadFiles).toHaveBeenCalledTimes(1);
@@ -425,7 +427,7 @@ test("reading the files is asked for once for each version, once it is saved", a
   const { versions } = await stored();
   expect(versions).toHaveLength(2);
   expect(vi.mocked(askToReadFiles).mock.calls.map((call) => call[1])).toEqual(
-    versions,
+    versions.map((version) => [version]),
   );
   for (const [, , askedBy] of vi.mocked(askToReadFiles).mock.calls) {
     expect(askedBy).toBe(hr.id);
