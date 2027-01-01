@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { UPLOAD_LIMITS } from "../src/lib/signed-pdf/limits";
 import {
   bandText,
   drawnCode,
@@ -358,6 +359,23 @@ describe("which papers can be looked at", () => {
     ["has another size", () => patchDraft({ bytes: 1 })],
   ])("one that %s can't", async (_, change) => {
     await change();
+    await gone();
+  });
+
+  test.each<[string, Partial<Doc<"signDrafts">>]>([
+    ["other words", { words: testWords(TWO) }],
+    ["too many pages", { pages: UPLOAD_LIMITS.sign.pages + 1 }],
+    ["too many bytes", { bytes: UPLOAD_LIMITS.sign.bytes + 1 }],
+  ])("one that was uploaded can, but not with %s", async (_, fields) => {
+    fake.test = [];
+    vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL);
+    const upload = {
+      ...{ kind: "sign" as const, rulesVersion: 1, by: owner.id },
+      ...{ rawSha256: TWO, wordsSha256: await wordsSha256(testWords(ONE)) },
+    };
+    await patchDraft({ upload });
+    expect(await check()).toMatchObject({ sha256: ONE });
+    await patchDraft(fields);
     await gone();
   });
 
