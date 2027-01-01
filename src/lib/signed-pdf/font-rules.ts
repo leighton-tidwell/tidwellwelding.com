@@ -35,8 +35,7 @@ const MAC = new Map(
     code,
   ]),
 );
-/** A blank and a hyphen with a meaning of their own look like the plain ones, and
- * some viewers take those. */
+/** A blank and a hyphen with a meaning of their own look like the plain ones. */
 const PLAIN = new Map([
   ["\u00a0", " "],
   ["\u00ad", "-"],
@@ -45,8 +44,9 @@ const PLAIN = new Map([
 export const WIDE = "/Type0";
 const SYMBOLS = 4;
 const PLAIN_LETTERS = 32;
-/** Where the letters of a font with symbols start. */
-const OWN_LETTERS = 0xf000;
+/** Where the letters of a font with symbols can start. One of the first two has to
+ * have the letter. */
+const OWN_LETTERS = [0xf000, 0, 0xf100, 0xf200];
 /** What a small drawing for a letter may have: its size, then lines to fill. */
 const IN_DRAWING = ["m", "l", "c", "v", "y", "h", "re", "f", "f*"];
 
@@ -67,18 +67,21 @@ function simpleFont(
   const names = LETTERS.get(String(at("/Encoding")));
   must(kind === SYMBOLS ? !font.has("/Encoding") : names);
   const tables = file.letterTables();
-  // Not every viewer knows the other tables.
+  // The other tables may only come beside one of these.
   const own = ["mac", kind === SYMBOLS ? "symbols" : "windows"];
   must(tables.some((table) => own.includes(table.kind)));
 
   /** The drawings that the tables have for a code. */
   const drawingsOf = (code: number): number[] => {
-    const inSymbols = (find: (code: number) => number) =>
-      find(OWN_LETTERS + code) || find(code);
+    const inSymbols = (find: (code: number) => number): number[] => {
+      const found = OWN_LETTERS.map((start) => find(start + code));
+      return found[0] || found[1] ? found.filter((one) => one > 0) : [];
+    };
     if (kind === SYMBOLS) {
-      return tables.map(({ kind: table, find }) =>
-        table === "symbols" ? inSymbols(find) : find(code),
-      );
+      return tables.flatMap(({ kind: table, find }) => {
+        const found = table === "symbols" ? inSymbols(find) : [find(code)];
+        return found.length > 0 ? found : [0];
+      });
     }
     const letter = names?.[code];
     must(letter);
@@ -88,10 +91,11 @@ function simpleFont(
         if (table === "windows" || table === "other") {
           return [find(one.charCodeAt(0))];
         }
-        const inMac = mac === undefined ? 0 : find(mac);
-        // These two needn't have the letter: a Mac has fewer.
+        const inMac = mac === undefined ? [] : [find(mac)];
         const found = table === "mac" ? inMac : inSymbols(find);
-        return found || tables.length === 1 ? [found] : [];
+        // These two needn't have the letter: a Mac has fewer.
+        const own = found.filter((one) => one > 0);
+        return own.length > 0 || tables.length > 1 ? own : [0];
       }),
     );
   };
@@ -138,7 +142,7 @@ function drawnFont(pdf: PdfReader, font: Dict, codes: Set<number>) {
       const [x = 0, y = 0, width = 0, height = 0] = numbers;
       const points = name === "re" ? [x, y, x + width, y + height] : numbers;
       const [left = 0, low = 0, right = 0, high = 0] = box;
-      // A viewer may leave out what is outside the box.
+      // All of it is inside the box.
       for (const [i, point] of points.entries()) {
         const [from, to] = i % 2 === 0 ? [left, right] : [low, high];
         must(point >= from - 1 && point <= to + 1);
@@ -148,11 +152,18 @@ function drawnFont(pdf: PdfReader, font: Dict, codes: Set<number>) {
   }
 }
 
-/** Throws if the font lacks one of these letters, or if a viewer could take another
- * drawing for one. */
-export function checkFont(pdf: PdfReader, font: Dict, codes: Set<number>) {
+/** Throws unless the font has one drawing for each of these letters. */
+export function checkFont(
+  pdf: PdfReader,
+  font: Dict,
+  codes: Set<number>,
+  isPlain: boolean,
+) {
   const kind = pdf.resolve(font.get("/Subtype"));
-  if (kind === "/Type3") return drawnFont(pdf, font, codes);
+  if (kind === "/Type3") {
+    must(isPlain);
+    return drawnFont(pdf, font, codes);
+  }
   const inside = pdf.resolve(font.get("/DescendantFonts"));
   const isWide = kind === WIDE && Array.isArray(inside);
   const own = isWide ? dictOf(pdf.resolve(inside[0])) : font;

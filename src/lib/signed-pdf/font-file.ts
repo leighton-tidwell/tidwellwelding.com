@@ -8,7 +8,7 @@ export type LetterTable = {
 };
 
 const STARTS = ["\0\x01\0\0", "true"];
-/** Another way to draw the same letters. Some viewers take it. */
+/** Other ways to draw letters. A font may only have the plain one (`glyf`). */
 const OTHER_DRAWINGS = "CFF ,CFF2,SVG ,COLR,CBDT,sbix,bdat,gvar,fvar".split(
   ",",
 );
@@ -20,7 +20,7 @@ const KINDS = new Map<string, LetterTable["kind"]>([
   ["1 0", "mac"],
 ]);
 /** How far a letter may be from where its font says it starts, as a part of its
- * size. Some viewers move it there. Real fonts have it in the same place, or nearly. */
+ * size. Real fonts have it in the same place, or nearly. */
 const MOST_AWAY = 1 / 20;
 /** Parts in parts of a letter: real fonts have one or two levels. */
 const MOST_LEVELS = 8;
@@ -29,9 +29,8 @@ const MOST_LETTER_TABLES = 32;
 /** For reading the directory entry, letter or group of letters. */
 const COST = 20;
 
-/** Reads a TrueType font as far as a viewer needs it to draw letters. Throws at
- * anything that is missing, cut off or out of order. Each viewer repairs such a font
- * in its own way, or takes another one. */
+/** Reads a TrueType font as far as it is needed to draw letters. Throws at
+ * anything that is missing, cut off or out of order. */
 export class FontFile {
   private readonly tables = new Map<string, { at: number; end: number }>();
   private readonly fine = new Set<number>();
@@ -171,7 +170,7 @@ export class FontFile {
   private parts(from: number, level: number): number {
     for (let at = from; ; ) {
       const how = this.two(at);
-      // Moved by numbers, which no size changes. Viewers do the other ways differently.
+      // Only moved by numbers, which no size changes.
       must(how & 2 && !(how & 0x800));
       this.isBlank(this.two(at + 2), level + 1);
       at += how & 1 ? 8 : 6;
@@ -184,11 +183,18 @@ export class FontFile {
 
   private finder(at: number): LetterTable["find"] {
     const format = this.two(at);
+    /** The length that a list gives for itself is the one that it needs. */
+    const isWhole = (length: number, needed: number) => {
+      const end = this.tables.get("cmap")?.end ?? 0;
+      must(length === needed && at + length <= end);
+    };
     if (format === 0) {
+      isWhole(this.two(at + 2), 262);
       return (code) => (code < 256 ? this.byte(at + 6 + code) : 0);
     }
     if (format === 6) {
       const [first, count] = [this.two(at + 6), this.two(at + 8)];
+      isWhole(this.two(at + 2), 10 + 2 * count);
       return (code) =>
         code >= first && code < first + count
           ? this.two(at + 10 + 2 * (code - first))
@@ -198,6 +204,7 @@ export class FontFile {
     const isWide = format === 12; // Else the numbers are in lists of their own.
     const count = isWide ? this.four(at + 12) : this.two(at + 6) / 2;
     must(Number.isInteger(count));
+    if (isWide) isWhole(this.four(at + 4), 16 + 12 * count);
     this.spend(count * COST);
     const ends = at + 14;
     const starts = ends + 2 + 2 * count;

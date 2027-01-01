@@ -39,7 +39,7 @@ Chrome can write a function of type 4 when it prints a page with a repeating pat
 
 An email printed on an iPhone can hold a color profile with another `/Range`. Then print it from a computer. A paper with CalGray, CalRGB or Lab colors needs to be made again with plain gray, RGB or CMYK colors.
 
-Colors with a profile (ICCBased) are written as the plain colors with as many numbers, and the profile is left out. Viewers use a profile each in their own way. Colors that a paper puts in place of the plain ones (`/DefaultGray`, `/DefaultRGB`, `/DefaultCMYK`) may only be plain or have a profile, and are left out too.
+Colors with a profile (ICCBased) are written as the plain colors with as many numbers, and the profile is left out. Colors that a paper puts in place of the plain ones (`/DefaultGray`, `/DefaultRGB`, `/DefaultCMYK`) may only be plain or have a profile, and are left out too.
 
 A link ends where its page ends. That is the whole page (MediaBox), also when only a part of it is shown (CropBox). A link that has no area on the page is left out of the cleaned file.
 

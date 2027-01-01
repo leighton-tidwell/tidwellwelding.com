@@ -75,10 +75,10 @@ describe("an uploaded PDF", () => {
     },
   );
 
-  const form = (code: string, lists = "") =>
+  const form = (code: string, lists = "", keys = "") =>
     streamOf(
       code,
-      `/Type/XObject/Subtype/Form/BBox[0 0 99 99]/Resources<<${lists}>>`,
+      `/Type/XObject/Subtype/Form/BBox[0 0 99 99]/Resources<<${lists}>>${keys}`,
     );
   const tile = (paint: number) =>
     streamOf(
@@ -91,6 +91,13 @@ describe("an uploaded PDF", () => {
     lists: "/Pattern<</P 10 0 R>>",
     code: `/Pattern cs /P scn ${fill}`,
   };
+  const list = "/ColorSpace<</L[/Indexed/DeviceRGB 1<000000ffffff>]>>";
+  const change = (to = 1, way = 1) =>
+    `<</FunctionType 2/Domain[0 1]/C0[0]/C1[${to}]/N ${way}>>`;
+  const shading = (coords = "0 0 99 0", keys = "", by = change()) => ({
+    lists: `/Shading<</H<</ShadingType 2/ColorSpace/DeviceGray/Coords[${coords}]/Function ${by}${keys}>>>>`,
+    code: "/H sh",
+  });
   const ink = "[/Separation/Ink/DeviceGray<</FunctionType 2/Domain[0 1]/N 1>>]";
   test("can use each part that it lists", async () => {
     const font = "/Font<</F 7 0 R>>";
@@ -102,6 +109,17 @@ describe("an uploaded PDF", () => {
       code: `q /S cs .5 scn ${fill} Q .5 sc ${fill}`,
     };
     expect(await problemsOf(paper(inks))).toEqual([]);
+    const fromList = { lists: list, code: `/L cs 1 sc ${fill}` };
+    expect(await problemsOf(paper(fromList))).toEqual([]);
+    expect(await problemsOf(paper(shading()))).toEqual([]);
+  });
+
+  test.each([
+    ["smaller", "q .1 0 0 .1 50 50 cm"],
+    ["turned", "q 0 1 -1 0 500 0 cm"],
+    ["far down in a long print", "q .24 0 0 .24 0 0 cm 3 0 0 3 300 -21300 cm"],
+  ])("can draw a part %s", async (_, place) => {
+    expect(await problemsOf(paper({ code: `${place} ${fill} Q` }))).toEqual([]);
   });
 
   test.each<[string, Parts]>([
@@ -115,6 +133,62 @@ describe("an uploaded PDF", () => {
       "keeps the count of numbers from a state that has ended",
       { code: `q 1 0 0 rg Q 1 0 0 sc ${fill}` },
     ],
+    [
+      "paints before it has set a color",
+      { lists: `/ColorSpace<</S ${ink}>>`, code: `/S cs ${fill}` },
+    ],
+    ["has a color above 1", { code: `2 g ${fill}` }],
+    ["has a color below 0", { code: `0 -1 0 rg ${fill}` }],
+    [
+      "has a color past the end of its list",
+      { lists: list, code: `/L cs 2 sc ${fill}` },
+    ],
+    [
+      "has a color between two of its list",
+      { lists: list, code: `/L cs .5 sc ${fill}` },
+    ],
+    ["draws very small", { code: `.0001 0 0 .0001 0 0 cm ${fill}` }],
+    [
+      "draws very big in two steps",
+      { code: `${"100 0 0 100 0 0 cm ".repeat(2)}${fill}` },
+    ],
+    ["draws flat", { code: `1 0 0 0 0 0 cm ${fill}` }],
+    ["draws very far away", { code: `1 0 0 1 99999 0 cm ${fill}` }],
+    [
+      "has a part that is very small",
+      { ...drawing, more: [form(fill, "", "/Matrix[.0001 0 0 .0001 0 0]")] },
+    ],
+    [
+      "has a part inside a part",
+      {
+        ...drawing,
+        more: [form("/Y Do", "/XObject<</Y 11 0 R>>"), form(fill)],
+      },
+    ],
+    [
+      "has a pattern inside a part",
+      {
+        ...drawing,
+        more: [form(tiles.code, "/Pattern<</P 11 0 R>>"), tile(1)],
+      },
+    ],
+    [
+      "has a part while letters are written as lines",
+      { ...drawing, code: "BT 1 Tr ET /X Do", more: [form(fill)] },
+    ],
+    [
+      "has a part while a pattern is the color",
+      {
+        lists: `${drawing.lists}${tiles.lists.replace("10", "11")}`,
+        code: "/Pattern cs /P scn /X Do",
+        more: [form(fill), tile(1)],
+      },
+    ],
+    ["shades from a point to itself", shading("9 9 9 9")],
+    ["shades with a background", shading(undefined, "/Background[1]")],
+    ["shades in a box", shading(undefined, "/BBox[0 0 9 9]")],
+    ["shades to a color above 1", shading(undefined, "", change(2))],
+    ["shades without a change", shading(undefined, "", change(1, 0))],
     ["ends a state that it didn't start", { code: "Q" }],
     ["has text without a font", { code: "BT (x) Tj ET" }],
     ["has a command that doesn't exist", { code: `${WORDS} xyz` }],
@@ -131,6 +205,12 @@ describe("an uploaded PDF", () => {
     const found = await problemsOf(paper(parts));
     expect(found).toHaveLength(1);
     expect(["unreadable", "font"]).toContain(found[0]?.code);
+  });
+
+  test("with a part in a group of its own is refused", async () => {
+    const more = [form(fill, "", "/Group<</S/Transparency>>")];
+    const found = await problemsOf(paper({ ...drawing, more }));
+    expect(found.map(({ code }) => code)).toEqual(["seeThrough"]);
   });
 
   test("with a form is refused", async () => {

@@ -17,6 +17,7 @@ import {
   two,
   WINDOWS,
   WINDOWS_LETTERS,
+  WORDS,
 } from "../../../convex/testUpload.setup";
 import { cleanUpload } from "./upload-rules";
 
@@ -41,6 +42,14 @@ const ofTwo = (...pair: number[]) => ({
     {},
     drawings(undefined, two(...pair)),
   ),
+});
+/** Symbols in one list, where a second place has these letters. */
+const twice = (from: number, letters: (code: number) => number) => ({
+  ...SYMBOLS,
+  ...{ format: 12 as const, letters: all(SQUARE) },
+  ...(from < 0xf000
+    ? { from, more: [{ from: 0xf000, letters }] }
+    : { more: [{ from, letters }] }),
 });
 const simple = (keys: string) => ({ font: SIMPLE + keys });
 /** A font with two bytes a letter: the number of its drawing. */
@@ -69,6 +78,11 @@ const drawn = (
   more: [streamOf(drawing)],
 });
 
+const TILE = streamOf(
+  "0 0 9 9 re f",
+  "/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]/XStep 9/YStep 9/Resources<<>>",
+);
+
 const look = async (parts: Parts) => {
   const made = await cleanUpload(paper(parts), "sign");
   return "problems" in made ? made.problems : [];
@@ -87,6 +101,7 @@ describe("the font of an uploaded PDF", () => {
     ["symbols", symbols(SYMBOLS)],
     ["symbols that a Mac has too", symbols(SYMBOLS, MAC)],
     ["letters made of two others", ofTwo(0x23, SQUARE, 0, 0, 0x03, TALL, 9, 9)],
+    ["symbols that are in its list twice", symbols(twice(0, all(SQUARE)))],
     ["two bytes a letter", wide("00020003")],
     ["letters drawn in the PDF", drawn()],
   ])("can have %s", async (_, parts) => {
@@ -112,9 +127,12 @@ describe("the font of an uploaded PDF", () => {
       "other letters among its symbols",
       withLists(WINDOWS, { ...SYMBOLS, ...wrong }),
     ],
+    ["other symbols in a second place", symbols(twice(0, all(TALL)))],
+    ["other symbols in a later place", symbols(twice(0xf100, all(TALL)))],
+    ["symbols only in a later place", symbols({ ...SYMBOLS, from: 0xf100 })],
     ["other symbols for a Mac", symbols(SYMBOLS, { ...MAC, ...wrong })],
     [
-      "letters only in a table that not all viewers know",
+      "letters only in long groups",
       withLists({ ...WINDOWS, kind: 10, format: 12 }),
     ],
     [
@@ -153,6 +171,18 @@ describe("the font of an uploaded PDF", () => {
     ["a code that stands for no letter", { code: "BT /F 12 Tf <81> Tj ET" }],
     ["a code that it lacks", { code: "BT /F 12 Tf <80> Tj ET" }],
     // The file itself.
+    [
+      "a list for a Mac with another length than it has",
+      withLists(WINDOWS, { ...MAC, length: 0 }),
+    ],
+    [
+      "one list with another length than it has",
+      withLists({ ...WINDOWS, format: 6, length: 0 }),
+    ],
+    [
+      "long groups with another length than they have",
+      withLists({ ...WINDOWS, format: 12, length: 0 }),
+    ],
     ["no list of letters", withTable("cmap")],
     ["no widths", withTable("hmtx")],
     ["too few widths", withTable("hmtx", two(500, 0))],
@@ -196,6 +226,19 @@ describe("the font of an uploaded PDF", () => {
       wide("0002", "/CIDToGIDMap/Identity", "/Identity-H", "/CIDFontType0"),
     ],
     // Drawn letters.
+    [
+      "drawn letters that are written as lines",
+      { ...drawn(), code: WORDS.replace("BT", "BT 1 Tr") },
+    ],
+    [
+      "drawn letters that are filled with a pattern",
+      {
+        ...drawn(),
+        lists: "/Pattern<</P 11 0 R>>",
+        code: `/Pattern cs /P scn ${WORDS}`,
+        more: [...drawn().more, TILE],
+      },
+    ],
     ["a drawn letter that isn't there", drawn(undefined, "80/P 97/a 101/e")],
     ["a drawn letter without its size", drawn(LINES)],
     ["a drawn letter with only its width", drawn(`500 0 d0 ${LINES}`)],

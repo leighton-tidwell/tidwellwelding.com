@@ -28,12 +28,13 @@ const TAKES: [names: string, values: string][] = [
   ["TJ", "[dt]"],
 ];
 /** Where a command may be, if not both on the page and in a block of text. */
-type Place = "page" | "text" | "path" | "cut";
+type Place = "page" | "text" | "path" | "box" | "cut";
 const PLACES: [names: string, places: Place[]][] = [
   ["q Q cm Do sh BT d1", ["page"]],
-  ["m re", ["page", "path"]],
-  ["l c v y h W W*", ["path"]],
-  [PAINT, ["path", "cut"]],
+  ["m re", ["page", "path", "box"]],
+  ["l c v y h", ["path"]], // After a box, a new line starts with "m".
+  ["W W*", ["path", "box"]],
+  [PAINT, ["path", "box", "cut"]],
   ["ET Td TD Tm T* Tj TJ ' \"", ["text"]],
 ];
 const byName = <T, R>(list: [string, T][], make: (value: T) => R) =>
@@ -49,12 +50,15 @@ const NEXT = byName<Place, Place>(
   [
     ["BT", "text"],
     [`ET ${PAINT}`, "page"],
-    ["m re", "path"],
+    ["m", "path"],
+    ["re", "box"],
     ["W W*", "cut"],
   ],
   (place) => place,
 );
 
+/** The most values that one command may have. Long texts have some hundreds. */
+const MOST_VALUES = 10_000;
 const PLAIN_NUMBER = /^[-+]?(?:\d{1,6}(?:\.\d*)?|\.\d+)$/;
 const BLANK_OR_COMMENT = /^[\0\t\n\f\r %]/;
 
@@ -70,9 +74,9 @@ function signOf(value: string): string {
 export type Command = { name: string; values: string[] };
 
 /**
- * The commands of drawing code, one at a time. Throws at anything that not every
- * viewer reads in the same way: a command that doesn't exist, one with other values
- * than it takes, or one in the wrong place. The code can be in several streams.
+ * The commands of drawing code, one at a time. Each has to be in the lists above, with
+ * the values that it takes, in a place where it may be. Throws at anything else. The
+ * code can be in several streams.
  */
 export function* commandsIn(codes: Iterable<string>): Generator<Command> {
   let place: Place = "page";
@@ -87,6 +91,7 @@ export function* commandsIn(codes: Iterable<string>): Generator<Command> {
       what.lastIndex = at;
       let word: string | undefined = what.exec(code)?.[0];
       must(word);
+      must(values.length <= MOST_VALUES, "detailed");
       const start = at;
       at = what.lastIndex;
       if (text) {
@@ -156,7 +161,7 @@ export function lettersIn(text: string): string {
     must(digits.length % 2 === 0);
     return Buffer.from(digits, "hex").toString("latin1");
   }
-  must(!text.includes("\r")); // Not every viewer reads it as the same letter.
+  must(!text.includes("\r")); // Only "\n" ends a line in a text.
   return text.slice(1, -1).replace(/\\([0-3][0-7]{2}|[\s\S])/g, (_, what) => {
     if (what.length === 3) return String.fromCharCode(Number.parseInt(what, 8));
     const letter = ESCAPED.get(what);

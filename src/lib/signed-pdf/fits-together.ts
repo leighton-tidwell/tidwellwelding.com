@@ -95,6 +95,12 @@ export class FitsTogether {
     return count;
   }
 
+  /** The last number of a list of colors. Nothing for other colors. */
+  last(value: Value | undefined): number | undefined {
+    const [family, , last] = [this.pdf.resolve(value)].flat();
+    return family === "/Indexed" ? whole(this.pdf.resolve(last)) : undefined;
+  }
+
   /** The same for colors that others are made from. */
   private base(value: Value | undefined): number {
     const count = this.colors(value);
