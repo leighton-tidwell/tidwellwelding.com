@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. Nothing sets a due date yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. No page or list shows any of the three. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither has an effect.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen sets or shows one yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -10,7 +10,35 @@ Three optional fields in the database: the due date of a task, when a person was
 
 Tasks and accounts saved before the fields existed have none of them. They work as before, and no stored row is changed for this.
 
-No public function takes any of the three fields or gives it back. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
+Only `onboardingGroups.giveToPeople` and `onboardingGroups.setDueDate` take a due date, and only the two lists of somebody's tasks, `onboarding.mine` and `onboarding.forPerson`, give it back, as `dueOn`. It is left out for a task without one. No public function takes the other two fields or gives them back. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
+
+## Setting a due date
+
+Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `YYYY-MM-DD`, from today to the same day next year, and today is the day in Central time (`requireDueDay` in `convex/lib/dates.ts`). Only a required task can have one, and never a document to sign. Nobody sets their own.
+
+### Giving tasks to several people
+
+`giveToPeople` takes `userIds`, `taskIds`, and optionally `resources` and `dueOn`. The tasks, the videos and the rules for each person are those of `onboarding.assign` ([giving somebody a video](onboarding-giving-videos.md)), and it runs the same code. `onboarding.assign` itself takes no date.
+
+- Everybody gets everything, or nobody gets anything.
+- `dueOn` goes on everything given in the call. Left out, nothing gets a date. With an optional video in the list, a date is refused.
+- What somebody has open already stays as it is, with the date it had or none. An open optional video that is asked for as required becomes required, and takes the date if there is one.
+- One call takes up to 25 people, each once, and up to 100 tasks for everybody together: people times tasks, so 10 people can get 10 tasks each. One person still gets at most 50. `convex/onboardingGroups.test.ts` measures the largest call for people with 40 ended tasks each: it uses less than half of what Convex lets one call read and write. Longer lists use more, because the call reads each person's whole list.
+
+The answer has `people`, in the order that was sent, each with `userId`, `given`, `madeRequired` (open optional videos that are required now) and `alreadyHad`. When a video to be required isn't ready, `people` is empty and `notReady` lists the videos, each once, as for one person. People can do different versions of a video: when one of those has failed, it says `failed`.
+
+A refusal about somebody starts with their name: "Sam: Invoices is for contractors only. Untick it, or change the work type." One that is the same for everybody has no name: how many people or tasks there are, somebody or a task that is in the list twice, a day that can't be used, a date with an optional video, or a task or video that isn't there. Before it names anybody, the call looks at everybody in the list. With one person in it that the caller may not see, or an account that doesn't exist, the answer is only "You do not have access to that."
+
+A document to sign in the list is refused too, also when everybody has it open. Somebody who doesn't run signing gets that same answer for it, also when they may see everybody. The two accounts that run signing are told "Agreement is given on its own, with your password. Untick it."
+
+### Changing it later
+
+`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to. The same date again saves nothing, also when that day has passed.
+
+### What the audit log keeps
+
+- `onboarding.assigned` and `onboarding.madeRequired` have `dueOn` when the task was given one.
+- `onboarding.dueDate` is a change made later: `before` has the old `dueOn`, and `after` the new one with the assignment, the task and the version. `null` is no date.
 
 ## When somebody is marked as finished
 
