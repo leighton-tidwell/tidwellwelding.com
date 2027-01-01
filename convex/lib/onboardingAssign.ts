@@ -454,8 +454,9 @@ async function requireMadeRequired(
   return versionId;
 }
 
-/** Makes an open optional video required, with this due date or none. The rest of
- * the row stays as it was, also its place in the list and who gave it. */
+/** Makes an open optional video required from now on, with this due date or none.
+ * The rest of the row stays as it was, also its place in the list, who gave it
+ * and when. */
 async function saveRequired(
   ctx: MutationCtx,
   { user }: Access,
@@ -463,7 +464,11 @@ async function saveRequired(
   versionId: Id<"onboardingVersions">,
   dueOn?: string,
 ): Promise<void> {
-  await ctx.db.patch(assignmentId, { required: undefined, dueOn });
+  await ctx.db.patch(assignmentId, {
+    required: undefined,
+    requiredSince: Date.now(),
+    dueOn,
+  });
   await writeAudit(ctx, {
     actorId: user._id,
     action: "onboarding.madeRequired",
@@ -926,6 +931,8 @@ const sharedFields = {
   /** False only for an optional video. */
   required: v.boolean(),
   state: assignmentStateValidator,
+  /** When it was given. In `ownTasks`, for an optional video that became required:
+   * when it did. */
   givenAt: v.number(),
   closedAt: v.union(v.number(), v.null()),
   /** Who ended it in another way than by doing it. */
@@ -1071,6 +1078,8 @@ export async function ownTasks(ctx: Ctx, person: Person) {
       const version = await versionOf(ctx, row);
       return {
         ...(await shownOf(ctx, person, row, version)),
+        // The screen counts from here which required tasks belong together.
+        givenAt: row.requiredSince ?? row.assignedAt,
         ...(await secondsOf(ctx, row, version)),
         askedAgain: null,
         sent: await sentOf(ctx, row),
