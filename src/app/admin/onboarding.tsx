@@ -1,32 +1,91 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import type { ReactNode } from "react";
-import { Icon } from "@/components/ds";
+import { type ReactNode, useState } from "react";
+import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import { api } from "../../../convex/_generated/api";
+import type { Given } from "./give-tasks";
 import { ScreenLink, type View } from "./links";
+import { HasItNow, type Given as Missed, NotGivenYet } from "./not-given-yet";
+import { Note } from "./note";
+import { HowMany, OnboardingProgress } from "./onboarding-progress";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
 /** Where everything about onboarding starts, for who may manage it. */
-export function Onboarding(props: Props) {
+export function Onboarding({
+  given,
+  opensPeople,
+  opensNotGiven,
+  ...props
+}: Props & {
+  /** What they gave on the page Give tasks just now. */
+  given?: Given;
+  opensPeople: boolean;
+  /** They came for the tasks that weren't given. */
+  opensNotGiven: boolean;
+}) {
+  /** What they gave here last, from "Not given yet". */
+  const [hasNow, setHasNow] = useState<Missed>();
+  // Progress asks for the same list, so both try again.
+  const [tries, setTries] = useState(0);
   return (
     <>
-      <PageHeader title="Onboarding" meta="What new people get." />
-      <section className="adm-stack">
-        <h2 className="adm-section-title">Set up</h2>
-        <SetUpRows {...props} />
-      </section>
+      <PageHeader
+        title="Onboarding"
+        meta="Who still has something to do, and what new people get."
+        aside={
+          <Button
+            iconLeft={<Icon name="plus" size={18} />}
+            onClick={() => props.onOpen({ name: "onboarding-give" })}
+          >
+            Give tasks
+          </Button>
+        }
+      />
+      <HasItNow given={hasNow} />
+      {given && (
+        <div className="gv-given">
+          <Note icon="circle-check" title={given.title}>
+            {given.more && <p>{given.more}</p>}
+          </Note>
+        </div>
+      )}
+      <div className="adm-split op-split">
+        <div className="adm-split__main">
+          <OnboardingProgress
+            {...props}
+            opensPeople={opensPeople}
+            tries={tries}
+          />
+          <NotGivenYet
+            {...props}
+            opensPeople={opensPeople}
+            isAskedFor={opensNotGiven}
+            onGiven={setHasNow}
+            onRetry={() => setTries(tries + 1)}
+          />
+        </div>
+        <section className="adm-stack adm-split__side">
+          <h2 className="adm-section-title">Set up</h2>
+          <SetUpRows {...props} />
+        </section>
+      </div>
     </>
   );
 }
 
-/** The pages where onboarding is set up. Settings has the same rows. */
-export function SetUpRows({ token, onOpen }: Props) {
+/** The pages where onboarding is set up. Settings has the same rows, under one
+ * for the page itself. */
+export function SetUpRows({
+  token,
+  onOpen,
+  withProgress = false,
+}: Props & { withProgress?: boolean }) {
   const row = (
-    name: "onboarding-lists" | "papers",
+    name: "onboarding" | "onboarding-lists" | "papers",
     icon: IconName,
     title: string,
     meta: ReactNode,
@@ -49,6 +108,8 @@ export function SetUpRows({ token, onOpen }: Props) {
   );
   return (
     <div className="admin-list">
+      {withProgress &&
+        row("onboarding", "user-check", "Progress", <HowMany token={token} />)}
       {row(
         "onboarding-lists",
         "list-checks",

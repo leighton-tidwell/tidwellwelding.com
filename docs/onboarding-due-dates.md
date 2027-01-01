@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen does yet. The person [sees it](#what-the-person-sees). Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything. The date also decides the order in [the list of who still has tasks open](onboarding-progress.md).
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The page [Give tasks](onboarding-give-tasks.md) can [set a due date](#setting-a-due-date) when it gives tasks. No screen changes one later yet. The person [sees it](#what-the-person-sees). Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything. The date also decides the order in [the list of who still has tasks open](onboarding-progress.md).
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -33,7 +33,7 @@ A document to sign in the list is refused too, also when everybody has it open. 
 
 ### Changing it later
 
-`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to. The same date again saves nothing, also when that day has passed.
+`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to. The same date again saves nothing, also when that day has passed. No screen calls it yet.
 
 ### What the audit log keeps
 
