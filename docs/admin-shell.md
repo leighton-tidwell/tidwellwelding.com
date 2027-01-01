@@ -467,9 +467,11 @@ The structure:
 - **Profile** (`profile.tsx`), for everyone signed in, also with no section to
   open, in the account menu and not among the sections. People change their own
   name and phone there, and read their email, role, job title, supervisor and
-  hire date, or "Not set". It asks the server only for
-  `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
-  says whose details it wants. A save sends only the boxes that changed; the
+  hire date, or "Not set". With an optional video open, a card over that leads to
+  it ([onboarding-giving-videos.md](onboarding-giving-videos.md#what-an-optional-one-changes)).
+  It asks the server only for `people:myProfile`, `people:updateMyProfile` and
+  `onboarding:mine`, which go by the session, so it never says whose details it
+  wants. A save sends only the boxes that changed; the
   same phone number with other punctuation is no change. A refused name or
   phone names its box (`field`) and shows under it. Any other refusal, such as
   too many changes in an hour, shows above Save changes. What was typed stays.
