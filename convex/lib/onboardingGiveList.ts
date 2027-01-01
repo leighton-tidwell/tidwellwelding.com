@@ -1,6 +1,6 @@
-import { type Infer, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type Access, roleOf } from "./access";
 import { workTypeOf } from "./onboarding";
 import {
@@ -22,11 +22,14 @@ import { askToReadFiles } from "./onboardingFiles";
 import { canBeListedPaper, inviterOf, requireTrialPaper } from "./paperTrial";
 
 /**
- * Giving somebody the default list of their role and work type
- * (docs/onboarding-default-list.md).
+ * Giving somebody the default list of their role and work type, or one task of
+ * it, and what they still miss (docs/onboarding-default-list.md).
  */
 
+type Ctx = Pick<QueryCtx, "db">;
+type Person = Doc<"adminUsers">;
 type Task = Doc<"onboardingTasks">;
+type Version = Doc<"onboardingVersions">;
 
 /** A task on the list that couldn't be given now. Without a title for a video the
  * caller can't see. */
@@ -37,12 +40,23 @@ export const notGivenValidator = v.object({
 });
 export type NotGiven = Infer<typeof notGivenValidator>;
 
-/** The version to give, or a `CantGive`. */
+/** A task on the list that the person never had. Without a reason when it can be
+ * given now, and without a title as above. */
+export const missedValidator = v.object({
+  ...notGivenValidator.fields,
+  reason: v.optional(cantGiveReason),
+});
+type Missed = Infer<typeof missedValidator>;
+
+/** The version to give, or a `CantGive`. A video that only its files can still
+ * stop is added to `toRead`. Of the person, only the work type counts, and
+ * whether it is saved: `missedOf` relies on that. */
 async function requireListed(
-  ctx: MutationCtx,
-  person: Doc<"adminUsers">,
+  ctx: Ctx,
+  person: Person,
   task: Task,
-): Promise<Doc<"onboardingVersions">> {
+  toRead: Version[] = [],
+): Promise<Version> {
   requireInResources(task);
   const versionId = await requireGivableNow(ctx, person, task);
   if (task.kind === "sign") {
@@ -55,7 +69,77 @@ async function requireListed(
   }
   const version = await ctx.db.get(versionId);
   if (!version) throw new Error(`No version ${versionId}`);
+  if (task.kind === "video") {
+    toRead.push(version);
+    await requireReady(ctx, task, version);
+  }
   return version;
+}
+
+/** The person's list of today, and what on it they never had, in any state. Null
+ * without a list, and for an account that is off. */
+async function readMissed(ctx: Ctx, person: Person) {
+  const role = roleOf(person);
+  const workType = workTypeOf(person);
+  if (!role || !workType || !canBeGiven(person)) return null;
+  const list = await ctx.db
+    .query("onboardingDefaults")
+    .withIndex("by_role_type", (q) =>
+      q.eq("role", role).eq("workType", workType),
+    )
+    .unique();
+  if (!list) return null;
+  const before = await assignmentsOf(ctx, person._id);
+  const had = new Set(before.map(({ taskId }) => taskId));
+  return { list, before, taskIds: list.taskIds.filter((id) => !had.has(id)) };
+}
+
+/** The task as the caller may know it. */
+async function shownTo(ctx: Ctx, access: Access, task: Task) {
+  const title = (await seesTask(ctx, access, task)) && task.title;
+  return { taskId: task._id, ...(title && { title }) };
+}
+
+/** Whether this person can be given the task now, and if not, why. */
+async function lookAt(
+  ctx: Ctx,
+  access: Access,
+  person: Person,
+  taskId: Id<"onboardingTasks">,
+): Promise<Missed> {
+  const task = await requireTask(ctx, taskId);
+  const shown = await shownTo(ctx, access, task);
+  try {
+    await requireListed(ctx, person, task);
+    return shown;
+  } catch (error) {
+    if (!(error instanceof CantGive)) throw error;
+    return { ...shown, reason: error.reason };
+  }
+}
+
+/** What these people miss of their default lists, without who misses nothing. It
+ * doesn't ask whether the caller may see them. Each task is looked at once for
+ * everybody it is the same for, because reading it for each of 100 people would
+ * go over what Convex allows. */
+export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
+  const looked = new Map<string, Missed>();
+  const found = [];
+  for (const person of people) {
+    const missed = await readMissed(ctx, person);
+    if (!missed?.taskIds.length) continue;
+    const { role, workType } = missed.list;
+    const tasks: Missed[] = [];
+    for (const taskId of missed.taskIds) {
+      const key = [taskId, workType, canBeListedPaper(person)].join();
+      const shown =
+        looked.get(key) ?? (await lookAt(ctx, access, person, taskId));
+      looked.set(key, shown);
+      tasks.push(shown);
+    }
+    found.push({ person, role, workType, tasks });
+  }
+  return found;
 }
 
 /**
@@ -67,41 +151,42 @@ async function requireListed(
  * rows. It reads the person and the list itself: a caller can't say what to give.
  * It doesn't ask whether the caller may give these tasks, may give a document to
  * sign or sees a video. That was asked of whoever put them on the list.
+ *
+ * With `only`, it gives that one task of them. Then it is an error when the task
+ * isn't one of them now, or is a video the caller can't see. Whether the caller
+ * may give this person anything is still up to who calls it.
  */
 export async function giveDefaultList(
   ctx: MutationCtx,
   access: Access,
   personId: Id<"adminUsers">,
+  only?: Id<"onboardingTasks">,
 ): Promise<NotGiven[]> {
   // Nobody gives themselves a video or a document to sign.
   if (personId === access.user._id) throw new Error("Not for yourself");
   const person = await ctx.db.get(personId);
   if (!person) throw new Error(`No person ${personId}`);
-  const role = roleOf(person);
-  const workType = workTypeOf(person);
-  if (!role || !workType || !canBeGiven(person)) return [];
-  const list = await ctx.db
-    .query("onboardingDefaults")
-    .withIndex("by_role_type", (q) =>
-      q.eq("role", role).eq("workType", workType),
-    )
-    .unique();
-  if (!list) return [];
+  const missed = await readMissed(ctx, person);
+  if (only && !missed?.taskIds.includes(only)) {
+    throw new ConvexError(
+      "This isn't on their default list any more, or they had it already.",
+    );
+  }
+  if (!missed) return [];
 
-  const before = await assignmentsOf(ctx, personId);
-  const had = new Set(before.map(({ taskId }) => taskId));
-  let order = nextOrder(before);
+  let order = nextOrder(missed.before);
   let account: PaperAccount | undefined;
   const notGiven: NotGiven[] = [];
-  const toRead: Doc<"onboardingVersions">[] = [];
-  for (const taskId of list.taskIds.filter((id) => !had.has(id))) {
+  const toRead: Version[] = [];
+  for (const taskId of only ? [only] : missed.taskIds) {
     const task = await requireTask(ctx, taskId);
+    if (only && !(await seesTask(ctx, access, task))) {
+      throw new ConvexError(
+        "Somebody who can see this video in Resources has to give it.",
+      );
+    }
     try {
-      const version = await requireListed(ctx, person, task);
-      if (task.kind === "video") {
-        toRead.push(version);
-        await requireReady(ctx, task, version);
-      }
+      const version = await requireListed(ctx, person, task, toRead);
       if (task.kind === "sign") {
         account ??= {
           email: person.email,
@@ -118,8 +203,8 @@ export async function giveDefaultList(
       order += 1;
     } catch (error) {
       if (!(error instanceof CantGive)) throw error;
-      const title = (await seesTask(ctx, access, task)) && task.title;
-      notGiven.push({ taskId, ...(title && { title }), reason: error.reason });
+      const shown = await shownTo(ctx, access, task);
+      notGiven.push({ ...shown, reason: error.reason });
     }
   }
   // Empty while no video can be given.
