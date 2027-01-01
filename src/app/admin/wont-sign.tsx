@@ -9,7 +9,7 @@ import type { Task } from "./required-tasks";
 import { TaskNote, TaskNoteInPlace } from "./task-note";
 import type { useWork } from "./use-work";
 
-const KNOWS = "The office knows you don't want to sign.";
+const KNOWS = "You told the office you don't want to sign.";
 
 /** "I don't want to sign", at the end of every step. It tells the office and
  * changes nothing about the task, so the person can still sign. */

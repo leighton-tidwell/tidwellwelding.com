@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
+import { ConvexError, type Infer } from "convex/values";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
@@ -9,9 +9,10 @@ import { sha256Hex } from "./auth";
 import { currentWording } from "./lib/consent";
 import { wordsSha256 } from "./lib/paperWords";
 import type { Permission } from "./lib/permissions";
-import type { SignPaper } from "./lib/signPapers";
+import type { SignPaper, signPaperWords } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
+import "./signedCopyPdf";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { TURN_TAKEN } from "./paperTurn";
 import {
@@ -232,10 +233,11 @@ const draftRow = async () => {
 };
 const NEWER = "f".repeat(64);
 /** Other words for the loaded paper, on the list too. */
-async function changeWords() {
+async function changeWords(
+  words: Infer<typeof signPaperWords> = testWords(NEWER),
+) {
   const [entry] = fake.papers;
   if (!entry) throw new Error("no entry");
-  const words = testWords(NEWER);
   fake.papers[0] = { ...entry, words: await wordsSha256(words) };
   const { _id } = await draftRow();
   await t.run((ctx) => ctx.db.patch(_id, { words }));
@@ -656,8 +658,11 @@ async function readyToSign() {
   ).toEqual({ ok: true });
   return { taskId, userId, mine };
 }
-async function sign(mine: Awaited<ReturnType<typeof readyToSign>>["mine"]) {
-  const { act, statement } = testWords(ONE);
+async function sign(
+  mine: Awaited<ReturnType<typeof readyToSign>>["mine"],
+  act: "received" | "agreed" = "received",
+) {
+  const { statement } = testWords(ONE);
   const { version, wording } = await currentWording();
   return await t.action(api.papers.sign, {
     ...{ ...mine, typedName: "Wanda Example", shownSha256: ONE, act },
@@ -689,6 +694,45 @@ test("with no row for a switch it is published, given, opened and signed", async
   // The paper's own two pages, with the signature after them.
   const pdf = await PDFDocument.load(bytes);
   expect(pdf.getPageCount()).toBeGreaterThan(2);
+});
+
+test("one to agree to is given, opened, signed and copied, and both lists say agreed", async () => {
+  await changeWords({ ...testWords(ONE), act: "agreed" });
+  const { userId, mine } = await readyToSign();
+  const lists = async () => {
+    const own = await t.query(api.onboarding.mine, { token: mine.token });
+    const ask = { token: owner.token, userId };
+    const theirs = await t.query(api.onboarding.forPerson, ask);
+    return [...own.tasks, ...theirs.tasks].map(({ kind, state, act }) => ({
+      ...{ kind, state, act },
+    }));
+  };
+  const open = { kind: "sign", state: "open", act: "agreed" };
+  expect(await lists()).toEqual([open, open]);
+  await sign(mine, "agreed");
+  const done = { ...open, state: "done" };
+  expect(await lists()).toEqual([done, done]);
+
+  await vi.waitFor(
+    async () => expect(await rows("signFiles")).toHaveLength(1),
+    10_000,
+  );
+  const [[record], [copy]] = await t.run((ctx) =>
+    Promise.all([
+      ctx.db.query("signRecords").collect(),
+      ctx.db.query("signFiles").collect(),
+    ]),
+  );
+  expect(record).toMatchObject({ userId, sha256: ONE, act: "agreed" });
+  expect(copy?.recordId).toBe(record?._id);
+  const stored = await t.run(async (ctx) => {
+    const blob = copy && (await ctx.storage.get(copy.storageId));
+    return (await blob?.arrayBuffer()) ?? null;
+  });
+  const file = new Uint8Array(stored ?? new ArrayBuffer(0));
+  // The paper as it was, then the signature pages.
+  expect(file.slice(0, one.length)).toEqual(one);
+  expect(file.length).toBeGreaterThan(one.length);
 });
 
 test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([

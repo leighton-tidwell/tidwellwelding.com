@@ -33,6 +33,9 @@ Back button leaves the page.
 
 Every step says "Prefer paper? Ask the office." That is text only and sends nothing.
 
+Without a connection, the page of an open paper says "You're offline. What you typed
+stays here."
+
 ## "I don't want to sign"
 
 Every step ends with this button (`src/app/admin/wont-sign.tsx`). It opens a box for an
@@ -40,7 +43,7 @@ optional text, and "Tell the office" sends the answer, with the text if there is
 through `onboardingMessages.send` ([Messages about a required task](onboarding-messages.md)).
 That signs nothing and closes nothing.
 
-- Once it is sent, "The office knows you don't want to sign." stands in place of the
+- Once it is sent, "You told the office you don't want to sign." stands in place of the
   button, with the time from the server. It comes from `sent` in `onboarding.mine`, so
   it is there after a reload too, and also once the message was marked handled. The
   page sends it once for a task.
@@ -68,7 +71,7 @@ counts it, so nothing calls it before a press (`src/app/admin/use-pdf.ts`).
   doesn't say that anybody read it.
 - When the server refuses, the page shows the server's own sentence and keeps what the
   person ticked and typed. If the paper turns out to be signed by then, such as in
-  another tab, the page shows how it ended.
+  another tab, the page shows "Signed" or "Received".
 
 ## Signing
 
@@ -80,8 +83,9 @@ received, and the wording agreed to. While they run, no other press counts. Afte
 seconds the page says "Waiting for confirmation. Keep this page open." Then it shows
 "Signed" or "Received", with the time from the server.
 
-"Received" is for a paper that is only received. The task doesn't say so, the opened
-paper does. Someone who comes back later to a paper of the kind `sign` sees "Signed".
+"Received" is for a paper that is only received. The task's `act` says so
+([Opening a required task](onboarding-open-a-task.md)), so it is the same right after
+signing, after a reload and in the list.
 
 - Signing and a press on Open or Download wait for each other. The server counts a
   password only for the file it sent last, so after each such press the page asks for
@@ -92,8 +96,8 @@ paper does. Someone who comes back later to a paper of the kind `sign` sees "Sig
 
 After every error, the page first asks the server for the task again
 (`src/app/admin/signed-now.ts`), because this try or one in another tab may have signed
-it. If it is signed, the page shows "Signed". It asks with a request of its own: the
-answers the page already holds can be older than the signature.
+it. If it is signed, the page shows "Signed" or "Received". It asks with a request of
+its own: the answers the page already holds can be older than the signature.
 
 When it isn't signed, nothing typed is lost but a password that the server accepted
 or refused. The table is in `sign-paper.ts`. Its test looks for most of these sentences

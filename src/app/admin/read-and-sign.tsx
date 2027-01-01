@@ -13,7 +13,7 @@ import { ScreenLink } from "./links";
 import { NameStep, TickMissing } from "./name-step";
 import { PdfButtons } from "./pdf-buttons";
 import type { TaskPageProps } from "./required-task";
-import { OfflineLine, State } from "./required-tasks";
+import { OfflineLine, readsAs, State } from "./required-tasks";
 import { countOf, LoadingState } from "./shell";
 import { NOT_OPENED, type Refusal, tidyName } from "./sign-paper";
 import { SignedCopy } from "./signed-copy";
@@ -50,8 +50,6 @@ export function ReadAndSign({
   if (open && !wasOpen) setWasOpen(true);
   /** The server's answer to the signature. The task itself can say so later. */
   const [signedAt, setSignedAt] = useState<number | null>(null);
-  /** The task doesn't say what a signature on its paper means, the paper does. */
-  const [act, setAct] = useState<Sent["act"] | null>(null);
   const signed = signedAt !== null || task.state === "done";
   return (
     <>
@@ -62,7 +60,6 @@ export function ReadAndSign({
           task={task}
           back={back}
           onOpen={onOpen}
-          onSent={setAct}
           onSigned={setSignedAt}
         />
       ) : (
@@ -70,7 +67,9 @@ export function ReadAndSign({
           {signed ? (
             <>
               <Signed
-                heading={act === "received" ? "Received" : "Signed"}
+                heading={
+                  readsAs(task) === "acknowledge" ? "Received" : "Signed"
+                }
                 at={signedAt ?? task.closedAt}
                 focus={wasOpen}
               />
@@ -146,10 +145,8 @@ function Steps({
   task,
   back,
   onOpen,
-  onSent,
   onSigned,
 }: Pick<TaskPageProps, "token" | "task" | "back" | "onOpen"> & {
-  onSent: (act: Sent["act"]) => void;
   onSigned: (at: number) => void;
 }) {
   const consent = useQuery(api.signing.currentConsent, { token });
@@ -200,7 +197,6 @@ function Steps({
       title: task.title,
       onSent: ({ file: _, ...paper }) => {
         setSent(paper);
-        onSent(paper.act);
         setNote(null);
       },
     },
