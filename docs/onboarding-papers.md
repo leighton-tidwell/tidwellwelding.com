@@ -132,8 +132,8 @@ the file and one over the words: one list for the live site, and one of test pap
 a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
-internal mutation: the command line can run it, a browser can't, and nothing in the
-code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
+internal mutation: the command line can run it, a browser can't, and only the local
+seed calls it from code. `docs/onboarding-load-paper.md` says how to run it. It takes the
 cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
 command line and, for a lost file only, `storeLostFileAgain`.
 

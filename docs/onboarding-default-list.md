@@ -12,9 +12,9 @@ The [starting lists](../convex/lib/onboardingDefaultLists.ts) are the same on pa
 - For those three roles, contractors get the pay agreement to sign **first**.
 - Owner: all 12 videos, no agreement. Developer: no list.
 
-At the end of a deploy, and in the local seed, `onboardingLists:fillMissing` adds only lists with no saved row. Even a list someone cleared stays empty. Each new list gets a save in the log with no person as the actor. Nobody gets tasks or mail from that save.
+At the end of a deploy, and in the local seed, `onboardingLists:fillMissing` adds only lists with no saved row. Clearing a saved list keeps it empty, but saving an empty list with no row stores nothing, so a later deploy still fills it. Each new list gets a save in the log with no person as the actor. Nobody gets tasks or mail from that save.
 
-Each title must match just one task of its kind, counting retired tasks too. A video must be in Resources. The agreement must be published for contractors and not withdrawn. If any item is missing, unclear or out of use, the whole list waits for the [next deploy](admin-rbac-jobs.md#when-a-deploy-stops).
+Each title must be the same, letter for letter, as that of just one task of its kind, counting retired tasks too. A video must be in Resources. The agreement must be published for contractors and not withdrawn. If any item is missing, unclear or out of use, the whole list waits for the [next deploy](admin-rbac-jobs.md#when-a-deploy-stops).
 
 ## When
 

@@ -33,7 +33,7 @@ async function addVideos(convex, token, createdBy) {
   });
   if (!canManage) throw new Error("seed: cannot see all Resources");
   const missing = videos.filter(
-    (name) => !rows.some((row) => row.name === name),
+    (name) => !rows.some((row) => row.kind === "video" && row.name === name),
   );
   if (missing.length) {
     const data = missing.map((name) => ({
@@ -83,7 +83,10 @@ async function addAgreement(convex, token, id) {
     words,
     yesOn: words.editionDate,
   });
-  if (result !== "accepted") throw new Error("seed: demo agreement refused");
+  if (result !== "accepted")
+    throw new Error(
+      "seed: demo agreement refused. Local ADMIN_OWNER_ID may not name an active owner or may have changed. Run make reset to start clean.",
+    );
   const { wordsSha256, sampleSha256 } = await convex.action(
     fn("paperLook:check"),
     { token, sha256 },
