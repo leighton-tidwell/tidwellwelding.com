@@ -233,6 +233,27 @@ describe("an uploaded PDF", () => {
     expect(found.map(({ code }) => code)).toEqual(["seeThrough"]);
   });
 
+  const set = (keys: string) => ({
+    lists: `/ExtGState<</G<<${keys}>>>>`,
+    code: "/G gs 0 0 m 9 9 l S",
+  });
+  test.each([
+    ["its lines", "/Type/ExtGState/LW 2/LC 1/LJ 1/ML 4/SA true"],
+    ["how it is printed", "/RI/Perceptual/HT/Default/TR/Identity/OPM 1"],
+  ])("can set %s in a state", async (_, keys) => {
+    expect(await problemsOf(paper(set(keys)))).toEqual([]);
+  });
+
+  test.each([
+    ["dashes", "/D[[3]0]"],
+    ["something unknown", "/Other 1"],
+    ["a line less wide than nothing", "/LW -1"],
+  ])("with %s in a state is refused", async (_, keys) => {
+    expect(await problemsOf(paper(set(keys)))).toEqual([
+      { code: "unreadable", page: 2 },
+    ]);
+  });
+
   const painted = (way: number) => ({ code: `${way} Tr ${WORDS}` });
   test.each<[string, Parts]>([
     ["fills its letters", painted(0)],

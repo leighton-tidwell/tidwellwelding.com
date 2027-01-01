@@ -71,9 +71,11 @@ may only have this:
   inside that size. They are filled with a plain color.
 - **Drawing code** with commands that exist, the values that they take, and each in a
   place where it may be (`drawing-code.ts`). One command has at most 10,000 values. After
-  a box (`re`), a new line starts with `m`.
+  a box (`re`), a new line starts with `m`. A comment ends with its line.
 - **Names** from the code's own lists, for a font, form, color, pattern, shading or state.
   A form doesn't get the lists of its page.
+- **States** (`gs`) with the settings in `IN_A_STATE` (`upload-rules.ts`), and no number
+  below 0. Dashes are set in the drawing code (`d`).
 - **Colors** that are set before something is painted, with numbers from 0 to 1, or the
   number of a color that is in its list (`upload-values.ts`). They are gray, RGB or CMYK,
   not named after an ink.

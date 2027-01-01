@@ -26,6 +26,7 @@ describe("drawing code", () => {
     ["cuts before it paints", "0 0 9 9 re W n"],
     ["names a part of the text", "/P <</MCID 0/A [1 <<>>]>> BDC EMC"],
     ["has lines of dashes", "[3 2] 0 d [] 0 d"],
+    ["has a comment on a line of its own", "q % a\n", "Q % b\r"],
     ["has a color of its own", "/S cs .1 .2 scn /P scn"],
     ["draws a line after a box", "0 0 9 9 re 0 0 m 9 9 l S"],
   ])("that %s is fine", (_, ...codes) => {
@@ -65,6 +66,7 @@ describe("drawing code", () => {
     ["a cut that nothing ends", "0 0 9 9 re W 0 0 m 9 9 l S"],
     ["a state kept in a block of text", inText("q Q")],
     // Pieces.
+    ["a comment without an end of its line", "q % a", "Q"],
     ["a text that never ends", inText("(a Tj")],
     ["a list that never ends", inText("[(a) TJ")],
     ["a list that only ends", inText("(a)] TJ")],

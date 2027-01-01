@@ -104,6 +104,7 @@ export function* commandsIn(codes: Iterable<string>): Generator<Command> {
         text = { from: start, open: 1 };
         continue;
       }
+      must(!word.startsWith("%") || at < code.length); // It ends with its line.
       if (BLANK_OR_COMMENT.test(word)) continue;
       if (word === "[" || word === "<<") {
         if (list) inner += 1;
