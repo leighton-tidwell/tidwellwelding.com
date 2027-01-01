@@ -73,7 +73,7 @@ async function atTheLimit() {
   h.details = await t.query(api.people.myProfile, { token });
   render(
     <>
-      <Profile token={token} />
+      <Profile token={token} onOpen={() => {}} />
       <Questions />
     </>,
   );
