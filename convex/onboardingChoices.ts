@@ -122,7 +122,8 @@ export const choices = query({
         /** Why nobody can be given it now. Never `workType`: see `notFor`. */
         reason: v.union(cantGiveReason, v.null()),
         /** Who in `people` can't be given it: a document that doesn't fit their
-         * work type, or a video and the caller. */
+         * work type, or a video and the caller. Empty for a document with a
+         * `reason`. */
         notFor: v.array(v.id("adminUsers")),
       }),
     ),

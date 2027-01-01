@@ -18,15 +18,15 @@ By title. Left out are:
 - a document to sign, for everybody
 - a video the caller can't see in Resources, or can't give to anybody in `people`
 
-Each has `taskId`, `title`, `kind`, `audience` (who a document is for, `null` for a video) and:
+Each has `taskId`, `title`, `kind`, `audience` (who a document is for, `null` for a video and for a document that doesn't say) and:
 
 - `reason`: why nobody can be given it now, or `null`. It is `withdrawn`, `w9Off`, `videosOff` or `notReady`, with the meaning they have for [a default list](onboarding-default-list.md#what-cant-be-given-now).
-- `notFor`: the people in `people` who can't be given it. For a document or the W-9 it is because of their work type, and for a video it is the caller, because nobody gives themselves one.
+- `notFor`: the people in `people` who can't be given it. For a document or the W-9 it is because of their work type, and for a video it is the caller, because nobody gives themselves one. A document that doesn't say who it is for has everybody in `notFor`. When a document or the W-9 has a `reason`, `notFor` is empty, because the work type isn't looked at then.
 
 With no `reason` and somebody not in `notFor`, `giveToPeople` gives them the task, with these exceptions that `choices` doesn't look at:
 
 - Somebody who already signed a W-9 can't be given it again. The refusal says so, with their name.
-- What they have open already stays as it is.
+- What they have open already stays as it is. Only an open optional video becomes required, and if they started it, the version they started is the one that has to be ready and not withdrawn.
 - Nobody sets their own due date, so a list with the caller in it can't have one.
 
 `notReady` is about giving a video as required. As optional it could still be given.
@@ -34,3 +34,5 @@ With no `reason` and somebody not in `notFor`, `giveToPeople` gives them the tas
 ## `maxPeople` and `maxPairs`
 
 How many people, and how many people times tasks, one call of `giveToPeople` takes. They are `MAX_PEOPLE` and `MAX_PAIRS` in `convex/onboardingGroups.ts`.
+
+One call also takes at most 50 tasks, however few people there are (`MAX_AT_ONCE` in `convex/lib/onboardingAssign.ts`). `choices` doesn't give that number. It only matters with one person: with two or more, `maxPairs` is reached first or at the same time.
