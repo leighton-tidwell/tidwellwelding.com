@@ -27,6 +27,12 @@ import {
   signWithdrawReason,
 } from "./lib/signPapers";
 import { starterKeyValidator } from "./lib/starterTasks";
+import {
+  attemptStatusValidator,
+  formRevisionValidator,
+  sealedFileValidator,
+  subjectValidator,
+} from "./lib/taxFormFields";
 import { signCopyProblem } from "./signedCopies";
 
 /** One stored file, fixed: the hash and size are of exactly what is under `key`. */
@@ -45,6 +51,25 @@ const fileCount = v.object({
   missing: v.number(),
   changed: v.number(),
 });
+
+/** What `SignerEvidence` (convex/lib/signing.ts) says each of these means. */
+const signerEvidence = {
+  sessionId: v.id("adminSessions"),
+  sessionStartedAt: v.number(),
+  passwordSetAt: v.number(),
+  passwordSetFrom: v.union(v.literal("invite"), v.literal("reset"), v.null()),
+  earlierPasswordOnRecord: v.boolean(),
+  linkSent: v.union(
+    v.object({
+      by: v.union(v.id("adminUsers"), v.literal("command line")),
+      at: v.number(),
+    }),
+    v.null(),
+  ),
+  nameDiffers: v.boolean(),
+  nameChanged: v.boolean(),
+  earlierName: v.optional(v.union(v.string(), v.null())),
+};
 
 export default defineSchema({
   // What a visitor sent through the website's quote form. The shop's own priced
@@ -747,22 +772,7 @@ export default defineSchema({
     /** When the file was last released to this session. */
     releasedAt: v.number(),
     passwordCheckedAt: v.number(),
-    // What `SignerEvidence` says each of these means.
-    sessionId: v.id("adminSessions"),
-    sessionStartedAt: v.number(),
-    passwordSetAt: v.number(),
-    passwordSetFrom: v.union(v.literal("invite"), v.literal("reset"), v.null()),
-    earlierPasswordOnRecord: v.boolean(),
-    linkSent: v.union(
-      v.object({
-        by: v.union(v.id("adminUsers"), v.literal("command line")),
-        at: v.number(),
-      }),
-      v.null(),
-    ),
-    nameDiffers: v.boolean(),
-    nameChanged: v.boolean(),
-    earlierName: v.optional(v.union(v.string(), v.null())),
+    ...signerEvidence,
     /** The older record this one takes the place of, and why. Both or neither,
      * copied from signCorrections. */
     replaces: v.optional(v.id("signRecords")),
@@ -948,6 +958,45 @@ export default defineSchema({
     wording: v.string(),
     sha256: v.string(),
   }).index("by_version", ["version"]),
+
+  // One try at signing a W-9. A person has at most one that is ready or pending.
+  // Only convex/taxForms.ts writes it. Never an answer, the number, or anything
+  // about the readable form.
+  taxFormAttempts: defineTable({
+    userId: v.id("adminUsers"),
+    /** The session's row, never its token or the token's hash. */
+    sessionId: v.id("adminSessions"),
+    subject: subjectValidator,
+    startedAt: v.number(),
+    /** "ready" and "pending" only count for a while: see `statusNow`. */
+    status: attemptStatusValidator,
+    /** Set once, when signing begins. */
+    begun: v.optional(
+      v.object({ at: v.number(), recordId: v.string(), version: v.number() }),
+    ),
+  }).index("by_user", ["userId"]),
+
+  // One signed W-9: where its two encrypted copies are, and who signed. Rows are
+  // only ever added, and nothing adds one yet. The highest version is the
+  // current one.
+  taxForms: defineTable({
+    /** Random, and part of what the files are encrypted for. */
+    recordId: v.string(),
+    userId: v.id("adminUsers"),
+    subject: subjectValidator,
+    /** 1, 2, 3... for each person. */
+    version: v.number(),
+    formRevision: formRevisionValidator,
+    full: sealedFileValidator,
+    /** The copy with the number hidden. */
+    hidden: sealedFileValidator,
+    /** Of the main key that both files' keys are wrapped with. */
+    keyNumber: v.number(),
+    consentVersion: v.string(),
+    /** Server time when signing began, as on the form itself. */
+    signedAt: v.number(),
+    ...signerEvidence,
+  }).index("by_user_version", ["userId", "version"]),
 
   // Files in the R2 bucket that nothing needs: sent and not saved yet, replaced,
   // taken off, or left by a deleted resource. Deleted there, then here, once

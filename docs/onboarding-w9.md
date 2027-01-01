@@ -10,6 +10,18 @@ Being built. One required task, of kind `taxform`, asks a contractor to fill in 
 - **Giving it** goes through `onboarding.assign`, like any task. Somebody who has it open is skipped, also while the switch is off. Otherwise, while it is off, the call is refused and nothing else in it is given either. It is refused too for an employee, for an owner or developer whose work type isn't set, and for somebody who already signed one: they will update it instead. After it was waived, it can be given again.
 - **Ending it.** It ends as `done` or `waived`, never as signed on paper or declined. `finishAssignment` marks it done only while the switch is on. A task that is already open stays open when it goes off.
 
+## The signing records
+
+`convex/taxForms.ts` keeps what the server knows of each signing. Our own web server will call it for the signed-in person; it doesn't yet. The answers, the taxpayer number and anything about the readable form never go to Convex.
+
+- **Who may call it.** Anybody can reach a Convex function, so each one first compares `serverKey` with `W9_SERVER_KEY`, a setting on the Convex deployment of at least 32 characters. While that isn't set, every call is refused.
+- **An attempt** (`taxFormAttempts`) is one try. `start` makes it when the form is checked: `ready`, for 30 minutes. A new check takes the place of one where signing hasn't begun. Once signing begins it is `pending`, for 5 minutes, and then `committed` or `failed`; no function does that yet. After its time it counts as `expired`, also before the row says so.
+- **A signed form** (`taxForms`) is one row: the names, SHA-256s and wrapped keys of the two encrypted files, the version of the wording agreed to, the signing time, and the same facts about the signer as for a signed document. It doesn't keep the name as typed, only whether it differs from the account's. Rows are only ever added, and nothing adds one yet.
+- **What can be signed** is the person's open W-9 task, or, once they signed one, a newer version, which leaves the onboarding records alone. The switch has to be on, the wording has to be checked (`convex/lib/consent.ts`), and the form has to fit the person's work type. `state` and `start` each ask all of this.
+- **Limits.** 20 checks in 15 minutes, and 3 signed forms in 24 hours, for each person.
+- **Answers.** What a person can run into comes back as a `code`, not as an error, because an error would undo the count of the check. `noSignIn` covers every way of not being signed in. A person whom open tasks lock out of the console is still let in here.
+- **`state` and `status` change nothing and are mutations all the same,** because our server asks them. A query could still answer for a sign-in that has just ended ([Files](onboarding-lock.md#files)).
+
 ## Who may see tax forms
 
 The permission `taxforms.read` belongs to the Owner role only: a developer doesn't have it, no override can grant it to anyone, and nothing uses it yet.

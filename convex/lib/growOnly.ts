@@ -13,6 +13,7 @@ export const GROW_ONLY = [
   "signRecords",
   "signVersions",
   "signWithdrawals",
+  "taxForms",
   "timeEdits",
   "timesheetApprovals",
 ] as const;

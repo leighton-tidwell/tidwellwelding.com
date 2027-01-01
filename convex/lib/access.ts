@@ -169,6 +169,22 @@ export async function inScope(
   return false;
 }
 
+/** The session a token belongs to and its account, or null when it has run out or
+ * the account isn't active. Not a gate: the account may have no role, or be
+ * locked. */
+export async function liveSession(
+  ctx: Ctx,
+  token: string,
+): Promise<{
+  session: Doc<"adminSessions">;
+  user: Doc<"adminUsers">;
+} | null> {
+  const session = await findSession(ctx, token);
+  if (!session || session.expiresAt <= Date.now()) return null;
+  const user = await ctx.db.get(session.userId);
+  return user && statusOf(user) === "active" ? { session, user } : null;
+}
+
 /**
  * The signed-in user and their effective permissions, whatever they are, also
  * while open onboarding tasks lock the console for them. So call it only for
@@ -179,14 +195,9 @@ export async function requireSessionEvenLocked(
   ctx: Ctx,
   token: string,
 ): Promise<Access> {
-  const session = await findSession(ctx, token);
-  if (!session || session.expiresAt <= Date.now()) {
-    throw new ConvexError("Not signed in.");
-  }
-  const user = await ctx.db.get(session.userId);
-  if (!user || statusOf(user) !== "active") {
-    throw new ConvexError("Not signed in.");
-  }
+  const signedIn = await liveSession(ctx, token);
+  if (!signedIn) throw new ConvexError("Not signed in.");
+  const { session, user } = signedIn;
   const role = roleOf(user);
   if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
   return {
