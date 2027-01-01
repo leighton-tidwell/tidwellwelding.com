@@ -3531,9 +3531,15 @@ test("HR invites somebody, reads what they got and gives what is missing", {
   await expect(page.locator("h1.admin-title")).toHaveText("Onboarding");
 
   const section = page.getByRole("region", { name: "Not given yet" });
-  await expect(
-    section.getByRole("heading", { name: "Not given yet" }),
-  ).toBeFocused();
+  const title = section.getByRole("heading", { name: "Not given yet" });
+  await expect(title).toBeFocused();
+  // In a window low enough to scroll, its whole focus ring still shows.
+  await page.setViewportSize({ width: 1280, height: 240 });
+  await page.reload();
+  await expect(title).toBeFocused();
+  const { y } = (await title.boundingBox())!;
+  expect(y).toBeGreaterThanOrEqual(4);
+  expect(y).toBeLessThan(40);
   const person = section.locator(".admin-list > li").filter({ hasText: name });
   await expect(person).toContainText(`${clip} Videos can't be given yet.`);
   await expect(person.getByRole("button")).toHaveCount(0);

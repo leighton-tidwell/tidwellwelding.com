@@ -6023,6 +6023,14 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   margin-bottom: var(--adm-space-5);
 }
 
+/* Room for its focus ring when the page opens at it. On a narrower window the
+ * bar at the top already leaves some. */
+@media (min-width: 900px) {
+  .op-split .adm-section-title[tabindex] {
+    scroll-margin-top: var(--adm-space-4);
+  }
+}
+
 /* What somebody misses: the task and why, with its button beside it, or under it
  * on a phone. */
 .op-left {
