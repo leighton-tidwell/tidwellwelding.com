@@ -71,7 +71,7 @@ vi.mock("convex/browser", () => ({
 }));
 
 type Fields = Partial<
-  Pick<Task, "kind" | "state" | "closedAt" | "closedBy" | "misfit">
+  Pick<Task, "kind" | "act" | "state" | "closedAt" | "closedBy" | "misfit">
 >;
 const task = (fields: Fields = {}): Task => ({
   assignmentId: "a" as Task["assignmentId"],
@@ -83,6 +83,7 @@ const task = (fields: Fields = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
@@ -552,7 +553,7 @@ async function fillInReceived() {
 }
 
 test("a paper that only has to be received never says agree: sign", async () => {
-  render(page());
+  render(page({ act: "received" }));
   await fillInReceived();
   expect(document.body).toHaveTextContent("You received itI received this.");
   await userEvent.type(passwordBox(), "made-up");
@@ -1126,14 +1127,28 @@ test("without a connection it says that what they typed is kept, until it is sig
   await userEvent.click(consentTick());
   await press("Continue");
   await userEvent.type(nameBox(), "Dana");
-  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  act(() => void window.dispatchEvent(new Event("offline")));
+  const online = vi.spyOn(navigator, "onLine", "get");
+  const goOffline = () => {
+    online.mockReturnValue(false);
+    act(() => void window.dispatchEvent(new Event("offline")));
+  };
+  goOffline();
   expect(
     screen.getByText("You're offline. What you typed stays here."),
   ).toHaveRole("status");
   expect(nameBox()).toHaveValue("Dana");
 
   rerender(page(SIGNED));
+  expect(screen.getByText("You're offline.")).toHaveRole("status");
+  cleanup();
+
+  // Also right after signing, while the list still has it open.
+  online.mockReturnValue(true);
+  render(page());
+  await fillIn();
+  await press(SIGN);
+  expect(step()).toHaveAccessibleName("Signed");
+  goOffline();
   expect(screen.getByText("You're offline.")).toHaveRole("status");
 });
 
@@ -1361,4 +1376,11 @@ test("another task opens fresh, with nothing ticked in the one before", async ()
   expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
   expect(consentTick()).not.toBeChecked();
   expect(card()).not.toHaveTextContent("sent you");
+});
+
+test("a paper signed earlier says what the signature meant", () => {
+  const change = showTask({ act: "received", ...SIGNED });
+  expect(step()).toHaveAccessibleName("Received");
+  change({ act: "agreed", ...SIGNED });
+  expect(step()).toHaveAccessibleName("Signed");
 });
