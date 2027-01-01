@@ -138,6 +138,7 @@ export const signWithdrawReason = v.union(
   v.literal("unknown site"),
   v.literal("bad name"),
   v.literal("bad SHA-256"),
+  // Only in older rows: no owner is needed any more.
   v.literal("no owner"),
   v.literal("bad version"),
   v.literal("other file"),

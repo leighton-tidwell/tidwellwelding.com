@@ -7,6 +7,7 @@ import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
+import { isWithdrawn } from "./lib/paperJobs";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
 import { storedState } from "./lib/storedFile";
@@ -30,7 +31,7 @@ type Asked = { [Key in keyof typeof args]: string };
 
 const refusal = v.object({
   result: v.union(
-    /** A document is published already, in use or not. */
+    /** A document is published already, in use or not, and isn't withdrawn. */
     v.literal("already"),
     /** The consent wording is still a draft (lib/consent.ts). */
     v.literal("draftWording"),
@@ -50,10 +51,20 @@ const answer = v.union(
   }),
 );
 
-/** Whether there is a document to sign, also one that was archived. */
+/** Whether there is a document to sign with a file that isn't withdrawn, in any
+ * version. One that was archived counts too: it can be brought back. */
 async function hasPublished(ctx: MutationCtx): Promise<boolean> {
   const tasks = await ctx.db.query("onboardingTasks").collect();
-  return tasks.some(({ kind }) => kind === "sign");
+  for (const { _id, kind } of tasks) {
+    if (kind !== "sign") continue;
+    const versions = ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_task", (q) => q.eq("taskId", _id));
+    for await (const { file } of versions) {
+      if (!(await isWithdrawn(ctx, file))) return true;
+    }
+  }
+  return false;
 }
 
 /** The consent wording, or nothing while it is a draft. An answer and not an error,
@@ -100,10 +111,10 @@ async function review(ctx: MutationCtx, asked: Asked) {
 }
 
 /**
- * Publishes a loaded paper as the one document that can be given to sign. The
- * caller has to be the one who opened the file and its sample, in this session and
- * at most 30 minutes ago. The words come from the loaded paper, never from the
- * browser.
+ * Publishes a loaded paper as the one document that can be given to sign. Another
+ * can follow only once that one is withdrawn. The caller has to be the one who
+ * opened the file and its sample, in this session and at most 30 minutes ago. The
+ * words come from the loaded paper, never from the browser.
  *
  * What the page can act on is an answer, not an error. For a wrong password that
  * is needed: an error would undo the count of tries.

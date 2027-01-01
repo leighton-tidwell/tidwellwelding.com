@@ -76,14 +76,18 @@ async function withdraw(
   if (!papersHere()) return "unknown site";
   if (!isNamed) return "bad name";
   if (!isSha256(sha256)) return "bad SHA-256";
-  const ownerId = await designatedOwner(ctx);
-  if (!ownerId) return "no owner";
   const problem = await whyNotThisFile(ctx, sha256, isVersionSent, version);
   if (problem) return problem;
   if (await isWithdrawn(ctx, { sha256 })) return "already withdrawn";
 
   const what = { sha256, ...(version && { versionId: version._id }) };
-  await ctx.db.insert("signWithdrawals", { ...what, ownerId, at: Date.now() });
+  // Only noted: a paper can be withdrawn without a designated owner too.
+  const ownerId = await designatedOwner(ctx);
+  await ctx.db.insert("signWithdrawals", {
+    ...what,
+    ...(ownerId && { ownerId }),
+    at: Date.now(),
+  });
   await writeAudit(ctx, { action: "paper.withdrawn", after: what });
   return "withdrawn";
 }

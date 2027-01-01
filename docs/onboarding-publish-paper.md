@@ -5,8 +5,12 @@ document that can be given to sign (`docs/onboarding-give-paper.md`). The code i
 `convex/paperPublishing.ts`. No screen calls it yet.
 
 It needs the permission `onboarding.manage`. No role name, no other setting and not
-whose account the paper was loaded for matters. Only one document can be published for
-now, and an archived one counts.
+whose account the paper was loaded for matters.
+
+Only one document can be published at a time. An archived one still counts, because it
+can be brought back. The next one, such as a corrected edition, can be published once the
+earlier one is withdrawn (`docs/onboarding-withdraw-paper.md`): every file it has, in any
+version. The same file can never be published twice.
 
 ## The call
 
@@ -28,7 +32,7 @@ now, and an archived one counts.
 | `result`       | What it means                                                              |
 | -------------- | -------------------------------------------------------------------------- |
 | `published`    | It is published. With its `taskId`                                         |
-| `already`      | A document is published already, this one or another                       |
+| `already`      | A document is published already, this one or another, and isn't withdrawn  |
 | `draftWording` | The consent wording is still a draft                                       |
 | `changed`      | The words, the sample or the consent wording aren't what was looked at     |
 | `lookAgain`    | This account didn't open both files in this session in the last 30 minutes |
@@ -46,10 +50,10 @@ tasks before trying again.
 ## What it checks
 
 1. `start` checks the permission, that the paper still matches the list for the site and
-   wasn't withdrawn, that no document is published, that the consent wording is checked
-   (`checkedWording` in `convex/lib/consent.ts`), and the look: a row in `signLooks`
-   with the same account, the same session and all three SHA-256, at most 30 minutes
-   old. Then it counts the try and takes the turn.
+   wasn't withdrawn, that every document published before is withdrawn, that the consent
+   wording is checked (`checkedWording` in `convex/lib/consent.ts`), and the look: a row
+   in `signLooks` with the same account, the same session and all three SHA-256, at most
+   30 minutes old. Then it counts the try and takes the turn.
 2. `publish` makes the sample again, which reads the stored file and compares its
    size and SHA-256. The sample has to be the same as the one that was looked at.
 3. `save` checks everything from step 1 again, without counting or taking a turn, and

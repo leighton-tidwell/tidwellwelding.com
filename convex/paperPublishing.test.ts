@@ -13,7 +13,13 @@ import type { SignPaper } from "./lib/signPapers";
 import "./paperSample";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { TURN_TAKEN } from "./paperTurn";
-import { approvedConsent, person, setup, type T } from "./testing.setup";
+import {
+  approvedConsent,
+  person,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
@@ -206,9 +212,9 @@ const setPermission = (
       ...{ grantedBy: userId, createdAt: NOW },
     }),
   );
-const withdraw = (version?: string) =>
+const withdraw = (version?: string, sha256 = ONE) =>
   t.mutation(internal.paperWithdrawing.withdrawPaper, {
-    ...{ sha256: ONE, typedName: "Wanda Example", version },
+    ...{ sha256, typedName: "Wanda Example", version },
   });
 async function signInAgain() {
   const session = await t.mutation(api.auth.login, {
@@ -379,6 +385,53 @@ describe("only one document", () => {
     await expectAnswer(second, "already");
   });
 
+  test.each(["in use", "archived"])(
+    "another one once the first, %s, is withdrawn, and then no third",
+    async (state) => {
+      await load(two, TWO);
+      const first = await look();
+      const second = await look(hr.token, TWO);
+      const taskId = await published(first);
+      if (state === "archived") {
+        await t.mutation(api.onboarding.retireTask, {
+          token: hr.token,
+          taskId,
+        });
+      }
+      const [version] = await rows("onboardingVersions");
+      await withdraw(version?._id);
+      await expectError(first, NO_PAPER);
+      await published(second);
+      expect(await counts()).toEqual([2, 2, 2, 2]);
+      await expectAnswer(second, "already");
+    },
+  );
+
+  test.each(["older", "newer"])(
+    "not while only the file of the %s version is withdrawn",
+    async (which) => {
+      await load(two, TWO);
+      const second = await look(hr.token, TWO);
+      const taskId = await published(await look());
+      const [older] = await rows("onboardingVersions");
+      const file = { key: "a", sha256: "e".repeat(64), bytes: 1 };
+      const newer = await t.run((ctx) =>
+        saveDocumentVersion(ctx, owner.id, taskId, {
+          ...{ title: "Example paper", files: { bucket: "signing", file } },
+        }),
+      );
+      const both = [
+        () => withdraw(older?._id),
+        () => withdraw(newer, file.sha256),
+      ];
+      if (which === "newer") both.reverse();
+      await both[0]?.();
+      await expectAnswer(second, "already");
+      await both[1]?.();
+      await published(second);
+    },
+  );
+
   /** Two at the same moment: one gets the turn, the other is told to wait. */
   async function atOnce(first: Sent, second: Sent) {
     const calls = [publish(first), publish(second)];
@@ -527,14 +580,17 @@ describe("what was looked at", () => {
   });
 });
 
-test("with no row for a switch it is published, given, opened and signed", async () => {
+const giveTo = (userId: Id<"adminUsers">, taskId: Id<"onboardingTasks">) =>
+  t.mutation(api.paperGiving.give, {
+    ...{ token: owner.token, userId, taskId, password: PASSWORD },
+  });
+/** Publishes it, gives it to a contractor, who opens it and confirms their
+ * password. */
+async function readyToSign() {
   const taskId = await published(await look());
   const { id: userId, token } = await person(t, "employee");
   await t.run((ctx) => ctx.db.patch(userId, { workType: "contractor" }));
-  const given = await t.mutation(api.paperGiving.give, {
-    ...{ token: owner.token, userId, taskId, password: PASSWORD },
-  });
-  expect(given).toMatchObject({ result: "given" });
+  expect(await giveTo(userId, taskId)).toMatchObject({ result: "given" });
   const [assignment] = await t.run((ctx) =>
     ctx.db.query("onboardingAssignments").collect(),
   );
@@ -547,19 +603,64 @@ test("with no row for a switch it is published, given, opened and signed", async
       ...{ ...mine, password: PASSWORD },
     }),
   ).toEqual({ ok: true });
+  return { taskId, userId, mine };
+}
+async function sign(mine: Awaited<ReturnType<typeof readyToSign>>["mine"]) {
   const { act, statement } = testWords(ONE);
   const { version, wording } = await currentWording();
-  await t.action(api.papers.sign, {
+  return await t.action(api.papers.sign, {
     ...{ ...mine, typedName: "Wanda Example", shownSha256: ONE, act },
     statementSha256: await sha256Hex(statement),
     ...{ consentVersion: version, consentSha256: await sha256Hex(wording) },
   });
+}
+
+test("with no row for a switch it is published, given, opened and signed", async () => {
+  const { userId, mine } = await readyToSign();
+  await sign(mine);
   expect(await rows("signRecords")).toMatchObject([{ userId, sha256: ONE }]);
   expect(await rows("onboardingAssignments")).toMatchObject([
     { state: "done" },
   ]);
   expect(await rows("signSettings")).toEqual([]);
 });
+
+test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
+  [
+    "off",
+    () => t.run((ctx) => ctx.db.patch(owner.id, { status: "deactivated" })),
+    () => t.run((ctx) => ctx.db.patch(owner.id, { status: "active" })),
+  ],
+  [
+    "not set",
+    async () => vi.stubEnv("ADMIN_OWNER_ID", undefined),
+    async () => vi.stubEnv("ADMIN_OWNER_ID", owner.id),
+  ],
+])(
+  "withdrawn while the owner's account is %s: nobody is given it, opens it or signs it any more",
+  async (_, without, again) => {
+    const { taskId, mine } = await readyToSign();
+    const other = await person(t, "manager");
+    await t.run((ctx) => ctx.db.patch(other.id, { workType: "contractor" }));
+    const [version] = await rows("onboardingVersions");
+    await without();
+    expect(await withdraw(version?._id)).toMatchObject({
+      ...{ result: "accepted", openTasks: 1 },
+    });
+    await again();
+    const { title } = testWords(ONE);
+    await expect(giveTo(other.id, taskId)).rejects.toMatchObject({
+      data: `${title} was withdrawn.`,
+    });
+    const blocked = { data: expect.stringContaining("was withdrawn, so it") };
+    await expect(t.action(api.papers.open, mine)).rejects.toMatchObject(
+      blocked,
+    );
+    await expect(sign(mine)).rejects.toMatchObject(blocked);
+    expect(await rows("signRecords")).toEqual([]);
+    expect(await rows("onboardingAssignments")).toHaveLength(1);
+  },
+);
 
 describe("a paper that can't be published", () => {
   test.each<[string, () => unknown]>([
