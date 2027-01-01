@@ -123,12 +123,12 @@ export const step = internalMutation({
     const wrongCopies = [...(check.wrongCopies ?? [])];
     for (const { file, copy } of read.files) {
       const stored = file ? await storedState(ctx, file) : "missing";
-      const state = stored === "fine" && copy?.marked ? "marked" : stored;
+      const found = stored === "fine" && copy?.marked ? "marked" : stored;
       count.checked += 1;
-      if (state === "fine") continue;
-      count[state] = (count[state] ?? 0) + 1;
+      if (found === "fine") continue;
+      count[found] = (count[found] ?? 0) + 1;
       if (copy && wrongCopies.length < WRONG_COPIES)
-        wrongCopies.push({ copyId: copy.copyId, state });
+        wrongCopies.push({ copyId: copy.copyId, state: found });
     }
     const next = read.isDone ? NEXT[part] : part;
     await ctx.db.patch(checkId, {
