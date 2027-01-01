@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen does yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen does yet. The person [sees it](#what-the-person-sees). Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -37,6 +37,13 @@ A refusal about somebody starts with their name: "Sam: Invoices is for contracto
 
 - `onboarding.assigned` and `onboarding.madeRequired` have `dueOn` when the task was given one.
 - `onboarding.dueDate` is a change made later: `before` has the old `dueOn`, and `after` the new one with the assignment, the task and the version. `null` is no date.
+
+## What the person sees
+
+The card over their first screen and Your required tasks (`src/app/admin/required-tasks.tsx`) say until when each open task is to be done: "Until Jan 8, 2027", "Today" or, in red, "Was due Dec 30, 2026". The words and the order come from `src/app/admin/due-words.ts`: the soonest date first, so the late ones lead, then the ones without a date. Today is the day in Central time, and both screens move on at midnight by themselves. Without a date they say nothing about it. Nothing on them says that something closes.
+
+- The card names up to three tasks and counts the rest. With a late one it has the mark "Late".
+- When the person does the last task themselves, the card says that they finished, until the end of that day. When somebody else closed the last one, the card is just gone. Its number is the one Your required tasks had, so it also counts tasks that were closed for them.
 
 ## When somebody is marked as finished
 

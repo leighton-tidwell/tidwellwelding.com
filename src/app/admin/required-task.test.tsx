@@ -217,6 +217,23 @@ test("next is the first other open task that can be done here", async () => {
   expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
 });
 
+test("next is the one that is due soonest", async () => {
+  TASK_PAGES.sign = FakePage;
+  const sign = (id: string, dueOn?: string) =>
+    task(id, { kind: "sign", dueOn });
+  show(
+    "a",
+    sign("a"),
+    sign("b"),
+    sign("c", "2027-01-09"),
+    sign("d", "2027-01-08"),
+  );
+  await userEvent.click(page() as HTMLElement);
+  screen.getByRole("button", { name: "Next" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(window.location.search).toBe("?screen=task&id=d");
+});
+
 test("one that isn't on the list says so, and Back leads to the list", async () => {
   show("made-up", task("a"));
   expect(title()).toHaveTextContent("This task isn't on your list.");

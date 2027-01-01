@@ -583,7 +583,8 @@ account, not the reader: the console's copy names the business's state and
 never says "you".
 
 Someone with open required tasks has a card over that first screen, or over the
-empty state, that leads to Your required tasks.
+empty state, that leads to Your required tasks. On the day they finish the last
+one it says so instead, and leads nowhere.
 
 ## Rules the styles keep
 
