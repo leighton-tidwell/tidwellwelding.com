@@ -45,7 +45,7 @@ export default function ShopSettings({
         {onOpenSetUp ? (
           <section className="adm-stack">
             <h2 className="adm-section-title">Onboarding</h2>
-            <SetUpRows token={token} onOpen={onOpenSetUp} />
+            <SetUpRows token={token} onOpen={onOpenSetUp} withProgress />
           </section>
         ) : null}
         <section className="adm-stack">

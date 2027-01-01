@@ -78,7 +78,13 @@ describe("who gets there", () => {
   test.each<Role>(["employee", "manager"])(
     "%s neither has it in the menu nor gets there by address, as HR does",
     (role) => {
-      const ways = ["onboarding", "onboarding-lists", "papers", "task-list"];
+      const ways = [
+        "onboarding",
+        "onboarding-give",
+        "onboarding-lists",
+        "papers",
+        "task-list",
+      ];
       for (const way of ways) {
         signIn("hr");
         show(`?screen=${way}`);
@@ -92,7 +98,7 @@ describe("who gets there", () => {
         expect(menu().map(words)).not.toContain("Onboarding");
         expect(heading()).not.toBe(title);
         expect(JSON.stringify(server.asked)).not.toMatch(
-          /onboarding:usualLists|onboarding:tasks|paperState:|paperLook:/,
+          /onboarding:usualLists|onboarding:tasks|onboardingChoices:|paperState:|paperLook:/,
         );
         cleanup();
       }
@@ -159,18 +165,24 @@ describe("Settings", () => {
   const sections = () =>
     screen.getAllByRole("heading", { level: 2 }).map(words);
 
-  test("has a section for onboarding and one for proposals, for the owner", () => {
+  test("has a section for onboarding and one for proposals, for the owner", async () => {
     signIn("owner");
+    server.reads["onboardingProgress:list"] = [
+      { ...{ userId: "a", name: "Pat Example", tasks: [] }, left: 1, done: 0 },
+    ];
     show("?screen=settings");
     expect(heading()).toBe("Settings");
     expect(sections().slice(0, 2)).toEqual(["Onboarding", "Proposals"]);
     expect(setUp().map(words)).toEqual([
+      "Progress 1 person isn't finished",
       "Default lists 2 lists",
       "Documents 1 to look at, 2 published",
       "Videos 5 videos, 3 not ready yet",
     ]);
     openAccount();
     expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    await enter(link(/^Progress/));
+    expect(heading()).toBe("Onboarding");
   });
 
   test("isn't there for HR, who has Onboarding, also not by address", () => {
