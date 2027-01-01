@@ -24,8 +24,9 @@ to a file or a storage ID. It also shows a paper that is published.
 A draft is only there when the server cleaned and checked its file itself, and its words
 are still the ones it was saved with (`convex/lib/paperDrafts.ts`). It must not be
 withdrawn. On a local backend a test paper counts too (`docs/onboarding-load-paper.md`).
-So does a document that was published before there were uploads. Anything else gets "This document can't be shown." If the stored file is gone or isn't
-the file that was saved, the answer says to tell whoever looks after the site.
+So does a document that was published before there were uploads. Anything else gets "This
+document can't be shown." If the stored file is gone or isn't the file that was saved, the
+answer says to tell whoever looks after the site.
 
 ## The sample
 
