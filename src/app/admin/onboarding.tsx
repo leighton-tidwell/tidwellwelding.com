@@ -19,6 +19,8 @@ export function Onboarding({
   given,
   opensPeople,
   opensNotGiven,
+  ticked,
+  onTicked,
   ...props
 }: Props & {
   /** What they gave on the page Give tasks just now. */
@@ -26,11 +28,16 @@ export function Onboarding({
   opensPeople: boolean;
   /** They came for the tasks that weren't given. */
   opensNotGiven: boolean;
+  /** Who is ticked in Progress. "Give tasks" opens with these people. */
+  ticked: readonly string[];
+  onTicked: (ticked: readonly string[]) => void;
 }) {
   /** What they gave here last, from "Not given yet". */
   const [hasNow, setHasNow] = useState<Missed>();
   // Progress asks for the same list, so both try again.
   const [tries, setTries] = useState(0);
+  // Not while Progress loads, or when it didn't.
+  const [hasBar, setHasBar] = useState(false);
   return (
     <>
       <PageHeader
@@ -38,6 +45,8 @@ export function Onboarding({
         meta="Who still has something to do, and what new people get."
         aside={
           <Button
+            // The red button is the one in the bar, when that is there.
+            variant={hasBar ? "secondary" : "primary"}
             iconLeft={<Icon name="plus" size={18} />}
             onClick={() => props.onOpen({ name: "onboarding-give" })}
           >
@@ -59,6 +68,9 @@ export function Onboarding({
             {...props}
             opensPeople={opensPeople}
             tries={tries}
+            ticked={ticked}
+            onTicked={onTicked}
+            onBar={setHasBar}
           />
           <NotGivenYet
             {...props}

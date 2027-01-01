@@ -2,6 +2,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { type Access, requireAccess, roleOf } from "./lib/access";
+import { emailIfAlike } from "./lib/emailIfAlike";
 import { shownName } from "./lib/names";
 import {
   audienceValidator,
@@ -96,10 +97,6 @@ async function choiceOf(
   };
 }
 
-/** What a row on the page shows of somebody. */
-const looksOf = (one: Person) =>
-  JSON.stringify([shownName(one), roleOf(one), one.workType]);
-
 /** The people the caller may give tasks to, the caller too, and the tasks, with
  * what can't be given now. What one person had before isn't looked at. */
 export const choices = query({
@@ -144,10 +141,7 @@ export const choices = query({
     const people = (await ctx.db.query("adminUsers").collect())
       .filter((one) => maySeeTasksOf(access, one) && canBeGiven(one))
       .sort((a, b) => shownName(a).localeCompare(shownName(b), "en-US"));
-    const looks = people.map(looksOf);
-    const needsEmail = (one: Person) =>
-      access.permissions.has("users.read") &&
-      looks.filter((other) => other === looksOf(one)).length > 1;
+    const emailOf = emailIfAlike(access, people);
     const rows = await ctx.db.query("onboardingTasks").collect();
     rows.sort((a, b) => a.title.localeCompare(b.title, "en-US"));
     const tasks = await Promise.all(
@@ -159,7 +153,7 @@ export const choices = query({
         name: shownName(one),
         role: roleOf(one),
         workType: one.workType ?? null,
-        ...(needsEmail(one) && { email: one.email }),
+        ...emailOf(one),
       })),
       tasks: tasks.filter((task) => task !== null),
       maxPeople: MAX_PEOPLE,

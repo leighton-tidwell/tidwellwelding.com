@@ -56,7 +56,7 @@ const UNTIL = [
   },
 ] as const;
 
-const peopleOf = (count: number) =>
+export const peopleOf = (count: number) =>
   count === 1 ? "1 person" : `${count} people`;
 
 /** "Employee, on payroll" */

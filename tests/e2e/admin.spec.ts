@@ -3737,6 +3737,38 @@ test("two people get two tasks until one day", { tag: "@live" }, async ({
   );
   await fits("what was given");
 
+  // Ticked in Progress, they are chosen already.
+  const all = page
+    .getByRole("region", { name: "Progress" })
+    .getByRole("button", { name: /^Show all/ });
+  // There are more people than fit when other tests gave somebody tasks.
+  if (await all.isVisible()) await all.click();
+  const bar = page.getByRole("region", { name: "People ticked" });
+  for (const { name } of [dana, lee]) {
+    const tick = page.getByRole("checkbox", { name: `Tick ${name}` });
+    await tick.focus();
+    await page.keyboard.press("Space");
+    await expect(tick).toBeChecked();
+    // The bar doesn't cover the one that has the focus.
+    await expect
+      .poll(async () => {
+        const [row, over] = [await tick.boundingBox(), await bar.boundingBox()];
+        return row!.y + row!.height <= over!.y && row!.y >= 0;
+      })
+      .toBe(true);
+    expect((await tick.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    expect((await tick.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(bar.getByRole("status")).toHaveText("2 people ticked");
+  await fits("two people ticked");
+  await bar.getByRole("button", { name: "Give 2 people tasks" }).click();
+  await expect(heading).toHaveText("Give tasks");
+  await expect(page.locator(".gv-chosen li")).toContainText([
+    dana.name,
+    lee.name,
+  ]);
+  await fits("people chosen in Progress");
+
   const given = localRows<{ userId: string; taskId: string; dueOn?: string }>(
     "onboardingAssignments",
   ).filter(({ userId }) => ids.includes(userId));

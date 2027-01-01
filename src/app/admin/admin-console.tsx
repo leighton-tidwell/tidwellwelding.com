@@ -494,8 +494,12 @@ function Screens({
     quiet: boolean;
     given?: Given & { visit: number };
   }>({ text: "", on: "", quiet: false });
-  if (done.text && view?.name !== done.on)
+  // Back can lead to an older Onboarding, which what they gave isn't about.
+  const isOlder = done.given !== undefined && done.given.visit !== visit;
+  if (done.text && (view?.name !== done.on || isOlder))
     setDone({ text: "", on: "", quiet: false });
+  /** Who is ticked in Progress, by ID, until they are given something. */
+  const [ticked, setTicked] = useState<readonly string[]>([]);
   // How each list was last left, for the way back from one of its records.
   const [lists, setLists] = useState(() => listsBefore(me.id));
   const listsNow = withList(lists, view);
@@ -709,8 +713,9 @@ function Screens({
           opensPeople={can("users.read")}
           opensNotGiven={view.id !== undefined}
           onOpen={go}
-          // Back can lead to an older Onboarding, which it isn't about.
-          given={done.given?.visit === visit ? done.given : undefined}
+          given={done.given}
+          ticked={ticked}
+          onTicked={setTicked}
         />
       )}
       {view?.name === "onboarding-give" && (
@@ -719,8 +724,10 @@ function Screens({
           me={me}
           back={toOnboarding}
           onOpenPapers={openPapers}
+          start={ticked}
           onGiven={(given) => {
             flushSync(() => {
+              setTicked([]);
               setDone({
                 text: [given.title, given.more].filter(Boolean).join(" "),
                 on: "onboarding",

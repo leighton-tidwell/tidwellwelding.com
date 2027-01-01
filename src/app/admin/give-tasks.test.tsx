@@ -137,9 +137,13 @@ describe("giving", () => {
       "Given to 2 people, until Jan 8, 2027.Dana Example already had 1 of the 2 tasks. It stays as it was, with its own date.",
     ]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    // Back goes past the page that gave them, and what it said is gone.
+    const said = () => screen.getAllByRole("status").map(words).join();
+    expect(said()).toContain("Given to 2 people, until Jan 8, 2027.");
+    // Back goes past the page that gave them, and what it said is gone, also
+    // for a screen reader.
     act(() => window.history.back());
     await waitFor(() => expect(notes()).toEqual([]));
+    expect(said()).not.toContain("Given to");
     expect(heading()).toBe("Onboarding");
   });
 
