@@ -73,9 +73,9 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 "Not given yet" on the Onboarding page (`src/app/admin/not-given-yet.tsx`), under "Progress". It is there only while `list` has somebody, or didn't load. `/admin?screen=onboarding&id=not-given` opens the page with the focus on it.
 
 - **A row** is a person, with each task they miss and one sentence on why. A video without a `title` is called "A video".
-- **"Give it now"** is there when the task has a `title` and no `reason`. Once given, "Luis Example has it now." is at the top of the page and has the focus. When it is refused, "Luis Example wasn't given anything." and why stand under the button, or above the list when the row is gone.
-- **Without a `reason` or a `title`** it says "Somebody who can see it in Resources has to give it."
-- **`notInUse` and `withdrawn`** have a link to that person's default list, to take the task off.
+- **"Give it now"** is there when the task has a `title` and no `reason`. Once given, "Luis Example has it now." is at the top of the page and has the focus. When it is refused, "Luis Example wasn't given anything." and why stand under the button. Once the row is gone, it says above the list that the task "isn't missing for Luis Example any more", because somebody else can have given it.
+- **With neither a `reason` nor a `title`** it says "Somebody who can see it in Resources has to give it."
+- **`notInUse` and `withdrawn`** have a link to that person's default list, to take the task off. Who can't change that list comes to the lists they can change.
 
 ## A document to sign
 

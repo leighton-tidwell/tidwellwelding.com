@@ -161,7 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record, person or default list (`hr.employee`), `week` is the Monday of a
+  record, person or default list (`hr.employee`), or `not-given` for that part
+  of the Onboarding page, `week` is the Monday of a
   week on Time, `person` is whose task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with

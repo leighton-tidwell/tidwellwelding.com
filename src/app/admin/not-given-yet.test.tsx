@@ -31,6 +31,8 @@ const person = (name: string, ...tasks: object[]) => ({
 const PRIYA = person("Priya Example", task("Shop tour"), task("W-9", "w9Off"));
 const RITA = person("Rita Example", task("Shop tour"));
 const AGAIN = "Somebody else gave it.";
+const GONE =
+  "Shop tour isn't missing for Rita Example any more. Somebody else may have given it.";
 
 const section = () => screen.queryByRole("region", { name: "Not given yet" });
 /** One line for each task. */
@@ -51,7 +53,7 @@ describe("the list", () => {
   test("says who misses what and why", () => {
     show("?screen=onboarding");
     expect(words(section())).toBe(
-      "Not given yetOn their default list, but it couldn't be given." +
+      "Not given yetOn their default list, but they never got it." +
         "Priya Example Manager, on payroll Shop tour It can be given now.Give it now" +
         "W-9 The W-9 isn't turned on yet." +
         "Rita Example Manager, on payroll Shop tour It can be given now.Give it now",
@@ -132,6 +134,18 @@ describe("the list", () => {
     await press(/^Try again$/);
     expect(rows()).toHaveLength(1);
   });
+
+  test("trying again with nobody left is right under Progress too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    server.reads[LIST] = new Error("No connection");
+    show("?screen=onboarding");
+    server.reads[LIST] = [];
+    await press(/^Try again$/);
+    expect(section()).toBeNull();
+    expect(words(screen.getByRole("region", { name: "Progress" }))).toMatch(
+      /^ProgressEverybody is finished/,
+    );
+  });
 });
 
 describe("give it now", () => {
@@ -153,6 +167,22 @@ describe("give it now", () => {
     nowIs(view, { [LIST]: [] });
     expect(section()).toBeNull();
     expect(focused()).toMatch(/^Rita Example has it now\./);
+  });
+
+  test("gives the one that was pressed, not the first person or task", async () => {
+    const both = [task("Rules"), task("Shop tour")];
+    server.reads[LIST] = [
+      person("Priya Example", ...both),
+      person("Rita Example", ...both),
+    ];
+    show("?screen=onboarding");
+    await press(/^Give it now: Shop tour to Rita Example$/);
+    expect(server.runs).toEqual([
+      [
+        GIVE,
+        { token: "the-token", userId: "Rita Example", taskId: "Shop tour" },
+      ],
+    ]);
   });
 
   test("while it runs its button is busy, and no other one gives anything", async () => {
@@ -194,6 +224,11 @@ describe("give it now", () => {
     expect(rows()[2]).toBe(
       "Shop tour This video isn't ready yet.Rita Example wasn't given anything.",
     );
+    // And the old reason doesn't come back.
+    nowIs(view, { [LIST]: [PRIYA, RITA] });
+    expect(rows()[2]).toBe(
+      "Shop tour It can be given now.Give it nowRita Example wasn't given anything.",
+    );
 
     server.run = async () => ({ notGiven: [] });
     await press(/^Give it now: Shop tour to Priya Example$/);
@@ -214,6 +249,18 @@ describe("give it now", () => {
     expect(give("Shop tour", "Rita Example")).toBeTruthy();
   });
 
+  test("a refusal whose row goes later doesn't say they don't have it", async () => {
+    server.run = async () => {
+      throw new Error("500");
+    };
+    const view = show("?screen=onboarding");
+    await press(/^Give it now: Shop tour to Rita Example$/);
+    act(() => link("Priya Example").focus());
+    nowIs(view, { [LIST]: [PRIYA] });
+    expect(alerts()).toEqual([GONE]);
+    expect(focused()).toBe("Priya Example");
+  });
+
   test("a refusal is still said when its row goes at the same time", async () => {
     let refuse = (_: unknown) => {};
     server.run = () => new Promise((_, reject) => (refuse = reject));
@@ -221,9 +268,8 @@ describe("give it now", () => {
     await press(/^Give it now: Shop tour to Rita Example$/);
     nowIs(view, { [LIST]: [] });
     await act(async () => refuse(new ConvexError(AGAIN)));
-    const said = `Rita Example wasn't given anything. ${AGAIN}`;
-    expect(alerts()).toEqual([said]);
-    expect(focused()).toBe(said);
+    expect(alerts()).toEqual([GONE]);
+    expect(focused()).toBe(GONE);
     expect(section()).toBeNull();
   });
 
@@ -231,6 +277,25 @@ describe("give it now", () => {
     const view = show("?screen=onboarding");
     act(() => give("Shop tour", "Rita Example")?.focus());
     await act(async () => nowIs(view, { [LIST]: [PRIYA] }));
+    expect(focused()).toBe("Onboarding");
+  });
+
+  test.each([
+    [
+      "the button, when it can't be given any more",
+      () => give("Shop tour", "Rita Example"),
+      [person("Rita Example", task("Shop tour", "videosOff"))],
+    ],
+    ["the name, when the person goes", () => link("Rita Example"), [PRIYA]],
+    [
+      "the heading, when the section goes",
+      () => screen.getByRole("heading", { name: "Not given yet" }),
+      [],
+    ],
+  ])("nor from %s", async (_, at, list) => {
+    const view = show("?screen=onboarding");
+    act(() => at()?.focus());
+    await act(async () => nowIs(view, { [LIST]: list }));
     expect(focused()).toBe("Onboarding");
   });
 });

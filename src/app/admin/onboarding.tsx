@@ -23,6 +23,8 @@ export function Onboarding({
   opensNotGiven: boolean;
 }) {
   const [given, setGiven] = useState<Given>();
+  // Progress asks for the same list, so both try again.
+  const [tries, setTries] = useState(0);
   return (
     <>
       <PageHeader
@@ -32,12 +34,17 @@ export function Onboarding({
       <HasItNow given={given} />
       <div className="adm-split op-split">
         <div className="adm-split__main">
-          <OnboardingProgress {...props} opensPeople={opensPeople} />
+          <OnboardingProgress
+            {...props}
+            opensPeople={opensPeople}
+            tries={tries}
+          />
           <NotGivenYet
             {...props}
             opensPeople={opensPeople}
             isAskedFor={opensNotGiven}
             onGiven={setGiven}
+            onRetry={() => setTries(tries + 1)}
           />
         </div>
         <section className="adm-stack adm-split__side">

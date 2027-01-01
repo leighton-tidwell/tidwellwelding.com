@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { NotGiven } from "../../../convex/lib/onboardingGiveList";
@@ -34,6 +34,8 @@ type Props = {
   isAskedFor: boolean;
   onOpen: (to: View) => void;
   onGiven: (given: Given) => void;
+  /** They try again after the list didn't load. */
+  onRetry: () => void;
 };
 
 const WHY: Record<NotGiven["reason"], string> = {
@@ -81,7 +83,7 @@ export function HasItNow({ given }: { given?: Given }) {
 
 /** Who should have a task by their default list and didn't get it, on the
  * Onboarding page. Gone when nobody misses anything. */
-export function NotGivenYet(props: Props) {
+export function NotGivenYet({ onRetry, ...props }: Props) {
   return (
     <ScreenBoundary
       fallback={(retry) => (
@@ -89,7 +91,13 @@ export function NotGivenYet(props: Props) {
           <h2 className="adm-section-title" id="not-given">
             Not given yet
           </h2>
-          <ErrorState title="This list didn't load" onRetry={retry}>
+          <ErrorState
+            title="This list didn't load"
+            onRetry={() => {
+              retry();
+              onRetry();
+            }}
+          >
             Check the connection, then try again.
           </ErrorState>
         </section>
@@ -100,22 +108,27 @@ export function NotGivenYet(props: Props) {
   );
 }
 
-function Missing({ token, isAskedFor, onGiven, ...head }: Props) {
+function Missing({
+  token,
+  isAskedFor,
+  onGiven,
+  ...head
+}: Omit<Props, "onRetry">) {
   const people = useQuery(api.onboardingMissing.list, { token });
   const giveNow = useMutation(api.onboardingMissing.giveNow);
   const work = useWork();
   /** The last one they pressed the button of. */
   const [asked, setAsked] = useState<Given>();
 
-  const heading = useRef<HTMLHeadingElement>(null);
   const isLoaded = people !== undefined;
   useEffect(() => {
     if (!isAskedFor || !isLoaded) return;
     const at = document.activeElement;
     // Not from under somebody who went on while it loaded.
     if (!cannotFocus(at) && !at?.matches(".admin-title")) return;
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView({ block: "start" });
+    const heading = document.getElementById("not-given");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
   }, [isAskedFor, isLoaded]);
 
   if (!people) return null;
@@ -137,7 +150,7 @@ function Missing({ token, isAskedFor, onGiven, ...head }: Props) {
       keyOf(one),
     );
 
-  const refused = work.error && asked ? { ...asked, why: work.error } : null;
+  const refused = work.error ? asked : undefined;
   const isListed =
     refused &&
     people.some((person) =>
@@ -145,22 +158,19 @@ function Missing({ token, isAskedFor, onGiven, ...head }: Props) {
     );
   return (
     <>
-      {/* Its row went at that moment, such as when somebody else gave it. */}
+      {/* Its row went, at that moment or later. They can have it by now, so this
+      says only what is sure. */}
       {refused && !isListed && (
-        <NothingGiven name={refused.person.name} why={refused.why} isAlone />
+        <Refusal isAlone>
+          {titleOf(refused.task)} isn't missing for {refused.person.name} any
+          more. Somebody else may have given it.
+        </Refusal>
       )}
       {people.length > 0 && (
         <section className="adm-stack" aria-labelledby="not-given">
-          <h2
-            className="adm-section-title"
-            id="not-given"
-            ref={heading}
-            tabIndex={-1}
-          >
-            Not given yet
-          </h2>
+          <Heading />
           <p className="admin-note">
-            On their default list, but it couldn't be given.
+            On their default list, but they never got it.
           </p>
           <ul
             role="list"
@@ -202,6 +212,20 @@ function Missing({ token, isAskedFor, onGiven, ...head }: Props) {
   );
 }
 
+/** It can have the focus, and goes with the last person. */
+function Heading() {
+  return (
+    <h2
+      ref={useFocusPassedOn<HTMLHeadingElement>(focusScreenHeading)}
+      className="adm-section-title"
+      id="not-given"
+      tabIndex={-1}
+    >
+      Not given yet
+    </h2>
+  );
+}
+
 function MissedTask({
   one: { person, task },
   refusal,
@@ -221,14 +245,13 @@ function MissedTask({
   const row = useFocusPassedOn<HTMLLIElement>(() => {
     if (!state.ariaBusy && !refusal) focusScreenHeading();
   });
-  const why = whyOf(task);
   const list: View = { name: "onboarding-lists", id: idOf(person) };
   return (
     <li ref={row} className="op-left__row">
       <div className="op-left__task">
         <strong className="op-left__title">{titleOf(task)}</strong>{" "}
         <span className="op-left__why">
-          {why}
+          {whyOf(task)}
           {IS_OVER.has(task.reason) && (
             <>
               {" "}
@@ -241,22 +264,70 @@ function MissedTask({
         </span>
       </div>
       {task.title && !task.reason && (
-        <Button
-          size="sm"
-          variant="secondary"
+        <GiveButton
           // Starts with the words on it, for who says them to press it.
-          ariaLabel={`Give it now: ${task.title} to ${person.name}`}
-          {...state}
-          onClick={onGive}
-        >
-          Give it now
-        </Button>
+          label={`Give it now: ${task.title} to ${person.name}`}
+          state={state}
+          onGive={onGive}
+        />
       )}
       {refusal && (
-        // The row can say the reason by itself by now.
-        <NothingGiven name={person.name} why={refusal === why ? "" : refusal} />
+        <NothingGiven
+          name={person.name}
+          why={refusal}
+          rowSaysWhy={task.reason !== undefined}
+        />
       )}
     </li>
+  );
+}
+
+/** It goes when the row gets a reason. During their own press the message takes
+ * the focus. */
+function GiveButton({
+  label,
+  state,
+  onGive,
+}: {
+  label: string;
+  state: ReturnType<typeof buttonState>;
+  onGive: () => void;
+}) {
+  const box = useFocusPassedOn<HTMLSpanElement>(() => {
+    if (!state.ariaBusy) focusScreenHeading();
+  });
+  return (
+    <span ref={box}>
+      <Button
+        size="sm"
+        variant="secondary"
+        ariaLabel={label}
+        {...state}
+        onClick={onGive}
+      >
+        Give it now
+      </Button>
+    </span>
+  );
+}
+
+/** Once the row has said a reason by itself, the one from the press is old, also
+ * when the row's goes again. */
+function NothingGiven({
+  name,
+  why,
+  rowSaysWhy,
+}: {
+  name: string;
+  why: string;
+  rowSaysWhy: boolean;
+}) {
+  const [isOld, setIsOld] = useState(rowSaysWhy);
+  if (rowSaysWhy && !isOld) setIsOld(true);
+  return (
+    <Refusal>
+      {name} wasn't given anything. {!isOld && why}
+    </Refusal>
   );
 }
 
@@ -265,14 +336,12 @@ const stay = () => {};
 /** It takes the focus, as the button can be gone with it. Without its row
  * (`isAlone`) it can come later too, and then it leaves the focus of somebody who
  * went on. */
-function NothingGiven({
-  name,
-  why,
+function Refusal({
   isAlone = false,
+  children,
 }: {
-  name: string;
-  why: string;
   isAlone?: boolean;
+  children: ReactNode;
 }) {
   return (
     <div
@@ -281,7 +350,7 @@ function NothingGiven({
       className="admin-gate__error"
       role="alert"
     >
-      {name} wasn't given anything. {why}
+      {children}
     </div>
   );
 }
