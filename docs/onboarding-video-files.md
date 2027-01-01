@@ -54,9 +54,11 @@ read. A file without a row counts as `waiting`.
   files as they are doesn't call it. Giving the video calls it too, but
   [no video can be given yet](onboarding-giving-videos.md). Whoever saves or gives the
   video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
-  the person who added the video. The call only plans the job `lineUp`, one for all
-  videos that are given together. When each of their files is read, in line, being
-  read, or `failed` and can't be asked for again now, it plans nothing.
+  the person who added the video. That also goes for `askForAll`, run by hand
+  ([see below](#videos-from-before-files-were-read)). The call only plans the job
+  `lineUp`, one for all videos that are given together. When each of their files is
+  read, in line, being read, or `failed` and can't be asked for again now, it plans
+  nothing.
 - **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
   the file can be read. A run that left the line before its first try goes on instead.
   `putInLine` does nothing for a file that is read, in line or being read, whoever
