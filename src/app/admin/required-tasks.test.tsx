@@ -533,8 +533,23 @@ describe("the card on the first screen", () => {
     show([task({ title: "It", dueOn: "2026-12-30" })], "");
     expect(named()).toEqual(["It Today"]);
     expect(screen.queryByText("Late")).toBeNull();
+    expect(screen.getByText("Today")).toHaveClass("ob-due--today");
     act(() => void vi.advanceTimersByTime(60_000));
     expect(named()).toEqual(["It Was due Dec 30, 2026"]);
+    expect(screen.getByText(/^Was due/)).toHaveClass("ob-due--late");
+    expect(screen.getByText("Late")).toBeVisible();
+    cleanup();
+
+    shopTime("2026-12-30T23:59:30");
+    show([task({ title: "It", dueOn: "2026-12-30" })]);
+    expect(rows()).toEqual(["It Video Today To do"]);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(rows()).toEqual(["It Video Was due Dec 30, 2026 To do"]);
+  });
+
+  test("is late for one that can't be done now too", () => {
+    shopTime("2026-12-31T12:00");
+    show([task({ misfit: "workTypeNotSet", dueOn: "2026-12-30" })], "");
     expect(screen.getByText("Late")).toBeVisible();
   });
 
