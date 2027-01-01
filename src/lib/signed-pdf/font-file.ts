@@ -21,8 +21,9 @@ const KINDS = new Map<string, LetterTable["kind"]>([
   ["1 0", "mac"],
 ]);
 /** How far a letter may be from where its font says it starts, as a part of its
- * size. Real fonts have it in the same place, or nearly. */
-const MOST_AWAY = 1 / 20;
+ * size. Real fonts have it in the same place, or nearly. Some italic signs
+ * are farther. */
+const MOST_AWAY = 2 / 25;
 /** The highest number for a place in a letter. */
 const MOST_PLACE = 32_767;
 /** Parts in parts of a letter: real fonts have one or two levels. */
@@ -89,6 +90,7 @@ export class FontFile {
     const own = this.signed(start + (glyph < this.widths ? 2 : 0));
     must(Math.abs(own - this.signed(at + 2)) <= this.unit * MOST_AWAY);
     const lines = this.signed(at);
+    must(lines >= -1);
     const from = at + 10;
     const last =
       lines < 0 ? this.parts(from, end, level) : this.points(from, lines, end);
@@ -187,6 +189,7 @@ export class FontFile {
       must(at < end);
       const how = this.byte(at++);
       const times = how & 8 ? this.byte(at++) + 1 : 1;
+      must(!(how & 8) || times > 1);
       for (let i = 0; i < times; i++) hows.push(how);
     }
     must(hows.length === points);
@@ -230,6 +233,8 @@ export class FontFile {
     for (let at = from; ; ) {
       must(at < end);
       const how = this.two(at);
+      must(!(how & 0x2000));
+      must([0, 8, 64, 128].includes(how & (8 | 64 | 128)));
       parts.push({ how, glyph: this.two(at + 2) });
       at += how & 1 ? 8 : 6;
       if (how & 8) at += 2;

@@ -3,10 +3,10 @@ import { must } from "./pdf-reader";
 import type { Place } from "./upload-values";
 
 export type Point = [x: number, y: number];
-type Shape = { points: Point[]; isClosed: boolean };
+type Shape = { points: Point[]; isClosed: boolean; boxThick?: number };
 
-/** The thinnest that a shape may be across its longest way, in points of the page. The
- * corner of a quarter-point table line is a square with 0.17. */
+/** Least thickness in page points, measured across the longer side of a box
+ * or across the longest way of any other shape. */
 const THINNEST = 0.15;
 /** The shortest line. */
 const SHORTEST = 0.001;
@@ -49,10 +49,18 @@ export class DrawnShapes {
     if (name === "m") this.shapes.push({ points, isClosed: false });
     if (name === "re") {
       const [wide = 0, high = 0] = numbers.slice(2);
-      const up: Point = [first[0] + high * c, first[1] + high * d];
-      const right: Point = [first[0] + wide * a, first[1] + wide * b];
+      const x: Point = [wide * a, wide * b];
+      const y: Point = [high * c, high * d];
+      const up: Point = [first[0] + y[0], first[1] + y[1]];
+      const right: Point = [first[0] + x[0], first[1] + x[1]];
       const last: Point = [first[0] + size[0], first[1] + size[1]];
-      this.shapes.push({ points: [first, right, last, up], isClosed: true });
+      const longer = Math.max(Math.hypot(...x), Math.hypot(...y));
+      const boxThick = longer > 0 ? across(x, y) / longer : 0;
+      this.shapes.push({
+        points: [first, right, last, up],
+        isClosed: true,
+        boxThick,
+      });
     }
     if (/^[lcvy]$/.test(name) && now) {
       const from = now.points.at(-1) ?? first;
@@ -83,12 +91,12 @@ export class DrawnShapes {
     const isFilled = /^[fFBb]/.test(name) || this.isCut;
     const hasLine = /^[BbSs]/.test(name);
     must(!hasLine || !this.hasTurn);
-    for (const { points, isClosed } of this.shapes) {
+    for (const { points, isClosed, boxThick } of this.shapes) {
       if (!isFilled && !hasLine) break;
       const isWhole = isFilled || isClosed || /^[bs]/.test(name);
       if (points.length === 1 && !isClosed) continue; // Nothing starts there.
       const { length, thick } = sizeOf(points);
-      must(length >= SHORTEST && (!isWhole || thick >= THINNEST));
+      must(length >= SHORTEST && (!isWhole || (boxThick ?? thick) >= THINNEST));
     }
     [this.shapes, this.hasTurn, this.isCut] = [[], false, false];
   }

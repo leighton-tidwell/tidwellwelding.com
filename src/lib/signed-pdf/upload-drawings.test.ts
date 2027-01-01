@@ -124,6 +124,7 @@ describe("an uploaded PDF can draw", () => {
     [],
     [
       [ONE],
+      [`${ONE} q .85 0 0 .85 0 0 cm 20 20 .24 .24 re f Q`],
       // Colors.
       ["a profile that is light", withProfile(profile(65_535, 65_535))],
       ["a profile from dark to light", withProfile(profile(0, 65_535))],
