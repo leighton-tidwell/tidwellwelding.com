@@ -1,10 +1,10 @@
 # The Videos page
 
 The page where the people who run onboarding see the videos from Resources,
-whether each is ready to give, and which default lists it is on. They stop
-using one here and bring it back. Documents can be stopped and brought back
-here too, and nowhere else. It is in `src/app/admin/task-list.tsx`. What the
-server does is in
+whether each is ready to give, and which default lists it is on. They can stop
+using one here, and those who may give videos can bring it back. Documents can
+be stopped and brought back here too, and nowhere else. It is in
+`src/app/admin/task-list.tsx`. What the server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
 Saving a video in Resources puts it here. Videos from before that get here
@@ -28,15 +28,15 @@ button to give one: that is on [Give tasks](onboarding-give-tasks.md).
   ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Ready or not** is the `state` the server gives with each video
   ([Files of a video task](onboarding-video-files.md)). A video that isn't ready
-  says why: the file hasn't been checked yet, it is being checked, or we
-  couldn't read it. While reading is switched off, a video hasn't been checked
+  says why: the file hasn't been checked yet, it is being checked, or we can't
+  use all of its files. While reading is switched off, a video hasn't been checked
   yet unless its files were
   [read by hand](onboarding-video-files.md#reading-one-file-by-hand): all of
   them, or one that failed.
 - **What a video's row says.** Its title, its length, and, while it is in use,
   on how many default lists it is. The length is the one the server read. Until
   there is one it is what a browser gave (`onboardingVersions.seconds`), or none
-  if we couldn't read one of its files.
+  if we can't use all of its files.
 - **Default lists.** Counted are the lists `onboarding.usualLists` gives this
   person, so "On none of your lists" doesn't rule out a list of somebody else.
   Opened, the row has a link to each. Somebody who gets no list at all isn't
@@ -56,6 +56,10 @@ button to give one: that is on [Give tasks](onboarding-give-tasks.md).
 - **A document to sign** is brought back only by the two accounts that run signing
   (`runsSigning` of `people.me`), and the server checks that too. Everybody else
   sees who can, instead of the button, and can still stop using it.
+- **A video** is brought back only by an owner or somebody who manages Resources
+  (`resources.manage`), the same people who can give one. The server checks that
+  too (`mayGiveVideos`). Everybody else sees "Only somebody who manages Resources
+  can bring this video back." instead of the button, and can still stop using it.
 - **The W-9** is a plain row under Documents, for contractors only, once
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be

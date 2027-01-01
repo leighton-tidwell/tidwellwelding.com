@@ -455,6 +455,44 @@ describe("deleting a video", () => {
   });
 });
 
+describe("bringing back a video without resources.manage", () => {
+  test("a hidden video gives the same answers as one they see", async () => {
+    const [hidden, shared, used, gone] = [
+      await newVideo(),
+      await newVideo(),
+      await newVideo(),
+      await newVideo(),
+    ];
+    for (const { taskId } of [hidden, shared, gone]) await retire(taskId);
+    await remove(gone.id);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(shared.id, { people: [hr.id] });
+      await ctx.db.insert("permissionOverrides", {
+        ...{ userId: hr.id, permission: "resources.manage", effect: "deny" },
+        ...{ reason: "test", grantedBy: hr.id, createdAt: 1 },
+      });
+    });
+    const { token } = hr;
+    const sees = (id: Id<"resources">) =>
+      t.query(api.resources.get, { token, id });
+    expect(await sees(hidden.id)).toBeNull();
+    expect(await sees(shared.id)).not.toBeNull();
+    for (const { taskId } of [hidden, shared]) {
+      await refused(
+        () => unretire(taskId),
+        "Only somebody who manages Resources can bring this video back.",
+      );
+    }
+    // As before, also for who may not bring one back.
+    await refused(() => unretire(gone.taskId), GONE);
+    const before = await stored();
+    expect(await unretire(used.taskId)).toBeNull();
+    expect(await stored()).toEqual(before);
+    await retire(used.taskId);
+    expect(await isActive(used.taskId)).toBe(false);
+  });
+});
+
 describe("a task whose resource is already gone", () => {
   test("is retired everywhere, whatever its row says, and can't come back", async () => {
     const { id, taskId } = await newVideo();

@@ -38,12 +38,12 @@ function whyNotReady({ video }: Task): string {
     return "We are checking the file. This can take a few minutes, sometimes longer.";
   }
   return video?.state === "failed"
-    ? "We couldn't read all of its files. Upload them again in Resources."
+    ? "We can't use all of its files. Upload other ones in Resources."
     : "The file hasn't been checked yet.";
 }
 
 /** The length the server read. Until it has one, what a browser said, unless
- * the page says that we couldn't read all of its files. */
+ * the page says that we can't use all of its files. */
 function secondsOf({ video, seconds }: Task): number | null {
   if (typeof video?.lengthMs === "number") return video.lengthMs / 1000;
   return video?.state === "failed" ? null : seconds;
@@ -206,6 +206,10 @@ function Groups({ token, onOpen, seesResources }: Props) {
           onOpen={onOpen}
           seesResources={seesResources}
           runsSigning={me?.runsSigning}
+          givesVideos={
+            me &&
+            (me.role === "owner" || me.permissions.includes("resources.manage"))
+          }
           work={work}
           isOpen={opened.includes(task.taskId)}
           onToggle={(isOpen) => toggle(task.taskId, isOpen)}
@@ -271,6 +275,7 @@ function TaskRow({
   onOpen,
   seesResources,
   runsSigning,
+  givesVideos,
   work,
   isOpen,
   onToggle,
@@ -282,6 +287,8 @@ function TaskRow({
   lists: Lists;
   /** Nothing while it loads. */
   runsSigning: boolean | undefined;
+  /** The server's `mayGiveVideos`. Nothing while it loads. */
+  givesVideos: boolean | null | undefined;
   work: ReturnType<typeof useWork>;
   isOpen: boolean;
   onToggle: (isOpen: boolean) => void;
@@ -334,6 +341,12 @@ function TaskRow({
     });
 
   const inUseVideo = active && task.kind === "video";
+  const mayBringBack =
+    task.kind === "sign"
+      ? runsSigning
+      : task.kind === "video"
+        ? givesVideos
+        : true;
   const on = lists.filter(({ entries }) =>
     entries.some((entry) => entry.taskId === taskId),
   );
@@ -426,9 +439,13 @@ function TaskRow({
         <p>
           {title} was replaced by {replacement.title}.
         </p>
-      ) : task.kind === "sign" && !active && !runsSigning ? (
-        runsSigning === false && (
-          <p>Only an account that runs signing can bring this document back.</p>
+      ) : !active && !mayBringBack ? (
+        mayBringBack === false && (
+          <p>
+            {task.kind === "sign"
+              ? "Only an account that runs signing can bring this document back."
+              : "Only somebody who manages Resources can bring this video back."}
+          </p>
         )
       ) : (
         <div className="admin-actions admin-actions--flush">

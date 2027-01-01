@@ -12,8 +12,9 @@ export function canSee(access: Access, resource: Doc<"resources">): boolean {
   );
 }
 
-/** Who gives videos, by hand or by putting one on a default list: whoever
- * manages resources or is an owner. Seeing a video isn't enough. */
+/** Who gives videos, by hand or by putting one on a default list, and brings a
+ * stopped one back: whoever manages resources or is an owner. Seeing a video
+ * isn't enough. */
 export const mayGiveVideos = ({ role, permissions }: Access): boolean =>
   role === "owner" || permissions.has("resources.manage");
 

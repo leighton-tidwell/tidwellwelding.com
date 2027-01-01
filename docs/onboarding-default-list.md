@@ -16,7 +16,7 @@ Without a role or a list, nothing is given. Somebody whose work type isn't saved
 
 Every task on the list that they **never had**, in the order of the list, after the tasks they have. Each is required and has no due date. A task they have open, did or had closed isn't given again. Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
 
-The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list, and only an owner or somebody who manages Resources can put a video on one. So HR can invite another HR, who then gets the list for HR.
 
 ## What can't be given now
 
@@ -36,7 +36,7 @@ It is skipped and never stops the change. To a caller who may see the person's t
 
 What they had before in any state isn't given by the list again. That includes a video they had only as optional: to require it, give it by hand.
 
-A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign. To stop giving it for good, take it off the list.
+A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign, and only an owner or somebody who manages Resources can bring back a video. To stop giving it for good, take it off the list.
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
 
