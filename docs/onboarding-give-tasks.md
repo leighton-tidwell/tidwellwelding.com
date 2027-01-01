@@ -9,9 +9,11 @@ What can be chosen comes from [`choices`](onboarding-give-choices.md), and
 everything again. Apart from leaving out the person who is signed in, the page has no rules of
 its own about who can be given what.
 
-**For now nothing under Tasks can be ticked.** No video can be given yet, the W-9 is
-switched off, and nothing makes a document to acknowledge. Videos and the W-9 say "Not turned
-on yet".
+**For now only a video whose files were all read
+[by hand](onboarding-video-files.md#reading-one-file-by-hand) can be ticked under Tasks.** The
+server doesn't read any others yet, the W-9 is switched off, and nothing makes a document to
+acknowledge. The other videos say "Not ready yet", and the W-9 says "Not turned on yet". The
+page gives every video as required.
 
 ## What can be chosen
 

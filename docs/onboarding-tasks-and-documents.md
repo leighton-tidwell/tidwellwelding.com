@@ -10,7 +10,10 @@ server does is in
 Saving a video in Resources puts it here. Videos from before that get here
 through a job that is
 [run once by hand](admin-rbac-jobs.md#required-onboarding). A video can't be
-given to anyone yet, so the page has no button for it.
+given as required until the server has
+[read its files](onboarding-video-files.md), which it doesn't do yet, except
+[by hand](onboarding-video-files.md#reading-one-file-by-hand). This page has no
+button to give one: that is on [Give tasks](onboarding-give-tasks.md).
 
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`. The
   way there is the row "Videos" under "Set up", on Onboarding and in Settings

@@ -220,7 +220,6 @@ export async function giveDefaultList(
       notGiven.push({ ...shown, reason: error.reason });
     }
   }
-  // Empty while no video can be given.
   await askToReadFiles(ctx, toRead, access.user._id);
   return answer({ given: order - first, notGiven });
 }

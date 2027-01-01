@@ -173,7 +173,7 @@ async function readAll(
   }
 }
 
-/** Puts a version on somebody's list. Nothing gives anybody a video yet. */
+/** Puts a version on somebody's list. */
 const give = (
   { taskId, _id }: Doc<"onboardingVersions">,
   fields: Partial<Doc<"onboardingAssignments">> = {},
@@ -378,6 +378,29 @@ describe("the version a person does", () => {
       taskId: version.taskId,
     });
     expect(await start(assignmentId)).toEqual({ versionId: second._id });
+  });
+
+  test("once the video is deleted, a started task goes on and one that isn't started is refused", async () => {
+    const { id, version } = await newVideo();
+    await readAll(version);
+    const other = await person(t, "owner");
+    const started = await give(version);
+    const fresh = await give(version, { userId: hr.id });
+    const retired = await give(version, { userId: other.id });
+    await start(started);
+    await t.run((ctx) => ctx.db.patch(version.taskId, { active: false }));
+    // Stopping the task alone refuses nothing.
+    expect(await start(retired, other)).toEqual({ versionId: version._id });
+    await t.run((ctx) => ctx.db.delete(id));
+
+    await refused(() => start(fresh, hr), NOT_OPEN);
+    expect(await start(started)).toEqual({ versionId: version._id });
+    expect(await play(started)).toMatchObject({ lengthMs: READY.lengthMs });
+    const ask = { token: worker.token, id: started, part: "file" };
+    expect(await t.mutation(api.onboardingOpenFile.openFile, ask)).toEqual({
+      ...{ key: version.file.key, type: "video/mp4", name: version.title },
+      ...{ etag: READY.etag, size: READY.size },
+    });
   });
 });
 

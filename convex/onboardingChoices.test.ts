@@ -5,16 +5,6 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { Audience } from "./lib/onboarding";
 import { person, saveDocument, setup, type T } from "./testing.setup";
 
-/** Off, as it is now, unless a test turns it on. */
-const fake = vi.hoisted(() => ({ videos: false }));
-vi.mock("./lib/videosCanBeGiven", async (original) => {
-  const real = await original<typeof import("./lib/videosCanBeGiven")>();
-  return {
-    requireVideosCanBeGiven: () =>
-      fake.videos ? undefined : real.requireVideosCanBeGiven(),
-  };
-});
-
 type Signed = Awaited<ReturnType<typeof person>>;
 type UserId = Id<"adminUsers">;
 type TaskId = Id<"onboardingTasks">;
@@ -24,7 +14,6 @@ let t: T;
 let hr: Signed;
 let owner: Signed;
 beforeEach(async () => {
-  fake.videos = false;
   t = setup();
   hr = await person(t, "hr");
   owner = await person(t, "owner");
@@ -199,7 +188,6 @@ describe("people", () => {
 
 describe("tasks", () => {
   test("by title, and none that is retired, deleted in Resources, outside it or to sign", async () => {
-    fake.videos = true;
     await account("Pat", { workType: "contractor" });
     const tools = await newPage("Tools", "contractor");
     const { taskId: clip } = await newVideo("Clip");
@@ -235,10 +223,9 @@ describe("tasks", () => {
       );
     const before = { Rules: null, Gone: "withdrawn" };
     expect(await reasons()).toEqual({
-      ...{ ...before, "W-9": "w9Off", Clip: "videosOff" },
+      ...{ ...before, "W-9": "w9Off", Clip: "notReady" },
     });
     await turnW9On();
-    fake.videos = true;
     expect(await reasons()).toEqual({
       ...{ ...before, "W-9": null, Clip: "notReady" },
     });
@@ -266,7 +253,6 @@ describe("tasks", () => {
   });
 
   test("a video isn't for the caller, and not listed for who can't see or give it", async () => {
-    fake.videos = true;
     await account("Pat");
     await newVideo("Hidden");
     await newVideo("Shared", { roles: ["hr"] });
@@ -289,7 +275,6 @@ test.each(["hr", "owner"] as const)(
   "giveToPeople takes everything listed as givable from %s, and nothing else",
   async (role) => {
     const caller = role === "hr" ? hr : owner;
-    fake.videos = true;
     await turnW9On();
     await account("Ann");
     await account("Ben", { role: "manager", workType: "contractor" });

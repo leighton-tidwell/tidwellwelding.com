@@ -713,7 +713,7 @@ describe("a document that took another's place", () => {
     }
   });
 
-  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+  test("only giving saves an assignment, nothing refuses every video, and only saving a resource links a task to it", () => {
     const giving = "./lib/onboardingAssign.ts";
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
@@ -728,12 +728,8 @@ describe("a document that took another's place", () => {
           "./testing.setup.ts",
         ],
       ],
-      // Its import, then `requireGivable` and `requireMadeRequired`, then where
-      // it is made.
-      [
-        /\brequireVideosCanBeGiven\b/g,
-        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
-      ],
+      // Only accepted, for answers from before.
+      [/\bvideosOff\b/g, [giving]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),

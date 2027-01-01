@@ -28,11 +28,13 @@ It is skipped and never stops the change. To a caller who may see the person's t
 | `withdrawn`   | The document was withdrawn                                                                           |
 | `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                                               |
 | `workType`    | The document isn't for somebody with this work type, or it is one to sign and no work type is saved  |
-| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))                            |
+| `videosOff`   | Only in answers from before videos could be given. Nothing gives it any more                         |
 | `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 
 `title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. Nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or [one at a time from the list](#what-is-missing-and-giving-it).
+
+What they had before in any state isn't given by the list again. That includes a video they had only as optional: to require it, give it by hand.
 
 A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign. To stop giving it for good, take it off the list.
 
@@ -63,7 +65,7 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 - Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
 - A task that isn't on the list now, or that they had before, is refused. So when two people press at once, it is given once.
 - A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
-- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever saved the list. So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
+- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever [put it on the list](onboarding-save-lists.md#who-can-save-a-list). So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. With 100 people who each miss 20 tasks it stays under half of that.

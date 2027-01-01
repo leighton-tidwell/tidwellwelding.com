@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
-import { assignVersion } from "./lib/onboardingAssign";
+import { assignVersion, isFileStarted } from "./lib/onboardingAssign";
 import type { ResourceFile } from "./lib/resources";
 import { person, saveDocument, setup, type T } from "./testing.setup";
 
@@ -255,6 +255,79 @@ describe("files that wait to be deleted", () => {
     expect(await looseKeys()).toEqual([]);
   });
 
+  test("a task's people are looked through once, however many versions have the file", async () => {
+    const { id, keys, taskId } = await newVideo();
+    const first = await give(taskId);
+    await save(id, { name: "Clocking in" });
+    await save(id, { name: "Clocking out" });
+    await give(taskId);
+    const look = () =>
+      t.run(async (ctx) => {
+        const query = vi.spyOn(ctx.db, "query");
+        const started = await isFileStarted(ctx, keys.file);
+        const tables = query.mock.calls.map(([table]) => table);
+        query.mockRestore();
+        const passes = tables.filter(
+          (name) => name === "onboardingAssignments",
+        );
+        return { started, passes: passes.length };
+      });
+
+    expect(await look()).toEqual({ started: false, passes: 1 });
+    await change(first, { startedAt: 5 });
+    expect(await look()).toEqual({ started: true, passes: 1 });
+    // Started in a version of the same task that has another file.
+    await replace(id, ["file"]);
+    const task = await t.run((ctx) => ctx.db.get(taskId));
+    await change(first, { versionId: task?.currentVersion });
+    expect(await look()).toEqual({ started: false, passes: 1 });
+    // Started in another task that has the file too.
+    const other = await newVideo();
+    await give(other.taskId, { startedAt: 5 });
+    await t.run(async (ctx) => {
+      const given = await ctx.db.get(other.taskId);
+      const version = await ctx.db.get(
+        given?.currentVersion as Id<"onboardingVersions">,
+      );
+      if (!version?.file) throw new Error("no file");
+      await ctx.db.patch(version._id, {
+        file: { ...version.file, key: keys.file },
+      });
+    });
+    expect(await look()).toEqual({ started: true, passes: 2 });
+  });
+
+  test("are looked at 50 at a time, so 300 people with the video stay inside Convex's limits", async () => {
+    const { taskId } = await newVideo();
+    const first = await give(taskId);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(first);
+      const version = row && (await ctx.db.get(row.versionId));
+      if (!row || !version?.file) throw new Error("no file");
+      const { _id, _creationTime, ...old } = version;
+      for (let i = 0; i < 60; i++) {
+        const key = `old-${i}`;
+        const file = { ...version.file, key };
+        await ctx.db.insert("onboardingVersions", { ...old, file });
+        await ctx.db.insert("looseFiles", { key, deleteAt: 1 });
+      }
+      const { _id: _, _creationTime: __, ...given } = row;
+      for (let i = 1; i < 300; i++) {
+        await ctx.db.insert("onboardingAssignments", given);
+      }
+    });
+    const { due, used } = await t.run(async (ctx) => ({
+      due: await ctx.runMutation(api.resources.looseFiles, {
+        ...{ token: hr.token, gone: [] },
+      }),
+      used: await ctx.meta.getTransactionMetrics(),
+    }));
+    expect(due).toHaveLength(50);
+    expect(used.documentsRead.used).toBeLessThan(32_000 / 2);
+    expect(await deleted()).toHaveLength(50);
+    expect(await deleted()).toHaveLength(10);
+  });
+
   test("a PDF's file goes as before when it is replaced or deleted, a link has none, and a file in use stays", async () => {
     const { token } = hr;
     const [first, second] = [await upload("pdf"), await upload("pdf")];
@@ -403,7 +476,7 @@ describe("a task whose resource is already gone", () => {
 
   test("can't be given", async () => {
     const { id } = await newVideo();
-    // No video can be given yet, so this is a document that points at one.
+    // A document that points at a video, so no other rule for videos refuses it.
     const taskId = await t.run(async (ctx) => {
       const made = await saveDocument(ctx, hr.id, {
         kind: "acknowledge",

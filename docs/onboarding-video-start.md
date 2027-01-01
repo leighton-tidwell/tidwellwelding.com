@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about the task of a video in Resources: which version of the video a person does, when that is fixed, and how long that video is.
 
-**Nobody can start or finish one yet.** The server doesn't read the files of a video so far, except [by hand](onboarding-video-files.md#reading-one-file-by-hand), so no other video counts as ready or has a length that counts. A video can't be given to anybody yet either, so the page that calls `onboarding.start` ([onboarding-videos.md](onboarding-videos.md)) has no task to open.
+**Nobody can start or finish one yet, unless its files were read by hand.** The server doesn't read the files of a video so far, except [by hand](onboarding-video-files.md#reading-one-file-by-hand), so no other video counts as ready or has a length that counts. Nobody can be given another one as required yet either, and the page that calls `onboarding.start` ([onboarding-videos.md](onboarding-videos.md)) can't start a video whose files weren't all read.
 
 ## Which version a person does
 
@@ -19,6 +19,7 @@ A document, the W-9 and a video that isn't in Resources keep the version they we
 The page calls it with the assignment when the person starts the task. It answers with the version they do (`versionId`).
 
 - It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that also lets in a person whom open tasks lock.
+- Once the video is deleted in Resources, a task that isn't started gets that same answer. A started one goes on: its person can still start it again, play it and open its files.
 - The first start saves the version and the server's time (`startedAt`) together, and writes `onboarding.started` to `auditLog`, with the person and the ids of the assignment, task and version.
 - While the task is open, a later start gives the same version, checks no files and saves nothing. So the page can call it each time until the task has ended.
 - Opening or reading the list starts nothing.
