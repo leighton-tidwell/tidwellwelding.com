@@ -22,20 +22,17 @@ const press = (name: string) =>
 function Asking() {
   const askHere = useAskHere();
   const password = { saving: "Doing it…", send };
+  const asks = { text: "Do it here?", yes: "Do it", no: "Go back", password };
+  const failedAway = (why: string) => `It went wrong: ${why}`;
   return (
-    <button
-      type="button"
-      onClick={() =>
-        askHere({
-          text: "Do it here?",
-          yes: "Do it",
-          no: "Go back",
-          password,
-        })
-      }
-    >
-      Ask
-    </button>
+    <>
+      <button type="button" onClick={() => askHere(asks)}>
+        Ask
+      </button>
+      <button type="button" onClick={() => askHere({ ...asks, failedAway })}>
+        Ask in its own words
+      </button>
+    </>
   );
 }
 
@@ -107,12 +104,61 @@ test("stays, busy and without a way out, until there is an answer", async () => 
   expect(no).not.toHaveBeenCalled();
 });
 
+test("sent twice at once, it goes once and still has no way out", async () => {
+  send.mockReturnValue(new Promise(() => {}));
+  await userEvent.type(field(), "right one");
+  const form = field().form as HTMLFormElement;
+  await act(async () => {
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  // Escape.
+  act(() => {
+    box().dispatchEvent(new Event("cancel", { cancelable: true }));
+  });
+  expect(box()).toBeVisible();
+  expect(no).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledExactlyOnceWith("right one");
+});
+
+test.each([
+  ["it was done", { show: () => {} }],
+  ["the password wasn't taken", "That password is not right. Try again."],
+])(
+  "the next person's question is left alone when the session ended and %s",
+  async (_, answer) => {
+    act(dropQuestions);
+    const asks = { yes: "Do it", no: "Go back" };
+    const password = { saving: "Doing it…", send };
+    const [yes, nextYes, nextNo] = [vi.fn(), vi.fn(), vi.fn()];
+    act(() => ask({ ...asks, text: "Do the first?", password, onYes: yes }));
+    let finish = (_: string | Answered) => {};
+    send.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await userEvent.type(field(), "right one");
+    await press("Do it");
+    act(dropQuestions);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const next = { password, onYes: nextYes, onNo: nextNo };
+    act(() => ask({ ...asks, ...next, text: "Do the next?" }));
+    await act(async () => finish(answer));
+    expect(box()).toHaveAccessibleName("Do the next?");
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveAccessibleDescription("");
+    for (const ran of [yes, nextYes, nextNo])
+      expect(ran).not.toHaveBeenCalled();
+  },
+);
+
 describe("when the screen that asked is gone before the answer", () => {
   const show = vi.fn();
-  const answered = async (answer: string | Answered) => {
+  const answered = async (answer: string | Answered, name = "Ask") => {
     act(dropQuestions);
     const asking = render(<Asking />);
-    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await userEvent.click(screen.getByRole("button", { name }));
     let finish = (_: string | Answered) => {};
     send.mockReturnValue(
       new Promise((resolve) => {
@@ -136,6 +182,21 @@ describe("when the screen that asked is gone before the answer", () => {
     expect(show).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "OK" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test.each([
+    ["it wasn't done", { show, failure: "Not done." }, "Not done."],
+    [
+      "the password wasn't taken",
+      "That password is not right. Try again.",
+      "That password is not right. Try again.",
+    ],
+  ])("its own words get the reason if %s", async (_, answer, why) => {
+    await answered(answer, "Ask in its own words");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      `It went wrong: ${why}`,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "OK" }));
   });
 
   test("nothing more is said if it was done", async () => {

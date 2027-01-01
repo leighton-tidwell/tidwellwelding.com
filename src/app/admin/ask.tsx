@@ -47,8 +47,9 @@ export type Question = {
   why?: Why;
   /** The same with boxes and buttons of its own, `no` among them. */
   form?: (props: FormProps) => ReactNode;
-  /** Asks for the person's own password. A yes sends it, and the question stays
-   * until the server has taken it. */
+  /** Asks for the person's own password. A yes sends it. The question stays while
+   * the password isn't taken or nothing was sent. Any other answer closes it, also
+   * a failure, and the screen shows that. */
   password?: AsksPassword;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;

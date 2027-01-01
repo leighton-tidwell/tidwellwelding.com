@@ -41,8 +41,9 @@ export function PasswordForm({
   asks: AsksPassword;
   yes: string;
   no: string;
-  /** Runs the work, which resolves false when the password has to be typed again.
-   * `failure` says why then. */
+  /** Runs the work, which resolves false when the question stays: the password
+   * wasn't taken and has to be typed again, or nothing was sent. `failure` says why
+   * then. */
   onSend: (
     work: () => Promise<false | Answered>,
     failure: { readonly current: string },

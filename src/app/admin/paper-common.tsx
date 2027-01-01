@@ -15,7 +15,8 @@ export type Did = {
   says: (paper: Paper) => NoteProps | null;
 };
 
-/** What every part of the page of a published document gets. */
+/** What a part of the page of a published document gets when something can be done
+ * in it. */
 export type PaperProps = {
   token: string;
   paper: Paper;
@@ -27,7 +28,8 @@ export type PaperProps = {
 export const NO_OWNER =
   "The owner's account isn't set for signing, or it isn't an active Owner account. Ask whoever looks after the site.";
 
-/** Right after they did something, in the place of the button they pressed. */
+/** Right after they did something, on top of the page. It takes the focus, as the
+ * button they pressed may be gone. */
 export function News(props: NoteProps) {
   const news = useRef<HTMLDivElement>(null);
   useEffect(() => news.current?.focus(), []);
