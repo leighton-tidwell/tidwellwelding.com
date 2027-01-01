@@ -9,7 +9,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
-import { isPublished, isWithdrawn, papersHere } from "./lib/paperJobs";
+import { isKnownSite, isPublished, isWithdrawn } from "./lib/paperJobs";
 import {
   areWords,
   sentPaperWords,
@@ -257,7 +257,7 @@ export const start = internalMutation({
   returns: startAnswer,
   handler: async (ctx, { token, attempt, isRead, ...sent }) => {
     const userId = await requireSigning(ctx, token);
-    if (!papersHere() || !isAttempt(attempt)) {
+    if (!isKnownSite() || !isAttempt(attempt)) {
       return { result: "notChecked" as const };
     }
     const last = await ownUpload(ctx, userId);

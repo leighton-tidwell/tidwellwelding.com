@@ -111,7 +111,7 @@ const publish = (sha256: string, title: string) =>
   });
 
 describe("uploading a document", () => {
-  test("saves the cleaned file as a draft that can't be looked at yet", async () => {
+  test("saves the cleaned file as a draft that can be looked at", async () => {
     const sha256 = await saved();
     const [draft, ...others] = await drafts();
     expect(others).toEqual([]);
@@ -130,10 +130,11 @@ describe("uploading a document", () => {
       [draft?.storageId, draft?.bytes],
     ]);
     const { token } = owner;
-    expect(await t.query(api.paperLook.loaded, { token })).toEqual([]);
-    await expect(
-      t.action(api.paperLook.check, { token, sha256 }),
-    ).rejects.toThrow();
+    expect(await t.query(api.paperLook.loaded, { token })).toMatchObject([
+      { sha256, words, pages: 2 },
+    ]);
+    const look = await t.action(api.paperLook.check, { token, sha256 });
+    expect(await sha256Hex(look.file)).toBe(sha256);
   });
 
   test("is only for the two accounts that run signing", async () => {

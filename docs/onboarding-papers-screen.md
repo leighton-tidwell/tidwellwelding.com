@@ -44,7 +44,8 @@ The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 
 ## The list
 
-"Ready to look at" has the papers from `paperLook.loaded`, and "Published" the ones below.
+"Ready to look at" has the drafts from `paperLook.loaded`, which only the two accounts that
+run signing get, and "Published" the ones below.
 
 `paperState.list({ token })` gives a row for every published document to sign, archived
 ones too, the newest first: title, edition and its date, what signing it means (`act`), when it
@@ -162,7 +163,7 @@ The page of a paper that waits calls `paperLook.check` when it opens. The server
 a call, and saves a look just before it returns both files. So the page keeps them and never
 asks at each press. It asks again only when "Try again" is pressed after an error, and by
 itself when publishing answers `changed` or `lookAgain` (`docs/onboarding-publish-page.md`).
-There is no "Try again" when the file isn't the one that was loaded, or when its sample can't
+There is no "Try again" when the file isn't the one that was saved, or when its sample can't
 be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When

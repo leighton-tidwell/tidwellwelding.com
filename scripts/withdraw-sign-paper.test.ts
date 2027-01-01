@@ -14,22 +14,26 @@ const KEY_QUESTION = "Deploy key (not shown): ";
 const WARNING =
   "This blocks the file for good, in every version that has it. Nothing undoes it. To use the paper again it needs a visible change, such as a new edition, also when only the statement or the audience was wrong.";
 
-// The file itself, as a person starts it.
-test.each<[string, Record<string, string>, string[]]>([
-  ["CI is set.", { CI: "1" }, []],
-  ["it takes no arguments.", {}, [KEY]],
-  ["it needs a real terminal.", {}, []],
-])("started by hand, it stops: %s", (why, env, args) => {
-  const script = path.join(__dirname, "withdraw-sign-paper.mjs");
-  const { status, stdout, stderr } = spawnSync(
-    process.execPath,
-    [script, ...args],
-    // The program's own type wants NODE_ENV, which would stop it.
-    { env: env as unknown as NodeJS.ProcessEnv, encoding: "utf8" },
-  );
-  expect(stdout).toBe(`Stopped: ${why} Nothing was sent.\n`);
-  expect(stderr).toBe("");
-  expect(status).toBe(1);
+describe("where it starts", () => {
+  // The file itself, as a person starts it.
+  test.each<[string, Record<string, string>, string[], string[]]>([
+    ["CI is set.", { CI: "1" }, [], []],
+    ["NODE_DEBUG is set.", { NODE_DEBUG: "none" }, [], []],
+    ["it takes no arguments.", {}, [], [KEY]],
+    ["it takes no arguments.", {}, ["--no-warnings"], []],
+    ["it needs a real terminal.", {}, [], []],
+  ])("started by hand, it stops: %s", (why, env, before, after) => {
+    const script = path.join(__dirname, "withdraw-sign-paper.mjs");
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [...before, script, ...after],
+      // The program's own type wants NODE_ENV, which would stop it.
+      { env: env as unknown as NodeJS.ProcessEnv, encoding: "utf8" },
+    );
+    expect(stdout).toBe(`Stopped: ${why} Nothing was sent.\n`);
+    expect(stderr).toBe("");
+    expect(status).toBe(1);
+  });
 });
 
 /** Answers the questions in turn, and keeps what the person sees. */

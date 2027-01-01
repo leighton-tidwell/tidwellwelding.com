@@ -59,5 +59,5 @@ copies stopped (`MAX_TRIES`) has no limit, though: it tries stopped copies again
 hour, and one whose run is cut off every time can keep a look and publishing refused
 again.
 
-Once a paper is loaded, a stricter rule holds: "Stopping, and going back" in
-`docs/onboarding-load-paper.md`.
+Once there is a draft, a stricter rule holds: "Going back to older code" in
+`docs/onboarding-upload-paper.md`.

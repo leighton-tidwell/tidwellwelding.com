@@ -2,8 +2,8 @@
 
 `paperUpload.upload` (`convex/paperUpload.ts`) takes a PDF and its words from a browser.
 The server cleans and checks the file itself and saves it as a draft, or says what is
-wrong with it. No page calls it yet, and an uploaded draft can't be looked at or
-published yet. Only the two accounts that run signing may use anything on this page
+wrong with it. Then it can be looked at (`docs/onboarding-look-at-paper.md`) and
+published (`docs/onboarding-publish-paper.md`). No page calls it yet. Only the two accounts that run signing may use anything on this page
 (`requireRunsSigning`). That is asked at the start and again when the draft is saved.
 
 | Call          | What it does                                                               |
@@ -101,7 +101,15 @@ same transaction that saves the new one. If the new one is refused, the old one 
 Throwing one away deletes its file too, unless something else uses it (`filesInUse` in
 `convex/uploads.ts`), and adds a `paper.thrownAway` line with its SHA-256 to the audit
 log. An old file that is replaced gets that line too. A draft that is published, or that
-was loaded at the command line, can't be changed or thrown away.
+wasn't uploaded, can't be changed or thrown away.
 
 `signUploads` has one row for each account: the number of its last upload, whether it is
 being checked, canceled or saved, and when its checks of the last hour began.
+
+## Going back to older code
+
+Once there is a draft, the live site never goes back to code from before drafts were
+kept: that code's daily cleanup would delete the file. Nobody deploys older code by hand.
+Convex can refuse older code too, when a stored row has a field that code doesn't know, or
+lacks one it needs. The code that is live then stays up. Fix the problem with a new change
+instead.

@@ -21,8 +21,8 @@ type Mark = {
  * a draft that nothing was signed with, and is never used again. Once a
  * document is published, change neither: nothing can approve it again with other
  * wording yet, and it can be given, opened and signed only with this one. Before a
- * longer wording goes live, clean every paper on the list again, to see that it
- * still fits. */
+ * longer wording goes live, upload every document again on a local stack, to see
+ * that its sample can still be made. */
 const CURRENT: Text = {
   version: "2",
   wording:

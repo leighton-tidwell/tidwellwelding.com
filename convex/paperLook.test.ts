@@ -16,12 +16,11 @@ import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
-import { person, setup, type T } from "./testing.setup";
+import { person, saveDocument, setup, type T } from "./testing.setup";
 import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  real: [] as SignPaper[],
   test: [] as SignPaper[],
   /** Runs while the sample is made, between the two checks. */
   meanwhile: undefined as (() => Promise<unknown>) | undefined,
@@ -30,9 +29,6 @@ const fake = vi.hoisted(() => ({
 }));
 vi.mock("./lib/signPapers", async (original) => ({
   ...(await original<typeof import("./lib/signPapers")>()),
-  get REAL_PAPERS() {
-    return fake.real;
-  },
   get TEST_PAPERS() {
     return fake.test;
   },
@@ -70,21 +66,22 @@ const listed = async (
 
 let t: T;
 let owner: { id: Id<"adminUsers">; token: string };
-let hr: typeof owner;
+let dev: typeof owner;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   // The limiter picks a random moment in the past for its first window. This
   // makes it start now, so that it can't end during a test.
   vi.spyOn(Math, "random").mockReturnValue(0);
-  Object.assign(fake, { real: [], meanwhile: undefined, extra: 0 });
+  Object.assign(fake, { meanwhile: undefined, extra: 0 });
   fake.test = [await listed(one, ONE, 2, "b"), await listed(two, TWO, 3, "c")];
   t = setup();
   owner = await person(t, "owner");
   vi.stubEnv("ADMIN_OWNER_ID", owner.id);
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   await load(one, ONE);
-  hr = await person(t, "hr");
+  dev = await person(t, "developer");
+  vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", dev.id);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -99,8 +96,8 @@ async function load(file: Uint8Array<ArrayBuffer>, sha256: string) {
   });
   expect(answer).toBe("accepted");
 }
-const loaded = (token = hr.token) => t.query(api.paperLook.loaded, { token });
-const check = (token = hr.token, sha256 = ONE) =>
+const loaded = (token = dev.token) => t.query(api.paperLook.loaded, { token });
+const check = (token = dev.token, sha256 = ONE) =>
   t.action(api.paperLook.check, { token, sha256 });
 const looks = () => t.run((ctx) => ctx.db.query("signLooks").collect());
 const patchDraft = (fields: Partial<Doc<"signDrafts">>) =>
@@ -108,6 +105,15 @@ const patchDraft = (fields: Partial<Doc<"signDrafts">>) =>
     const draft = await ctx.db.query("signDrafts").first();
     if (!draft) throw new Error("no draft");
     await ctx.db.patch(draft._id, fields);
+  });
+/** As publishing does it. */
+const publish = (sha256 = ONE, bytes = one.byteLength) =>
+  t.run(async (ctx) => {
+    const file = { key: "made-up", sha256, bytes };
+    await saveDocument(ctx, owner.id, {
+      ...{ title: "Example paper", kind: "sign" },
+      files: { bucket: "signing", file },
+    });
   });
 const setPermission = (
   userId: Id<"adminUsers">,
@@ -126,23 +132,34 @@ const withdraw = () =>
     ...{ sha256: ONE, typedName: "Wanda Example" },
   });
 /** Refused, and nobody has seen a file. */
-async function expectNone(data: string, token = hr.token, sha256 = ONE) {
+async function expectNone(data: string, token = dev.token, sha256 = ONE) {
   const before = (await looks()).length;
   await expect(check(token, sha256)).rejects.toMatchObject({ data });
   expect(await looks()).toHaveLength(before);
 }
 
 describe("who can look at a loaded paper", () => {
-  test.each(["hr", "owner", "developer"] as const)("%s can", async (role) => {
-    const { token } =
-      role === "developer" ? await person(t, role) : { hr, owner }[role];
-    // Neither the draft's person nor the account in the setting matters.
-    for (const setting of ["made-up", ""]) {
-      vi.stubEnv("ADMIN_OWNER_ID", setting);
+  test.each(["owner", "developer"] as const)(
+    "the %s who runs signing can, and not once they don't any more",
+    async (role) => {
+      const { token } = { owner, developer: dev }[role];
       expect(await loaded(token)).toHaveLength(1);
       expect(await check(token)).toMatchObject({ sha256: ONE });
+      vi.stubEnv("ADMIN_OWNER_ID", "made-up");
+      expect(await loaded(token)).toEqual([]);
+      await expectNone(NO_PAPER, token);
+    },
+  );
+
+  test("HR sees no draft, as if there was none, but can look at a published one", async () => {
+    const { token } = await person(t, "hr");
+    expect(await loaded(token)).toEqual([]);
+    for (const sha256 of [ONE, TWO, "made up"]) {
+      await expectNone(NO_PAPER, token, sha256);
     }
-    expect(await looks()).toHaveLength(2);
+    await publish();
+    expect(await loaded(token)).toEqual([]);
+    expect(await check(token)).toMatchObject({ sha256: ONE });
   });
 
   test.each(["employee", "manager"] as const)(
@@ -150,6 +167,7 @@ describe("who can look at a loaded paper", () => {
     async (role) => {
       const { id, token } = await person(t, role);
       await setPermission(id, "signedpapers.read", "grant");
+      await publish();
       const refused = async () => {
         await expect(loaded(token)).rejects.toMatchObject({ data: NO_ACCESS });
         // The same for a paper that isn't there.
@@ -159,17 +177,22 @@ describe("who can look at a loaded paper", () => {
       };
       await refused();
       await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
-      expect(await loaded(token)).toHaveLength(1);
+      // Then they are like HR: the published one, and no draft.
       expect(await check(token)).toMatchObject({ sha256: ONE });
+      await expectNone(NO_PAPER, token, TWO);
       vi.setSystemTime(NOW + MINUTE);
       await refused();
     },
   );
 
   test("HR can't once it is denied to them, and nobody can without a session", async () => {
-    await setPermission(hr.id, "onboarding.manage", "deny");
-    await expect(loaded()).rejects.toMatchObject({ data: NO_ACCESS });
-    await expectNone(NO_ACCESS);
+    await publish();
+    // Nor can the developer who runs signing.
+    for (const { id, token } of [await person(t, "hr"), dev]) {
+      await setPermission(id, "onboarding.manage", "deny");
+      await expect(loaded(token)).rejects.toMatchObject({ data: NO_ACCESS });
+      await expectNone(NO_ACCESS, token);
+    }
     await expect(loaded("made up")).rejects.toThrow();
     await expect(check("made up")).rejects.toThrow();
     expect(await looks()).toEqual([]);
@@ -199,11 +222,11 @@ describe("what a look gives", () => {
     const { _id, _creationTime, sessionId, ...fields } = row;
     expect(more).toEqual([]);
     expect(fields).toEqual({
-      ...{ userId: hr.id, sha256: ONE, sampleSha256 },
+      ...{ userId: dev.id, sha256: ONE, sampleSha256 },
       ...{ wordsSha256: about.wordsSha256, lookedAt: expect.any(Number) },
     });
     const session = await t.run((ctx) => ctx.db.get(sessionId));
-    expect(session?.userId).toBe(hr.id);
+    expect(session?.userId).toBe(dev.id);
     // It is no step in signing.
     const opens = await t.run((ctx) => ctx.db.query("signOpens").collect());
     expect(opens).toEqual([]);
@@ -243,7 +266,10 @@ describe("what a look gives", () => {
   test("the same paper gives the same sample every time, whoever looks and whenever", async () => {
     const first = await check();
     vi.setSystemTime(NOW + 40 * 24 * 60 * MINUTE);
-    const { token } = await person(t, "developer");
+    // Their session has ended by then.
+    const { token = "" } = await t.mutation(api.auth.login, {
+      ...{ email: "owner@example.com", password: "a-long-enough-password" },
+    });
     const second = await check(token);
     expect(second.sampleSha256).toBe(first.sampleSha256);
     await load(two, TWO);
@@ -267,7 +293,7 @@ describe("what a look gives", () => {
     const sha256 = await sha256Hex(file.buffer);
     fake.test.push(await listed(file, sha256, 1, "d"));
     await load(file, sha256);
-    const answer = await check(hr.token, sha256);
+    const answer = await check(dev.token, sha256);
     expect(answer.file.byteLength).toBe(file.byteLength);
     expect(answer.sampleSha256).toBe(await sha256Hex(answer.sample));
   });
@@ -286,7 +312,7 @@ test("a paper that can't have the sample's band says so, without a row", async (
   const sha256 = await sha256Hex(file.buffer);
   fake.test.push(await listed(file, sha256, 1, "d"));
   await load(file, sha256);
-  await expectNone(NO_SAMPLE, hr.token, sha256);
+  await expectNone(NO_SAMPLE, dev.token, sha256);
 });
 
 test("a paper with more than 32 drawings says so too, without a row", async () => {
@@ -294,7 +320,7 @@ test("a paper with more than 32 drawings says so too, without a row", async () =
   const sha256 = await sha256Hex(file.buffer);
   fake.test.push(await listed(file, sha256, 33, "d"));
   await load(file, sha256);
-  await expectNone(NO_SAMPLE, hr.token, sha256);
+  await expectNone(NO_SAMPLE, dev.token, sha256);
   // The turn is free again.
   expect(await check()).toMatchObject({ sha256: ONE });
 });
@@ -307,7 +333,7 @@ describe("which papers can be looked at", () => {
 
   test("one that isn't loaded can't, on the list or not", async () => {
     for (const sha256 of [TWO, "e".repeat(64), "made up", ""]) {
-      await expectNone(NO_PAPER, hr.token, sha256);
+      await expectNone(NO_PAPER, dev.token, sha256);
     }
   });
 
@@ -322,19 +348,25 @@ describe("which papers can be looked at", () => {
 
   test.each<[string, () => unknown]>([
     ["is no longer on the list", () => fake.test.shift()],
-    ["is on a list with a mistake", () => fake.real.push(...fake.test)],
     [
       "is on the other site's list",
       () => vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL),
     ],
     ["has no words", () => patchDraft({ words: undefined })],
-    ["has no day of a yes", () => patchDraft({ yesOn: undefined })],
     ["has other words", () => patchDraft({ words: testWords(TWO) })],
     ["has another number of pages", () => patchDraft({ pages: 3 })],
     ["has another size", () => patchDraft({ bytes: 1 })],
   ])("one that %s can't", async (_, change) => {
     await change();
     await gone();
+  });
+
+  test("one that was published before there were uploads still can, with nothing but its words", async () => {
+    await publish();
+    fake.test = [];
+    await patchDraft({ yesOn: undefined, ownerId: undefined });
+    vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL);
+    expect(await check()).toMatchObject({ sha256: ONE });
   });
 
   test.each<[string, (id: Id<"_storage">) => Promise<unknown>]>([
@@ -367,17 +399,17 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
   [
     "the permission is denied",
     NO_ACCESS,
-    () => setPermission(hr.id, "onboarding.manage", "deny"),
+    () => setPermission(dev.id, "onboarding.manage", "deny"),
   ],
   [
     "the session ends",
     undefined,
-    () => t.mutation(api.auth.logout, { token: hr.token }),
+    () => t.mutation(api.auth.logout, { token: dev.token }),
   ],
   [
     "the account is turned off",
     undefined,
-    () => t.run((ctx) => ctx.db.patch(hr.id, { status: "deactivated" })),
+    () => t.run((ctx) => ctx.db.patch(dev.id, { status: "deactivated" })),
   ],
   ["the paper is withdrawn", NO_PAPER, withdraw],
   [
@@ -407,7 +439,7 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
 describe("how often", () => {
   const TOO_OFTEN = "You have opened documents too many times. Try again";
   /** Uses up the looks without making 30 samples. */
-  const find = async (token = hr.token, sha256 = ONE) => {
+  const find = async (token = dev.token, sha256 = ONE) => {
     const asked = { token, sha256 };
     const { turn } = await t.mutation(internal.paperLook.find, asked);
     await t.mutation(internal.paperTurn.end, { turn });
@@ -416,7 +448,7 @@ describe("how often", () => {
   const windowAt = (i: number) => NOW + i * (15 * MINUTE + 1000);
   const again = async () => {
     const session = await t.mutation(api.auth.login, {
-      email: "hr@example.com",
+      email: "developer@example.com",
       password: "a-long-enough-password",
     });
     if (!session.ok || !session.token) throw new Error("not signed in");
@@ -425,7 +457,7 @@ describe("how often", () => {
 
   test("30 times in 15 minutes for each person, over all papers and sessions, and refusals don't count", async () => {
     await load(two, TWO);
-    for (let i = 0; i < 5; i++) await expectNone(NO_PAPER, hr.token, "none");
+    for (let i = 0; i < 5; i++) await expectNone(NO_PAPER, dev.token, "none");
     const other = await again();
     for (let i = 0; i < 15; i++) {
       await find();
@@ -434,7 +466,7 @@ describe("how often", () => {
     await expectNone(`${TOO_OFTEN} in 15 minutes.`);
     await expectNone(`${TOO_OFTEN} in 15 minutes.`, other, TWO);
     // Somebody else still can, and the list says nothing of it.
-    const { token } = await person(t, "developer");
+    const { token } = owner;
     expect(await check(token)).toMatchObject({ sha256: ONE });
     expect(await loaded()).toHaveLength(2);
     vi.setSystemTime(windowAt(1));

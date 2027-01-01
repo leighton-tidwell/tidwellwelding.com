@@ -4,8 +4,7 @@
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
 page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
 the page of a published document in the console calls the last one
-([The pages for documents to sign](onboarding-papers-screen.md)). No document is published yet, so
-nobody has one to open or sign. All three work for a person who is locked.
+([The pages for documents to sign](onboarding-papers-screen.md)). All three work for a person who is locked.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -53,8 +52,8 @@ One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
-signed, and none is loaded, so none can be published. A real paper can only be on the
-list with at most 128 KiB and 10 pages; a test paper may have 4 MiB and 150 pages.
+signed. An uploaded one has at most 128 KiB and 10 pages; a test paper may have 4 MiB and
+150 pages.
 
 ## The consent wording it was approved with
 
@@ -119,43 +118,37 @@ key of a video is its place in the Resources bucket instead.
 the storage ID, the SHA-256, the size and when it was made. Rows are only ever
 added, at most one for each signature, and only the job below adds them.
 
-A document to sign gets in by loading it at the command line, or by uploading it
-([Uploading a paper](onboarding-upload-paper.md)). An uploaded one can't be looked at or
-published yet. What follows here is about a loaded one.
+A document to sign gets in by uploading it ([Uploading a paper](onboarding-upload-paper.md)):
 
-`signDrafts` is for a paper that was loaded, published since or not: the storage ID, the
-SHA-256, the size, the pages, the designated owner (the owner account whose id is in
-`ADMIN_OWNER_ID`), when, the paper's words and the day of the owner's yes. The words
-are the title, the edition and its date, the act (received or agreed), the statement
-and the audience. `signLoads` is for each try at loading one: when, the name typed at
-the command line, the SHA-256, accepted or refused, and one fixed reason. Who may look
-at a loaded paper before it is published is in `docs/onboarding-look-at-paper.md`, and
-publishing it in `docs/onboarding-publish-paper.md`. No function gives a storage ID to a
-browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by the SHA-256 of
-the file and one over the words: one list for the live site, and one of test papers for
-a local backend.
+1. One of the two accounts that run signing sends a PDF and its words. The server cleans
+   and checks the file itself and saves it as a draft, in `signDrafts`.
+2. The same account looks at the cleaned file and a sample of the signed copy
+   ([Looking at a draft](onboarding-look-at-paper.md)).
+3. It publishes the draft ([Publishing a draft](onboarding-publish-paper.md)). From then
+   on everything goes by the published version, and the draft is only a record.
 
-`paperLoading.loadPaper` is the only code that adds to `signLoads`, and only it and
-`paperUpload.save` add to `signDrafts`. It is an internal mutation: the command line can run it, a browser can't, and nothing in the
-code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
-cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
-command line and, for a lost file only, `storeLostFileAgain`.
+`signDrafts` has the storage ID, the SHA-256, the size, the pages, when it was saved, the
+words (the title, the edition and its date, the act, the statement and the audience) and
+where the draft came from. No function gives a storage ID to a browser. A document that
+was loaded at the command line before there were uploads has the designated owner and the
+day of the owner's yes in place of who uploaded it. It can be given, opened, signed and
+withdrawn like any other.
+
+Only `paperUpload.save` and `paperLoading.loadPaper` add to `signDrafts`. The second is an
+internal mutation that takes nothing but made-up test papers, on a local backend only
+([Loading a test paper](onboarding-load-paper.md)). `signLoads` has a row for each of its
+tries: when, the name typed at the command line, the SHA-256, accepted or refused, and one
+fixed reason.
 
 - It checks the site, the form of the name (not who it is), the owner account in
-  `ADMIN_OWNER_ID`, both lists, and the file's size and SHA-256. After storing the file
-  it reads it back, compares it again and counts the pages. If that fails, it deletes
-  the file it just stored.
+  `ADMIN_OWNER_ID`, the list, and the file's size and SHA-256. After storing the file it
+  reads it back, compares it again and counts the pages. If that fails, it deletes the
+  file it just stored.
 - It checks that a signature page can print the words, and compares their SHA-256 with
-  the list (`convex/lib/paperWords.ts`). The day of the yes can't be after today.
-- A paper that is already there is accepted without storing it twice, if its draft
-  and its file are still right, with the same words and the same day.
-- If storage no longer has a draft's file, the try is refused. With
-  `storeLostFileAgain: true` the file is stored again and the draft gets the new
-  storage ID.
-- A draft with another owner, size or page count is refused, and so is one whose stored
-  file is a different file. `storeLostFileAgain` doesn't change that.
-- It answers only `accepted` or `refused`. The reason is in `signLoads`. A run that
-  ends with an error saves nothing.
+  the list (`convex/lib/paperWords.ts`).
+- A paper that is already there is accepted without storing it twice, if its draft and
+  its file are still right. With `storeLostFileAgain: true` a file that storage no longer
+  has is stored again. Any other difference is refused.
 
 `filesInUse` (`convex/uploads.ts`) also looks a file up in `onboardingVersions`,
 `signFiles` and `signDrafts`, so neither the daily cleanup nor a refused quote
@@ -169,8 +162,7 @@ hour, and the daily cleanup does once it is over a day old.
 ## Withdrawing a paper
 
 `paperWithdrawing.withdrawPaper` blocks one file for good, by the SHA-256 of the
-cleaned file. Like the loading job, it is an internal mutation that only the command
-line can run. Nothing undoes it. `docs/onboarding-withdraw-paper.md` says how to run
+cleaned file. It is an internal mutation that only the command line can run. Nothing undoes it. `docs/onboarding-withdraw-paper.md` says how to run
 it. It takes the SHA-256, the name of who is at the
 command line, and the ID of a version with that file. The version is left out only for
 a paper that was never published.
@@ -179,21 +171,20 @@ From then on the file is refused in every version that has it:
 
 | What                            | Where                                                                                       |
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
-| Loading it                      | `paperLoading.loadPaper`, with the reason `withdrawn`                                       |
+| Uploading it again              | `paperUpload.upload`, when it saves                                                         |
 | Looking at it                   | `paperLook.loaded` leaves it out, `paperLook.check` refuses                                 |
 | Publishing it                   | `paperPublishing.publish`, at both checks                                                   |
 | Bringing it back                | `onboarding.unretireTask`, after it was archived                                            |
 | Setting it behind a starter key | `starterTasks.setTask` ([starter tasks](onboarding-starter-tasks.md))                       |
 | Giving it                       | `paperGiving.give`: it gives nothing. A [default list](onboarding-default-list.md) skips it |
 | Opening it to sign              | `papers.open`, also when the task was given before                                          |
-| Signing it                      | `papers.sign`, at the first check and again when it saves                                   |
+| Signing it                      | `papers.sign`, before the password, and again when it saves                                 |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.
 
 It checks the site, the name, the SHA-256, and that the version is a document's and has
-exactly this file. Without a version, the paper has to be on the list for this site or
-have a draft. It needs no owner account.
+exactly this file. Without a version, the file has to have a draft. It needs no owner account.
 
 | Table               | What it holds                                                                                                                                                                                             |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

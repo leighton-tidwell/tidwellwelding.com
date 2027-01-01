@@ -887,7 +887,7 @@ export default defineSchema({
     checks: v.optional(v.array(v.number())),
   }).index("by_user", ["userId"]),
 
-  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // Who looked at a draft and the sample of its signed copy. They always
   // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
   // signOpens, because looking at a paper is no step in signing it.
   signLooks: defineTable({
@@ -915,12 +915,12 @@ export default defineSchema({
     reason: signLoadReason,
   }),
 
-  // A paper's file that may no longer be loaded, looked at, published, given,
+  // A paper's file that may no longer be uploaded, looked at, published, given,
   // opened to sign or signed, in any version, for good. At most one row for each
   // SHA-256. Rows are only ever added, by convex/paperWithdrawing.ts.
   signWithdrawals: defineTable({
     sha256: v.string(),
-    /** The version it was asked for with. None for a paper that was only loaded. */
+    /** The version it was asked for with. None for a draft that was never published. */
     versionId: v.optional(v.id("onboardingVersions")),
     /** The designated owner at that moment, if there was an active one. It doesn't
      * say who ran it. */

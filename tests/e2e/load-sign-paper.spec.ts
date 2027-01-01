@@ -7,9 +7,8 @@ import { loadSignPaper } from "../../scripts/lib/load-sign-paper.mjs";
 import { assertLocalBackend, localRows } from "./convex-run";
 
 /**
- * @live: loads made-up papers on the local stack, with the function that
- * scripts/load-sign-paper.mjs calls. It also holds when an earlier run already
- * loaded them.
+ * @live: loads made-up papers on the local stack. It also holds when an earlier
+ * run already loaded them.
  */
 test.describe.configure({ timeout: 120_000 });
 

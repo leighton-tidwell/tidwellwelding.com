@@ -88,7 +88,7 @@ To undo the first setting of a key, clear it. To undo a change from one task to 
 It refuses, with or without `save`:
 
 - a task that can't be behind the key (see above)
-- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does. Only one document that isn't withdrawn can be published at a time, so `pay` and `safety` can't both be set yet
+- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does
 - a document that was withdrawn ([papers](onboarding-papers.md))
 - a video task whose video isn't in Resources
 - a task that is already behind another key

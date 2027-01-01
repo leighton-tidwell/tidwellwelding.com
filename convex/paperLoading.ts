@@ -7,7 +7,7 @@ import {
   isName,
   isPublished,
   isWithdrawn,
-  papersHere,
+  testPapersHere,
 } from "./lib/paperJobs";
 import {
   areWords,
@@ -17,12 +17,9 @@ import {
 } from "./lib/paperWords";
 import { internalMutation, type MutationCtx } from "./lib/server";
 import {
-  areSoundLists,
   isSha256,
-  REAL_PAPERS,
   type SignPaper,
   type signLoadReason,
-  TEST_PAPERS,
 } from "./lib/signPapers";
 
 type Reason = Infer<typeof signLoadReason>;
@@ -66,13 +63,12 @@ async function load(
   { file, sha256, words, yesOn, storeLostFileAgain }: Sent,
   isNamed: boolean,
 ): Promise<Reason> {
-  const list = papersHere();
+  const list = testPapersHere();
   if (!list) return "unknown site";
   if (!isNamed) return "bad name";
   if (!isSha256(sha256)) return "bad SHA-256";
   const ownerId = await designatedOwner(ctx);
   if (!ownerId) return "no owner";
-  if (!areSoundLists(REAL_PAPERS, TEST_PAPERS)) return "bad list";
   const paper = list.find(({ cleaned }) => cleaned === sha256);
   if (!paper) return "not on the list";
   if (await isWithdrawn(ctx, { sha256 })) return "withdrawn";
@@ -80,7 +76,6 @@ async function load(
   if (!yesOn || !isPastDay(yesOn)) return "bad day";
   if (!words || !areWords(words)) return "bad words";
   if ((await wordsSha256(words)) !== paper.words) return "other words";
-  // No paper on a sound list is over the limit.
   if (file.byteLength !== paper.bytes) return "wrong size";
   if ((await sha256Hex(file)) !== paper.cleaned) return "wrong file";
 
@@ -133,7 +128,8 @@ async function load(
 }
 
 /**
- * Loads one paper as a draft, from the command line only. A refusal is an
+ * Loads one test paper as a draft, from the command line and on a local backend
+ * only. Every other paper is uploaded (convex/paperUpload.ts). A refusal is an
  * answer, not an error, so that its record is saved. The answer says nothing
  * more than accepted or refused: the reason is in `signLoads`.
  */

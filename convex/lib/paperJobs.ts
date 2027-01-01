@@ -4,35 +4,28 @@ import type { QueryCtx } from "../_generated/server";
 import { isAdminOwnerId, roleOf, statusOf } from "./access";
 import { MAX_NAME } from "./names";
 import { HIDDEN } from "./onboarding";
-import {
-  areSoundLists,
-  LIVE_URL,
-  REAL_PAPERS,
-  type SignPaper,
-  TEST_PAPERS,
-} from "./signPapers";
+import { LIVE_URL, type SignPaper, TEST_PAPERS } from "./signPapers";
 
 /**
- * What the two command-line jobs with papers share: the one that loads a paper
- * and the one that withdraws it. Showing a loaded paper uses part of it too.
+ * What uploading, showing, publishing and withdrawing a paper share, and the job
+ * that loads a test paper.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
 
 const LOCAL_URL = /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/;
 
-/** The papers for the site this runs on. Convex sets the address itself. */
-export function papersHere(): readonly SignPaper[] | undefined {
-  const url = process.env.CONVEX_CLOUD_URL ?? "";
-  if (url === LIVE_URL) return REAL_PAPERS;
-  if (LOCAL_URL.test(url)) return TEST_PAPERS;
-}
+// Convex sets the address itself.
+const siteHere = () => process.env.CONVEX_CLOUD_URL ?? "";
+const isLocal = () => LOCAL_URL.test(siteHere());
 
-/** The paper with this file on the list for the site this runs on, if both lists
- * can be used. */
-export function listedPaper(sha256: string): SignPaper | undefined {
-  if (!areSoundLists(REAL_PAPERS, TEST_PAPERS)) return;
-  return papersHere()?.find(({ cleaned }) => cleaned === sha256);
+/** Whether this runs on the live site or a local backend. Nowhere else is a paper
+ * taken, shown, published or withdrawn. */
+export const isKnownSite = () => siteHere() === LIVE_URL || isLocal();
+
+/** The papers that may be loaded here: the test papers, on a local backend only. */
+export function testPapersHere(): readonly SignPaper[] | undefined {
+  if (isLocal()) return TEST_PAPERS;
 }
 
 /** One line that can be read back, with single plain spaces and only between

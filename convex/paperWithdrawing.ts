@@ -3,9 +3,9 @@ import type { Doc } from "./_generated/dataModel";
 import { writeAudit } from "./lib/audit";
 import {
   designatedOwner,
+  isKnownSite,
   isName,
   isWithdrawn,
-  papersHere,
 } from "./lib/paperJobs";
 import { internalMutation, type MutationCtx } from "./lib/server";
 import { isSha256, type signWithdrawReason } from "./lib/signPapers";
@@ -33,8 +33,6 @@ async function whyNotThisFile(
     return isSame ? undefined : "other file";
   }
   if (await versionsWith(ctx, sha256).first()) return "version needed";
-  // Its place on the list is enough: a draft can be missing after a restore.
-  if (papersHere()?.some(({ cleaned }) => cleaned === sha256)) return;
   const draft = await ctx.db
     .query("signDrafts")
     .withIndex("by_sha256", (q) => q.eq("sha256", sha256))
@@ -73,7 +71,7 @@ async function withdraw(
   ctx: MutationCtx,
   { sha256, isNamed, isVersionSent, version }: Sent,
 ): Promise<Reason> {
-  if (!papersHere()) return "unknown site";
+  if (!isKnownSite()) return "unknown site";
   if (!isNamed) return "bad name";
   if (!isSha256(sha256)) return "bad SHA-256";
   const problem = await whyNotThisFile(ctx, sha256, isVersionSent, version);

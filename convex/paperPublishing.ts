@@ -7,7 +7,7 @@ import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
-import { isWithdrawn } from "./lib/paperJobs";
+import { isPublished } from "./lib/paperJobs";
 import {
   action,
   internalMutation,
@@ -16,6 +16,7 @@ import {
   query,
 } from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
+import { requireRunsSigning } from "./lib/signRights";
 import { storedState } from "./lib/storedFile";
 import { takeTurnNow } from "./paperTurn";
 
@@ -37,7 +38,7 @@ type Asked = { [Key in keyof typeof args]: string };
 
 const refusal = v.object({
   result: v.union(
-    /** A document is published already, in use or not, and isn't withdrawn. */
+    /** This one is published already, in use or not. */
     v.literal("already"),
     /** The consent wording is still a draft (lib/consent.ts). */
     v.literal("draftWording"),
@@ -57,22 +58,6 @@ const answer = v.union(
   }),
 );
 
-/** Whether there is a document to sign with a file that isn't withdrawn, in any
- * version. One that was archived counts too: it can be brought back. */
-async function hasPublished(ctx: QueryCtx): Promise<boolean> {
-  const tasks = await ctx.db.query("onboardingTasks").collect();
-  for (const { _id, kind } of tasks) {
-    if (kind !== "sign") continue;
-    const versions = ctx.db
-      .query("onboardingVersions")
-      .withIndex("by_task", (q) => q.eq("taskId", _id));
-    for await (const { file } of versions) {
-      if (!(await isWithdrawn(ctx, file))) return true;
-    }
-  }
-  return false;
-}
-
 /** The consent wording, or nothing while it is a draft. An answer and not an error,
  * so that the page can say it. */
 async function wordingToUse() {
@@ -84,10 +69,12 @@ async function wordingToUse() {
   }
 }
 
-/** Why nothing can be published now, whichever paper it is, or the wording to
- * publish with. */
-async function whetherOpen(ctx: QueryCtx) {
-  if (await hasPublished(ctx)) return { result: "already" as const };
+/** Why this paper can't be published now, or the wording to publish with. Other
+ * documents don't matter. */
+async function whetherOpen(ctx: QueryCtx, sha256: string | undefined) {
+  if (sha256 && (await isPublished(ctx, sha256))) {
+    return { result: "already" as const };
+  }
   const wording = await wordingToUse();
   return wording
     ? { result: "open" as const, wording }
@@ -97,7 +84,11 @@ async function whetherOpen(ctx: QueryCtx) {
 /** Whether a paper can be published now, for the page to say it before anybody
  * types a password. `publish` checks it again. */
 export const canPublish = query({
-  args: { token: v.string() },
+  args: {
+    token: v.string(),
+    /** The paper's file. Without it, the answer is about the consent wording only. */
+    sha256: v.optional(v.string()),
+  },
   returns: v.object({
     state: v.union(
       v.literal("open"),
@@ -105,9 +96,9 @@ export const canPublish = query({
       v.literal("draftWording"),
     ),
   }),
-  handler: async (ctx, { token }) => {
+  handler: async (ctx, { token, sha256 }) => {
     await requireAccess(ctx, token, "onboarding.manage");
-    return { state: (await whetherOpen(ctx)).result };
+    return { state: (await whetherOpen(ctx, sha256)).result };
   },
 });
 
@@ -115,10 +106,11 @@ export const canPublish = query({
 async function review(ctx: MutationCtx, asked: Asked) {
   const { token, sha256, sampleSha256, wordsSha256 } = asked;
   const access = await requireAccess(ctx, token, "onboarding.manage");
+  await requireRunsSigning(ctx, access);
   const refuse = (result: Infer<typeof refusal>["result"]) => ({ result });
   const draft = await readyDraft(ctx, sha256);
   if (!draft) throw new ConvexError(NO_PAPER);
-  const now = await whetherOpen(ctx);
+  const now = await whetherOpen(ctx, sha256);
   if (now.result !== "open") return now;
   if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
 
@@ -135,7 +127,11 @@ async function review(ctx: MutationCtx, asked: Asked) {
   if (own.length === 0) return refuse("lookAgain");
   const isSame = own.some(
     (look) =>
-      look.sampleSha256 === sampleSha256 && look.wordsSha256 === wordsSha256,
+      // A draft that was changed has to be looked at again, also when its words
+      // are the same as before.
+      look.lookedAt >= draft.loadedAt &&
+      look.sampleSha256 === sampleSha256 &&
+      look.wordsSha256 === wordsSha256,
   );
   return isSame
     ? { result: "ready" as const, access, draft, wording: now.wording }
@@ -143,10 +139,10 @@ async function review(ctx: MutationCtx, asked: Asked) {
 }
 
 /**
- * Publishes a loaded paper as the one document that can be given to sign. Another
- * can follow only once that one is withdrawn. The caller has to be the one who
+ * Publishes a paper as a document that can be given to sign, beside the ones that
+ * are there. Only for the accounts that run signing. The caller has to be the one who
  * opened the file and its sample, in this session and at most 30 minutes ago. The
- * words come from the loaded paper, never from the browser.
+ * words come from the draft, never from the browser.
  *
  * What the page can act on is an answer, not an error. For a wrong password that
  * is needed: an error would undo the count of tries.

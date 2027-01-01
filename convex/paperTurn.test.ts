@@ -78,7 +78,7 @@ const ONE = await sha256Hex(one.buffer);
 
 let t: T;
 let owner: { id: Id<"adminUsers">; token: string };
-let hr: typeof owner;
+let dev: typeof owner;
 beforeEach(async () => {
   // Planned work starts only when a test moves the clock.
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
@@ -102,7 +102,8 @@ beforeEach(async () => {
     ...{ file: one.buffer, sha256: ONE, typedName: "Wanda Example" },
     ...{ words: testWords(ONE), yesOn: "2027-01-10" },
   });
-  hr = await person(t, "hr");
+  dev = await person(t, "developer");
+  vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", dev.id);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -110,13 +111,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const look = (token = hr.token) =>
+const look = (token = dev.token) =>
   t.action(api.paperLook.check, { token, sha256: ONE });
 /** Looks, and gives what the page sends to publish what was seen. */
 async function seen() {
   const { sha256, sampleSha256, wordsSha256 } = await look();
   return {
-    ...{ token: hr.token, sha256, sampleSha256, wordsSha256 },
+    ...{ token: dev.token, sha256, sampleSha256, wordsSha256 },
     ...{ statementChecked: true, sampleChecked: true, password: PASSWORD },
   };
 }
@@ -131,16 +132,19 @@ const addJob = () =>
   t.run(async (ctx) => {
     const [taskId, versionId] = await addDocument(ctx);
     const assignmentId = await ctx.db.insert("onboardingAssignments", {
-      ...{ userId: hr.id, taskId, versionId, kind: "sign", order: 0 },
-      ...{ assignedBy: hr.id, assignedAt: NOW, state: "done" },
+      ...{ userId: dev.id, taskId, versionId, kind: "sign", order: 0 },
+      ...{ assignedBy: dev.id, assignedAt: NOW, state: "done" },
     });
     const [session] = await ctx.db.query("adminSessions").collect();
     if (!session) throw new Error("not signed in");
     const recordId = await ctx.db.insert("signRecords", {
-      ...{ userId: hr.id, assignmentId, versionId, sha256: ONE },
+      ...{ userId: dev.id, assignmentId, versionId, sha256: ONE },
       ...{ signedAt: NOW, act: "agreed", statement: "I agree." },
       ...{ consentVersion: "v1", consentWording: "TEST consent" },
-      ...{ accountEmail: "hr@example.com", accountName: "Wanda Example" },
+      ...{
+        accountEmail: "developer@example.com",
+        accountName: "Wanda Example",
+      },
       ...{ typedName: "Wanda Example", releasedAt: NOW },
       ...{ passwordCheckedAt: NOW, schemaVersion: 1, layoutVersion: 1 },
       ...{ sessionId: session._id, sessionStartedAt: NOW },
@@ -189,7 +193,7 @@ const turnRow = async () => {
   return rows[0];
 };
 const isFree = async () => (await turnRow())?.takenUntil === undefined;
-const find = (token = hr.token) =>
+const find = (token = dev.token) =>
   t.mutation(internal.paperLook.find, { token, sha256: ONE });
 /** Takes the turn as a look does, whose run then never begins or ends. */
 const take = async () => (await find()).turn;
@@ -445,10 +449,10 @@ describe("a signed copy", () => {
       expect(await hours(24)).toEqual({ all: 0, longest: 0 });
       // The session ended long ago.
       const again = await t.mutation(api.auth.login, {
-        ...{ email: "hr@example.com", password: PASSWORD },
+        ...{ email: "developer@example.com", password: PASSWORD },
       });
       if (!again.ok || !again.token) throw new Error("not signed in");
-      hr = { ...hr, token: again.token };
+      dev = { ...dev, token: again.token };
       expect(await publish(await seen())).toMatchObject({
         result: "published",
       });

@@ -14,13 +14,7 @@ import "./paperSample";
 import "./signedCopyPdf";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { TURN_TAKEN } from "./paperTurn";
-import {
-  approvedConsent,
-  person,
-  saveDocumentVersion,
-  setup,
-  type T,
-} from "./testing.setup";
+import { approvedConsent, person, setup, type T } from "./testing.setup";
 import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
@@ -95,7 +89,7 @@ type Answer = FunctionReturnType<typeof api.paperPublishing.publish>;
 
 let t: T;
 let owner: Signed;
-let hr: Signed;
+let dev: Signed;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
@@ -113,7 +107,8 @@ beforeEach(async () => {
   vi.stubEnv("ADMIN_OWNER_ID", owner.id);
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   await load(one, ONE);
-  hr = await person(t, "hr");
+  dev = await person(t, "developer");
+  vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", dev.id);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -136,7 +131,7 @@ const rows = (table: TableNames) =>
   t.run((ctx) => ctx.db.query(table).collect());
 
 /** Opens both files, and gives what the page then sends, both boxes ticked. */
-async function look(token = hr.token, sha256 = ONE): Promise<Sent> {
+async function look(token = dev.token, sha256 = ONE): Promise<Sent> {
   const seen = await t.action(api.paperLook.check, { token, sha256 });
   const { sampleSha256, wordsSha256 } = seen;
   return {
@@ -183,7 +178,7 @@ async function expectError(sent: Sent, data: string) {
 }
 
 /** How many wrong passwords, and how many in all, somebody has left. */
-const triesLeft = (key = hr.id) =>
+const triesLeft = (key = dev.id) =>
   t.run(async (ctx) => {
     const left = async (name: string, rate: number) => {
       const config = {
@@ -219,7 +214,7 @@ const withdraw = (version?: string, sha256 = ONE) =>
   });
 async function signInAgain() {
   const session = await t.mutation(api.auth.login, {
-    email: "hr@example.com",
+    email: "developer@example.com",
     password: PASSWORD,
   });
   if (!session.ok || !session.token) throw new Error("not signed in");
@@ -243,41 +238,41 @@ async function changeWords(
 }
 
 describe("who can publish", () => {
-  test.each(["hr", "owner", "developer"] as const)(
-    "%s can, whatever the setting for the owner says",
+  test.each(["owner", "developer"] as const)(
+    "the %s who runs signing can, and not once they don't any more",
     async (role) => {
-      const { token } =
-        role === "developer" ? await person(t, role) : { hr, owner }[role];
-      vi.stubEnv("ADMIN_OWNER_ID", role === "hr" ? "" : "made-up");
-      await published(await look(token));
+      const { token } = { owner, developer: dev }[role];
+      const seen = await look(token);
+      vi.stubEnv("ADMIN_OWNER_ID", "made-up");
+      await expectError(seen, NO_ACCESS);
+      vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+      await published(seen);
       expect(await counts()).toEqual(JUST_ONE);
     },
   );
 
-  test.each(["employee", "manager"] as const)(
-    "a person who is %s can't, until they get the permission, and only as long as they have it",
+  test.each(["employee", "manager", "hr"] as const)(
+    "a person who is %s can't, also with the permission",
     async (role) => {
       const { id, token } = await person(t, role);
-      await setPermission(id, "signedpapers.read", "grant");
+      await setPermission(id, "onboarding.manage", "grant");
       const seen = { ...(await look()), token };
       // The same for a paper that isn't there.
       for (const sha256 of [ONE, TWO, "made up"]) {
         await expectError({ ...seen, sha256 }, NO_ACCESS);
       }
-      await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
-      const own = await look(token);
-      vi.setSystemTime(NOW + MINUTE);
-      await expectError(own, NO_ACCESS);
-      await setPermission(id, "onboarding.manage", "grant");
-      await published(own);
+      expect(await triesLeft(id)).toEqual(ALL_TRIES);
     },
   );
 
   test("HR can't once it is denied to them, and nobody can without a session", async () => {
     const seen = await look();
     await expectError({ ...seen, token: "made up" }, NOT_SIGNED_IN);
-    await setPermission(hr.id, "onboarding.manage", "deny");
-    await expectError(seen, NO_ACCESS);
+    // Nor can the developer who runs signing.
+    for (const { id, token } of [await person(t, "hr"), dev]) {
+      await setPermission(id, "onboarding.manage", "deny");
+      await expectError({ ...seen, token }, NO_ACCESS);
+    }
     expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 });
@@ -292,11 +287,11 @@ describe("what is published", () => {
     const [task] = await rows("onboardingTasks");
     const [version] = await rows("onboardingVersions");
     expect(task).toMatchObject({
-      ...{ _id: taskId, createdBy: hr.id, kind: "sign", title: words.title },
+      ...{ _id: taskId, createdBy: dev.id, kind: "sign", title: words.title },
       ...{ audience: "contractor", active: true, currentVersion: version?._id },
     });
     expect(version).toMatchObject({
-      createdBy: hr.id,
+      createdBy: dev.id,
       ...{ taskId, number: 1, title: words.title, bucket: "signing" },
       file: { key: storageId, sha256: ONE, bytes: one.byteLength },
     });
@@ -309,7 +304,7 @@ describe("what is published", () => {
       }),
     ]);
     const [line] = await auditOf("onboarding.task.created");
-    expect(line).toMatchObject({ actorId: hr.id, recordId: taskId });
+    expect(line).toMatchObject({ actorId: dev.id, recordId: taskId });
     const after = line?.after;
     expect(typeof after === "string" ? JSON.parse(after) : after).toEqual({
       ...{ kind: "sign", title: words.title, audience: "contractor" },
@@ -325,9 +320,9 @@ describe("what is published", () => {
 
   test("the history says who published it and who stopped it", async () => {
     const taskId = await published(await look());
-    const history = () => t.query(api.paperHistory.list, { token: hr.token });
-    const byHr = { by: "hr", at: expect.any(Number) };
-    const row = { taskId, published: byHr };
+    const history = () => t.query(api.paperHistory.list, { token: dev.token });
+    const byDev = { by: "developer", at: expect.any(Number) };
+    const row = { taskId, published: byDev };
     expect(await history()).toEqual([{ ...row, stopped: null }]);
     const { token } = owner;
     await t.mutation(api.onboarding.retireTask, { token, taskId });
@@ -339,15 +334,20 @@ describe("what is published", () => {
     const taskId = await published(await look());
     const worker = await person(t, "employee");
     await t.run((ctx) => ctx.db.patch(worker.id, { workType: "contractor" }));
-    const developer = await person(t, "developer");
-    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    const hr = await person(t, "hr");
     const given = { taskId, userId: worker.id, password: PASSWORD };
     const giving = (token: string, userId = worker.id) =>
       t.mutation(api.paperGiving.give, { ...given, token, userId });
-    for (const userId of [worker.id, hr.id]) {
-      await expect(giving(hr.token, userId)).rejects.toThrow();
-      const usual = { token: hr.token, taskIds: [taskId], userId };
-      await expect(t.mutation(api.onboarding.assign, usual)).rejects.toThrow();
+    // Who published it doesn't run signing any more.
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", "");
+    for (const { id, token } of [hr, dev]) {
+      for (const userId of [worker.id, id]) {
+        await expect(giving(token, userId)).rejects.toThrow();
+        const usual = { token, taskIds: [taskId], userId };
+        await expect(
+          t.mutation(api.onboarding.assign, usual),
+        ).rejects.toThrow();
+      }
     }
     expect(await rows("onboardingAssignments")).toEqual([]);
     await giving(owner.token);
@@ -357,7 +357,7 @@ describe("what is published", () => {
   test("it leaves the list of loaded papers, can still be looked at, and is never loaded again", async () => {
     await load(two, TWO);
     await published(await look());
-    const loaded = await t.query(api.paperLook.loaded, { token: hr.token });
+    const loaded = await t.query(api.paperLook.loaded, { token: dev.token });
     expect(loaded.map(({ sha256 }) => sha256)).toEqual([TWO]);
     expect(await look()).toMatchObject({ sha256: ONE });
     await load(one, ONE, "refused");
@@ -369,15 +369,15 @@ describe("what is published", () => {
     const sha256 = await sha256Hex(file.buffer);
     fake.papers.push(await listed(file, sha256, 1, "d"));
     await load(file, sha256);
-    await published(await look(hr.token, sha256));
+    await published(await look(dev.token, sha256));
     expect(await counts()).toEqual(JUST_ONE);
   });
 });
 
 describe("whether anything can be published now", () => {
-  const now = (token = hr.token) =>
-    t.query(api.paperPublishing.canPublish, { token });
-  const state = async () => (await now()).state;
+  const now = (token = dev.token, sha256?: string) =>
+    t.query(api.paperPublishing.canPublish, { token, sha256 });
+  const state = async (sha256?: string) => (await now(dev.token, sha256)).state;
 
   test("it says what publishing itself would answer", async () => {
     expect(await state()).toBe("open");
@@ -385,11 +385,11 @@ describe("whether anything can be published now", () => {
     expect(await state()).toBe("draftWording");
     fake.isDraft = false;
     const taskId = await published(await look());
-    expect(await state()).toBe("already");
-    await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
-    expect(await state()).toBe("already");
-    const [version] = await rows("onboardingVersions");
-    await withdraw(version?._id);
+    expect(await state(ONE)).toBe("already");
+    await t.mutation(api.onboarding.retireTask, { token: dev.token, taskId });
+    expect(await state(ONE)).toBe("already");
+    // Another one can be, as before, and so says a page that names none.
+    expect(await state(TWO)).toBe("open");
     expect(await state()).toBe("open");
   });
 
@@ -403,66 +403,35 @@ describe("whether anything can be published now", () => {
   });
 });
 
-describe("only one document", () => {
-  test("not the same one again, nor another, also not after the first was archived", async () => {
-    await load(two, TWO);
-    const first = await look();
-    const second = await look(hr.token, TWO);
-    const taskId = await published(first);
-    await expectAnswer(first, "already");
-    await expectAnswer(second, "already");
-    await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
-    await expectAnswer(first, "already");
-    await expectAnswer(second, "already");
-  });
-
-  test.each(["in use", "archived"])(
-    "another one once the first, %s, is withdrawn, and then no third",
+describe("more than one document", () => {
+  test.each(["in use", "archived", "withdrawn"])(
+    "another one beside the first, which is %s, and the same one never again",
     async (state) => {
       await load(two, TWO);
       const first = await look();
-      const second = await look(hr.token, TWO);
+      const second = await look(dev.token, TWO);
       const taskId = await published(first);
-      if (state === "archived") {
-        await t.mutation(api.onboarding.retireTask, {
-          token: hr.token,
-          taskId,
-        });
-      }
+      const sent = { token: dev.token, taskId };
+      if (state === "archived")
+        await t.mutation(api.onboarding.retireTask, sent);
       const [version] = await rows("onboardingVersions");
-      await withdraw(version?._id);
-      await expectError(first, NO_PAPER);
+      if (state === "withdrawn") await withdraw(version?._id);
+      // The page asks about this one, and hears that it can be.
+      const asked = { token: dev.token, sha256: TWO };
+      expect(await t.query(api.paperPublishing.canPublish, asked)).toEqual({
+        state: "open",
+      });
       await published(second);
+      await (state === "withdrawn"
+        ? expectError(first, NO_PAPER)
+        : expectAnswer(first, "already"));
+      await expectAnswer(second, "already");
       expect(await counts()).toEqual([2, 2, 2, 2]);
-      await expectAnswer(second, "already");
     },
   );
+});
 
-  test.each(["older", "newer"])(
-    "not while only the file of the %s version is withdrawn",
-    async (which) => {
-      await load(two, TWO);
-      const second = await look(hr.token, TWO);
-      const taskId = await published(await look());
-      const [older] = await rows("onboardingVersions");
-      const file = { key: "a", sha256: "e".repeat(64), bytes: 1 };
-      const newer = await t.run((ctx) =>
-        saveDocumentVersion(ctx, owner.id, taskId, {
-          ...{ title: "Example paper", files: { bucket: "signing", file } },
-        }),
-      );
-      const both = [
-        () => withdraw(older?._id),
-        () => withdraw(newer, file.sha256),
-      ];
-      if (which === "newer") both.reverse();
-      await both[0]?.();
-      await expectAnswer(second, "already");
-      await both[1]?.();
-      await published(second);
-    },
-  );
-
+describe("only one document", () => {
   /** Two at the same moment: one gets the turn, the other is told to wait. */
   async function atOnce(first: Sent, second: Sent) {
     const calls = [publish(first), publish(second)];
@@ -502,9 +471,9 @@ describe("only one document", () => {
     ["both saving", bothSaving],
   ] as const;
 
+  // Two people, the same paper.
   test.each(TWO_WAYS)("two, %s, give one document", async (_, both) => {
-    await load(two, TWO);
-    await both(await look(), await look(owner.token, TWO));
+    await both(await look(), await look(owner.token));
   });
 
   test.each(TWO_WAYS)(
@@ -585,6 +554,17 @@ describe("what was looked at", () => {
     await published(await look());
     const [version] = await rows("onboardingVersions");
     expect(version).toMatchObject({ title: testWords(NEWER).title });
+  });
+
+  test("so are words that were changed and then changed back", async () => {
+    const seen = await look();
+    const { _id, words } = await draftRow();
+    await t.run((ctx) =>
+      ctx.db.patch(_id, { words, loadedAt: Date.now() + 1 }),
+    );
+    vi.setSystemTime(Date.now() + 1000);
+    await expectAnswer(seen, "changed");
+    await published(await look());
   });
 
   test("another sample than the one that was looked at is a change", async () => {
@@ -684,7 +664,7 @@ test("with no row for a switch it is published, given, opened and signed", async
     [
       {
         ...{ ...own, _id: taskId, kind: "sign", title, audience, active: true },
-        ...{ currentVersion: versionId, createdBy: hr.id, updatedAt: at },
+        ...{ currentVersion: versionId, createdBy: dev.id, updatedAt: at },
       },
     ],
     [
@@ -692,7 +672,7 @@ test("with no row for a switch it is published, given, opened and signed", async
         ...{ ...own, _id: versionId, taskId, number: 1, title },
         bucket: "signing",
         file: { key: expect.any(String), sha256: ONE, bytes: one.byteLength },
-        ...{ createdBy: hr.id, createdAt: at },
+        ...{ createdBy: dev.id, createdAt: at },
       },
     ],
     [
@@ -855,17 +835,17 @@ test.each<
   [
     "the permission is denied",
     { data: NO_ACCESS },
-    () => setPermission(hr.id, "onboarding.manage", "deny"),
+    () => setPermission(dev.id, "onboarding.manage", "deny"),
   ],
   [
     "the session ends",
     { data: NOT_SIGNED_IN },
-    () => t.mutation(api.auth.logout, { token: hr.token }),
+    () => t.mutation(api.auth.logout, { token: dev.token }),
   ],
   [
     "the account is turned off",
     { data: NOT_SIGNED_IN },
-    () => t.run((ctx) => ctx.db.patch(hr.id, { status: "deactivated" })),
+    () => t.run((ctx) => ctx.db.patch(dev.id, { status: "deactivated" })),
   ],
   ["the paper is withdrawn", { data: NO_PAPER }, () => withdraw()],
   ["the words change, on the list too", "changed", changeWords],
@@ -911,21 +891,12 @@ test.each<
   },
 );
 
-test("a permission that ends while the sample is made saves nothing", async () => {
-  const { id, token } = await person(t, "employee");
-  const granted = await setPermission(
-    ...([id, "onboarding.manage", "grant", NOW + MINUTE] as const),
-  );
-  const seen = await look(token);
-  // Taken away again, then over by itself.
-  fake.meanwhile = () => t.run((ctx) => ctx.db.delete(granted));
+test("a right to run signing that ends while the sample is made saves nothing", async () => {
+  const seen = await look();
+  fake.meanwhile = async () => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", "");
   // Refused before the password, so a wrong one isn't told from the right one.
   await expectError({ ...seen, password: "wrong" }, NO_ACCESS);
-  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
-  fake.meanwhile = async () => vi.setSystemTime(NOW + MINUTE);
-  await expectError(seen, NO_ACCESS);
-  expect(await counts()).toEqual(NONE);
-  expect(await triesLeft(id)).toEqual(ALL_TRIES);
+  expect(await triesLeft()).toEqual(ALL_TRIES);
 });
 
 describe("the password", () => {
@@ -987,7 +958,7 @@ test("20 tries in 15 minutes for each person, over all sessions, and refusals do
 test("a published document that was withdrawn can't be brought back, and its file is never published again", async () => {
   const seen = await look();
   const taskId = await published(seen);
-  const sent = { token: hr.token, taskId };
+  const sent = { token: dev.token, taskId };
   await t.mutation(api.onboarding.retireTask, sent);
   await t.mutation(api.onboarding.unretireTask, sent);
   const [version] = await rows("onboardingVersions");

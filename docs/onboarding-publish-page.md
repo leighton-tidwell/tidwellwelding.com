@@ -5,7 +5,7 @@
 `src/app/admin/paper-publish.tsx`.
 
 Below the files the page of a paper that waits has two boxes to tick and "Publish", for as
-long as `paperPublishing.canPublish` says `open`. Otherwise it says why not, and both files
+long as `paperPublishing.canPublish` says `open` for its file. Otherwise it says why not, and both files
 can still be looked at.
 
 "Publish" can always be pressed. As long as a file wasn't opened or downloaded, or a box

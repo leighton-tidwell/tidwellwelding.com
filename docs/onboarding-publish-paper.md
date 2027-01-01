@@ -1,17 +1,16 @@
-# Publishing a loaded paper
+# Publishing a draft
 
-Publishing turns a paper that was loaded (`docs/onboarding-load-paper.md`) into the
-document that can be given to sign (`docs/onboarding-give-paper.md`). The code is in
+Publishing turns a draft (`docs/onboarding-upload-paper.md`) into the document that can be given to sign (`docs/onboarding-give-paper.md`). The code is in
 `convex/paperPublishing.ts`, and the page that calls it is in
 `docs/onboarding-publish-page.md`.
 
-It needs the permission `onboarding.manage`. No role name, no other setting and not
-whose account the paper was loaded for matters.
+Only the two accounts that run signing can publish, and they need the permission
+`onboarding.manage` too (`requireRunsSigning`). It doesn't matter which of them uploaded
+the draft.
 
-Only one document can be published at a time. An archived one still counts, because it
-can be brought back. The next one, such as a corrected edition, can be published once the
-earlier one is withdrawn (`docs/onboarding-withdraw-paper.md`): every file it has, in any
-version. The same file can never be published twice.
+Several documents can be published beside each other. The same file can never be
+published twice: an archived document counts, and so does one that was withdrawn
+(`docs/onboarding-withdraw-paper.md`). From then on nothing depends on the draft.
 
 ## The call
 
@@ -30,15 +29,15 @@ version. The same file can never be published twice.
 
 ## What it answers
 
-| `result`       | What it means                                                              |
-| -------------- | -------------------------------------------------------------------------- |
-| `published`    | It is published. With its `taskId`                                         |
-| `already`      | A document is published already, this one or another, and isn't withdrawn  |
-| `draftWording` | The consent wording is still a draft                                       |
-| `changed`      | The words, the sample or the consent wording aren't what was looked at     |
-| `lookAgain`    | This account didn't open both files in this session in the last 30 minutes |
-| `wrong`        | The password is wrong                                                      |
-| `limited`      | Too many wrong passwords. With `retryAt`, when the next try can be made    |
+| `result`       | What it means                                                             |
+| -------------- | ------------------------------------------------------------------------- |
+| `published`    | It is published. With its `taskId`                                        |
+| `already`      | This document is published already                                        |
+| `draftWording` | The consent wording is still a draft                                      |
+| `changed`      | The words, the sample or the consent wording changed since the look       |
+| `lookAgain`    | This account didn't get both files in this session in the last 30 minutes |
+| `wrong`        | The password is wrong                                                     |
+| `limited`      | Too many wrong passwords. With `retryAt`, when the next try can be made   |
 
 Anything else is an error with a sentence: no permission, a box that isn't ticked, a
 paper that can't be shown, a stored file that is gone or changed, a sample that can't be
@@ -48,16 +47,19 @@ the plain one. The original then has to be saved again (`docs/onboarding-look-at
 Everything but `published` saves no document. When no answer comes, look at the list of
 tasks before trying again.
 
-`paperPublishing.canPublish({ token })` gives the `state` before anybody types a
-password: `open`, `already` or `draftWording`. It needs `onboarding.manage`.
+`paperPublishing.canPublish({ token, sha256 })` gives the `state` of one file before
+anybody types a password: `open`, `already` or `draftWording`. It needs
+`onboarding.manage`. Without `sha256`, as a page that was open before asks it, the answer
+is only about the consent wording.
 
 ## What it checks
 
-1. `start` checks the permission, that the paper still matches the list for the site and
-   wasn't withdrawn, that every document published before is withdrawn, that the consent
-   wording is checked (`checkedWording` in `convex/lib/consent.ts`), and the look: a row
-   in `signLooks` with the same account, the same session and all three SHA-256, at most
-   30 minutes old. Then it counts the try and takes the turn.
+1. `start` checks the account, that the draft is one the server checked, with the words it
+   was saved with, that its file wasn't withdrawn or published, that the consent wording
+   is checked (`checkedWording` in `convex/lib/consent.ts`), and the look: a row in
+   `signLooks` with the same account, the same session and all three SHA-256, at most 30
+   minutes old and not older than the last change of the draft. Then it counts the try
+   and takes the turn.
 2. `publish` makes the sample again, which reads the stored file and compares its
    size and SHA-256. The sample has to be the same as the one that was looked at.
 3. `save` checks everything from step 1 again, without counting or taking a turn, and
@@ -79,12 +81,12 @@ All of it in one mutation, or nothing:
   statement, the edition and its date, the act, the audience, and the version and
   SHA-256 of the consent wording
 
-The words come from the loaded paper. Nobody is given the document by publishing it.
+The words come from the draft. Nobody is given the document by publishing it.
 
 ## Afterwards
 
-`paperLook.loaded` leaves the paper out, and `paperLook.check` still shows it. It
-can't be loaded again, also not when its file is lost. It takes no new version. It can
+`paperLook.loaded` leaves the paper out, and `paperLook.check` still shows it. The
+draft can't be changed or thrown away any more. The document takes no new version. It can
 be archived and brought back like any task, except after it was withdrawn
 (`docs/onboarding-withdraw-paper.md`). It can be given, opened and signed only while the
 consent wording in its sample is the current one (`docs/onboarding-papers.md`).
@@ -112,5 +114,6 @@ checked, when and by whom. With any other version or text the wording is a draft
 can be looked at in the sample, but nothing can be published with it. After a
 document is published the wording can't change: there is no way yet to approve that
 document again with other wording, and with other wording it can't be given, opened
-or signed. Before a longer wording goes live, clean every paper on the list again: the
-wording is part of what has to fit (`docs/onboarding-signed-pdf.md`).
+or signed. The wording is part of what has to fit (`docs/onboarding-signed-pdf.md`), so
+with a longer one a draft can be refused that was fine before. Then it has to be uploaded
+again.
