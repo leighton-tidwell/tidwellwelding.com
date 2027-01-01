@@ -6,10 +6,10 @@ has no task, so its address holds the SHA-256 of its file. Once it is published 
 the page goes on under the address of its task. "Try again" in the list starts a signed copy
 again, see [Files that need attention](#files-that-need-attention).
 
-The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
-beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
-`docs/onboarding-look-at-paper.md`. What can be done with a document is in
-`docs/onboarding-publish-page.md`, `docs/onboarding-publish-paper.md`,
+The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, `wrong-copies.tsx`, the
+`paper*.tsx` files beside them and `convex/paperState.ts`. What the server gives for a
+paper that waits is in `docs/onboarding-look-at-paper.md`. What can be done with a
+document is in `docs/onboarding-publish-page.md`, `docs/onboarding-publish-paper.md`,
 `docs/onboarding-give-page.md`, `docs/onboarding-give-paper.md`,
 `docs/onboarding-close-task.md` and, for stopping its use and bringing it back,
 `docs/onboarding-tasks-and-documents.md`.
@@ -87,6 +87,19 @@ loaded again.
 
 If a button or a row goes away while the focus is in it, the focus goes to the row's
 sentence, to the heading of this part, or to the page's heading when the last row is gone.
+
+## Signed copies with a wrong file
+
+Below that part, whoever has `signedpapers.read` sees the signed copies that the last daily
+check found wrong: whose it is, the document, when it was signed and what is wrong. Each row
+opens the document's page. It is there only when the check named at least one. For anybody
+else the page doesn't ask, and the server would refuse. The page itself needs
+`onboarding.manage`, so somebody with `signedpapers.read` alone doesn't reach the list. The
+rows come from `signedCopyOpens.foundWrong`: "Which copies" in
+`docs/onboarding-signed-file-check.md`.
+
+A copy that somebody tried to open can be in both parts: there at once, here after the next
+daily check.
 
 ## One document
 
