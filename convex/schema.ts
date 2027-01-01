@@ -900,8 +900,9 @@ export default defineSchema({
     sha256: v.string(),
     /** The version it was asked for with. None for a paper that was only loaded. */
     versionId: v.optional(v.id("onboardingVersions")),
-    /** The designated owner at that moment. It doesn't say who ran it. */
-    ownerId: v.id("adminUsers"),
+    /** The designated owner at that moment, if there was an active one. It doesn't
+     * say who ran it. */
+    ownerId: v.optional(v.id("adminUsers")),
     at: v.number(),
   }).index("by_sha256", ["sha256"]),
 
