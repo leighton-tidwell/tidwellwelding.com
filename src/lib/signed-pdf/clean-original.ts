@@ -108,6 +108,8 @@ export const LONGEST: Omit<
   signedAt: FIRST_TIME,
   recordId: "SAMPLE-nobody-signed-this",
 };
+/** The statement that takes the most signature pages: almost only empty lines. */
+export const EMPTIEST = `x${"\n".repeat(STATEMENT_MAX)}x`;
 
 function pick(dict: Dict, kept: string[], leftOut: string[]): Dict {
   for (const key of dict.keys()) must(kept.concat(leftOut).includes(key));
@@ -558,16 +560,18 @@ class Copy {
 }
 
 /** Finishes the new file on trial: every page is still there, in order, with the
- * same contents. Then it makes the sample of that, so that this takes no file whose
- * sample can't be made later, whatever its words are. */
+ * same contents. Then it makes the sample of that, and the one with the most
+ * signature pages, so that this takes no file whose sample can't be made later,
+ * whatever its words are. */
 async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
   const { wording, version } = await currentWording();
-  const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, {
+  const facts = {
     ...LONGEST,
     sha256,
     consentWording: wording,
     consentVersion: version,
-  });
+  };
+  const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, facts);
   const pages = (await PDFDocument.load(finished)).getPages();
   must(pages.length > contents.length);
   contents.forEach((content, i) => {
@@ -583,6 +587,12 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
     must(shown.join("") === content);
   });
   await addSampleBand(finished);
+  await addSampleBand(
+    await finishSignedPdf(bytes, LAYOUT_VERSION, {
+      ...facts,
+      statement: EMPTIEST,
+    }),
+  );
 }
 
 /**

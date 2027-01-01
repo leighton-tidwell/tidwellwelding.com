@@ -231,6 +231,10 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
       "../../src/lib/signed-pdf/clean-original.ts",
       "../paperSample.ts",
     ]);
+    // No function can clean one: only a comment about the limits names it.
+    expect(filesNaming("clean-original")).toEqual([
+      "../../src/lib/signed-pdf/limits.ts",
+    ]);
     expect(
       sources["../paperSample.ts"]?.match(/await (finish|add)\w+/g),
     ).toEqual(["await finishSignedPdf", "await addSampleBand"]);

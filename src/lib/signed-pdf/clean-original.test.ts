@@ -2528,7 +2528,15 @@ describe("cleanOriginal", () => {
     ],
     [
       "a page that mixes its colors with a profile, which the sample can't keep",
-      grouped("/DeviceRGB"),
+      // A form may: the sample keeps the profile of a form.
+      objects({
+        4: page(6).replace("<</Font", "<</XObject <</X 8 0 R>> /Font"),
+        8: stream(
+          "",
+          `${FORM} /Group <</S /Transparency /CS [/ICCBased 9 0 R]>>`,
+        ),
+        9: stream(profile("RGB "), "/N 3"),
+      }),
       grouped(PROFILE),
       many(150, "/Group <</S /Transparency /CS [/ICCBased 8 0 R]>>", {
         8: stream(profile("RGB "), "/N 3"),
@@ -2585,6 +2593,39 @@ describe("cleanOriginal", () => {
     };
     const copy = await finished(bytes, longest);
     await expect(addSampleBand(copy)).resolves.toBeTruthy();
+  });
+
+  it("refuses a paper whose sample fails only with the most signature pages", async () => {
+    /** One page that lists this many fonts. They share a letter with 14 patterns. */
+    const lettered = (fonts: number) => {
+      const names = (sign: string, count: number, first: number) =>
+        Array.from(
+          { length: count },
+          (_, i) => `/${sign}${i} ${first + i} 0 R`,
+        ).join(" ");
+      const one = `<</Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs <</a 8 0 R>> /Encoding <</Differences [97 /a]>> /FirstChar 97 /LastChar 97 /Widths [9] /Resources <</Pattern <<${names("P", 14, 10)}>>>>>>`;
+      const pattern = stream(
+        "",
+        "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources <<>>",
+      );
+      const numbered = (count: number, first: number, body: string) =>
+        Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [first + i, body]),
+        );
+      return write({
+        objects: {
+          2: pages("3 0 R", 1),
+          3: page(5).replace("/F 7 0 R", `/F 7 0 R ${names("T", fonts, 100)}`),
+          8: stream("9 0 d0"),
+          ...numbered(14, 10, pattern),
+          ...numbered(fonts, 100, one),
+        },
+      });
+    };
+    expect((await clean(lettered(200))).pages).toBe(1);
+    await expect(clean(lettered(300))).rejects.toThrow(
+      "This PDF can't be used for signing",
+    );
   });
 
   it("takes 150 pages", async () => {
