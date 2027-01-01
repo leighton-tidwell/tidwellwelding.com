@@ -59,7 +59,8 @@ export const markHandled = mutation({
 });
 
 /** Removes what a message says, for good. The message stays, with who sent it
- * and when. Only for the owner account in `ADMIN_OWNER_ID`. */
+ * and when. Only for the account that decides about a refusal of that task
+ * (`mayDecideAbout`). */
 export const removeText = mutation({
   args: { token: v.string(), messageId: v.id("onboardingMessages") },
   returns: v.null(),

@@ -510,6 +510,10 @@ describe("more than one time", () => {
       { right: "signingOwner", email: "pat@example.com" },
       { right: "signingDeveloper", email: "new@example.com" },
     ]);
+
+    // The closed one before it doesn't count once the later one is signed.
+    await patchLatest({ state: "done", finishedAt: NOW });
+    await refused(NOT_CLOSED);
   });
 
   test("never again once it was signed, also when a later one was closed", async () => {
