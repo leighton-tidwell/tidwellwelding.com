@@ -5524,7 +5524,38 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   list-style: none;
 }
 
-:is(.admin-row__meta, .admin-row__title).ob-state {
+/* Both files of a document, each with its button. */
+.ob-files {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-files > li {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-files > li + li {
+  margin-top: var(--adm-space-4);
+  padding-top: var(--adm-space-4);
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+@media (min-width: 640px) {
+  .ob-files > li {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--adm-space-5);
+  }
+}
+
+.ob-state--done svg {
+  color: var(--adm-ok);
+}
+
+:is(.admin-row__meta, .admin-row__title, .admin-note).ob-state {
   display: flex;
   align-items: center;
 }

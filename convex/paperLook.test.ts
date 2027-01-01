@@ -15,7 +15,7 @@ import type { Permission } from "./lib/permissions";
 import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { person, setup, type T } from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
 
@@ -278,6 +278,15 @@ describe("what a look gives", () => {
       "The sample is too big to show here. Tell whoever looks after the site.",
     );
   });
+});
+
+test("a paper that can't have the sample's band says so, without a row", async () => {
+  // Its page mixes its colors in another way than the plain ones.
+  const file = testPaper("colors", 1, "/Group<</CS/Made>>");
+  const sha256 = await sha256Hex(file.buffer);
+  fake.test.push(await listed(file, sha256, 1, "d"));
+  await load(file, sha256);
+  await expectNone(NO_SAMPLE, hr.token, sha256);
 });
 
 describe("which papers can be looked at", () => {

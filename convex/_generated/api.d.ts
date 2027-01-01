@@ -66,6 +66,7 @@ import type * as lib_onboardingLockNow from "../lib/onboardingLockNow.js";
 import type * as lib_onboardingMessages from "../lib/onboardingMessages.js";
 import type * as lib_onboardingUsualLists from "../lib/onboardingUsualLists.js";
 import type * as lib_overview from "../lib/overview.js";
+import type * as lib_paperAnswers from "../lib/paperAnswers.js";
 import type * as lib_paperDrafts from "../lib/paperDrafts.js";
 import type * as lib_paperJobs from "../lib/paperJobs.js";
 import type * as lib_paperTrial from "../lib/paperTrial.js";
@@ -207,6 +208,7 @@ declare const fullApi: ApiFromModules<{
   "lib/onboardingMessages": typeof lib_onboardingMessages;
   "lib/onboardingUsualLists": typeof lib_onboardingUsualLists;
   "lib/overview": typeof lib_overview;
+  "lib/paperAnswers": typeof lib_paperAnswers;
   "lib/paperDrafts": typeof lib_paperDrafts;
   "lib/paperJobs": typeof lib_paperJobs;
   "lib/paperTrial": typeof lib_paperTrial;

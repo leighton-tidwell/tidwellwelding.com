@@ -1,0 +1,56 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../../convex/_generated/api";
+import { editionDayOf } from "./figures";
+import { About } from "./paper";
+import { PaperFiles, useLook } from "./paper-files";
+import { type Back, LoadingState, PageHeader, RecordGone } from "./shell";
+
+/** One document that was loaded and waits to be published. */
+export function PaperDraft({
+  token,
+  id,
+  back,
+}: {
+  token: string;
+  id: string;
+  back: Back;
+}) {
+  const drafts = useQuery(api.paperLook.loaded, { token });
+  if (!drafts) return <LoadingState rows={5} />;
+  const draft = drafts.find(({ sha256 }) => sha256 === id);
+  if (!draft) return <RecordGone noun="document" back={back} />;
+  return <DraftPage token={token} draft={draft} back={back} />;
+}
+
+type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
+
+function DraftPage({
+  token,
+  draft,
+  back,
+}: {
+  token: string;
+  draft: Draft;
+  back: Back;
+}) {
+  const { sha256, pages, words } = draft;
+  const look = useLook(token, sha256, true);
+  const editionDate = editionDayOf(words.editionDate);
+  return (
+    <>
+      <PageHeader title={words.title} meta="Not published yet" back={back} />
+      <div className="adm-paper adm-stack">
+        <About paper={{ ...words, pages, editionDate }}>
+          <p className="admin-note">
+            You can't change these here. If anything is wrong, don't publish it.
+            Tell whoever looks after the site.
+          </p>
+        </About>
+        <PaperFiles title={words.title} look={look} />
+      </div>
+    </>
+  );
+}
