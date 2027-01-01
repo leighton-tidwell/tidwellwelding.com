@@ -15,11 +15,14 @@ is asked for again, and the ticks stay.
 
 After `changed` and `lookAgain` the page gets both files again, and neither the opened
 files nor the ticks count any more. When no answer comes, the page can't know whether it is
-published. Its head no longer says "Not published yet", and it only leads to the list. Any
-other refusal, such as too many tries, is shown above the button in the server's words. The
-ticks stay, and it can be tried again.
+published. Its head no longer says "Not published yet", and it only leads to the list.
+
+After `already` and `draftWording` a note says why in place of the boxes. An error in the
+server's own words, such as too many tries, is shown above the button. The ticks stay, and it
+can be tried again.
 
 When the server says that the file can't be used, its card says so in place of the files, and
 nothing on the page tries again. Whoever goes back while it is on its way stays where they
-went. They read a notice there when it was not published, or when no answer came. When their session
-ends meanwhile, nothing opens and nothing is said, because somebody else may sign in there.
+went. They read a notice there when it was not published, or when no answer came. When their
+session ends meanwhile, nothing opens and nothing is said, because somebody else may sign in
+there.

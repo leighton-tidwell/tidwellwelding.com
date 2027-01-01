@@ -157,11 +157,12 @@ changed since the document was approved, and with other words it can't be opened
 
 ## Looking at both files
 
-The page of a paper that waits calls `paperLook.check` when it opens. The server saves every
-such call as a look and counts it, so the page keeps both files and never asks at each press.
-It asks again only when "Try again" is pressed after an error, and by itself when publishing
-answers `changed` or `lookAgain` (`docs/onboarding-publish-page.md`). There is no "Try again"
-when the file isn't the one that was loaded, or when its sample can't be made.
+The page of a paper that waits calls `paperLook.check` when it opens. The server counts such
+a call, and saves a look just before it returns both files. So the page keeps them and never
+asks at each press. It asks again only when "Try again" is pressed after an error, and by
+itself when publishing answers `changed` or `lookAgain` (`docs/onboarding-publish-page.md`).
+There is no "Try again" when the file isn't the one that was loaded, or when its sample can't
+be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
 the browser blocks the tab, the file can be downloaded instead, and the page then says
