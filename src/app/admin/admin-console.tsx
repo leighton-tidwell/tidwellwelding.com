@@ -580,7 +580,8 @@ function Screens({
       {onFirst &&
         view?.name !== "onboarding" &&
         can("onboarding.manage") &&
-        // Who has Settings gets there from its rows too.
+        // Who has Settings finds the parts of onboarding there. This page is in
+        // their menu.
         !can("settings.shop") && <OnboardingDoor token={token} onOpen={go} />}
       {view?.name === "tasks" && (
         <RequiredTasks

@@ -76,13 +76,14 @@ function People({ token, ...row }: Props) {
   const people = useQuery(api.onboardingProgress.list, { token });
   const today = dayOf(useMinuteTick());
   const first = useWindowIs("(min-width: 640px)") ? ON_COMPUTER : ON_PHONE;
-  // How many there were room for when the rest was asked for.
-  const [cutAt, setCutAt] = useState<number>();
-  const firstHidden = useRef<HTMLLIElement>(null);
+  // The first person that "Show all" brought. By ID, because the list changes
+  // while it is open.
+  const [brought, setBrought] = useState<string>();
+  const broughtRow = useRef<HTMLLIElement>(null);
   // The button goes, so the focus moves on to what it brought.
   useEffect(() => {
-    if (cutAt !== undefined) firstHidden.current?.focus();
-  }, [cutAt]);
+    if (brought) broughtRow.current?.focus();
+  }, [brought]);
 
   if (!people) return <LoadingState rows={5} />;
   if (people.length === 0) {
@@ -92,7 +93,7 @@ function People({ token, ...row }: Props) {
       </EmptyState>
     );
   }
-  const shown = cutAt === undefined ? people.slice(0, first) : people;
+  const shown = brought ? people : people.slice(0, first);
   return (
     <>
       <ul
@@ -100,10 +101,12 @@ function People({ token, ...row }: Props) {
         className="admin-list ob-tasks"
         aria-labelledby="progress"
       >
-        {shown.map((person, i) => (
+        {shown.map((person) => (
           <li
             key={person.userId}
-            {...(i === cutAt ? { ref: firstHidden, tabIndex: -1 } : {})}
+            {...(person.userId === brought
+              ? { ref: broughtRow, tabIndex: -1 }
+              : {})}
           >
             <PersonRow person={person} today={today} {...row} />
           </li>
@@ -113,7 +116,7 @@ function People({ token, ...row }: Props) {
         <Button
           className="op-all"
           variant="secondary"
-          onClick={() => setCutAt(first)}
+          onClick={() => setBrought(people[first]?.userId)}
         >
           Show all {people.length}
         </Button>
@@ -130,6 +133,7 @@ function PersonRow({
 }: { person: Person; today: string } & Omit<Props, "token">) {
   const to: View = { name: "people", id: person.userId };
   const more = person.left - person.tasks.length;
+  const about = particulars(person).join(", ");
   return (
     <div className="admin-row">
       <div className="admin-row__main">
@@ -150,7 +154,7 @@ function PersonRow({
           )}
         </div>{" "}
         <span className="admin-row__meta">
-          {particulars(person).join(", ")}
+          {about.charAt(0).toUpperCase() + about.slice(1)}
         </span>{" "}
         <ul role="list" className="ob-card__tasks">
           {person.tasks.map(({ title, dueOn }, i) => {

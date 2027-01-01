@@ -5749,6 +5749,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-bottom: 0;
 }
 
+/* Inside the row: the list cuts off what sticks out. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
+}
+
 /* A row with nothing to open. */
 .ob-card--done div.admin-row,
 .ob-tasks div.admin-row {

@@ -21,4 +21,4 @@ With 100 people who have 20 open tasks each, one call uses less than half of wha
 - **How many.** The first 5 people on a phone and the first 10 from 640 px, then "Show all 12".
 - **Nobody has anything open:** "Everybody is finished". When the list doesn't load, it says so with "Try again", and "Set up" stays usable.
 
-On a phone, where the menu is out of sight, HR also has a row over their first screen: "Onboarding", with how many people aren't finished and how many of them are late. It leads to this page. It is there under 900 px for who has `onboarding.manage` but not `settings.shop`, and under the card of their own required tasks.
+On a phone, where the menu is out of sight, HR also has a row over their first screen: "Onboarding", with how many people aren't finished and how many of them are late. It leads to the Onboarding page. It is there under 900 px for who has `onboarding.manage` but not `settings.shop`, and under the card of their own required tasks.

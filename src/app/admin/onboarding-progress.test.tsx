@@ -80,16 +80,21 @@ describe("the list", () => {
     expect(rows()).toEqual([
       "Luis Example Late Employee, on payroll Clock in Was due Dec 30, 2026",
       "Dana Example Manager, on payroll Shop tour TodaySafety Until Jan 8, 2027",
-      "Joanna Example contractor Shop tour No dateSafety No dateShop tour No dateand 2 more",
+      "Joanna Example Contractor Shop tour No dateSafety No dateShop tour No dateand 2 more",
     ]);
     expect(
       [...progress().querySelectorAll(".ob-due--late")].map(words),
     ).toEqual(["Was due Dec 30, 2026"]);
   });
 
-  test("a task is late from the day after its date", () => {
-    vi.setSystemTime(day(7));
+  test("a task gets late at midnight in Central time, also on an open page", () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setInterval", "clearInterval"],
+      now: new Date("2027-01-06T23:59:30-06:00"),
+    });
     show("?screen=onboarding");
+    expect(rows()[1]).toMatch(/^Dana Example Manager.* Shop tour Today/);
+    act(() => void vi.advanceTimersByTime(60_000));
     expect(rows()[1]).toMatch(/^Dana Example Late .* Was due Jan 6, 2027/);
   });
 
@@ -121,6 +126,16 @@ describe("show all", () => {
     expect(rows()).toHaveLength(12);
     expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
     expect(words(document.activeElement)).toMatch(`Person ${first + 1} `);
+  });
+
+  test("keeps the focus on the same person when somebody above is finished", async () => {
+    server.reads[LIST] = crowd(12);
+    const view = show("?screen=onboarding");
+    await press(/^Show all 12$/);
+    nowIs(view, { [LIST]: crowd(12).slice(1) });
+    const focused = progress().querySelector("li[tabindex='-1']");
+    expect(words(focused)).toMatch("Person 11 ");
+    expect(document.activeElement).toBe(focused);
   });
 
   test("isn't there when everybody fits, also after the window changes", () => {

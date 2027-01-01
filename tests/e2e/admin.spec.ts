@@ -3034,7 +3034,8 @@ test.describe("on a phone", () => {
         name: i ? `Person ${i}` : `Jo ${"Examplename".repeat(5)}`,
       })),
     ];
-    // No screen gives tasks yet, so these are put in the server's answer.
+    // No screen gives videos or due dates yet, so these are put in the server's
+    // answer.
     await page.routeWebSocket(/\/sync$/, (socket) => {
       const server = socket.connectToServer();
       const asked = new Set<number>();
