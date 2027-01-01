@@ -417,6 +417,14 @@ describe("stop and bring back", () => {
       ]),
     );
     expect(words(document.activeElement)).toBe("No longer in use1");
+    moves({ ...it, active: false });
+    await open("No longer in use");
+    await press("Bring it back");
+    await answer("Bring it back");
+    await screen.findByText("It is in use again.");
+    expect(screen.getByText("Ladders").closest("details")).not.toHaveAttribute(
+      "open",
+    );
   });
 
   test.each<[string, Task, string]>([
@@ -483,7 +491,18 @@ describe("stop and bring back", () => {
 
   test("a question goes when its task does", async () => {
     const it = task({ title: "Ladders" });
-    const page = show([it]);
+    const page = show([it], "?screen=onboarding");
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
+    await open("Ladders");
+    await press("Stop using it");
+    question();
+    await act(async () => {
+      window.history.back();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(heading()).toBe("Onboarding");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
     await open("Ladders");
     await press("Stop using it");
     question();
@@ -614,5 +633,9 @@ describe("a video gets ready while its row is open", () => {
     expect(row()).toContainElement(told);
     expect(document.activeElement).toBe(stop());
     expect(server.sent).toHaveLength(1);
+    // Somebody else stops it and brings it back: the refusal is old news.
+    await redraw(page, { ...ready(it), active: false }, other);
+    await redraw(page, ready(it), other);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ import {
   PageHeader,
   ScreenBoundary,
 } from "./shell";
-import { buttonState, useWork } from "./use-work";
+import { buttonState, useClearedOnceSaved, useWork } from "./use-work";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 type Moved = Pick<Task, "taskId" | "active">;
@@ -289,11 +289,16 @@ function TaskRow({
   const { taskId, title, active, replacement } = task;
   const retire = useMutation(api.onboarding.retireTask);
   const unretire = useMutation(api.onboarding.unretireTask);
-  const { doing, error, failed, run } = work;
+  const { doing, error, failed, run, setError } = work;
   const titleId = useId();
   const listsId = useId();
   const row = useFocusTakenAlong(taskId);
   const button = `${active ? "stop" : "bring back"} ${taskId}`;
+  // Somebody else has done what was refused here.
+  useClearedOnceSaved(
+    failed === `${active ? "bring back" : "stop"} ${taskId}`,
+    setError,
+  );
 
   const change = active
     ? {

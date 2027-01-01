@@ -45,8 +45,8 @@ given to anyone yet, so the page has no button for it.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first. The
   question goes away when the task does, or when somebody else has stopped it or
-  brought it back. While one is on its way to the server, the other rows' buttons
-  wait.
+  brought it back. While a change is on its way to the server, the other rows'
+  buttons wait.
 - **A document to sign** is brought back only by the two accounts that run signing
   (`runsSigning` of `people.me`). Everybody else sees who can, instead of the
   button, and can still stop using it.
