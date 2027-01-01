@@ -260,7 +260,7 @@ describe("one document", () => {
     [
       "the account is off",
       { holder: run({ problem: "accountOff" }) },
-      "This account is offPat Example can't sign in, so they can't sign it. You can still close the task.",
+      "This account isn't activePat Example can't sign in now, so they can't sign it. You can still close the task.",
     ],
     [
       "it no longer fits, for others",
@@ -315,7 +315,7 @@ describe("who has it", () => {
     [
       "open, with an account that is off",
       { holder: run({ problem: "accountOff" }) },
-      `This account is offPat Example can't sign in, so they can't sign it. You can still close the task.${email}To do${given}`,
+      `This account isn't activePat Example can't sign in now, so they can't sign it. You can still close the task.${email}To do${given}`,
     ],
     [
       "open, for others",
