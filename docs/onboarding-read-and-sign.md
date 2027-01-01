@@ -31,7 +31,7 @@ steps.
 The step isn't in the address. A reload starts again at step 1, and the browser's
 Back button leaves the page.
 
-Every step says "Prefer paper? Ask the owner." That is text only and sends nothing.
+Every step says "Prefer paper? Tell the office." That is text only and sends nothing.
 
 ## "I don't want to sign"
 

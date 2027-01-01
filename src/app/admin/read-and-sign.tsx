@@ -262,7 +262,7 @@ function Steps({
   );
   const orElse = (
     <>
-      <p className="ob-prefer-paper">Prefer paper? Ask the owner.</p>
+      <p className="ob-prefer-paper">Prefer paper? Tell the office.</p>
       <WontSign
         token={token}
         task={task}

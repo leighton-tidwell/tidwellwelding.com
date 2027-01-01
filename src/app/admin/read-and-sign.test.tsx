@@ -146,7 +146,7 @@ const COPY = {
   fileName: "Pay-signed-2026-12-02.pdf",
   file: new ArrayBuffer(8),
 };
-const PAPER = "Prefer paper? Ask the owner.";
+const PAPER = "Prefer paper? Tell the office.";
 
 /** The tab that a press on Open gets, and the files saved. */
 let tab: { closed: boolean; close: () => void; location: { href: string } };
