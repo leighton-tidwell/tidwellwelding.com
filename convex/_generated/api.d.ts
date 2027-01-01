@@ -105,6 +105,7 @@ import type * as onboardingGroups from "../onboardingGroups.js";
 import type * as onboardingLists from "../onboardingLists.js";
 import type * as onboardingMessages from "../onboardingMessages.js";
 import type * as onboardingOpenFile from "../onboardingOpenFile.js";
+import type * as onboardingProgress from "../onboardingProgress.js";
 import type * as onboardingVideos from "../onboardingVideos.js";
 import type * as overview from "../overview.js";
 import type * as packingSlipPdf from "../packingSlipPdf.js";
@@ -250,6 +251,7 @@ declare const fullApi: ApiFromModules<{
   onboardingLists: typeof onboardingLists;
   onboardingMessages: typeof onboardingMessages;
   onboardingOpenFile: typeof onboardingOpenFile;
+  onboardingProgress: typeof onboardingProgress;
   onboardingVideos: typeof onboardingVideos;
   overview: typeof overview;
   packingSlipPdf: typeof packingSlipPdf;
