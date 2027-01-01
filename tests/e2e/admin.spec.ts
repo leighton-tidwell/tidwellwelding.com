@@ -1620,6 +1620,8 @@ test.describe("jobs", () => {
       secondsLeft: null,
       askedAgain: null,
       sent: [],
+      act: null,
+      required: true,
       dueOn: "2099-01-08",
     };
     await page.routeWebSocket(/\/sync$/, (socket) => {
