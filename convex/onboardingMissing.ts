@@ -33,7 +33,8 @@ export const list = query({
     v.object({
       userId: v.id("adminUsers"),
       name: v.string(),
-      /** Which list it is. */
+      /** Which list it is. The work type is the one that counts, so also when
+       * none is saved on the account. */
       role: roleValidator,
       workType: workTypeValidator,
       /** In the order of the list. */

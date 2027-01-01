@@ -193,7 +193,7 @@ describe("what somebody misses", () => {
     await hideVideos();
     const task = { taskId: video, reason: "notReady" };
     expect((await missing())[0]?.tasks).toEqual([task]);
-    await expect(give(video)).rejects.toThrow(HIDDEN);
+    expect(await give(video)).toEqual({ notGiven: [task] });
 
     const file = await t.run(async (ctx) => {
       const version = await ctx.db
@@ -215,6 +215,47 @@ describe("what somebody misses", () => {
     expect(await given()).toEqual([]);
     expect(await give(video, worker.id, owner)).toEqual({ notGiven: [] });
     expect(await given()).toMatchObject([{ taskId: video }]);
+  });
+
+  test("a video that was deleted in Resources isn't in use, for everybody", async () => {
+    fake.videos = true;
+    const video = await makeVideo("Clip");
+    await list("employee", "contractor", [video]);
+    const id = (await t.run((ctx) => ctx.db.get(video)))?.resourceId;
+    if (!id) throw new Error("not in Resources");
+    await t.mutation(api.resources.remove, {
+      ...{ token: owner.token, id, typedName: "Clip" },
+    });
+    const task = { taskId: video, reason: "notInUse" };
+    for (const by of [hr, owner]) {
+      expect((await missing(by))[0]?.tasks).toEqual([task]);
+      expect(await give(video, worker.id, by)).toEqual({ notGiven: [task] });
+    }
+  });
+
+  test("people on one task each get the reason that is theirs", async () => {
+    const pay = await makePay();
+    const payroll = await make("Payroll page", "acknowledge", "employee");
+    for (const workType of ["contractor", "employee"] as const) {
+      await list("employee", workType, [pay, payroll]);
+    }
+    await list("manager", "contractor", [pay, payroll]);
+    // Counts as a contractor, but nobody saved that: no document to sign.
+    const unsaved = await person(t, "manager");
+    const payee = await t.run((ctx) =>
+      ctx.db.insert("adminUsers", {
+        ...{ email: "payee@example.com", role: "employee", createdAt: 0 },
+        ...{ workType: "employee", status: "active" },
+      }),
+    );
+    const found = await missing();
+    const reasons = (id: UserId) =>
+      found
+        .find(({ userId }) => userId === id)
+        ?.tasks.map(({ reason }) => reason);
+    expect(reasons(worker.id)).toEqual([undefined, "workType"]);
+    expect(reasons(unsaved.id)).toEqual(["workType", "workType"]);
+    expect(reasons(payee)).toEqual(["workType", undefined]);
   });
 
   test("leaves out what they ever had, and who misses nothing", async () => {

@@ -34,7 +34,7 @@ It is skipped and never stops the change. Each one comes back in `notGiven`, wit
 | `notReady`    | The server hasn't read all the video's files. It is asked to.                  |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md)) |
 
-`title` is left out for a video the caller can't see in Resources. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it as below.
+`title` is left out for a video the caller can't see in Resources. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or as below.
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
 
@@ -42,13 +42,14 @@ Any other error stops the whole change, so a failed invite leaves no account and
 
 Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No screen calls them yet.
 
-`list` returns, by name, each person who misses something: `userId`, `name`, the `role` and `workType` of their list, and `tasks`. Those are the tasks on that list **today** that they never had, in any state, each with `taskId`, `title` and `reason` as in the table above. It is worked out at each call and not saved, so it also names what was put on the list after they got it. Without a `reason`, nothing about the task or the person stops it from being given now.
+`list` returns, by name, each person who misses something: `userId`, `name`, the `role` and `workType` of their list (the work type that counts for them, also when none is saved), and `tasks`. Those are the tasks on that list **today** that they never had, in any state, each with `taskId`, `title` and `reason` as in the table above. It is worked out at each call and not saved, so it also names what was put on the list after they got it. Without a `reason`, nothing about the task or the person stops it from being given now.
 
 `giveNow` gives one person one of those tasks, as the list does: required, without a due date, after the tasks they have. It reads the role, the work type, the list and what they had again.
 
-- Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else.
+- Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
 - A task that isn't on the list now, or that they had before, is refused. So when two people press at once, it is given once.
-- A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`. The right to give videos isn't asked.
+- A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
+- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever saved the list. So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. With 100 people who each miss 20 tasks it stays under half of that.

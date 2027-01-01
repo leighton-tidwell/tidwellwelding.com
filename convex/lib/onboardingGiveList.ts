@@ -49,8 +49,8 @@ export const missedValidator = v.object({
 type Missed = Infer<typeof missedValidator>;
 
 /** The version to give, or a `CantGive`. A video that only its files can still
- * stop is added to `toRead`. Of the person, only the work type counts, and
- * whether it is saved: `missedOf` relies on that. */
+ * stop is added to `toRead`. Of the person, only the work type counts, whether it
+ * is saved, and that they have a role: `missedOf` relies on that. */
 async function requireListed(
   ctx: Ctx,
   person: Person,
@@ -153,8 +153,9 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
  * sign or sees a video. That was asked of whoever put them on the list.
  *
  * With `only`, it gives that one task of them. Then it is an error when the task
- * isn't one of them now, or is a video the caller can't see. Whether the caller
- * may give this person anything is still up to who calls it.
+ * isn't one of them now, or is a video that could be given but the caller can't
+ * see. Whether the caller may give this person anything is still up to who calls
+ * it.
  */
 export async function giveDefaultList(
   ctx: MutationCtx,
@@ -180,13 +181,13 @@ export async function giveDefaultList(
   const toRead: Version[] = [];
   for (const taskId of only ? [only] : missed.taskIds) {
     const task = await requireTask(ctx, taskId);
-    if (only && !(await seesTask(ctx, access, task))) {
-      throw new ConvexError(
-        "Somebody who can see this video in Resources has to give it.",
-      );
-    }
     try {
       const version = await requireListed(ctx, person, task, toRead);
+      if (only && !(await seesTask(ctx, access, task))) {
+        throw new ConvexError(
+          "Somebody who can see this video in Resources has to give it.",
+        );
+      }
       if (task.kind === "sign") {
         account ??= {
           email: person.email,
