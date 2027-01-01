@@ -16,6 +16,7 @@ const args = {
   file: v.bytes(),
   words: signPaperWords,
   changes: v.optional(v.string()),
+  wordsSha256: v.optional(v.string()),
   turn: v.number(),
 };
 type Sent = ObjectType<typeof args>;

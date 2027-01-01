@@ -29,7 +29,8 @@ number. The server sends no sentences for it.
    first. While the turn is taken the answer is `notChecked`, and nothing is counted.
 2. `paperCleaning.clean` runs `cleanUpload`. It stores the cleaned file, reads it back
    and compares its size and SHA-256.
-3. `save` checks the account, the turn, the words and the title again. It refuses a file
+3. `save` checks the account, the turn, the words and the title again, and with `changes`
+   whether that draft is still as the page had it. It refuses a file
    that was withdrawn, or that a draft or a document has already, also an archived one.
    It compares the cleaned file, and also the file as it was sent: after a change of the
    rules the same file can be cleaned into another one. Then it saves the draft. If it
@@ -141,6 +142,12 @@ Throwing one away deletes its file too, unless something else uses it (`filesInU
 log. An old file that is replaced gets that line too, unless the new one cleans to the
 same file. A draft that is published, or that wasn't uploaded, can't be changed or thrown
 away.
+
+Two people can have the same draft open. So a page sends `wordsSha256`, the SHA-256 over the
+words that it started from (`paperLook.loaded` gives it), with `changeWords`, `throwAway` and
+an upload with `changes`. Each of them compares it in the same transaction that changes the
+draft, and an upload also before it checks the file. When the words are others by then, the
+answer is `changed` and the draft stays as it is. Without `wordsSha256` nothing is compared.
 
 `signUploads` has one row for each account: the number of its last upload, whether it is
 being checked, canceled or saved, and when its checks of the last hour began.

@@ -304,6 +304,10 @@ describe("a refusal", () => {
 
   it.each([
     [{ result: "limited" }, "Too many uploads. Try again in an hour."],
+    [
+      { result: "changed" },
+      "This document was changed after you opened this page, so this wasn't saved. Copy what you typed, then press Cancel and open it again.",
+    ],
     [{ result: "notChecked" }, NOT_CHECKED],
   ])("of %j is said above the buttons", async (answer, text) => {
     answers({ "paperUpload:upload": answer });

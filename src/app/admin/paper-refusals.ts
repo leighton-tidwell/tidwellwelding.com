@@ -107,6 +107,13 @@ export function refusalsOf(answer: Checked, limits: Limits): Refusal[] {
     }
     case "limited":
       return [{ at: "form", text: "Too many uploads. Try again in an hour." }];
+    case "changed":
+      return [
+        {
+          at: "form",
+          text: "This document was changed after you opened this page, so this wasn't saved. Copy what you typed, then press Cancel and open it again.",
+        },
+      ];
     case "gone":
     case "notChecked":
       return [{ at: "form", text: NOT_CHECKED }];

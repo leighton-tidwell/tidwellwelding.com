@@ -62,6 +62,8 @@ const titleTaken = v.object({
 });
 /** The draft to change isn't there any more, or is published. */
 const gone = v.object({ result: v.literal("gone") });
+/** It has other words than the page started from. Nothing was done. */
+const changed = v.object({ result: v.literal("changed") });
 const saved = v.object({
   result: v.literal("saved"),
   /** Of the cleaned file. */
@@ -73,7 +75,8 @@ const notChecked = v.object({ result: v.literal("notChecked") });
 /** The site checked as many files as it may in an hour. */
 const limited = v.object({ result: v.literal("limited") });
 export const answer = v.union(
-  ...[saved, canceled, notChecked, badWords, titleTaken, gone, limited],
+  ...[saved, canceled, notChecked, badWords, titleTaken, gone, changed],
+  ...[limited, v.object({ result: v.literal("withdrawn") })],
   v.object({
     result: v.literal("refused"),
     problems: v.array(
@@ -91,7 +94,6 @@ export const answer = v.union(
     title: v.string(),
     editionLabel: v.string(),
   }),
-  v.object({ result: v.literal("withdrawn") }),
 );
 export type Answer = Infer<typeof answer>;
 
@@ -147,14 +149,20 @@ async function titleLike(
   return others.find((one) => one.toLowerCase() === title.toLowerCase());
 }
 
+/** Whether the draft has other words than `from`, the SHA-256 over the words that
+ * the page started from. A page from before this was sent doesn't say. */
+const isChanged = (draft: Doc<"signDrafts">, from: string | undefined) =>
+  from !== undefined && draft.upload?.wordsSha256 !== from;
+
 /** Whether these words can be saved, for a new draft or instead of `changes`. */
 async function checkWords(
   ctx: QueryCtx,
   words: Infer<typeof sentPaperWords>,
-  changes: string | undefined,
+  { changes, wordsSha256: from }: { changes?: string; wordsSha256?: string },
 ) {
   const old = changes ? await openDraft(ctx, changes) : undefined;
   if (changes && !old) return { result: "gone" as const };
+  if (old && isChanged(old, from)) return { result: "changed" as const };
   if (!areWords(words)) {
     return { result: "badWords" as const, fields: wrongWords(words) };
   }
@@ -199,6 +207,8 @@ const sentArgs = {
   words: sentPaperWords,
   /** The SHA-256 of the draft that this one takes the place of. */
   changes: v.optional(v.string()),
+  /** The SHA-256 over the words of that draft that the page started from. */
+  wordsSha256: v.optional(v.string()),
 };
 
 /** Cleans and checks a PDF and saves it with its words as a draft, or says why
@@ -237,7 +247,7 @@ export const upload = action({
 });
 
 const startAnswer = v.union(
-  ...[canceled, notChecked, badWords, titleTaken, gone, limited],
+  ...[canceled, notChecked, badWords, titleTaken, gone, changed, limited],
   v.object({ result: v.literal("unread") }),
   v.object({
     result: v.literal("ready"),
@@ -264,7 +274,7 @@ export const start = internalMutation({
     if (last?.attempt === attempt && last.state === "canceled") {
       return { result: "canceled" as const };
     }
-    const checked = await checkWords(ctx, sent.words, sent.changes);
+    const checked = await checkWords(ctx, sent.words, sent);
     if (checked.result !== "fine") return checked;
     if (!isRead) return { result: "unread" as const };
     const checks = await withOneMore(ctx, userId);
@@ -340,14 +350,14 @@ export const save = internalMutation({
     rulesVersion: v.number(),
   },
   returns: answer,
-  handler: async (ctx, { token, attempt, turn, changes, ...made }) => {
+  handler: async (ctx, { token, attempt, turn, ...made }) => {
     const userId = await requireSigning(ctx, token);
     if (!(await hasTurn(ctx, turn))) return { result: "notChecked" as const };
     const last = await ownUpload(ctx, userId);
     if (last?.attempt !== attempt || last.state !== "checking") {
       return { result: "canceled" as const };
     }
-    const checked = await checkWords(ctx, made.words, changes);
+    const checked = await checkWords(ctx, made.words, made);
     if (checked.result !== "fine") return checked;
     const { storageId, sha256, bytes, pages, words } = made;
     const { old } = checked;
@@ -403,11 +413,18 @@ export const cancel = mutation({
 
 /** Gives a draft other words, with the same file. */
 export const changeWords = mutation({
-  args: { token: v.string(), sha256: v.string(), words: sentPaperWords },
-  returns: v.union(saved, badWords, titleTaken, gone),
-  handler: async (ctx, { token, sha256, words }) => {
+  args: {
+    token: v.string(),
+    sha256: v.string(),
+    words: sentPaperWords,
+    /** As in `upload`. */
+    wordsSha256: v.optional(v.string()),
+  },
+  returns: v.union(saved, badWords, titleTaken, gone, changed),
+  handler: async (ctx, { token, sha256, words, wordsSha256: from }) => {
     const changedBy = await requireSigning(ctx, token);
-    const checked = await checkWords(ctx, words, sha256);
+    const asked = { changes: sha256, wordsSha256: from };
+    const checked = await checkWords(ctx, words, asked);
     if (checked.result !== "fine") return checked;
     const { old } = checked;
     if (!old?.upload) return { result: "gone" as const };
@@ -425,19 +442,26 @@ export const changeWords = mutation({
 
 /** Throws away a draft that was never published. */
 export const throwAway = mutation({
-  args: { token: v.string(), sha256: v.string() },
+  args: {
+    token: v.string(),
+    sha256: v.string(),
+    /** As in `upload`. */
+    wordsSha256: v.optional(v.string()),
+  },
   returns: v.object({
     result: v.union(
       v.literal("thrownAway"),
       v.literal("published"),
       v.literal("gone"),
+      v.literal("changed"),
     ),
   }),
-  handler: async (ctx, { token, sha256 }) => {
+  handler: async (ctx, { token, sha256, wordsSha256: from }) => {
     const userId = await requireSigning(ctx, token);
     if (await isPublished(ctx, sha256)) return { result: "published" as const };
     const draft = await openDraft(ctx, sha256);
     if (!draft) return { result: "gone" as const };
+    if (isChanged(draft, from)) return { result: "changed" as const };
     await drop(ctx, draft);
     await noteThrownAway(ctx, userId, sha256);
     return { result: "thrownAway" as const };
