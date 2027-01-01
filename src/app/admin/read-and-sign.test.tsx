@@ -146,7 +146,7 @@ const COPY = {
   fileName: "Pay-signed-2026-12-02.pdf",
   file: new ArrayBuffer(8),
 };
-const PAPER = "Prefer paper? Tell the office.";
+const PAPER = "Prefer paper? Ask the office.";
 
 /** The tab that a press on Open gets, and the files saved. */
 let tab: { closed: boolean; close: () => void; location: { href: string } };
@@ -1399,6 +1399,8 @@ test("tells the office with the keyboard only, and can still be signed", async (
 
   rerender(page(TOLD));
   expectFocusOn(KNOWS);
+  // The focus says it already, so no status message repeats it.
+  expect(screen.getAllByText(KNOWS)).toHaveLength(1);
   expect(document.activeElement).toHaveTextContent(
     "on Dec 2, 2026 at 12:14 PM, Central time. This task stays open until you sign it or the office decides.",
   );
@@ -1472,21 +1474,20 @@ const late = () => {
   return { call, answer: (value: unknown) => act(async () => answer(value)) };
 };
 
-test("the office's answer leaves the focus in the name they are typing by then", async () => {
+test("an answer that comes while they type their password leaves it alone, and is read out", async () => {
   const telling = late();
   server.tell = telling.call;
   const { rerender } = render(page());
   await press(WONT);
   await userEvent.click(button(TELL));
-  await userEvent.click(consentTick());
-  await press("Continue");
-  await press("Download");
-  await userEvent.click(statementTick());
-  await userEvent.type(nameBox(), "Sam");
+  await fillIn({ password: "made" });
   rerender(page(TOLD));
   await telling.answer(null);
-  expect(screen.getByText(KNOWS)).toBeVisible();
-  expect(nameBox()).toHaveFocus();
+  expect(screen.getAllByText(KNOWS)[0]).toBeVisible();
+  expect(screen.getByText(KNOWS, { selector: "[role=status]" })).toBeVisible();
+  expect(passwordBox()).toHaveFocus();
+  await userEvent.keyboard("-up");
+  expect(passwordBox()).toHaveValue("made-up");
 });
 
 test("tells the office nothing while their signature is on its way", async () => {

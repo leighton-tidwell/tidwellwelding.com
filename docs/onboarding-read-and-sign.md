@@ -31,7 +31,7 @@ steps.
 The step isn't in the address. A reload starts again at step 1, and the browser's
 Back button leaves the page.
 
-Every step says "Prefer paper? Tell the office." That is text only and sends nothing.
+Every step says "Prefer paper? Ask the office." That is text only and sends nothing.
 
 ## "I don't want to sign"
 
@@ -44,6 +44,9 @@ That signs nothing and closes nothing.
   button, with the time from the server. It comes from `sent` in `onboarding.mine`, so
   it is there after a reload too, and also once the message was marked handled. The
   page sends it once for a task.
+- The note takes the focus from the box it was sent with. Somebody who has gone on by
+  then, such as to their password, keeps the focus and what they typed there, and a
+  status message says the note's first sentence to a screen reader.
 - The steps stay as they are, and the person can still sign.
 - What they typed stays after an error and on another step. Pressing the button again
   closes the box and clears it, and so does a reload.

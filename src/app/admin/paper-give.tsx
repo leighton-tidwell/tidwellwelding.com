@@ -211,7 +211,7 @@ function Giving({
                   }}
                 />
                 <p className="admin-note">
-                  Tell them first. Their page says to tell the office if they
+                  Tell them first. Their page says to ask the office if they
                   prefer paper, and lets them say that they don't want to sign.
                 </p>
                 <div className="admin-actions admin-actions--flush">
