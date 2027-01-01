@@ -39,6 +39,10 @@ export const notGivenValidator = v.object({
   reason: cantGiveReason,
 });
 export type NotGiven = Infer<typeof notGivenValidator>;
+/** `given` is how many tasks they got now. Left out when no list is meant for
+ * them: they have no role, an owner or developer has no work type, or the
+ * account is off. */
+export type GivenList = { given?: number; notGiven: NotGiven[] };
 
 /** A task on the list that the person never had. Without a reason when it can be
  * given now, and without a title as above. */
@@ -76,8 +80,8 @@ async function requireListed(
   return version;
 }
 
-/** The person's list of today, and what on it they never had, in any state. Null
- * without a list, and for an account that is off. */
+/** What is on the person's list of today and they never had, in any state: nothing
+ * when no list is saved. Null when no list is meant for them, see `GivenList`. */
 async function readMissed(ctx: Ctx, person: Person) {
   const role = roleOf(person);
   const workType = workTypeOf(person);
@@ -88,10 +92,11 @@ async function readMissed(ctx: Ctx, person: Person) {
       q.eq("role", role).eq("workType", workType),
     )
     .unique();
-  if (!list) return null;
+  if (!list) return { role, workType, before: [], taskIds: [] };
   const before = await assignmentsOf(ctx, person._id);
   const had = new Set(before.map(({ taskId }) => taskId));
-  return { list, before, taskIds: list.taskIds.filter((id) => !had.has(id)) };
+  const taskIds = list.taskIds.filter((id) => !had.has(id));
+  return { role, workType, before, taskIds };
 }
 
 /** The task as the caller may know it. */
@@ -128,7 +133,7 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
   for (const person of people) {
     const missed = await readMissed(ctx, person);
     if (!missed?.taskIds.length) continue;
-    const { role, workType } = missed.list;
+    const { role, workType } = missed;
     const tasks: Missed[] = [];
     for (const taskId of missed.taskIds) {
       const key = [taskId, workType, canBeListedPaper(person)].join();
@@ -144,7 +149,8 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
 
 /**
  * Gives this person what is on their default list and they never had, in any
- * state, and returns what couldn't be given now. It closes and reopens nothing.
+ * state, and returns how many that were and what couldn't be given now. It closes
+ * and reopens nothing.
  * What can't be given is no error, so it never stops the change that calls this.
  *
  * Call it in the mutation that changed the person, after its checks and its audit
@@ -162,7 +168,7 @@ export async function giveDefaultList(
   access: Access,
   personId: Id<"adminUsers">,
   only?: Id<"onboardingTasks">,
-): Promise<NotGiven[]> {
+): Promise<GivenList> {
   // Nobody gives themselves a video or a document to sign.
   if (personId === access.user._id) throw new Error("Not for yourself");
   const person = await ctx.db.get(personId);
@@ -173,9 +179,10 @@ export async function giveDefaultList(
       "This isn't on their default list any more, or they had it already.",
     );
   }
-  if (!missed) return [];
+  if (!missed) return { notGiven: [] };
 
-  let order = nextOrder(missed.before);
+  const first = nextOrder(missed.before);
+  let order = first;
   let account: PaperAccount | undefined;
   const notGiven: NotGiven[] = [];
   const toRead: Version[] = [];
@@ -210,5 +217,5 @@ export async function giveDefaultList(
   }
   // Empty while no video can be given.
   await askToReadFiles(ctx, toRead, access.user._id);
-  return notGiven;
+  return { given: order - first, notGiven };
 }

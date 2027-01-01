@@ -20,7 +20,7 @@ The server reads the list itself, so nobody can send another one along. Whoever 
 
 ## What can't be given now
 
-It is skipped and never stops the change. Each one comes back in `notGiven`, with `taskId`, `title` and `reason`:
+It is skipped and never stops the change. Each task comes back in `notGiven`, with `taskId`, `title` and `reason`:
 
 | `reason`      | Why                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------- |
@@ -32,11 +32,23 @@ It is skipped and never stops the change. Each one comes back in `notGiven`, wit
 | `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 
-`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or as below.
+`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. Nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or [one at a time from the list](#what-is-missing-and-giving-it).
 
 A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign. To stop giving it for good, take it off the list.
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
+
+## What the screen says
+
+Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when nothing was given, also when no list is saved for them. It is left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off. When nothing changed, because they had that role or work type or the account was on already, there is no `given` either.
+
+People (`src/app/admin/given-tasks.tsx`) says it after the change:
+
+- After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, or nobody can tell, that comes first.
+- After another role or work type, or turning an account on: "They got 1 more task." When nothing was given and nothing was left out, it says nothing about tasks.
+- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." Whoever has `onboarding.manage` also gets a link to Onboarding.
+
+No email says any of this.
 
 ## What is missing, and giving it
 

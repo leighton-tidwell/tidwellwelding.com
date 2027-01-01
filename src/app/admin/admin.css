@@ -1177,7 +1177,8 @@
 }
 
 /* Says a record can be changed again, where it said that it could not. */
-.admin-note.adm-reopened {
+.admin-note.adm-reopened,
+.admin-note.adm-person-said {
   margin-bottom: var(--adm-space-5);
 }
 
@@ -5814,6 +5815,23 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 .adm-paper .admin-gate__error {
   margin-top: 0;
   overflow-wrap: anywhere;
+}
+
+/* What somebody got, under what was said about the change. */
+.admin-note:has(> .ob-note) {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-note > .ob-note {
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+}
+
+.adm-said > .admin-note,
+.admin-gate__error + .admin-note {
+  margin-top: var(--adm-space-3);
 }
 
 /* A thumb's height, one under the other. */
