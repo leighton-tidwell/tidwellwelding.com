@@ -669,7 +669,11 @@ describe("turning an account on", () => {
     expect(answers.slice(0, 20)).toEqual(
       Array(20).fill({ on: "now", email: "sent", given: 0 }),
     );
-    expect(answers[20]).toMatchObject({ on: "now", email: "limited" });
+    expect(answers[20]).toMatchObject({
+      on: "now",
+      email: "limited",
+      given: 0,
+    });
   });
 });
 

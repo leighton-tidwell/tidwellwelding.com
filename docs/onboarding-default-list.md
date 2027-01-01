@@ -40,13 +40,13 @@ Any other error stops the whole change, so a failed invite leaves no account and
 
 ## What the screen says
 
-Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when no list is saved for them, and left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off.
+Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when nothing was given, also when no list is saved for them. It is left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off. When nothing changed, because they had that role or work type or the account was on already, there is no `given` either.
 
 People (`src/app/admin/given-tasks.tsx`) says it after the change:
 
-- After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, that comes first.
+- After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, or nobody can tell, that comes first.
 - After another role or work type, or turning an account on: "They got 1 more task." When nothing was given and nothing was left out, it says nothing about tasks.
-- Then what couldn't be given and why, or only the titles if there are several. Whoever has `onboarding.manage` also gets a link to Onboarding.
+- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." Whoever has `onboarding.manage` also gets a link to Onboarding.
 
 No email says any of this.
 

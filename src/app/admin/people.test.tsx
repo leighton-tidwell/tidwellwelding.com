@@ -1144,7 +1144,7 @@ test.each(["sent", "refused"] as const)(
 test.each(["before", "after"])(
   "what came of turning an account on stays in view when its status arrives %s the answer",
   async (when) => {
-    h.says["accounts:turnOn"] = { on: "now", email: "refused" };
+    h.says["accounts:turnOn"] = { on: "now", email: "refused", given: 1 };
     const { user, change } = await openEli({ status: "deactivated" });
     await press(user, "Reactivate");
     const answer = holdAnswer();
@@ -1298,7 +1298,7 @@ test("the link to what was left out is only for who can open Onboarding", async 
   h.openOnboarding = undefined;
   await openInvite("hr").send();
   expect(await screen.findByText(/^The W-9 couldn't/)).toBeInTheDocument();
-  expect(screen.queryByText(LINK)).toBeNull();
+  expect(screen.queryByText(/See it in Onboarding/)).toBeNull();
 });
 
 const MORE = "They got 1 more task.";

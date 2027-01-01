@@ -389,11 +389,7 @@ export function AccountActions({
         </div>
       ) : null}
       {wrongAtEnd ? (
-        <p
-          className="admin-gate__error"
-          role="alert"
-          ref={note ? undefined : said}
-        >
+        <p className="admin-gate__error" role="alert" ref={said}>
           {wrongAtEnd}
         </p>
       ) : null}
@@ -401,7 +397,7 @@ export function AccountActions({
       <div
         className={note ? "admin-note" : "admin-sr-only"}
         role="status"
-        ref={note ? said : undefined}
+        ref={wrongAtEnd ? undefined : said}
       >
         {note}
       </div>

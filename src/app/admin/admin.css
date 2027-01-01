@@ -1177,7 +1177,8 @@
 }
 
 /* Says a record can be changed again, where it said that it could not. */
-.admin-note.adm-reopened {
+.admin-note.adm-reopened,
+.admin-note:has(+ .adm-tb) {
   margin-bottom: var(--adm-space-5);
 }
 
