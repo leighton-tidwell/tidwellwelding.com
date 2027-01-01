@@ -1259,6 +1259,27 @@ describe("whether the console is locked", () => {
   });
 });
 
+test("only the two accounts that run signing are told that they do, and only while they do", async () => {
+  const t = setup();
+  const owner = await person(t, "owner");
+  const developer = await person(t, "developer");
+  const hr = await person(t, "hr");
+  const runs = async ({ token }: { token: string }) =>
+    (await t.query(api.people.me, { token }))?.runsSigning;
+  vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+  expect(await runs(owner)).toBe(true);
+  expect(await runs(developer)).toBe(false);
+
+  vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+  expect(await runs(developer)).toBe(true);
+  expect(await runs(hr)).toBe(false);
+
+  vi.stubEnv("ADMIN_OWNER_ID", hr.id);
+  expect(await runs(owner)).toBe(false);
+  expect(await runs(developer)).toBe(false);
+  expect(await runs(hr)).toBe(false);
+});
+
 test("asking whether a session counts gives nothing and changes nothing", async () => {
   const t = setup();
   const { id, token } = await person(t, "employee");

@@ -64,10 +64,14 @@ type Actor = { role: Role; permissions: Set<Permission> };
 export const displayName = (person: Person) =>
   person.name ?? unnamed(person.role);
 
-/** Their own required tasks, and those of people below them. */
-export const canSeeTasksOf = (me: Me, person: Person) =>
-  me.permissions.includes("onboarding.manage") &&
-  (person.id === me.id || outranks(me.role, person.role));
+/** Which of somebody's required tasks the server gives this viewer: all of their
+ * own and of people below them. An account that runs signing gets only the
+ * documents to sign of anybody else. */
+export function tasksSeenOf(me: Me, person: Person): "all" | "papers" | null {
+  if (!me.permissions.includes("onboarding.manage")) return null;
+  if (person.id === me.id || outranks(me.role, person.role)) return "all";
+  return me.runsSigning ? "papers" : null;
+}
 
 const personFacts = (person: Person): Omit<Facts, "row"> => ({
   text: textOf([
@@ -685,6 +689,7 @@ function PersonDetail({
   const canSupervise = can("supervision.manage");
   const canSetWorkType = below && can("users.manage");
   const canOverride = can("overrides.manage") && below;
+  const seen = tasksSeenOf(me, person);
 
   // Given your own rank, they are no longer below you, so the choice that said
   // so and had the focus goes away. It is said, and the focus kept, up here.
@@ -734,11 +739,12 @@ function PersonDetail({
 
       <div className="adm-split">
         <div className="adm-split__main">
-          {canSeeTasksOf(me, person) ? (
+          {seen ? (
             <PersonTasks
               token={token}
               person={person}
               me={me}
+              seen={seen}
               onOpen={onOpenTask}
             />
           ) : null}
