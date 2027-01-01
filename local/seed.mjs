@@ -9,7 +9,7 @@
 //     `preview:` deploy key and only a deployment named `pr-N`, with the
 //     password from SEED_OWNER_PASSWORD. It can never reach production.
 //
-// Safe to run again: an existing owner means the backend is already seeded.
+// Safe to run again: an existing owner skips all but the default lists.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ConvexHttpClient } from "convex/browser";
@@ -33,6 +33,7 @@ import {
   RESOURCES,
   SPAM_REQUEST,
 } from "./seed-data.mjs";
+import { seedDefaultLists } from "./seed-default-lists.mjs";
 
 const previewName = process.env.SEED_PREVIEW_NAME;
 let mutation;
@@ -116,7 +117,7 @@ try {
   if (!text.includes("An admin with that email exists")) throw err;
   // Already seeded. Still prove the owner can sign in, so a rotated preview
   // password fails here rather than in front of whoever opens the preview.
-  const { ok } = await mutation("auth:login", owner);
+  const { ok, token } = await mutation("auth:login", owner);
   if (!ok) {
     console.error(
       `seed: ${owner.email} exists but can't sign in: the password changed, ` +
@@ -125,6 +126,7 @@ try {
     process.exit(1);
   }
   console.log(`seed: already seeded; ${owner.email} signs in.`);
+  await seedDefaultLists(token);
   process.exit(0);
 }
 // One account per other role, so every role's view can be tried.
@@ -649,6 +651,8 @@ await archiveAll({ kind: "job", id: mistake }, { kind: "duplicate" });
 const { id: spam } = await mutation("quotes:insertQuote", SPAM_REQUEST);
 await archive("request", spam, { kind: "other", note: "Junk mail" });
 
+await seedDefaultLists(token);
+
 // Billed quotes and billed slips each add an invoice.
 const priced = JOBS.flatMap((j) => j.quotes ?? []);
 const jobQuotes = priced.filter((q) => !q.proposal);
@@ -664,6 +668,6 @@ console.log(
     `${CUSTOMERS.length} customers, ${invoiceCount} invoices, ` +
     `${QUOTE_REQUESTS.length} website requests, ${jobQuotes.length + QUOTE_REQUESTS.filter((r) => r.followUp === "quote").length} quotes, ${priced.length - jobQuotes.length} proposals, ${PACKING_SLIPS.length + JOBS.filter((j) => j.slip).length} packing slips, ` +
     `${(await query("jobs:list", { token })).length} jobs, ` +
-    `${RESOURCES.length} resources, ` +
+    `${RESOURCES.length} resource links, ` +
     `time for ${PAST_WEEKS.length} past weeks plus today's open shifts`,
 );

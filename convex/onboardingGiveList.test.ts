@@ -11,19 +11,11 @@ import {
   approvedConsent,
   person,
   saveDocument,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
 
-/** What the tests change in the mocks below. */
-const fake = vi.hoisted(() => ({ videos: false }));
-vi.mock("./lib/videosCanBeGiven", async (original) => {
-  const real = await original<typeof import("./lib/videosCanBeGiven")>();
-  return {
-    requireVideosCanBeGiven: () =>
-      fake.videos ? undefined : real.requireVideosCanBeGiven(),
-  };
-});
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
   askToReadFiles: vi.fn(),
@@ -52,7 +44,6 @@ let developer: Signed;
 /** An employee without a work type, who was given nothing yet. */
 let worker: Signed;
 beforeEach(async () => {
-  Object.assign(fake, { videos: false });
   vi.mocked(askToReadFiles).mockReset();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   t = setup();
@@ -173,9 +164,9 @@ const setType = (workType: WorkType, by = hr) =>
   t.mutation(api.people.setWorkType, {
     ...{ token: by.token, userId: worker.id, workType },
   });
-const setRole = (role: Role) =>
+const setRole = (role: Role, by = owner) =>
   t.mutation(api.people.setRole, {
-    ...{ token: owner.token, userId: worker.id, role },
+    ...{ token: by.token, userId: worker.id, role },
   });
 const turnOn = () =>
   t.action(api.accounts.turnOn, { token: hr.token, userId: worker.id });
@@ -193,7 +184,9 @@ describe("the four places", () => {
       }),
     ).rejects.toThrow();
 
-    expect(await invite()).toEqual({ emailed: false, email: "refused" });
+    expect(await invite()).toEqual({
+      ...{ emailed: false, email: "refused", given: 2 },
+    });
     const userId = await invited();
     const saved = await tasksOf(userId);
     expect(saved).toEqual(
@@ -219,7 +212,6 @@ describe("the four places", () => {
   });
 
   test("HR invites an HR, and a video on the list comes too", async () => {
-    fake.videos = true;
     const [page, video] = [await make("Page"), await makeVideo("Clip")];
     await read(video);
     await list("hr", "employee", [page, video]);
@@ -243,7 +235,7 @@ describe("the four places", () => {
     });
     const before = await tasksOf(worker.id);
 
-    expect(await setType("contractor")).toEqual({ notGiven: [] });
+    expect(await setType("contractor")).toEqual({ given: 1, notGiven: [] });
     const after = await tasksOf(worker.id);
     expect(after.slice(0, 2)).toEqual(before);
     expect(after.slice(2)).toMatchObject([{ taskId: fresh, order: 3 }]);
@@ -253,7 +245,7 @@ describe("the four places", () => {
     const [page, other] = [await make("Page"), await make("Other")];
     await list("manager", "contractor", [page]);
     await list("employee", "contractor", [other]);
-    expect(await setRole("manager")).toEqual({ notGiven: [] });
+    expect(await setRole("manager")).toEqual({ given: 1, notGiven: [] });
     expect(await idsOf(worker.id)).toEqual([page]);
   });
 
@@ -275,8 +267,14 @@ describe("the four places", () => {
     await change(worker.id, { status: "deactivated" });
     expect(await setType("contractor")).toEqual({ notGiven: [] });
     expect(await idsOf(worker.id)).toEqual([]);
-    expect(await turnOn()).toEqual({ on: "now", email: "refused" });
+    expect(await turnOn()).toEqual({ on: "now", email: "refused", given: 1 });
     expect(await idsOf(worker.id)).toEqual([page]);
+  });
+
+  test("says 0 for no saved list, and nothing when none is meant for them", async () => {
+    expect(await invite()).toMatchObject({ given: 0 });
+    // An owner without a work type gets no list.
+    expect(await setRole("owner")).toEqual({ notGiven: [] });
   });
 });
 
@@ -304,20 +302,20 @@ describe("what can't be given now", () => {
     ]);
     const answer = await invite();
     expect(answer).toMatchObject({
+      given: 1,
       notGiven: [
         { taskId: retired, title: "Retired", reason: "notInUse" },
         { taskId: paper, title: "Not approved", reason: "notApproved" },
         { taskId: w9, title: "W-9", reason: "w9Off" },
-        { taskId: video, title: "Clip", reason: "videosOff" },
+        { taskId: video, title: "Clip", reason: "notReady" },
         { taskId: payroll, title: "Payroll page", reason: "workType" },
       ],
     });
     expect(await tasksOf(await invited())).toMatchObject([
       { taskId: page, order: 1 },
     ]);
-    // No file is asked for while videos are refused.
     expect(vi.mocked(askToReadFiles).mock.calls.map(([, v]) => v)).toEqual([
-      [],
+      [await versionOf(video)],
     ]);
   });
 
@@ -326,13 +324,12 @@ describe("what can't be given now", () => {
     await list("employee", "contractor", [w9]);
     await change(worker.id, { status: "deactivated", workType: "contractor" });
     expect(await turnOn()).toMatchObject({
-      ...{ on: "now", email: "refused" },
+      ...{ on: "now", email: "refused", given: 0 },
       notGiven: [{ taskId: w9, reason: "w9Off" }],
     });
   });
 
   test("a video waits until its file was read, and only who sees it gets its name", async () => {
-    fake.videos = true;
     const [ready, waiting] = [
       await makeVideo("Ready"),
       await makeVideo("Clip"),
@@ -348,6 +345,7 @@ describe("what can't be given now", () => {
     );
     // HR may not give a video by hand now. The list still gives it.
     expect(await setType("contractor")).toEqual({
+      given: 1,
       notGiven: [{ taskId: waiting, reason: "notReady" }],
     });
     expect(await idsOf(worker.id)).toEqual([ready]);
@@ -356,6 +354,7 @@ describe("what can't be given now", () => {
       [expect.anything(), versions, hr.id],
     ]);
     expect(await setType("employee", owner)).toEqual({
+      given: 0,
       notGiven: [{ taskId: waiting, title: "Clip", reason: "notReady" }],
     });
   });
@@ -384,6 +383,227 @@ describe("what can't be given now", () => {
     const user = await t.run((ctx) => ctx.db.get(worker.id));
     expect(user).not.toHaveProperty("workType");
     expect(await idsOf(worker.id)).toEqual([]);
+  });
+});
+
+describe("a video they have only as optional", () => {
+  const have = (
+    taskId: TaskId,
+    fields: Partial<Doc<"onboardingAssignments">>,
+  ) =>
+    t.run(async (ctx) => {
+      const id = await saveGiven(ctx, owner.id, worker.id, taskId);
+      await ctx.db.patch(id, { required: false, ...fields });
+      return id;
+    });
+  /** A video whose file was read. */
+  const ready = async (name: string) => {
+    const taskId = await makeVideo(name);
+    await read(taskId);
+    return taskId;
+  };
+  const watches = () =>
+    t.run((ctx) => ctx.db.query("onboardingWatches").collect());
+  const audited = async (action: string) =>
+    (await rows("auditLog")).filter((row) => row.action === action);
+
+  test("open becomes required, closed comes again, and finished counts as had", async () => {
+    const [started, done, open, closed] = [
+      await ready("Started"),
+      await ready("Done"),
+      await ready("Open"),
+      await ready("Closed"),
+    ];
+    const begun = await have(started, { startedAt: 5 });
+    await have(done, { state: "done", finishedAt: 1 });
+    await have(open, {});
+    await have(closed, { state: "waived" });
+    await t.run((ctx) =>
+      ctx.db.insert("onboardingWatches", {
+        ...{ assignmentId: begun, userId: worker.id, playing: true },
+        ...{ furthestMs: 40_000, positionMs: 40_000 },
+        ...{ play: 1, report: 4, reportedAt: 9 },
+      }),
+    );
+    const [before, watched] = [await tasksOf(worker.id), await watches()];
+    const all = [started, closed, done, open];
+    await list("employee", "contractor", all);
+    await list("manager", "contractor", all);
+
+    expect(await setType("contractor")).toEqual({ given: 3, notGiven: [] });
+    const after = await tasksOf(worker.id);
+    const nowRequired = ({
+      required: _,
+      ...row
+    }: Doc<"onboardingAssignments">) => ({
+      ...row,
+      requiredSince: expect.any(Number),
+    });
+    expect(after.slice(0, 4)).toEqual(
+      before.map((row) => (row.state === "open" ? nowRequired(row) : row)),
+    );
+    expect(after.slice(4)).toMatchObject([
+      { taskId: closed, state: "open", order: 5, assignedBy: hr.id },
+    ]);
+    expect(after[4]).not.toHaveProperty("required");
+    expect(await watches()).toEqual(watched);
+    const from = { from: "defaultList", role: "hr" };
+    expect(
+      (await audited("onboarding.madeRequired")).map(
+        ({ actorId, targetId, after }) => ({ actorId, targetId, after }),
+      ),
+    ).toEqual(
+      [before[0], before[2]].map((row) => ({
+        ...{ actorId: hr.id, targetId: worker.id },
+        after: {
+          ...{ assignmentId: row?._id, taskId: row?.taskId },
+          ...{ versionId: row?.versionId, ...from },
+        },
+      })),
+    );
+    expect(await audited("onboarding.assigned")).toMatchObject([
+      { after: { taskId: closed, ...from } },
+    ]);
+
+    // The same list again changes nothing.
+    expect(await setRole("manager")).toEqual({ given: 0, notGiven: [] });
+    expect(await tasksOf(worker.id)).toEqual(after);
+  });
+
+  test.each([
+    ["a role", () => setRole("manager")],
+    ["a work type", () => setType("contractor")],
+    ["turning on", () => turnOn()],
+  ])("becomes required after %s, and counts as given", async (how, go) => {
+    const clip = await ready("Clip");
+    const row = await have(clip, {});
+    await list("employee", "contractor", [clip]);
+    await list("manager", "contractor", [clip]);
+    if (how === "turning on") {
+      await change(worker.id, { status: "deactivated" });
+    }
+    expect(await go()).toMatchObject({ given: 1 });
+    const [now, ...others] = await tasksOf(worker.id);
+    expect(others).toEqual([]);
+    expect(now).toMatchObject({ _id: row, state: "open" });
+    expect(now).not.toHaveProperty("required");
+  });
+
+  test("stays optional and is named when it can't be required now", async () => {
+    const [retired, clip, page] = [
+      await ready("Retired"),
+      await makeVideo("Clip"),
+      await make("Page"),
+    ];
+    await t.run((ctx) => ctx.db.patch(retired, { active: false }));
+    await have(retired, {});
+    await have(clip, {});
+    const before = await tasksOf(worker.id);
+    await list("employee", "contractor", [retired, clip, page]);
+    expect(await setType("contractor")).toEqual({
+      given: 1,
+      notGiven: [
+        { taskId: retired, title: "Retired", reason: "notInUse" },
+        { taskId: clip, title: "Clip", reason: "notReady" },
+      ],
+    });
+    const after = await tasksOf(worker.id);
+    expect(after.slice(0, 2)).toEqual(before);
+    expect(after.slice(2)).toMatchObject([{ taskId: page, order: 3 }]);
+  });
+
+  test("waits for its files, which are asked for", async () => {
+    const clip = await makeVideo("Clip");
+    await have(clip, {});
+    const before = await tasksOf(worker.id);
+    await list("employee", "contractor", [clip]);
+    expect(await setType("contractor")).toEqual({
+      given: 0,
+      notGiven: [{ taskId: clip, title: "Clip", reason: "notReady" }],
+    });
+    expect(await tasksOf(worker.id)).toEqual(before);
+    expect(vi.mocked(askToReadFiles).mock.calls).toEqual([
+      [expect.anything(), [await versionOf(clip)], hr.id],
+    ]);
+  });
+});
+
+describe("somebody who may not see the person's tasks", () => {
+  /** One that is given and one that can't be, on the list of this role. */
+  let page: TaskId;
+  const listFor = async (role: Role) => {
+    page = await make("Page");
+    await list(role, "contractor", [page, await makeW9()]);
+  };
+  /** They got the page, with its audit row. */
+  const expectGiven = async (userId: UserId) => {
+    const saved = await tasksOf(userId);
+    expect(saved).toMatchObject([{ taskId: page, assignedBy: hr.id }]);
+    const audit = (await rows("auditLog")).filter(
+      ({ action, targetId }) =>
+        action === "onboarding.assigned" && targetId === userId,
+    );
+    expect(audit).toMatchObject([
+      {
+        actorId: hr.id,
+        after: {
+          ...{ assignmentId: saved[0]?._id, taskId: page },
+          ...{ from: "defaultList", role: "hr" },
+        },
+      },
+    ]);
+  };
+
+  test.each(["hr", "owner", "developer"] as const)(
+    "turns on an account with the role %s and hears only that it is on",
+    async (role) => {
+      await listFor(role);
+      const userId = await t.run((ctx) =>
+        ctx.db.insert("adminUsers", {
+          ...{ ...NEW, role, workType: "contractor", createdAt: 0 },
+          status: "deactivated",
+        }),
+      );
+      const { token } = hr;
+      expect(
+        await t.action(api.accounts.turnOn, {
+          ...{ token, userId, password: PASSWORD },
+        }),
+      ).toStrictEqual({ on: "now", email: "refused" });
+      await expectGiven(userId);
+    },
+  );
+
+  test("invites somebody of their own role and hears only about the email", async () => {
+    await listFor("hr");
+    expect(await invite("hr")).toStrictEqual({
+      ...{ emailed: false, email: "refused" },
+    });
+    await expectGiven(await invited());
+  });
+
+  test("hears nothing either when no list is saved", async () => {
+    expect(await invite("hr")).toStrictEqual({
+      ...{ emailed: false, email: "refused" },
+    });
+  });
+
+  test("gives somebody their own role and hears nothing about tasks", async () => {
+    await listFor("hr");
+    expect(await setRole("hr", hr)).toStrictEqual({ notGiven: [] });
+    await expectGiven(worker.id);
+  });
+
+  test("changes a work type without the right to Onboarding and hears nothing about tasks", async () => {
+    await listFor("employee");
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: hr.id, permission: "onboarding.manage", effect: "deny" },
+        ...{ reason: "Example", grantedBy: developer.id, createdAt: 1 },
+      }),
+    );
+    expect(await setType("contractor")).toStrictEqual({ notGiven: [] });
+    await expectGiven(worker.id);
   });
 });
 
@@ -443,6 +663,7 @@ describe("a document to sign", () => {
     const paper = await makePaper();
     await list("employee", "employee", [both, paper]);
     expect(await setType("employee")).toEqual({
+      given: 0,
       notGiven: [
         { taskId: both, title: "For both", reason: "workType" },
         { taskId: paper, title: "Example paper", reason: "workType" },

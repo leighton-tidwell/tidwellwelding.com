@@ -484,6 +484,39 @@ describe("a document to sign", () => {
   });
 });
 
+describe("a video they see but may not give", () => {
+  const ONLY_MANAGERS =
+    "Not saved. Only somebody who manages Resources can put Shared on a list.";
+
+  test("can be kept, moved and taken off, and is put on a list only by who may give it", async () => {
+    const { taskId, resourceId } = await video("Shared");
+    await t.run((ctx) => ctx.db.patch(resourceId, { roles: ["hr", "owner"] }));
+    const a = await paper("A");
+    const owner = await person(t, "owner");
+    for (const { id } of [hr, owner]) {
+      await override(id, "resources.manage", "deny");
+    }
+    const on = { role: "employee", workType: "employee" };
+    for (const sent of [{ taskId }, { resourceId }]) {
+      expect(await refusal([list([sent])])).toStrictEqual({
+        ...{ message: ONLY_MANAGERS, ...sent },
+        ...on,
+      });
+    }
+
+    await save([list(ids(taskId, a))], owner.token);
+    await save([list(ids(a, taskId), [taskId, a])]);
+    expect(await stored()).toEqual([a, taskId]);
+    expect(
+      await refusal([list(ids(taskId), [], "employee", "contractor")]),
+    ).toMatchObject({ message: ONLY_MANAGERS, workType: "contractor" });
+    await save([list(ids(a), [a, taskId])]);
+    expect(await refusal([list(ids(a, taskId), [a])])).toMatchObject({
+      message: ONLY_MANAGERS,
+    });
+  });
+});
+
 test("a call that doesn't fit is refused", async () => {
   const { taskId, resourceId } = await video("Welcome");
   const { were: _, ...noWere } = list(ids(taskId));

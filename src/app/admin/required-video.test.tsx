@@ -3053,9 +3053,11 @@ describe("when saving stops", () => {
 
   test("a link above the player that it scrolls away has the focus again once the file is there", async () => {
     let top = 10;
-    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
-      top = -100;
-    });
+    const scroll = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {
+        top = -100;
+      });
     vi.spyOn(
       HTMLAnchorElement.prototype,
       "getBoundingClientRect",
@@ -3071,11 +3073,45 @@ describe("when saving stops", () => {
     await breakFile();
     await wait(100);
     expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    const message = screen.getByRole("alert").parentElement as HTMLElement;
+    // To its own button and back, and to another window and back, when the
+    // browser names nothing it came from.
+    button("Try again").focus();
+    message.focus();
+    fireEvent.focus(message);
+    const messages: number[] = [];
+    scroll.mockImplementation(function (this: Element) {
+      if (this === link)
+        messages.push(document.querySelectorAll('[role="alert"]').length);
+    });
     player.reachable = true;
     act(() => loadFile(theVideo()));
     await wait(200);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(link).toHaveFocus();
+    // The page scrolls to it, once the message is gone.
+    expect(messages).toEqual([0]);
+  });
+
+  test("when what it took the focus from goes away with it, Play has the focus", async () => {
+    let top = 10;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      top = -100;
+    });
+    vi.spyOn(
+      HTMLButtonElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    await openPage();
+    button("Start video").focus();
+    await breakFile();
+    await wait(100);
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Play")).toHaveFocus();
   });
 
   test("it says offline only when the browser does", async () => {

@@ -355,6 +355,10 @@ async function isNeeded(ctx: MutationCtx, key: string): Promise<boolean> {
   return resources.some(Boolean) || (await isFileStarted(ctx, key));
 }
 
+/** Each one can mean reading everybody who was ever given its video, and Convex
+ * limits how much one call reads. */
+const FILES_AT_ONCE = 50;
+
 /** Forgets the files that are gone from the bucket and gives the next ones to
  * delete there, each with its upload if that may not be over yet. One that is
  * needed after all is forgotten too, and stays in the bucket. Nothing for
@@ -372,7 +376,7 @@ export const looseFiles = mutation({
     const next = await ctx.db
       .query("looseFiles")
       .withIndex("by_deleteAt", (q) => q.lte("deleteAt", now))
-      .take(100);
+      .take(FILES_AT_ONCE);
     const due: typeof next = [];
     for (const loose of next) {
       if (await isNeeded(ctx, loose.key)) await ctx.db.delete(loose._id);
