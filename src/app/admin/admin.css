@@ -3259,6 +3259,11 @@
   margin-top: var(--adm-space-5);
 }
 
+/* Room for the focus ring when the page opens at it. */
+.ob-optional .adm-section-title {
+  scroll-margin-top: var(--adm-space-4);
+}
+
 /* One block for each task. The words over it say the same. */
 .ob-steps {
   display: flex;

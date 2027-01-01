@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -765,6 +772,7 @@ describe("the way to the optional videos", () => {
     server.failure = new Error("no connection");
     again(page, [extra()]);
     expect(way()).toBeNull();
+    expect(screen.queryByText(/didn't load/)).toBeNull();
     expect(title()).toHaveTextContent("Profile");
   });
 
@@ -787,12 +795,20 @@ describe("the way to the optional videos", () => {
     const page = show(undefined, at);
     again(page, [task(), extra()]);
     expect(heading()).toHaveFocus();
+    // The list goes away with its last one.
+    again(page, [task()]);
+    await waitFor(() => expect(title()).toHaveFocus());
     cleanup();
 
     // The only one ended meanwhile, and a new one is given while they look.
     const other = show([task()], at);
     expect(document.body).toHaveFocus();
     again(other, [task(), extra()]);
+    expect(heading()).not.toHaveFocus();
+    cleanup();
+
+    // The plain address starts at the required ones.
+    show([task(), extra()], "?screen=tasks");
     expect(heading()).not.toHaveFocus();
     cleanup();
 

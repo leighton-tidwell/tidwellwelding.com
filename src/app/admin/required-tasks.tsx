@@ -4,6 +4,8 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   type ComponentProps,
+  type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
@@ -14,7 +16,7 @@ import { api } from "../../../convex/_generated/api";
 import { dayOf } from "../../../convex/lib/dates";
 import { dueOf, inDueOrder } from "./due-words";
 import { formatDay } from "./figures";
-import { cannotFocus } from "./focus";
+import { cannotFocus, focusScreenHeading, useFocusPassedOn } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { OnboardingState, type PersonState } from "./onboarding-state";
 import {
@@ -247,6 +249,45 @@ function Row({
   );
 }
 
+/** Goes away with its last video, and the title has the focus then. */
+function OptionalList({
+  alone,
+  heading,
+  children,
+}: {
+  /** As wide as the box over it, and not as the list. */
+  alone: boolean;
+  heading: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
+  const box = useFocusPassedOn<HTMLElement>(focusScreenHeading);
+  return (
+    <section
+      className={`adm-split ob-optional${alone ? " adm-split--alone" : ""}`}
+      aria-labelledby="optional-videos"
+      ref={box}
+    >
+      <div className="adm-split__main">
+        <h2
+          className="adm-section-title"
+          id="optional-videos"
+          ref={heading}
+          tabIndex={-1}
+        >
+          Optional videos
+        </h2>
+        <ul
+          role="list"
+          className="admin-list"
+          aria-labelledby="optional-videos"
+        >
+          {children}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 /** "Your required tasks": the caller's own, for everybody signed in. */
 export function RequiredTasks({
   token,
@@ -337,29 +378,9 @@ export function RequiredTasks({
         </div>
       )}
       {optional.length > 0 && (
-        <section
-          // As wide as the box or the list over it.
-          className={`adm-split ob-optional${left === 0 ? " adm-split--alone" : ""}`}
-          aria-labelledby="optional-videos"
-        >
-          <div className="adm-split__main">
-            <h2
-              className="adm-section-title"
-              id="optional-videos"
-              ref={optionalHeading}
-              tabIndex={-1}
-            >
-              Optional videos
-            </h2>
-            <ul
-              role="list"
-              className="admin-list"
-              aria-labelledby="optional-videos"
-            >
-              {rowsOf(optional)}
-            </ul>
-          </div>
-        </section>
+        <OptionalList alone={left === 0} heading={optionalHeading}>
+          {rowsOf(optional)}
+        </OptionalList>
       )}
     </>
   );
