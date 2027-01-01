@@ -335,28 +335,45 @@ describe("the list of tasks says about a video", () => {
     expect(await says()).toStrictEqual([nothing]);
   });
 
-  test.each([
-    ["in line", { inLineSince: NOW }, "checking"],
-    ["being read", { attempt: 1, endsAt: NOW + MINUTE }, "checking"],
-    ["out of line", {}, "notChecked"],
-    ["failed", { state: "failed", reason: "empty" }, "failed"],
-  ] as const)(
-    "the state of its cover too, when that is %s",
-    async (_, row, state) => {
-      const { version, cover } = await video();
-      await ask(version);
-      await settle();
-      await t.run(async (ctx) => {
-        const old = await ctx.db
-          .query("onboardingFiles")
-          .withIndex("by_key", (q) => q.eq("key", cover))
-          .unique();
-        if (!old) throw new Error("No row");
-        await ctx.db.replace(old._id, { key: cover, state: "waiting", ...row });
-      });
-      expect(await says()).toStrictEqual([{ state, lengthMs: 120_000 }]);
-    },
-  );
+  test("that it is ready or failed also while reading is off", async () => {
+    await ask((await video()).version);
+    await settle();
+    answerWith(status(500));
+    await ask((await video(true)).version);
+    await settle();
+    await pass(MINUTE);
+    await pass(10 * MINUTE + 1000);
+    vi.mocked(filesAreRead).mockReturnValue(false);
+    expect(await says()).toStrictEqual([
+      { state: "ready", lengthMs: 120_000 },
+      { state: "failed", lengthMs: null },
+    ]);
+  });
+
+  describe.each(["captions", "cover"] as const)("with its %s", (part) => {
+    test.each([
+      ["in line", { inLineSince: NOW }, "checking"],
+      ["being read", { attempt: 1, endsAt: NOW + MINUTE }, "checking"],
+      ["out of line", {}, "notChecked"],
+      ["failed", { state: "failed", reason: "empty" }, "failed"],
+    ] as const)(
+      "the state that goes with it, when that is %s",
+      async (_, row, state) => {
+        const { version, [part]: key } = await video();
+        await ask(version);
+        await settle();
+        await t.run(async (ctx) => {
+          const old = await ctx.db
+            .query("onboardingFiles")
+            .withIndex("by_key", (q) => q.eq("key", key))
+            .unique();
+          if (!old) throw new Error("No row");
+          await ctx.db.replace(old._id, { key, state: "waiting", ...row });
+        });
+        expect(await says()).toStrictEqual([{ state, lengthMs: 120_000 }]);
+      },
+    );
+  });
 
   test("the state of its newest version", async () => {
     const { version } = await video();
