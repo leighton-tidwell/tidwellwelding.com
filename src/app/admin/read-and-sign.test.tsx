@@ -10,7 +10,14 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  type MockInstance,
+  test,
+  vi,
+} from "vitest";
 import { Questions } from "./ask";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
@@ -29,7 +36,6 @@ const server = vi.hoisted(() => ({
   copy: undefined as unknown as (asked: unknown) => Promise<unknown>,
   /** What the page gets when it reads the tasks again itself. */
   readAgain: undefined as unknown as () => Promise<unknown>,
-  on: undefined as boolean | undefined,
   name: null as string | null,
   account: true,
   locked: false,
@@ -40,7 +46,6 @@ vi.mock("convex/react", () => {
   const answers = (fn: FunctionReference<"query" | "mutation" | "action">) =>
     ({
       "signing:currentConsent": server.consent,
-      "signing:isOn": server.on,
       "people:me": server.account
         ? { name: server.name, email: "sam@example.com", locked: server.locked }
         : undefined,
@@ -72,6 +77,7 @@ const task = (fields: Fields = {}): Task => ({
   assignmentId: "a" as Task["assignmentId"],
   kind: "sign",
   title: "Pay: how / when",
+  required: true,
   state: "open",
   givenAt: Date.UTC(2026, 11, 1, 18),
   closedAt: null,
@@ -150,7 +156,6 @@ beforeEach(() => {
   paper.releasedAt = Date.now();
   server.open = vi.fn(async () => paper);
   server.readAgain = vi.fn(async () => ({ tasks: [task()] }));
-  server.on = true;
   server.account = true;
   server.confirm = vi.fn(async () => ({ ok: true }));
   server.sign = vi.fn(async () => ({ signedAt: SIGNED_AT }));
@@ -362,6 +367,24 @@ const SIGN = "Sign: I agree";
 const NOTHING = "Not signed. No signature was saved.";
 const refusal = (words: string) => new ConvexError(words);
 
+/** Presses the button that signs, until all that comes of it is on the page.
+ * The statement's fingerprint is made on another thread, so no number of turns
+ * is sure to be enough for it. */
+const pressSign = async (name = SIGN) => {
+  await press(name);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name, busy: true })).toBeNull(),
+  );
+  await drawn();
+};
+/** The same for a page that closed meanwhile, so it has no such button. After
+ * the fingerprint, a signature sent a little late still has time to show. */
+const fingerprintMade = async (digest: MockInstance) => {
+  await vi.waitFor(() => expect(digest).toHaveResolved());
+  await act(() => new Promise((done) => setTimeout(done, 20)));
+  await drawn();
+};
+
 /** From step 1 to a filled-in step 3. */
 async function fillIn({ name = "Sam Example", password = "made-up" } = {}) {
   await userEvent.click(consentTick());
@@ -533,10 +556,8 @@ test("a paper that only has to be received never says agree: sign", async () => 
   await fillInReceived();
   expect(document.body).toHaveTextContent("You received itI received this.");
   await userEvent.type(passwordBox(), "made-up");
-  await press("Sign: I received it");
-  expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent(
-    "Received",
-  );
+  await pressSign("Sign: I received it");
+  expect(step()).toHaveTextContent("Received");
   expect(server.sign).toHaveBeenCalledWith(
     expect.objectContaining({ act: "received" }),
   );
@@ -564,7 +585,7 @@ test("a name that isn't the account's is pointed out, not refused", async () => 
   expect(document.body).toHaveTextContent(OTHER_NAME);
 
   await userEvent.type(passwordBox(), "made-up");
-  await press(SIGN);
+  await pressSign();
   expect(server.sign).toHaveBeenCalledWith(
     expect.objectContaining({ typedName: "sam EXAMPLE Jr" }),
   );
@@ -598,7 +619,7 @@ test("a wrong password signs nothing, and can be typed again", async () => {
   render(page());
   await fillIn({ password: "" });
   expect(passwordBox()).toHaveAttribute("type", "password");
-  await press(SIGN);
+  await pressSign();
   expect(passwordBox()).toHaveFocus();
   expect(passwordBox()).toHaveAccessibleDescription(/^Type your password\./);
   expect(server.confirm).not.toHaveBeenCalled();
@@ -613,7 +634,7 @@ test("a wrong password signs nothing, and can be typed again", async () => {
   // Shown, it is still not a text to check or to start with a capital.
   expect(passwordBox()).toHaveAttribute("spellcheck", "false");
   expect(passwordBox()).toHaveAttribute("autocapitalize", "none");
-  await press(SIGN);
+  await pressSign();
   expect(passwordBox()).toHaveAccessibleDescription(
     /^That password is not right\. Try again\./,
   );
@@ -623,7 +644,7 @@ test("a wrong password signs nothing, and can be typed again", async () => {
   expect(signature()).toBe("Sam Example");
 
   await userEvent.type(passwordBox(), "made-up");
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName("Signed");
 });
 
@@ -632,17 +653,18 @@ test("a lost answer to the password alone leaves no doubt about the signature", 
   render(page());
   await fillIn();
   vi.mocked(server.confirm).mockRejectedValueOnce(new Error("lost"));
-  await press(SIGN);
+  await pressSign();
   expect(screen.getByRole("alert")).toHaveTextContent(NO_ANSWER);
   expect(server.sign).not.toHaveBeenCalled();
   expect(document.body).toHaveTextContent("Nothing is signed until");
 
   vi.mocked(server.sign).mockRejectedValueOnce(refusal(reason));
-  await press(SIGN);
+  await pressSign();
   expect(screen.getByRole("alert")).toHaveTextContent(`${NOTHING}${reason}`);
 });
 
 test("signs nothing when the task closes while the password is checked", async () => {
+  const digest = vi.spyOn(crypto.subtle, "digest");
   const answer = later();
   server.confirm = answer.call;
   const { rerender } = render(page());
@@ -651,7 +673,8 @@ test("signs nothing when the task closes while the password is checked", async (
   expect(answer.call).toHaveBeenCalledOnce();
   rerender(page({ state: "paper", closedAt: SIGNED_AT, closedBy: "Robin" }));
   await answer.yes({ ok: true });
-  await drawn();
+  // The statement's fingerprint would come before the call.
+  await fingerprintMade(digest);
   expect(server.sign).not.toHaveBeenCalled();
 });
 
@@ -661,7 +684,7 @@ test("after a lost answer it can be sent again, without a second password", asyn
   await fillIn();
   expect(facts()).toContainEqual(["How", "Electronically, on this phone"]);
   vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
-  await press(SIGN);
+  await pressSign();
   expect(screen.getByRole("alert")).toHaveTextContent(
     "We didn't get an answer.Check the connection, then press the button again. You can't sign twice by mistake.",
   );
@@ -673,7 +696,7 @@ test("after a lost answer it can be sent again, without a second password", asyn
     const answer = later();
     vi.mocked(server.sign).mockImplementationOnce(answer.call as never);
     await press(SIGN);
-    expect(answer.call).toHaveBeenCalledOnce();
+    await waitFor(() => expect(answer.call).toHaveBeenCalledOnce());
     // The new press takes the old message away.
     expect(screen.queryByRole("alert")).toBeNull();
     await answer.no(refusal(reason));
@@ -683,7 +706,7 @@ test("after a lost answer it can be sent again, without a second password", asyn
     expect(document.body).not.toHaveTextContent("Nothing is signed until");
   }
 
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName("Signed");
   expect(server.confirm).toHaveBeenCalledOnce();
   const calls = vi.mocked(server.sign).mock.calls;
@@ -696,13 +719,13 @@ test("a refusal shows the server's words and keeps what was typed", async () => 
   await fillIn();
   const reason = "Your role has changed. Ask the office.";
   vi.mocked(server.sign).mockRejectedValueOnce(refusal(reason));
-  await press(SIGN);
+  await pressSign();
   expect(screen.getByRole("alert")).toHaveTextContent(`${NOTHING}${reason}`);
 
   vi.mocked(server.sign).mockRejectedValueOnce(
     refusal("Give your password again."),
   );
-  await press(SIGN);
+  await pressSign();
   expect(passwordBox()).toHaveFocus();
   expect(passwordBox()).toHaveAccessibleDescription(
     /^Please type your password again\./,
@@ -711,7 +734,7 @@ test("a refusal shows the server's words and keeps what was typed", async () => 
 
   const hidden = "The name has a character that can't be printed.";
   vi.mocked(server.sign).mockRejectedValueOnce(refusal(hidden));
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName(/^Step 2 of 3/);
   expect(nameBox()).toHaveFocus();
   expect(nameBox()).toHaveValue("Sam Example");
@@ -721,7 +744,7 @@ test("a refusal shows the server's words and keeps what was typed", async () => 
   expect(nameBox()).toHaveFocus();
   await userEvent.type(nameBox(), "s");
   await press("Review");
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName("Signed");
   expect(server.confirm).toHaveBeenCalledTimes(2);
 });
@@ -732,7 +755,7 @@ test("a changed document has to be opened and ticked again", async () => {
   vi.mocked(server.sign).mockRejectedValueOnce(
     refusal("That isn't the document you have to sign. Open it again."),
   );
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName(/^Step 2 of 3/);
   expect(within(card()).getByRole("alert")).toHaveTextContent(
     "The document has changed. Open it and tick it again.",
@@ -755,7 +778,7 @@ test("a changed document has to be opened and ticked again", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   await press("Review");
   await userEvent.type(passwordBox(), "made-up");
-  await press(SIGN);
+  await pressSign();
   expect(server.sign).toHaveBeenLastCalledWith(
     expect.objectContaining({ shownSha256: "paper-2" }),
   );
@@ -774,7 +797,7 @@ test("each new file asks for the password again, also a lost one", async () => {
     vi.mocked(server.sign).mockRejectedValueOnce(new Error("lost"));
     await press("Show password");
     expect(passwordBox()).toHaveAttribute("type", "text");
-    await press(SIGN);
+    await pressSign();
     expect(screen.queryByLabelText("Your password")).toBeNull();
     vi.mocked(server.open).mockImplementationOnce(file);
     await press("Download");
@@ -783,13 +806,13 @@ test("each new file asks for the password again, also a lost one", async () => {
     expect(document.body).not.toHaveTextContent("Nothing is signed until");
     expect(passwordBox()).toHaveValue("");
     expect(passwordBox()).toHaveAttribute("type", "password");
-    await press(SIGN);
+    await pressSign();
     expect(server.confirm).toHaveBeenCalledTimes(tries);
     expect(server.sign).toHaveBeenCalledTimes(tries);
     tries += 1;
     await userEvent.type(passwordBox(), ` made-up ${tries} `);
   }
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName("Signed");
   const sent = vi.mocked(server.confirm).mock.calls.map(([args]) => args);
   expect(sent).toEqual(
@@ -811,7 +834,7 @@ test("the password box goes as soon as the server has accepted the password", as
   expect(passwordBox()).toHaveValue("made-up");
   await checked.yes({ ok: true });
   await drawn();
-  expect(answer.call).toHaveBeenCalledOnce();
+  await waitFor(() => expect(answer.call).toHaveBeenCalledOnce());
   expect(screen.queryByLabelText("Your password")).toBeNull();
 
   await answer.no(refusal("Give your password again."));
@@ -901,7 +924,7 @@ test("wording that changed at the last moment goes back to step 1", async () => 
   vi.mocked(server.sign).mockRejectedValueOnce(
     refusal("The consent wording has changed. Read it again."),
   );
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
   expect(screen.getByRole("alert")).toHaveTextContent(
     "The wording about signing electronically has changed. Please read it and tick it again.",
@@ -1058,144 +1081,18 @@ test("a paper signed in another tab is shown as signed when it is opened", async
   }
 });
 
-const PAUSED = "Signing here is paused.";
-const PAY = "Pay you have earned doesn't depend on this.";
-
-test("paused on arrival: says so at once, and the paper can still be read", async () => {
-  server.on = undefined;
-  const { rerender } = render(page());
-  expect(card()).toBeVisible();
-  expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(document.body).not.toHaveTextContent(PAUSED);
-
-  server.on = false;
-  rerender(page());
-  expect(screen.getByText(PAUSED)).toBeVisible();
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  // They did nothing yet, so there is nothing to say about it.
-  expect(document.body).not.toHaveTextContent(NOTHING);
-  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-  await press("Download");
-  expect(saved).toHaveLength(1);
-  await userEvent.click(
-    screen.getByRole("link", { name: "Your required tasks" }),
-  );
-  expect(goBack).toHaveBeenCalledOnce();
-
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
-  expect(step()).toHaveFocus();
-});
-
-test("paused in the middle, and turned on again: what they typed is still there", async () => {
-  const { rerender } = render(page());
+test("a draft wording is said here, and what they typed stays", async () => {
+  const draft =
+    "The wording to agree to before signing is still a draft. Ask the office for paper.";
+  render(page());
   await fillIn();
-  server.on = false;
-  rerender(page());
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  expect(screen.queryByRole("button", { name: SIGN })).toBeNull();
-
-  server.on = true;
-  rerender(page());
-  expect(document.body).not.toHaveTextContent(PAUSED);
+  vi.mocked(server.sign).mockRejectedValueOnce(refusal(draft));
+  await press(SIGN);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    `${NOTHING}${draft}`,
+  );
   expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-  expect(step()).toHaveFocus();
   expect(signature()).toBe("Sam Example");
-  await userEvent.type(passwordBox(), "made-up");
-  await press(SIGN);
-  await screen.findByRole("heading", { name: "Signed" });
-});
-
-test("a paper that only has to be received is paused like any other", async () => {
-  const { rerender } = render(page());
-  await fillInReceived();
-  server.on = false;
-  rerender(page());
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-  expect(screen.getByText(PAPER)).toBeVisible();
-  expect(screen.getByText(PAY)).toBeVisible();
-  expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
-  await press("Download");
-  expect(saved).toHaveLength(2);
-  expect(server.sign).not.toHaveBeenCalled();
-
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-  await userEvent.type(passwordBox(), "made-up");
-  await press("Sign: I received it");
-  await screen.findByRole("heading", { name: "Received" });
-});
-
-test("the server's own word that signing is paused counts too", async () => {
-  const { rerender } = render(page());
-  await fillIn();
-  vi.mocked(server.sign).mockRejectedValueOnce(
-    refusal("Signing here is off. Ask the office for paper."),
-  );
-  await press(SIGN);
-  await screen.findByText(PAUSED);
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-
-  // The page hears of the pause, and of its end, a moment later.
-  server.on = false;
-  rerender(page());
-  server.on = true;
-  rerender(page());
-  expect(step()).toHaveAccessibleName(/^Step 3 of 3/);
-});
-
-test("a pause waits for the answer to a signature on its way", async () => {
-  const answer = later();
-  server.sign = answer.call;
-  const { rerender } = render(page());
-  await fillIn();
-  const pressThenPause = async (calls: number) => {
-    await press(SIGN);
-    await waitFor(() => expect(answer.call).toHaveBeenCalledTimes(calls));
-    server.on = false;
-    rerender(page());
-    expect(button(SIGN)).toHaveAttribute("aria-busy", "true");
-    expect(document.body).not.toHaveTextContent(PAUSED);
-  };
-  await pressThenPause(1);
-  // Unclear: that stays on screen, whatever the switch says.
-  await answer.no(new Error("lost"));
-  expect(await screen.findByRole("alert")).toHaveTextContent(NO_ANSWER);
-  expect(document.body).not.toHaveTextContent(PAUSED);
-
-  await pressThenPause(2);
-  await answer.yes({ signedAt: SIGNED_AT });
-  expect(step()).toHaveAccessibleName("Signed");
-});
-
-test("a clear no while signing gets paused ends at the pause", async () => {
-  const answer = later();
-  server.sign = answer.call;
-  const { rerender } = render(page());
-  await fillIn();
-  await press(SIGN);
-  await waitFor(() => expect(answer.call).toHaveBeenCalled());
-  server.on = false;
-  rerender(page());
-  await answer.no(refusal("Your role has changed. Ask the office."));
-  await screen.findByText(PAUSED);
-  expectFocusOn(`${PAUSED}${NOTHING}`);
-});
-
-test("a signed paper stays signed while signing is paused", () => {
-  server.on = false;
-  const { unmount } = render(page());
-  expect(document.body).toHaveTextContent(PAUSED);
-  unmount();
-
-  render(page(SIGNED));
-  expect(step()).toHaveAccessibleName("Signed");
-  expect(document.body).not.toHaveTextContent(PAUSED);
 });
 
 test("new wording while it is being signed: a yes counts, a no waits", async () => {
@@ -1244,7 +1141,7 @@ test("nothing typed goes into the browser's storage", async () => {
   const store = vi.spyOn(Storage.prototype, "setItem");
   render(page());
   await fillIn();
-  await press(SIGN);
+  await pressSign();
   expect(step()).toHaveAccessibleName("Signed");
   expect(store).not.toHaveBeenCalled();
   expect(document.cookie).toBe("");
@@ -1289,6 +1186,7 @@ test("a paper that stops fitting with all typed is not signed", async () => {
 });
 
 test("a paper that closes during the password check is never sent", async () => {
+  const digest = vi.spyOn(crypto.subtle, "digest");
   const answer = later();
   server.confirm = answer.call;
   const change = showTask();
@@ -1297,7 +1195,7 @@ test("a paper that closes during the password check is never sent", async () => 
   change({ misfit: "wrongWorkType" });
   await answer.yes({ ok: true });
   // The statement's fingerprint would come before the call.
-  await act(() => new Promise((done) => setTimeout(done, 20)));
+  await fingerprintMade(digest);
   expect(server.sign).not.toHaveBeenCalled();
   expectFocusOn(CLOSED_WORDS);
 });
@@ -1320,7 +1218,7 @@ test("an answer that comes after the paper closed changes nothing", async () => 
 test("a paper that was signed first stays signed", async () => {
   const change = showTask();
   await fillIn();
-  await press(SIGN);
+  await pressSign();
   // A signed task has no misfit, whatever their work type is now.
   change({ state: "done", closedAt: SIGNED_AT });
   expect(step()).toHaveAccessibleName("Signed");
@@ -1395,7 +1293,7 @@ test("after signing, the next task is one press away, if there is one", async ()
   const { rerender } = render(page({}, next));
   expect(screen.queryByRole("link", { name: "Next task" })).toBeNull();
   await fillIn();
-  await press(SIGN);
+  await pressSign();
   await userEvent.click(screen.getByRole("link", { name: "Next task" }));
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(next);
 

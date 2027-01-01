@@ -1,6 +1,7 @@
 import type { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
+import { readCallers } from "../callers.setup";
 import { person, setup } from "../testing.setup";
 import { mayRunSigning, requireAccessEvenLocked } from "./access";
 import { NO_ROLE_MESSAGE, ROLES, type Role } from "./permissions";
@@ -161,103 +162,192 @@ describe("who may run signing", () => {
   });
 });
 
-/** The backend's own code, by file. The file's own name says whether it is a
- * test, not its folder's. */
-const sources = Object.entries(
-  import.meta.glob<string>(
-    ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../_generated/**"],
+describe("what works for a locked person", () => {
+  const callers = readCallers();
+
+  // A new one belongs here and in docs/onboarding-lock.md.
+  test("only these functions", () => {
+    expect(callers.open).toEqual([
+      "auth.logout",
+      "lib/access.requireAccessEvenLocked",
+      "lib/access.requireSessionEvenLocked",
+      "lib/onboarding.ownOpenAssignment",
+      "lib/onboardingAssign.startVideo",
+      "lib/onboardingMessages.sendMessage",
+      "lib/signing.prepareSignature",
+      "lib/signing.requireAll",
+      "lib/signing.requireOpened",
+      "lib/signing.requirePaper",
+      "lib/signing.requireReadyToSign",
+      "lib/signing.requireSignedCopy",
+      "lib/signing.saveSignature",
+      "onboarding.mine",
+      "onboarding.start",
+      "onboardingMessages.send",
+      "onboardingOpenFile.openFile",
+      "onboardingVideos.get",
+      "onboardingVideos.report",
+      "onboardingVideos.start",
+      "papers.find",
+      "papers.open",
+      "papers.openSigned",
+      "papers.prepare",
+      "papers.release",
+      "papers.sign",
+      "people.me",
+      "people.signedIn",
+      "signedCopyOpens.locate",
+      "signedCopyOpens.releaseCopy",
+      "signing.confirmPassword",
+      "signing.currentConsent",
+      "signing.recordSignature",
+      "timeClock.addPunchLocation",
+      "timeClock.clockIn",
+      "timeClock.clockOut",
+      "timeClock.myDay",
+      "timeClock.switchTo",
+    ]);
+  });
+
+  test("nothing gets around that list", () => {
+    expect(callers.unclear).toEqual([]);
+    expect(callers.readsSessions).toEqual(["convex/auth.ts"]);
+    // Only Convex's own generated file.
+    expect(callers.takesWhole).toEqual(["convex/lib/server.ts"]);
+  });
+
+  test("the list is made from every file in convex/", () => {
     // `exhaustive` also looks in hidden folders. Next's type doesn't know it.
-    {
-      query: "?raw",
-      import: "default",
-      eager: true,
-      exhaustive: true,
-    } as { query: "?raw"; import: "default"; eager: true },
-  ),
-).filter(([path]) => !/\.(test|setup)\.tsx?$/.test(path));
+    const files = Object.keys(
+      import.meta.glob(
+        ["../**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}", "!../_generated/**"],
+        { exhaustive: true } as object,
+      ),
+    ).map((path) =>
+      path.startsWith("./")
+        ? `convex/lib/${path.slice(2)}`
+        : `convex/${path.slice(3)}`,
+    );
+    expect(files).toContain("convex/lib/access.ts");
+    expect(callers.unread(files)).toEqual([]);
+  });
 
-/** Every function and constant at the top of a file, with its code. Comments
- * are left out: they may name a gate. */
-const declarations = sources.flatMap(([path, source]) =>
-  source
-    .replace(/^\s*\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "")
-    .split(
-      /^(?=(?:export |default |async |declare )*(?:function|const|let|var|class)\b)/m,
-    )
-    .map((code) => {
-      const name = /^[\w ]*?\b(?:function|const|let|var|class)\s+(\w+)/.exec(
-        code,
-      );
-      const file = path.replace(/^\.\.?\//, "").replace(/\.\w+$/, "");
-      return {
-        name: name?.[1] ?? "",
-        file: path.startsWith("./") ? `lib/${file}` : file,
-        code,
-        isPublic: /^[^=(]*=\s*\w*(?:query|mutation|action)\(/i.test(code),
-      };
-    }),
-);
+  const GATE = `import { requireSessionEvenLocked } from "./lib/access";\n`;
+  const API = `import { api } from "./_generated/api";\n`;
 
-// A new one belongs here and in docs/onboarding-lock.md.
-test("only these functions work for a locked person", () => {
-  // findSession is where every gate begins, so using it goes around them.
-  const open = new Set(["findSession"]);
-  const found = new Set<string>();
-  // Whatever uses an open gate through a helper counts too.
-  for (let before = -1; before < found.size; ) {
-    before = found.size;
-    for (const { name, file, code, isPublic } of declarations) {
-      // The gates that the lock will close.
-      if (["requireSession", "requireAccess", "requireWidest"].includes(name)) {
-        continue;
-      }
-      const words = new Set(code.match(/\w+/g));
-      if (name && [...open].some((gate) => gate !== name && words.has(gate))) {
-        found.add(`${file}.${name}`);
-        if (!isPublic) open.add(name);
-      }
-    }
-  }
-  expect([...found].sort()).toEqual([
-    "auth.logout",
-    "lib/access.requireAccessEvenLocked",
-    "lib/access.requireSessionEvenLocked",
-    "lib/onboarding.ownOpenAssignment",
-    "lib/onboardingAssign.startVideo",
-    "lib/onboardingMessages.sendMessage",
-    "lib/signing.prepareSignature",
-    "lib/signing.requireAll",
-    "lib/signing.requireOpened",
-    "lib/signing.requirePaper",
-    "lib/signing.requireReadyToSign",
-    "lib/signing.requireSignedCopy",
-    "lib/signing.saveSignature",
-    "onboarding.mine",
-    "onboarding.start",
-    "onboardingMessages.send",
-    "onboardingOpenFile.openFile",
-    "onboardingVideos.get",
-    "onboardingVideos.report",
-    "onboardingVideos.start",
-    "papers.find",
-    "papers.prepare",
-    "papers.release",
-    "people.me",
-    "people.signedIn",
-    "signedCopyOpens.locate",
-    "signedCopyOpens.releaseCopy",
-    "signing.confirmPassword",
-    "signing.currentConsent",
-    "signing.isOn",
-    "signing.recordSignature",
-    "timeClock.addPunchLocation",
-    "timeClock.clockOut",
-    "timeClock.myDay",
-  ]);
-  // Under another name it would not be found.
-  for (const { file, code } of declarations) {
-    for (const gate of open) {
-      expect(code, file).not.toMatch(new RegExp(`\\b${gate}\\s+as\\b`));
-    }
-  }
+  test.each<[string, string | Record<string, string>, string[]]>([
+    [
+      "a function",
+      `${GATE}export async function a(ctx: any) { await requireSessionEvenLocked(ctx, ""); }`,
+      ["planted.a"],
+    ],
+    [
+      "one that another one calls",
+      `${GATE}const a = (ctx: any) => requireSessionEvenLocked(ctx, "");
+export const b = { run: (ctx: any) => a(ctx) };`,
+      ["planted.a", "planted.b"],
+    ],
+    [
+      "the second of two in one statement",
+      `${GATE}export let a = 1, b = (ctx: any) => requireSessionEvenLocked(ctx, "");`,
+      ["planted.b"],
+    ],
+    [
+      "a class",
+      `${GATE}export class A { run(ctx: any) { return requireSessionEvenLocked(ctx, ""); } }`,
+      ["planted.A"],
+    ],
+    [
+      "a default export",
+      `${GATE}export default (ctx: any) => requireSessionEvenLocked(ctx, "");`,
+      ["planted.default"],
+    ],
+    [
+      "a default export that is a function without a name",
+      `${GATE}export default function (ctx: any) { return requireSessionEvenLocked(ctx, ""); }`,
+      ["planted.default"],
+    ],
+    [
+      "code that has no name",
+      `${GATE}let a; a = requireSessionEvenLocked;`,
+      ["planted.?"],
+    ],
+    [
+      "another name in the import",
+      `import { requireAccessEvenLocked as enter } from "./lib/access";
+export const a = (ctx: any) => enter(ctx, "", "time.own");`,
+      ["planted.a"],
+    ],
+    [
+      "another name in an export",
+      {
+        "convex/planted.ts": `export { findSession as look } from "./auth";`,
+        "convex/planted2.ts": `import { look } from "./planted";
+export const a = (ctx: any) => look(ctx, "");`,
+      },
+      ["planted2.a"],
+    ],
+    [
+      "another name by taking it apart",
+      `${GATE}const { enter: go } = { enter: requireSessionEvenLocked };
+export const a = (ctx: any) => go(ctx, "");`,
+      ["planted.a", "planted.go"],
+    ],
+    [
+      "a helper outside convex/",
+      {
+        "src/lib/planted.ts": `import { findSession } from "../../convex/auth";
+export const look = (ctx: any) => findSession(ctx, "");`,
+        "convex/planted.ts": `import { look } from "../src/lib/planted";
+export const a = (ctx: any) => look(ctx);`,
+      },
+      ["planted.a", "src/lib/planted.look"],
+    ],
+    [
+      "an action that asks people.me",
+      `${API}export const a = async (ctx: any) => await ctx.runQuery(api.people.me, {});`,
+      ["planted.a"],
+    ],
+    [
+      "an action that asks people.signedIn",
+      `${API}export const a = async (ctx: any) => await ctx.runQuery(api["people"].signedIn, {});`,
+      ["planted.a"],
+    ],
+  ])("finds %s", (_, code, expected) => {
+    const files =
+      typeof code === "string" ? { "convex/planted.ts": code } : code;
+    const known = new Set(callers.open);
+    const { open } = readCallers(files);
+    expect(open.filter((name) => !known.has(name))).toEqual(expected);
+  });
+
+  test.each<[string, string, Partial<ReturnType<typeof readCallers>>]>([
+    [
+      "a file that looks for a session itself",
+      `export const a = (ctx: any) => ctx.db.query("adminSessions").first();`,
+      { readsSessions: ["convex/auth.ts", "convex/planted.ts"] },
+    ],
+    [
+      "a file that takes in all of lib/access",
+      `import * as access from "./lib/access";\nexport const a = [access];`,
+      { takesWhole: ["convex/lib/server.ts", "convex/planted.ts"] },
+    ],
+    [
+      "a file that hands on all of lib/access",
+      `export * from "./lib/access";`,
+      { takesWhole: ["convex/lib/server.ts", "convex/planted.ts"] },
+    ],
+    [
+      "a file that loads lib/access while it runs",
+      `export const a = async () => await import("./lib/access");`,
+      { takesWhole: ["convex/lib/server.ts", "convex/planted.ts"] },
+    ],
+    [
+      "a call whose function isn't written out",
+      `${API}const { people } = api;\nexport const a = people.me;`,
+      { unclear: ["planted.people"] },
+    ],
+  ])("finds %s", (_, code, expected) => {
+    expect(readCallers({ "convex/planted.ts": code })).toMatchObject(expected);
+  });
 });

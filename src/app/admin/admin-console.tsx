@@ -38,6 +38,8 @@ import {
 } from "./nav";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
+import { PaperPage } from "./paper";
+import { PaperList } from "./papers";
 import People from "./people";
 import { PersonTask } from "./person-task";
 import Profile from "./profile";
@@ -387,6 +389,10 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
+  // Settings leads there too, so not only for who sees People.
+  if (view.name === "papers" || view.name === "paper") {
+    return can("onboarding.manage");
+  }
   if (
     (view.name === "task-list" || view.name === "person-task") &&
     !can("onboarding.manage")
@@ -452,6 +458,8 @@ function Screens({
   onSignOut: () => void;
 }) {
   const { view: picked, moved, visit, go, settle } = useScreens(me.id);
+  /** The document they published last, and at which visit. */
+  const [published, setPublished] = useState<{ id: string; visit: number }>();
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
@@ -511,6 +519,17 @@ function Screens({
     };
   };
 
+  const openPapers = () => go({ name: "papers" });
+  /** Where the way to the documents for signing began. */
+  const waysToPapers: (View | undefined)[] = [
+    lists.papers,
+    { name: "task-list" },
+    { name: "settings" },
+  ];
+  // Without People the tasks are closed, and they may have come from an address.
+  const toPapers = waysToPapers.find(
+    (way) => way && mayOpen(way, sections, can),
+  );
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
@@ -670,7 +689,47 @@ function Screens({
         />
       )}
       {view?.name === "task-list" && (
-        <TaskList token={token} back={{ ...back("people"), label: "People" }} />
+        <TaskList
+          token={token}
+          back={{ ...back("people"), label: "People" }}
+          onOpenPapers={openPapers}
+        />
+      )}
+      {view?.name === "papers" && (
+        <PaperList
+          token={token}
+          back={
+            toPapers && {
+              label:
+                toPapers.name === "settings"
+                  ? "Settings"
+                  : "Tasks and documents",
+              to: toPapers,
+              onOpen: () => go(toPapers),
+            }
+          }
+          onOpen={(id) => go({ name: "paper", id })}
+        />
+      )}
+      {view?.name === "paper" && (
+        <PaperPage
+          token={token}
+          id={view.id}
+          back={{
+            label: "Documents for signing",
+            to: { name: "papers" },
+            onOpen: openPapers,
+          }}
+          onOpenPeople={
+            can("users.read") ? () => go({ name: "people" }) : undefined
+          }
+          fresh={published?.id === view.id && published.visit === visit}
+          onPublished={(id) => {
+            setPublished({ id, visit });
+            // In place of the loaded one, which is gone from its list.
+            settle({ name: "paper", id });
+          }}
+        />
       )}
       {view?.name === "time" && (
         <TimeClock
@@ -801,7 +860,12 @@ function Screens({
           canMakeInvoice={can("financials.write")}
         />
       )}
-      {view?.name === "settings" && <ShopSettings token={token} />}
+      {view?.name === "settings" && (
+        <ShopSettings
+          token={token}
+          onOpenPapers={can("onboarding.manage") ? openPapers : undefined}
+        />
+      )}
       {view?.name === "profile" && <Profile token={token} />}
 
       {view?.name === "resources" && (

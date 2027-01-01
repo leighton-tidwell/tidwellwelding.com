@@ -542,6 +542,24 @@
   color: var(--adm-ink-2);
 }
 
+/* Whose account it is, in a question about giving them something. */
+.ob-person {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin-top: var(--adm-space-3);
+}
+
+.ob-person__who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--adm-space-3);
+  align-items: baseline;
+}
+
+.ob-person__who > * {
+  min-width: 0;
+}
+
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
   .adm-ask {
@@ -1639,6 +1657,7 @@
 .adm-split > .admin-card,
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
+.adm-paper > .admin-card,
 .adm-split .adm-forms > .admin-card {
   margin-bottom: 0;
 }
@@ -5492,6 +5511,137 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   list-style: none;
 }
 
+.ob-papers-door {
+  margin-bottom: var(--adm-space-5);
+  max-width: 920px;
+}
+
+.adm-signing-door {
+  margin-top: var(--adm-space-3);
+}
+
+/* One document to sign: one column, as wide as a line reads well. */
+.adm-paper {
+  max-width: 640px;
+}
+
+.adm-paper p {
+  margin: 0;
+}
+
+/* The parts of a card, one under the other. */
+.adm-paper .admin-card > * + :not(:empty) {
+  margin-top: var(--adm-space-4);
+}
+
+.ob-opened {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Both files of a document, each with its button, and everybody who has it. */
+.ob-files,
+.ob-people {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-files > li {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+:is(.ob-files, .ob-people) > li + li {
+  margin-top: var(--adm-space-4);
+  padding-top: var(--adm-space-4);
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+/* More than between the parts of one person. */
+.ob-people > li + li {
+  margin-top: var(--adm-space-6);
+  padding-top: var(--adm-space-6);
+}
+
+@media (min-width: 640px) {
+  .ob-files > li {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--adm-space-5);
+  }
+}
+
+.ob-confirm {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-missing > strong {
+  font-size: var(--adm-text-lead);
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.ob-missing > ul {
+  display: grid;
+  gap: var(--adm-space-2);
+  margin: var(--adm-space-2) 0 0;
+  padding-left: var(--adm-space-5);
+}
+
+.ob-state--done svg {
+  color: var(--adm-ok);
+}
+
+:is(.admin-row__meta, .admin-row__title, .admin-note).ob-state {
+  display: flex;
+  align-items: center;
+}
+
+/* In the title's size only where something is wrong. */
+.admin-row__title.ob-state {
+  color: var(--adm-danger);
+}
+
+.ob-state svg,
+.ob-note svg {
+  flex: none;
+}
+
+/* A name and an address, or an answer and its words: each on its own line. */
+.adm-paper .admin-field__value > span {
+  display: block;
+}
+
+.adm-paper .admin-field__value,
+.adm-paper .adm-email,
+.adm-paper .admin-note,
+.adm-paper .ob-note {
+  overflow-wrap: anywhere;
+}
+
+.adm-paper .admin-gate__error {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A thumb's height, one under the other. */
+@media (max-width: 639.98px) {
+  .adm-paper .admin-actions {
+    display: grid;
+  }
+
+  .adm-paper .tsws-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
 /* Safari draws its own arrow. */
 .ob-task-groups summary::-webkit-details-marker {
   display: none;
@@ -5508,6 +5658,34 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* A row with nothing to open. */
 .ob-tasks div.admin-row {
   cursor: default;
+}
+
+/* Clear of the list of documents above it. */
+.tf-files:not(:empty) {
+  margin-top: calc(var(--adm-space-5) + var(--adm-space-4));
+}
+
+/* A row with a button, and under both what went wrong. */
+.tf-retry {
+  flex-wrap: wrap;
+}
+
+.tf-retry > .ob-message {
+  flex: 1 0 100%;
+}
+
+.adm .tf-btns .tsws-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 639.98px) {
+  .tf-retry > :is(.admin-row__main, .tf-btns) {
+    flex: 1 0 100%;
+  }
+
+  .tf-btns .tsws-btn {
+    width: 100%;
+  }
 }
 
 .ob-task-groups details[open] > summary .ob-chev {

@@ -12,7 +12,7 @@ Check out the branch, then run these in its folder. [local-stack.md](local-stack
 4. Open `/admin` at that URL and sign in as `owner@tidwellwelding.test` with `local-only-password`. The other roles have accounts too, with the same password.
 
 - **On a phone size, or as another role:** `make screenshot URL=/admin ADMIN=1 AS=employee VIEWPORT=phone` saves a picture of a page.
-- **Every check that CI runs:** `make ci`. `make e2e` runs only the browser tests.
+- **Every check that CI runs:** `make ci`. `make e2e` runs only the browser tests. Stop `make dev` before either one: the tests start their own web server on the same port.
 - **What the data covers:** the top of `local/seed-data.mjs` lists it. When a feature adds a state, add it to the seed in the same PR.
 - **What is made up:** chat, the estimator and email answer with fixed replies, and nothing is sent.
 

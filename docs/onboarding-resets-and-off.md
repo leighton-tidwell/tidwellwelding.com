@@ -25,7 +25,7 @@ Changing a role and saving a deny are different: they still need a higher role t
 
 **On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
 
-When somebody leaves for good, turn the account off first, then lower their role. That works while the account is off, and it keeps the account small if it is ever turned on again.
+When somebody leaves for good, first take away their access to the Convex project and delete their deploy keys. Then turn the account off, lower their role, and on the person's page also remove the permissions they were granted one by one: a lower role doesn't remove those. All of it works while the account is off, and it keeps the account small if it is ever turned on again. Find the account by its email address, not by its name. If `ADMIN_OWNER_ID` or `ADMIN_SIGNING_DEVELOPER_ID` protects the account, its role can't be changed until that setting is changed or removed (see Accounts in [admin-rbac-jobs.md](admin-rbac-jobs.md#accounts)). Only a Developer can lower the role of an Owner or of another Developer: if there is none, leave the account off.
 
 ## Links
 
@@ -54,6 +54,8 @@ The row from before the email (`user.invite`, `user.invite.send` or `user.reset.
 ## Notices
 
 For an HR, owner or developer account, an email goes out when a link was used to set a new password, when the account is turned off, and when it is turned on. It goes to the account itself and to every active owner and developer. It says which account, what happened and when, and to call the office if that isn't right. It never has a link. One that fails is tried twice more, 1 minute later and then 10 minutes after that, and never undoes the change. Without `RESEND_API_KEY` none is sent, and in test mode (`RESEND_TEST_MODE`) all go to Resend's test address.
+
+The email about a late signed copy isn't about an account. See [The email about a late signed copy](onboarding-late-copy-email.md).
 
 ## From the command line
 

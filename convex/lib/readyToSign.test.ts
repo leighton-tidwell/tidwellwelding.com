@@ -1,4 +1,5 @@
 import type { FunctionArgs, WithoutSystemFields } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fingerprint, pageTexts } from "../../src/lib/signed-pdf/page-texts";
 import { api, internal } from "../_generated/api";
@@ -26,7 +27,7 @@ vi.mock("./access", async (original) => ({
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  /** The checked wording. Nothing: the real one, which is a draft. */
+  /** The checked wording. Nothing: it is a draft. */
   wording: undefined as { version: string; wording: string } | undefined,
   /** What `checkedWording` was given, for each call. */
   given: [] as unknown[][],
@@ -37,7 +38,7 @@ vi.mock("./consent", async (original) => {
   const real = await original<typeof import("./consent")>();
   const checkedWording = async (...given: []) => {
     fake.given.push(given);
-    if (!fake.wording) return await real.checkedWording(...given);
+    if (!fake.wording) throw new ConvexError("Still a draft.");
     return { ...fake.wording, sha256: await sha256Hex(fake.wording.wording) };
   };
   return { ...real, checkedWording };
@@ -153,8 +154,6 @@ async function start() {
   const assignmentId = await add("onboardingAssignments", task);
   const otherAssignment = await add("onboardingAssignments", task);
 
-  const updated = { updatedBy: otherUser, updatedAt: START };
-  const settings = await add("signSettings", { signingOn: true, ...updated });
   const signVersion = await add("signVersions", {
     versionId,
     act: "received",
@@ -262,7 +261,6 @@ async function start() {
     taskId,
     versionId,
     assignmentId,
-    settings,
     signVersion,
     release,
     check,
@@ -340,9 +338,6 @@ test("a locked person with everything in place: the rows it read, and the newest
 
 /** For each refusal, what makes only that one thing wrong. */
 const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
-  "Signing here is off.": {
-    "signing is off": (s) => s.set(s.settings, { signingOn: false }),
-  },
   "Not signed in.": {
     "signed out": (s) => s.drop(s.sessionId),
     "session ran out": (s) => s.set(s.sessionId, { expiresAt: Date.now() }),
@@ -364,12 +359,6 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       await s.set(s.userId, { workType: "employee" });
       await s.set(s.taskId, { audience: "both" });
     },
-    "an owner by now": (s) => s.set(s.userId, { role: "owner" }),
-    "a developer by now": (s) => s.set(s.userId, { role: "developer" }),
-    "the account in the owner's setting": (s) =>
-      vi.stubEnv("ADMIN_OWNER_ID", s.userId),
-    "the account in the second setting": (s) =>
-      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId),
     "given by themselves": (s) =>
       s.set(s.assignmentId, { assignedBy: s.userId }),
   },
@@ -528,6 +517,25 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   expect(await s.rows()).toEqual(before);
 });
 
+test.each<[string, (s: Start) => unknown]>([
+  ["an owner by now", (s) => s.set(s.userId, { role: "owner" })],
+  ["a developer by now", (s) => s.set(s.userId, { role: "developer" })],
+  [
+    "the account in the owner's setting",
+    (s) => vi.stubEnv("ADMIN_OWNER_ID", s.userId),
+  ],
+  [
+    "the account in the second setting",
+    (s) => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId),
+  ],
+])("%s: can still sign what somebody else gave them", async (_, change) => {
+  const s = await start();
+  await change(s);
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.sign();
+  expect(await s.records()).toHaveLength(1);
+});
+
 test("a version whose file has a key alone: refused, and no signature is saved", async () => {
   const s = await start();
   await expect(s.ready()).resolves.toBeTruthy();
@@ -648,15 +656,12 @@ describe("giving the password for one document", () => {
     await expect(s.ready()).rejects.toThrow(again);
   });
 
-  test("it works while locked and with signing off, and signing stays refused", async () => {
+  test("it works while locked, and then the document can be signed", async () => {
     const s = await start();
     await s.drop(s.check);
     await s.confirm();
     await expect(s.ready()).rejects.toThrow(again);
-    await s.set(s.settings, { signingOn: false });
     expect(await s.confirm(s.assignmentId)).toEqual({ ok: true });
-    await expect(s.sign()).rejects.toThrow("Signing here is off.");
-    await s.set(s.settings, { signingOn: true });
     await s.sign();
   });
 });
@@ -727,11 +732,10 @@ describe("saveSignature", () => {
     }
   });
 
-  test("signing twice gives the first record, also once finished and switched off", async () => {
+  test("signing twice gives the first record, also once finished", async () => {
     const s = await start();
     const first = await s.sign();
     const again = { ...first, created: false };
-    await s.set(s.settings, { signingOn: false });
     const rows = await s.rows();
     vi.setSystemTime(Date.now() + 50 * MINUTE);
     expect(await s.sign({ typedName: "Otto Sample" })).toEqual(again);
@@ -835,9 +839,7 @@ describe("saveSignature", () => {
     const textsSha256 = await s.texts();
     const before = await s.rows();
     fake.wording = undefined;
-    await expect(s.send({ textsSha256 })).rejects.toThrow(
-      "The wording to agree to before signing is still a draft.",
-    );
+    await expect(s.send({ textsSha256 })).rejects.toThrow("Still a draft.");
     expect(await s.rows()).toEqual(before);
     expect(fake.given).toEqual([[]]);
   });

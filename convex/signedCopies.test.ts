@@ -4,10 +4,17 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fingerprint, pageTexts } from "../src/lib/signed-pdf/page-texts";
 import { drawnText, readPdf, readRows } from "../src/lib/signed-pdf/read-back";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import crons from "./crons";
-import { isCopyLate } from "./signedCopies";
+import { TURN_LASTS, takeTurnNow } from "./paperTurn";
+import {
+  isCopyLate,
+  isCopyStopped,
+  MAX_TRIES,
+  RETRY_AFTER,
+  TRIES_AGAIN,
+} from "./signedCopies";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./signedCopyPdf";
 import { approvedConsent, person, setup } from "./testing.setup";
@@ -77,7 +84,7 @@ async function makeOriginal() {
 }
 
 /** One saved signature with its document in storage and its job, as
- * `recordSignature` leaves them. Signing is off: there is no switch at all. */
+ * `recordSignature` leaves them. There is no row for a switch. */
 async function signed(change: Partial<Doc<"signRecords">> = {}) {
   const t = setup();
   const add = <N extends TableNames>(
@@ -182,6 +189,16 @@ async function signed(change: Partial<Doc<"signRecords">> = {}) {
       await pass();
     },
     job: () => t.run((ctx) => ctx.db.get(jobId)),
+    /** Takes the turn, whoever has it. */
+    newTurn: () =>
+      t.run(async (ctx) => {
+        for (const { _id } of await ctx.db.query("paperTurns").collect()) {
+          await ctx.db.delete(_id);
+        }
+        const taken = { turn: 1, takenUntil: Date.now() + TURN_LASTS };
+        await ctx.db.insert("paperTurns", taken);
+        return taken.turn;
+      }),
     /** The IDs of every file in storage but the original. */
     stored: () =>
       t.run(async (ctx) =>
@@ -306,7 +323,7 @@ describe("the lasting copy", () => {
     expect(text).not.toMatch(/New Name|new@|Other/);
   });
 
-  test("is made for a locked or deactivated person, a withdrawn paper, and with signing off", async () => {
+  test("is made for a locked or deactivated person, a withdrawn paper, and with W-9s off", async () => {
     const s = await signed();
     await s.set(s.userId, { status: "deactivated" });
     await s.set(s.taskId, { active: false });
@@ -319,7 +336,7 @@ describe("the lasting copy", () => {
     )[0] as Doc<"onboardingAssignments">;
     await s.add("onboardingAssignments", { ...open, state: "open" });
     await s.add("signSettings", {
-      ...{ signingOn: false, updatedBy: s.userId, updatedAt: SIGNED },
+      ...{ w9On: false, updatedBy: s.userId, updatedAt: SIGNED },
     });
     await s.start();
     await s.copy();
@@ -505,7 +522,7 @@ describe("tries", () => {
     await s.none("original missing");
   });
 
-  test("a crash before the file is stored: the next try makes the copy", async () => {
+  test("a crash before the file is stored: the next try waits until its turn is freed, and makes the copy", async () => {
     const s = await signed();
     // It never ends, as when the machine it runs on is gone.
     fake.finish = () => new Promise(() => {});
@@ -516,10 +533,16 @@ describe("tries", () => {
     await vi.waitFor(() => expect(fake.hashes).toBe(1));
     fake.finish = undefined;
     vi.advanceTimersByTime(MINUTE);
-    await vi.waitFor(async () =>
-      expect(await s.job()).toHaveProperty("doneAt"),
-    );
+    await vi.waitFor(async () => expect(await s.job()).toHaveProperty("waits"));
+    expect(await tries(s)).toBe(1);
+    vi.advanceTimersByTime(TURN_LASTS - MINUTE - SECOND);
+    expect(await s.job()).not.toHaveProperty("doneAt");
+    await vi.waitFor(async () => {
+      vi.advanceTimersByTime(SECOND);
+      expect(await s.job()).toHaveProperty("doneAt");
+    });
     expect(await tries(s)).toBe(2);
+    expect(await s.job()).not.toHaveProperty("waits");
     await s.copy();
     expect(await s.stored()).toHaveLength(1);
   });
@@ -544,11 +567,18 @@ describe("tries", () => {
     await s.copy();
   });
 
-  test("two at once: one row, and both made the same bytes", async () => {
+  test("two that overlap after all: one row, and both made the same bytes", async () => {
     const s = await signed();
-    const make = () =>
-      s.t.action(internal.signedCopyPdf.make, { jobId: s.jobId });
-    await Promise.all([make(), make()]);
+    const make = async () => {
+      const turn = await s.newTurn();
+      await s.t.action(internal.signedCopyPdf.make, { jobId: s.jobId, turn });
+    };
+    fake.finish = async () => {
+      fake.finish = undefined;
+      await make();
+      return undefined;
+    };
+    await make();
     const files = await s.stored();
     expect(files).toHaveLength(2);
     const { row, bytes } = await s.copy();
@@ -567,7 +597,11 @@ describe("tries", () => {
       });
     await s.start();
     const once = await planned();
-    expect(once).toEqual(["signedCopies:start", "signedCopyPdf:make"]);
+    expect(once).toEqual([
+      // One end is planned when it is taken, one when the run begins.
+      ...["paperTurn:expire", "paperTurn:expire"],
+      ...["signedCopies:start", "signedCopyPdf:make"],
+    ]);
     await s.start();
     expect(await planned()).toEqual(once);
     expect(await tries(s)).toBe(1);
@@ -585,8 +619,71 @@ describe("tries", () => {
     await s.start();
     const before = await s.job();
     const late = { jobId: s.jobId, problem: "not made" as const };
-    await s.t.mutation(internal.signedCopies.note, late);
+    const turn = await s.newTurn();
+    await s.t.mutation(internal.signedCopies.note, { ...late, turn });
     expect(await s.job()).toEqual(before);
+  });
+});
+
+describe("taking turns", () => {
+  /** Another signature of the same paper, with its job. */
+  async function another(s: Signed, change: Partial<Doc<"signCopyJobs">> = {}) {
+    const [first] = await s.all("signRecords");
+    if (!first) throw new Error("no record");
+    const { _id, _creationTime, ...again } = first;
+    const recordId = await s.add("signRecords", again);
+    const row = { recordId, queuedAt: SIGNED, tries: 0, ...change };
+    return await s.add("signCopyJobs", row);
+  }
+
+  test("copies started at the same moment are made one after the other, each once", async () => {
+    const s = await signed();
+    const jobs = [s.jobId, await another(s), await another(s)];
+    const runs = { now: 0, most: 0, all: 0 };
+    fake.finish = async () => {
+      runs.now += 1;
+      runs.all += 1;
+      runs.most = Math.max(runs.most, runs.now);
+      // Long enough for another run to begin, if one could.
+      await new Promise((resolve) => setImmediate(resolve));
+      runs.now -= 1;
+      return undefined;
+    };
+    await Promise.all(
+      jobs.map((jobId) =>
+        s.t.mutation(internal.signedCopies.start, { jobId, tries: 0 }),
+      ),
+    );
+    for (let i = 0; i < jobs.length; i++) await s.pass();
+    expect(await s.all("signFiles")).toHaveLength(3);
+    expect(runs).toEqual({ now: 0, most: 1, all: 3 });
+  });
+
+  test("one that takes longer than its next try is planned for is made once, and nothing waits after it", async () => {
+    const s = await signed();
+    fake.finish = async () => {
+      vi.setSystemTime(Date.now() + 2 * MINUTE);
+      const next = { jobId: s.jobId, tries: 1 };
+      await s.t.mutation(internal.signedCopies.start, next);
+      expect(await s.job()).toMatchObject({ waits: true });
+      return undefined;
+    };
+    await s.start();
+    await s.copy();
+    expect(await s.job()).toMatchObject({ tries: 1 });
+    expect(await s.job()).not.toHaveProperty("waits");
+    // A look or publishing can have the turn now.
+    await s.t.run((ctx) => takeTurnNow(ctx));
+  });
+
+  test("a start that isn't first starts the one that is, also when nothing was planned for it", async () => {
+    const s = await signed();
+    await s.set(s.jobId, { waits: true });
+    const later = { tries: 4, startedAt: SIGNED - DAY };
+    const jobId = await another(s, later);
+    await s.t.mutation(internal.signedCopies.start, { jobId, tries: 4 });
+    for (let i = 0; i < 2; i++) await s.pass();
+    expect(await s.all("signFiles")).toHaveLength(2);
   });
 });
 
@@ -645,9 +742,36 @@ describe("the hourly sweep", () => {
     const ids = await jobs(s, ...ago);
     expect(await sweep(s)).toEqual(ids.slice(0, 25));
     await s.t.run((ctx) => ctx.storage.delete(s.key));
-    await s.pass();
-    expect((await sweep(s)).slice(0, 2)).toEqual(ids.slice(25));
+    // One at a time, each started by the one before it.
+    await vi.waitFor(async () => {
+      await s.pass();
+      const [last] = await s.t.run((ctx) =>
+        Promise.all([ids[24]].map((id) => id && ctx.db.get(id))),
+      );
+      expect(last).toMatchObject({ tries: 5, problem: "original missing" });
+    });
+    const again = await sweep(s);
+    expect(again.filter((id) => ids.slice(25).includes(id))).toEqual(
+      ids.slice(25),
+    );
   });
+
+  test.each([
+    ["stopped", { tries: MAX_TRIES }],
+    ["waiting", { waits: true }],
+  ] as const)(
+    "reaches one that is due behind 25 %s ones",
+    async (_, change) => {
+      const s = await signed();
+      await s.set(s.jobId, { doneAt: SIGNED });
+      const others = await jobs(s, ...Array.from({ length: 25 }, () => 120));
+      for (const id of others) await s.set(id, change);
+      const [due] = await jobs(s, 60);
+      // Of those that wait, the first is started too, in case nobody did.
+      const first = "waits" in change ? others.slice(0, 1) : [];
+      expect(await sweep(s)).toEqual([due, ...first]);
+    },
+  );
 
   test("a broken job doesn't keep the next one from its copy", async () => {
     const s = await signed();
@@ -663,11 +787,184 @@ describe("the hourly sweep", () => {
     });
     await s.set(s.jobId, { tries: 4, startedAt: SIGNED - DAY });
     await sweep(s);
-    await s.pass();
-    await s.copy();
+    await vi.waitFor(async () => {
+      await s.pass();
+      await s.copy();
+    });
     const [, broken] = await s.all("signCopyJobs");
     expect(broken).toMatchObject({ tries: 5, problem: "rows missing" });
   });
+});
+
+describe("a copy that stopped", () => {
+  const LAST = { tries: MAX_TRIES - 1, startedAt: SIGNED - DAY };
+  const sweep = async (s: Signed) => {
+    await s.t.mutation(internal.signedCopies.sweep, {});
+    await s.pass();
+  };
+  /** What the log got about copies. */
+  const copyLog = () =>
+    logged().filter(([, text]) => /signed copy/i.test(String(text)));
+  /** Fails its last try, because the document's file is gone. Gives how the office
+   * starts it again. */
+  async function stopped() {
+    const s = await signed();
+    await s.t.run((ctx) => ctx.storage.delete(s.key));
+    await s.set(s.jobId, LAST);
+    await s.start(LAST.tries);
+    const { id, token } = await person(s.t, "hr");
+    const again = () =>
+      s.t.mutation(api.signedCopyOpens.startAgain, { token, jobId: s.jobId });
+    const lines = async () =>
+      (await s.all("auditLog")).filter(({ action }) =>
+        action.endsWith("StartedAgain"),
+      );
+    return { ...s, hr: id, again, lines };
+  }
+
+  test("had the first try, the quick ones and a day of hourly ones, and gets no more", async () => {
+    expect(MAX_TRIES).toBe(1 + RETRY_AFTER.length + 24);
+    const s = await stopped();
+    expect(await s.job()).toMatchObject({
+      ...{ tries: MAX_TRIES, problem: "original missing" },
+    });
+    for (let i = 0; i < 3; i++) {
+      await s.pass(60 * MINUTE);
+      await sweep(s);
+      await s.start(MAX_TRIES);
+    }
+    expect(await s.job()).toMatchObject({ tries: MAX_TRIES });
+    expect(await s.job()).not.toHaveProperty("waits");
+  });
+
+  test("is one without tries left whose last one failed, or began 30 minutes ago", () => {
+    const job = { tries: MAX_TRIES, startedAt: SIGNED };
+    const cut = SIGNED + TURN_LASTS;
+    expect(isCopyStopped(job, cut - 1)).toBe(false);
+    expect(isCopyStopped(job, cut)).toBe(true);
+    const failed = { ...job, problem: "not made" } as const;
+    expect(isCopyStopped(failed, SIGNED)).toBe(true);
+    const more = { ...failed, tries: MAX_TRIES - 1 };
+    expect(isCopyStopped(more, cut)).toBe(false);
+    expect(isCopyStopped({ ...failed, doneAt: SIGNED }, cut)).toBe(false);
+  });
+
+  test("the log says once that it stopped, half an hour after its last try began", async () => {
+    const s = await stopped();
+    const failed = ["error", "No signed copy", s.jobId, "original missing"];
+    await s.pass(TURN_LASTS - SECOND);
+    expect(copyLog()).toEqual([failed]);
+    await s.pass(SECOND);
+    const stop = ["error", "Signed copy stopped", s.jobId];
+    expect(copyLog()).toEqual([failed, stop]);
+    await s.pass(DAY);
+    await sweep(s);
+    expect(copyLog()).toEqual([failed, stop]);
+  });
+
+  test("the last try can still make it, as late as its own turn lasts, and nobody starts another meanwhile", async () => {
+    const s = await signed();
+    const { token } = await person(s.t, "hr");
+    await s.set(s.jobId, LAST);
+    fake.finish = async () => {
+      vi.setSystemTime(Date.now() + TURN_LASTS - MINUTE);
+      const row = await s.job();
+      expect(row).toMatchObject({ tries: MAX_TRIES });
+      expect(row && isCopyStopped(row, Date.now())).toBe(false);
+      const { startAgain } = api.signedCopyOpens;
+      const asked = { token, jobId: s.jobId };
+      expect(await s.t.mutation(startAgain, asked)).toEqual({ started: false });
+      return undefined;
+    };
+    await s.start(LAST.tries);
+    await s.copy();
+    await s.pass(DAY);
+    const row = await s.job();
+    expect(row).toMatchObject({ tries: MAX_TRIES });
+    expect(row).toHaveProperty("doneAt");
+    expect(row && isCopyStopped(row, Date.now())).toBe(false);
+    expect(copyLog()).toEqual([]);
+  });
+
+  test("started again while the turn is taken, it waits, and is made later without a second click", async () => {
+    const s = await stopped();
+    // The document's file is there again.
+    const key = await s.store(s.original);
+    await s.set(s.versionId, { file: { ...s.file, key } });
+    const record = await s.all("signRecords");
+    const turn = await s.t.run((ctx) => takeTurnNow(ctx));
+    expect(await s.again()).toEqual({ started: true });
+    await s.pass();
+    expect(await s.job()).toMatchObject({
+      ...{ tries: MAX_TRIES - TRIES_AGAIN, waits: true },
+    });
+    expect(await s.job()).not.toHaveProperty("problem");
+    await s.t.mutation(internal.paperTurn.end, { turn });
+    await s.pass();
+    await s.copy();
+    expect(await s.all("signRecords")).toEqual(record);
+    // Whoever clicks now changes nothing.
+    const done = await s.job();
+    expect(await s.again()).toEqual({ started: false });
+    expect(await s.job()).toEqual(done);
+    expect(await s.lines()).toEqual([
+      expect.objectContaining({
+        ...{ actorId: s.hr, targetId: s.userId },
+        ...{ action: "onboarding.signedCopyStartedAgain" },
+        after: { recordId: s.recordId },
+      }),
+    ]);
+  });
+
+  test("two clicks count once, and it gets exactly 3 more tries", async () => {
+    const s = await stopped();
+    const record = await s.all("signRecords");
+    const answers = await Promise.all([s.again(), s.again()]);
+    expect(answers.filter(({ started }) => started)).toHaveLength(1);
+    expect(await s.lines()).toHaveLength(1);
+    await s.pass();
+    const first = MAX_TRIES - TRIES_AGAIN + 1;
+    for (const tries of [first, first + 1, MAX_TRIES, MAX_TRIES]) {
+      expect(await s.job()).toMatchObject({ tries });
+      const has = tries === MAX_TRIES;
+      const row = await s.job();
+      expect(row && isCopyStopped(row, Date.now())).toBe(has);
+      if (!has) expect(await s.again()).toEqual({ started: false });
+      await s.pass(60 * MINUTE);
+      await sweep(s);
+    }
+    expect(TRIES_AGAIN).toBe(3);
+    expect(await s.lines()).toHaveLength(1);
+    expect(await s.all("signRecords")).toEqual(record);
+  });
+});
+
+test("a start of a copy that is there takes it out of the waiting ones", async () => {
+  const s = await signed();
+  await s.start();
+  await s.copy();
+  for (const tries of [0, 1]) {
+    await s.set(s.jobId, { waits: true });
+    await s.start(tries);
+    expect(await s.job()).not.toHaveProperty("waits");
+  }
+  // A look or publishing can have the turn now.
+  await s.t.run((ctx) => takeTurnNow(ctx));
+});
+
+test("the log says when a late file is dropped, and why", async () => {
+  const s = await signed();
+  await s.start();
+  const { row } = await s.copy();
+  const { storageId, sha256, bytes } = row;
+  const late = { jobId: s.jobId, storageId, sha256, bytes };
+  await s.t.mutation(internal.signedCopies.keep, { ...late, turn: 1 });
+  const turn = await s.newTurn();
+  await s.t.mutation(internal.signedCopies.keep, { ...late, turn });
+  expect(logged()).toEqual([
+    ["error", "Signed copy dropped", s.jobId, "turn over"],
+    ["error", "Signed copy dropped", s.jobId, "not needed"],
+  ]);
 });
 
 test("a copy is late an hour after signing, unless it is there", () => {

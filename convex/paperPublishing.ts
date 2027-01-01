@@ -5,12 +5,19 @@ import { recheckPassword, sha256Hex } from "./auth";
 import { requireAccess } from "./lib/access";
 import { checkedWording } from "./lib/consent";
 import { makePaperTask } from "./lib/onboardingCatalog";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
-import { action, internalMutation, type MutationCtx } from "./lib/server";
+import { isWithdrawn } from "./lib/paperJobs";
+import {
+  action,
+  internalMutation,
+  type MutationCtx,
+  type QueryCtx,
+  query,
+} from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
-import { signingIsOn } from "./lib/signSwitches";
 import { storedState } from "./lib/storedFile";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { takeTurnNow } from "./paperTurn";
 
 /** How old a look may be when the paper is published. */
 const LOOK_LASTS = 30 * MINUTE;
@@ -30,9 +37,8 @@ type Asked = { [Key in keyof typeof args]: string };
 
 const refusal = v.object({
   result: v.union(
-    /** A document is published already, in use or not. */
+    /** A document is published already, in use or not, and isn't withdrawn. */
     v.literal("already"),
-    v.literal("signingOff"),
     /** The consent wording is still a draft (lib/consent.ts). */
     v.literal("draftWording"),
     /** Not what was looked at any more. */
@@ -51,11 +57,20 @@ const answer = v.union(
   }),
 );
 
-/** Whether there is a document to sign, also one that was archived. */
-async function hasPublished(ctx: MutationCtx): Promise<boolean> {
-  if (await ctx.db.query("signTrialPapers").first()) return true;
+/** Whether there is a document to sign with a file that isn't withdrawn, in any
+ * version. One that was archived counts too: it can be brought back. */
+async function hasPublished(ctx: QueryCtx): Promise<boolean> {
   const tasks = await ctx.db.query("onboardingTasks").collect();
-  return tasks.some(({ kind }) => kind === "sign");
+  for (const { _id, kind } of tasks) {
+    if (kind !== "sign") continue;
+    const versions = ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_task", (q) => q.eq("taskId", _id));
+    for await (const { file } of versions) {
+      if (!(await isWithdrawn(ctx, file))) return true;
+    }
+  }
+  return false;
 }
 
 /** The consent wording, or nothing while it is a draft. An answer and not an error,
@@ -69,6 +84,33 @@ async function wordingToUse() {
   }
 }
 
+/** Why nothing can be published now, whichever paper it is, or the wording to
+ * publish with. */
+async function whetherOpen(ctx: QueryCtx) {
+  if (await hasPublished(ctx)) return { result: "already" as const };
+  const wording = await wordingToUse();
+  return wording
+    ? { result: "open" as const, wording }
+    : { result: "draftWording" as const };
+}
+
+/** Whether a paper can be published now, for the page to say it before anybody
+ * types a password. `publish` checks it again. */
+export const canPublish = query({
+  args: { token: v.string() },
+  returns: v.object({
+    state: v.union(
+      v.literal("open"),
+      v.literal("already"),
+      v.literal("draftWording"),
+    ),
+  }),
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "onboarding.manage");
+    return { state: (await whetherOpen(ctx)).result };
+  },
+});
+
 /** Everything that publishing asks, apart from the password and the files. */
 async function review(ctx: MutationCtx, asked: Asked) {
   const { token, sha256, sampleSha256, wordsSha256 } = asked;
@@ -76,10 +118,8 @@ async function review(ctx: MutationCtx, asked: Asked) {
   const refuse = (result: Infer<typeof refusal>["result"]) => ({ result });
   const draft = await readyDraft(ctx, sha256);
   if (!draft) throw new ConvexError(NO_PAPER);
-  if (await hasPublished(ctx)) return refuse("already");
-  if (!(await signingIsOn(ctx))) return refuse("signingOff");
-  const wording = await wordingToUse();
-  if (!wording) return refuse("draftWording");
+  const now = await whetherOpen(ctx);
+  if (now.result !== "open") return now;
   if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
 
   const looks = await ctx.db
@@ -98,15 +138,15 @@ async function review(ctx: MutationCtx, asked: Asked) {
       look.sampleSha256 === sampleSha256 && look.wordsSha256 === wordsSha256,
   );
   return isSame
-    ? { result: "ready" as const, access, draft, wording }
+    ? { result: "ready" as const, access, draft, wording: now.wording }
     : refuse("changed");
 }
 
 /**
- * Publishes a loaded paper as the one document that can be given to sign. The
- * caller has to be the one who opened the file and its sample, in this session and
- * at most 30 minutes ago. The words come from the loaded paper, never from the
- * browser.
+ * Publishes a loaded paper as the one document that can be given to sign. Another
+ * can follow only once that one is withdrawn. The caller has to be the one who
+ * opened the file and its sample, in this session and at most 30 minutes ago. The
+ * words come from the loaded paper, never from the browser.
  *
  * What the page can act on is an answer, not an error. For a wrong password that
  * is needed: an error would undo the count of tries.
@@ -137,6 +177,7 @@ export const publish = action({
     // The code that makes the sample may have changed since the look.
     const made = await ctx.runAction(internal.paperSample.make, started.paper);
     if (made === "changed") throw new ConvexError(WRONG_FILE);
+    if (made === "noSample") throw new ConvexError(NO_SAMPLE);
     if ((await sha256Hex(made.sample)) !== asked.sampleSha256) {
       return { result: "changed" };
     }
@@ -147,8 +188,8 @@ export const publish = action({
   },
 });
 
-/** Checks everything but the password, counts the try, and says what the sample
- * needs. Only for `publish`. A refusal doesn't count. */
+/** Checks everything but the password, counts the try, takes the turn, and says
+ * what the sample needs. Only for `publish`. A refusal doesn't count. */
 export const start = internalMutation({
   args,
   returns: v.union(
@@ -161,6 +202,7 @@ export const start = internalMutation({
         bytes: v.number(),
         words: signPaperWords,
         wordsSha256: v.string(),
+        turn: v.number(),
       }),
     }),
   ),
@@ -176,9 +218,10 @@ export const start = internalMutation({
       );
     }
     const { storageId, sha256, bytes, words, wordsSha256 } = found.draft;
+    const turn = await takeTurnNow(ctx);
     return {
       result: "ready" as const,
-      paper: { storageId, sha256, bytes, words, wordsSha256 },
+      paper: { storageId, sha256, bytes, words, wordsSha256, turn },
     };
   },
 });

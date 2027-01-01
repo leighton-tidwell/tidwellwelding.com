@@ -57,6 +57,7 @@ const task = (fields: object = {}) => ({
   taskId: "t1",
   kind: "sign",
   title: "Shop rules",
+  required: true,
   state: "open",
   givenAt: day(1),
   givenBy: "Hana Example",
@@ -84,8 +85,9 @@ const person = (id: string, name: string, role: string, workType?: string) => ({
 function signIn(
   role: string,
   permissions = ["users.read", "users.manage", "onboarding.manage"],
+  runsSigning = false,
 ) {
-  server.me = { id: role, role, permissions };
+  server.me = { id: role, role, permissions, runsSigning };
 }
 
 function open(fields: object | null = {}, of = "eli") {
@@ -114,6 +116,7 @@ beforeEach(() => {
     person("cody", "Cody Example", "employee", "contractor"),
     person("nova", "Nova Example", "employee"),
     person("owner", "Olga Example", "owner"),
+    person("dev", "Dana Example", "developer"),
   ];
   signIn("hr");
   window.sessionStorage.setItem("tsws_admin_session", "t");
@@ -250,11 +253,7 @@ describe("what can be done", () => {
     "sends a developer to nobody for a refused task of %s, as nobody can close it",
     (of) => {
       signIn("developer");
-      server.people = [
-        ...server.people,
-        person("dev", "Dana Example", "developer"),
-      ];
-      open({ mayEnd: REFUSED }, of);
+      open({ kind: "acknowledge", mayEnd: REFUSED }, of);
       expect(screen.getByText("You can't close this task.")).toBeVisible();
       expect(main()).toHaveTextContent(
         "A refusal of this document is on record from Dec 4, 2026.",
@@ -262,6 +261,39 @@ describe("what can be done", () => {
       expect(main()).not.toHaveTextContent(/owner (account|decides)/);
     },
   );
+
+  test("a refused document to sign of another owner is left to the owner account", () => {
+    signIn("developer", undefined, true);
+    open({ mayEnd: REFUSED }, "owner");
+    expect(main()).toHaveTextContent("The owner decides what happens next.");
+    expect(main()).toHaveTextContent(
+      "Only the site's owner account can close this task.",
+    );
+  });
+
+  test("an owner who runs signing can close a document of somebody above them", async () => {
+    signIn("owner", undefined, true);
+    open({}, "dev");
+    expect(main()).toHaveTextContent("Dana Example, Developer");
+    fireEvent.click(choice() as HTMLElement);
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "Given by mistake" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Close this task" }));
+    await waitFor(() =>
+      expect(server.closings).toEqual([
+        { token: "t", assignmentId: "a1", reason: "Given by mistake" },
+      ]),
+    );
+  });
+
+  test("they aren't sent to set the work type of somebody above them", () => {
+    signIn("owner", undefined, true);
+    open({ misfit: "workTypeNotSet" }, "dev");
+    expect(main()).toHaveTextContent("Dana Example has no work type yet");
+    expect(screen.queryByRole("link", { name: "Set work type" })).toBeNull();
+  });
 
   test.each([null, "wrongWorkType"])(
     "says who can close a document to sign, and nothing of a refusal, misfit %s",

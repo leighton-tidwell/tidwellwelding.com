@@ -10,13 +10,13 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
-  canBeGiven,
+  notReadyValidator,
   ownTasks,
   ownTaskValidator,
   personTasks,
   personTaskValidator,
-  requireTasksOf,
   startVideo,
+  videoToGiveValidator,
 } from "./lib/onboardingAssign";
 import {
   isInUse,
@@ -229,41 +229,59 @@ export const start = mutation({
 });
 
 /** The tasks of one person, ended ones too, in the order they were given, for
- * whoever may give them tasks. */
+ * whoever may give them tasks. The two accounts that run signing get the documents
+ * to sign of everybody else too. */
 export const forPerson = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   returns: v.object({
-    /** False once deactivated. The list can still be read. */
+    /** False once deactivated, and for somebody of whom the caller sees only the
+     * documents to sign. The list can still be read. */
     canGive: v.boolean(),
     tasks: v.array(personTaskValidator),
   }),
   handler: async (ctx, { token, userId }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    const person = await requireTasksOf(ctx, access, userId);
-    return {
-      canGive: canBeGiven(person),
-      tasks: await personTasks(ctx, access, person),
-    };
+    return await personTasks(ctx, access, userId);
   },
 });
 
-/** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
- * ones they already had open. */
+/** Gives a person 1 to 50 tasks, all of them or none: `taskIds`, and the videos
+ * in `resources`, which can be optional. `given` doesn't count the ones they
+ * already had open. The other two are there only when there are any:
+ * `madeRequired` counts the open optional videos that are required now, and with
+ * `notReady`, the videos that can't be required yet, nothing was given. */
 export const assign = mutation({
   args: {
     token: v.string(),
     userId: v.id("adminUsers"),
     taskIds: v.array(v.id("onboardingTasks")),
+    resources: v.optional(v.array(videoToGiveValidator)),
   },
-  returns: v.object({ given: v.number() }),
-  handler: async (ctx, { token, userId, taskIds }) => {
+  returns: v.object({
+    given: v.number(),
+    madeRequired: v.optional(v.number()),
+    notReady: v.optional(v.array(notReadyValidator)),
+  }),
+  handler: async (ctx, { token, userId, taskIds, resources }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    return { given: await assignTasks(ctx, access, userId, taskIds) };
+    const { given, madeRequired, notReady } = await assignTasks(
+      ctx,
+      access,
+      userId,
+      taskIds,
+      { resources },
+    );
+    return {
+      given: given.length,
+      ...(madeRequired.length > 0 && { madeRequired: madeRequired.length }),
+      ...(notReady.length > 0 && { notReady }),
+    };
   },
 });
 
-/** Takes a task of any kind off the list of somebody below the caller, for good.
- * That person sees who closed it and when, never the reason. */
+/** Takes a task of any kind off somebody's list, for good: of somebody below the
+ * caller, and a document to sign by the rule in `mayClose`. That person sees who
+ * closed it and when, never the reason. */
 export const closeTask = mutation({
   args: {
     token: v.string(),

@@ -468,9 +468,7 @@ describe("the band of a sample", () => {
   it.each<[string, string, Parameters<typeof listed>[1]]>([
     [
       "names",
-      Object.keys(many(200_001, () => 0))
-        .map((name) => `/${name} gs`)
-        .join(" "),
+      Array.from({ length: 21_000 }, (_, i) => `/A${10_000 + i} gs`).join(" "),
       () => ({}),
     ],
     [
@@ -485,11 +483,10 @@ describe("the band of a sample", () => {
       Object.keys(many(450, () => 0))
         .map((name) => `/${name} Do`)
         .join(" "),
-      (add) => {
-        const names = Object.keys(many(450, () => 0));
-        const code = names.map((name) => `/${name} gs`).join(" ");
-        return { XObject: many(450, () => add(code)) };
-      },
+      (add) => ({
+        XObject: many(450, () => add("/A gs")),
+        Other: Array.from({ length: 450 }, () => listWithA),
+      }),
     ],
     [
       "a list that many parts share",
@@ -546,8 +543,75 @@ describe("the band of a sample", () => {
     );
   });
 
+  const TOO_MUCH = "A file has too much drawing code";
+  const comment = (size: number) => `%${"x".repeat(size - 1)}`;
+
+  it("a file can have 256,000 bytes of code, and not one more", async () => {
+    // A part counts as one byte more than it has.
+    const row = (size: number) => listed(comment(size), () => ({}));
+    await expect(row(255_999)).resolves.toBeTruthy();
+    await expect(row(256_000)).rejects.toThrow(TOO_MUCH);
+    // Another part, when nothing is left.
+    const full = listed("", (add) => ({ Other: add(comment(255_999)) }));
+    await expect(full).rejects.toThrow(TOO_MUCH);
+  });
+
+  it.each<[string, (letters: (i: number) => object) => object]>([
+    ["fonts", (letters) => ({ Font: many(30, letters) })],
+    ["notes", (letters) => ({ Properties: many(30, letters) })],
+    ["settings", (letters) => ({ ExtGState: many(30, letters) })],
+  ])("a letter counts each time that a list has it: %s", async (_, lists) => {
+    const row = (size: number) =>
+      listed("n", (add, share) => {
+        const CharProcs = share({ a: add(comment(size)) });
+        return lists(() => share({ CharProcs }));
+      });
+    await expect(row(8_000)).resolves.toBeTruthy();
+    await expect(row(8_500)).rejects.toThrow(TOO_MUCH);
+  });
+
+  it("a letter counts again for each font when a page shows text", async () => {
+    const row = (size: number) =>
+      listed("BT (a) Tj ET", (add, share) => {
+        const CharProcs = share({ a: add(comment(size)) });
+        return { Font: many(15, () => share({ CharProcs })) };
+      });
+    await expect(row(8_000)).resolves.toBeTruthy();
+    await expect(row(8_500)).rejects.toThrow(TOO_MUCH);
+  });
+
+  it.each<[string, (CharProcs: object) => object]>([
+    ["the page's own lists", (CharProcs) => ({ CharProcs })],
+    [
+      "a list of inks",
+      (CharProcs) => ({ Properties: { M: { Colorants: { CharProcs } } } }),
+    ],
+  ])("small drawings in %s count too", async (_, lists) => {
+    // What `add` makes is a form as well, so it counts twice.
+    const row = (size: number) =>
+      listed("n", (add) => lists({ a: add(comment(size)) }));
+    await expect(row(125_000)).resolves.toBeTruthy();
+    await expect(row(130_000)).rejects.toThrow(TOO_MUCH);
+  });
+
+  it("a part that ends too early is refused, and only read up to the limit", async () => {
+    const cut: Pack = (code, context, dict) =>
+      context.register(
+        context.stream(deflateSync(code).subarray(0, -6).toString("latin1"), {
+          ...{ ...dict, Filter: "FlateDecode" },
+        }),
+      );
+    for (const place of PLACES) {
+      await expect(drawing("q Q", place, cut), place).rejects.toThrow(
+        "A page has a part that can't be read",
+      );
+      const long = drawing(comment(300_000), place, cut);
+      await expect(long, place).rejects.toThrow(TOO_MUCH);
+    }
+  });
+
   it("the same name can stand in the code as often as it likes", async () => {
-    const often = listed("/A gs ".repeat(200_001), () => ({
+    const often = listed("/A gs ".repeat(40_000), () => ({
       Other: Array.from({ length: 450 }, () => listWithA),
     }));
     await expect(often).resolves.toBeTruthy();
@@ -1001,6 +1065,40 @@ describe("a page's own drawing in a sample", () => {
       expect(blocks[0]).not.toBe(blocks[1]);
     },
   );
+
+  it("fonts can share their small drawings, up to a limit", async () => {
+    const paper = (count: number) =>
+      wholeChain((pdf) => {
+        const { context } = pdf;
+        const code = `900 0 0 0 9 9 d1 0 0 9 9 re f %${"x".repeat(10_000)}`;
+        const letters = context.register(
+          context.obj({ a: context.register(context.flateStream(code)) }),
+        );
+        const font = () =>
+          context.register(
+            context.obj({
+              ...{ Type: "Font", Subtype: "Type3", FontBBox: [0, 0, 9, 9] },
+              ...{ FirstChar: 97, LastChar: 97, Widths: [900], Resources: {} },
+              FontMatrix: [0.001, 0, 0, 0.001, 0, 0],
+              Encoding: { Type: "Encoding", Differences: [97, "a"] },
+              CharProcs: letters,
+            }),
+          );
+        const { node } = pdf.addPage([612, 792]);
+        const names = Array.from({ length: count }, (_, i) => `F${i}`);
+        const Font = Object.fromEntries(names.map((name) => [name, font()]));
+        node.set(PDFName.of("Resources"), context.obj({ Font }));
+        const text = "BT /F0 9 Tf (a) Tj ET";
+        const contents = context.register(context.flateStream(text));
+        node.set(PDFName.of("Contents"), contents);
+      });
+    const { after } = await paper(4);
+    expect(after).toHaveLength(1);
+    // The cleaning refuses it already.
+    await expect(paper(20)).rejects.toThrow(
+      "This PDF can't be used for signing",
+    );
+  });
 
   it("a page keeps the paper's lists", async () => {
     const { before, after } = await wholeChain((pdf, font) => {

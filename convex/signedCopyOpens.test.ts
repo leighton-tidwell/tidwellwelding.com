@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { PERMISSIONS, type Permission } from "./lib/permissions";
 import { requireSignedCopy } from "./lib/signing";
-import { LATE_AFTER } from "./signedCopies";
+import { LATE_AFTER, MAX_TRIES } from "./signedCopies";
 import * as made from "./signedCopyOpens";
 import { person, setup } from "./testing.setup";
 
@@ -86,8 +86,8 @@ function whileReading(change: () => Promise<unknown>) {
     });
 }
 
-/** An employee who signed a made-up document. Signing is off: there is no switch
- * at all. */
+/** An employee who signed a made-up document. There is no row for a
+ * switch. */
 async function start({ copy = true, kind = "sign" as Kind } = {}) {
   const t = setup();
   const { id: userId, token } = await person(t, "employee");
@@ -189,8 +189,10 @@ async function start({ copy = true, kind = "sign" as Kind } = {}) {
 }
 
 describe("openSigned", () => {
-  test("gives the signer the whole file while they are locked and signing is off, and says who opened it", async () => {
+  test("gives the signer the whole file while they are locked and W-9s are off, and says who opened it", async () => {
     const s = await start();
+    const off = { w9On: false, updatedBy: s.userId, updatedAt: START };
+    await s.t.run((ctx) => ctx.db.insert("signSettings", off));
     fake.locked = true;
     const answer = await s.open();
     const fileName = "Example-paper-signed-2027-03-14.pdf";
@@ -682,7 +684,24 @@ describe("the list of copies that need a look", () => {
       {
         ...{ person: "employee", paper: "Example paper" },
         ...{ signedAt: SIGNED, tries: 1, problem: "late" },
+        job: { id: s.jobId, stopped: false, canStart: false },
       },
+    ]);
+  });
+
+  test("says which late ones have stopped, and gives a wrong file no job to start", async () => {
+    const s = await start();
+    const { token } = await person(s.t, "owner");
+    await s.pointTo(await s.store("Short"));
+    await expect(s.open()).rejects.toMatchObject({ data: WRONG });
+    const { jobId } = await s.sign(s.userId, SIGNED + 1);
+    const last = { tries: MAX_TRIES, problem: "not made" } as const;
+    await s.t.run((ctx) => ctx.db.patch(jobId, last));
+    vi.setSystemTime(SIGNED + 2 * LATE_AFTER);
+    const { rows } = await s.t.query(api.signedCopyOpens.list, { token });
+    expect(rows.map(({ problem, job }) => [problem, job])).toEqual([
+      ["wrong file", undefined],
+      ["late", { id: jobId, stopped: true, canStart: true }],
     ]);
   });
 
@@ -703,6 +722,134 @@ describe("the list of copies that need a look", () => {
     expect(full.rows[0]?.problem).toBe("wrong file");
     await s.sign(s.userId, SIGNED + LIST_ROWS);
     expect(await list()).toEqual({ rows: full.rows, more: true });
+  });
+});
+
+describe("starting a copy again", () => {
+  const STOPPED = { tries: MAX_TRIES, problem: "not made" } as const;
+  /** A stopped copy, and what an ask changed: the job, and who is in the log. */
+  async function stop() {
+    const s = await start({ copy: false });
+    await s.t.run((ctx) => ctx.db.patch(s.jobId, STOPPED));
+    const ask = (token: string, jobId = s.jobId) =>
+      s.t.mutation(api.signedCopyOpens.startAgain, { token, jobId });
+    const lines = () =>
+      s.t.run(async (ctx) => {
+        const lines = await ctx.db.query("auditLog").collect();
+        return lines.filter(({ action }) => action.endsWith("StartedAgain"));
+      });
+    /** The copy stops again, as after three more tries that failed. */
+    const stopAgain = () => s.t.run((ctx) => ctx.db.patch(s.jobId, STOPPED));
+    /** What the list says about one copy. */
+    const listed = async (token: string, jobId = s.jobId) => {
+      const { rows } = await s.t.query(api.signedCopyOpens.list, { token });
+      return rows.find(({ job }) => job?.id === jobId)?.job;
+    };
+    return { ...s, ask, asked: lines, stopAgain, listed };
+  }
+  beforeEach(() => {
+    // The try it plans never runs here.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    vi.setSystemTime(START);
+  });
+
+  test("is for whoever has the permission and isn't locked", async () => {
+    const s = await stop();
+    const no = { data: "You do not have access to that." };
+    const hr = await person(s.t, "hr");
+    const manager = await person(s.t, "manager");
+    for (const token of [manager.token, s.token]) {
+      await expect(s.ask(token)).rejects.toMatchObject(no);
+    }
+    await s.setPermission(s.userId, "signedpapers.read", "grant");
+    await expect(s.ask(s.token)).rejects.toMatchObject(no);
+    fake.locked = true;
+    await expect(s.ask(hr.token)).rejects.toThrow("Locked.");
+    expect(await s.job()).toMatchObject(STOPPED);
+    expect(await s.asked()).toEqual([]);
+    fake.locked = false;
+    expect(await s.ask(hr.token)).toEqual({ started: true });
+    expect(await s.asked()).toHaveLength(1);
+  });
+
+  test("changes nothing for a copy that still has tries, one that is there and one whose file is wrong", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    const there = await s.sign();
+    await s.finish(there);
+    const wrong = await s.sign();
+    await s.finish(wrong);
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.jobId, { tries: MAX_TRIES - 1 });
+      await ctx.db.patch(there.jobId, { tries: MAX_TRIES });
+      await ctx.db.patch(wrong.jobId, { ...STOPPED, wrongFileAt: START });
+    });
+    const rows = () => s.t.run((ctx) => ctx.db.query("signCopyJobs").collect());
+    const before = await rows();
+    for (const jobId of [s.jobId, there.jobId, wrong.jobId]) {
+      expect(await s.ask(token, jobId)).toEqual({ started: false });
+    }
+    expect(await rows()).toEqual(before);
+    expect(await s.asked()).toEqual([]);
+    // Nor did it count: the copy can be started as soon as it stops.
+    await s.stopAgain();
+    expect(await s.ask(token)).toEqual({ started: true });
+  });
+
+  test("works once in 24 hours for a copy, also for somebody else, and the list says so", async () => {
+    // A window that starts at a random moment would end too early here.
+    vi.mocked(Math.random).mockReturnValue(0.5);
+    const s = await stop();
+    const hr = await person(s.t, "hr");
+    // On the list, which has only late ones.
+    const first = SIGNED + LATE_AFTER;
+    vi.setSystemTime(first);
+    expect(await s.ask(hr.token)).toEqual({ started: true });
+    await s.stopAgain();
+    vi.setSystemTime(first + 24 * HOUR - MINUTE);
+    const owner = await person(s.t, "owner");
+    const no = { id: s.jobId, stopped: true, canStart: false };
+    expect(await s.listed(owner.token)).toEqual(no);
+    expect(await s.ask(owner.token)).toEqual({ started: false });
+    expect(await s.job()).toMatchObject(STOPPED);
+    expect(await s.asked()).toHaveLength(1);
+    // The refused one didn't count, and the list counts for nothing either.
+    vi.setSystemTime(first + 24 * HOUR);
+    const yes = { ...no, canStart: true };
+    expect(await s.listed(owner.token)).toEqual(yes);
+    expect(await s.listed(owner.token)).toEqual(yes);
+    expect(await s.ask(owner.token)).toEqual({ started: true });
+    expect(await s.asked()).toHaveLength(2);
+    // The next 24 hours count from this one.
+    await s.stopAgain();
+    vi.setSystemTime(first + 48 * HOUR - MINUTE);
+    const developer = await person(s.t, "developer");
+    expect(await s.listed(developer.token)).toEqual(no);
+    expect(await s.ask(developer.token)).toEqual({ started: false });
+  });
+
+  test("of one copy doesn't stop another from being started", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    const other = await s.sign();
+    await s.t.run((ctx) => ctx.db.patch(other.jobId, STOPPED));
+    vi.setSystemTime(SIGNED + LATE_AFTER);
+    expect(await s.ask(token)).toEqual({ started: true });
+    expect(await s.listed(token, other.jobId)).toMatchObject({
+      canStart: true,
+    });
+    expect(await s.ask(token, other.jobId)).toEqual({ started: true });
+  });
+
+  test("isn't done when the line can't be written", async () => {
+    const s = await stop();
+    const { token } = await person(s.t, "hr");
+    fake.noAuditLine = true;
+    await expect(s.ask(token)).rejects.toThrow("No row in auditLog");
+    expect(await s.job()).toMatchObject(STOPPED);
+    // And it doesn't count.
+    fake.noAuditLine = false;
+    expect(await s.ask(token)).toEqual({ started: true });
   });
 });
 
@@ -795,11 +942,11 @@ describe("the openings, run by hand", () => {
   });
 });
 
-test("only the list of copies that need a look is public", () => {
+test("only the list of copies that need a look and starting one again are public", () => {
   const open = Object.entries(made).filter(
     ([, fn]) => "isPublic" in Object(fn),
   );
-  expect(open.map(([name]) => name)).toEqual(["list"]);
+  expect(open.map(([name]) => name).toSorted()).toEqual(["list", "startAgain"]);
 });
 
 test.each([

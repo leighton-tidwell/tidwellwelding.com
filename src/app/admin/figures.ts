@@ -1,4 +1,4 @@
-import { SHOP_TIME_ZONE } from "@/lib/invoice-dates";
+import { SHOP_TIME_ZONE, toDateInputValue } from "@/lib/invoice-dates";
 import { formatMoney } from "@/lib/invoice-format";
 import type { InvoiceStatus } from "../../../convex/lib/documentStatus";
 
@@ -86,6 +86,42 @@ export function formatDay(ms: number): string {
     year: "numeric",
   });
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How many days ago that was, by the shop's calendar. */
+export function daysAgo(ms: number): number {
+  const day = (at: number) => Date.parse(toDateInputValue(at)) / DAY_MS;
+  return day(Date.now()) - day(ms);
+}
+
+/** "today", "12 days ago", "2 months ago": how old something is, roughly. */
+export function formatAgo(ms: number): string {
+  const days = daysAgo(ms);
+  if (days < 1) return "today";
+  const [count, unit] =
+    days < 31
+      ? [days, "day"]
+      : days < 365
+        ? [Math.floor(days / 30.5), "month"]
+        : [Math.floor(days / 365), "year"];
+  return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+}
+
+/** "Jan 2, 2027": the date on a document. It is a day, kept as its start in UTC, so
+ * the shop's time zone would make it the day before. */
+export function formatEditionDay(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+/** The same day from "2027-01-02", as a loaded document's words have it. */
+export const editionDayOf = (day: string): number =>
+  Date.parse(`${day}T00:00:00Z`);
 
 export const NO_END_DATE = "No end date";
 

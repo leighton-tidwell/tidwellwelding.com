@@ -13,7 +13,7 @@ import { mayGivePaper } from "./lib/onboardingAssign";
 import { isStarter } from "./lib/onboardingCatalog";
 import {
   mayClose,
-  mayDecideRefusal,
+  mayDecideAbout,
   refusalOf,
   wontSignOf,
 } from "./lib/onboardingClose";
@@ -21,10 +21,10 @@ import { designatedOwner, withdrawnAt } from "./lib/paperJobs";
 import { canHavePaper, hasCurrentConsent } from "./lib/paperTrial";
 import { OTHERS_COPIES } from "./lib/permissions";
 import { type QueryCtx, query } from "./lib/server";
-import { ownRecord, signingIsOn } from "./lib/signing";
+import { ownRecord } from "./lib/signing";
 import { signAct } from "./lib/signPapers";
 import { done, doneValidator, publishedOf, stoppedOf } from "./paperHistory";
-import { finishedFile } from "./signedCopies";
+import { finishedFile, isCopyStopped } from "./signedCopies";
 import { copyOpenings } from "./signedCopyOpens";
 
 /**
@@ -32,8 +32,8 @@ import { copyOpenings } from "./signedCopyOpens";
  * account that asks may do with it.
  *
  * Who asks decides what is in the answer. What only the accounts that run signing
- * may know, or only the owner account, is left out for everybody else, without a
- * field that is empty.
+ * may know, or only the one that decides about a "no", is left out for everybody
+ * else, without a field that is empty.
  */
 
 type Assignment = Doc<"onboardingAssignments">;
@@ -53,12 +53,14 @@ const stateOf = ({ state }: Assignment): typeof stateValidator.type =>
 const messageValidator = v.object({
   messageId: v.id("onboardingMessages"),
   text: v.union(v.string(), v.null()),
+  /** There was a text, and it was removed. */
+  textRemoved: v.boolean(),
   at: v.number(),
   handled: v.union(doneValidator, v.null()),
 });
 
-/** The person who has the document, or had it last. */
-const holderValidator = v.object({
+/** Somebody who has the document, or had it, by the last time they got it. */
+const holderFields = {
   assignmentId: v.id("onboardingAssignments"),
   name: v.string(),
   state: stateValidator,
@@ -74,24 +76,46 @@ const holderValidator = v.object({
     v.literal("approveAgain"),
     v.null(),
   ),
-  /** The signed copy. "no": this account can't open it, and nothing more. */
+  /** The signed copy. "no": this account can't open it, and nothing more.
+   * "stopped": it isn't there, and nothing tries again by itself. */
   copy: v.union(
     v.literal("no"),
     v.literal("making"),
+    v.literal("stopped"),
     v.literal("ready"),
     v.null(),
   ),
 
   // From here on only for the accounts that run signing.
+  /** To give it to the same person again, so never for one's own document. */
+  userId: v.optional(v.id("adminUsers")),
   email: v.optional(v.string()),
   /** Why it was closed. */
   reason: v.optional(v.string()),
   /** They refused it or said they don't want to sign, now or another time. */
-  refused: v.optional(v.object({ earlier: v.boolean(), at: v.number() })),
+  refused: v.optional(
+    v.object({
+      said: v.union(v.literal("refused"), v.literal("wontSign")),
+      earlier: v.boolean(),
+      at: v.number(),
+    }),
+  ),
   mayClose: v.optional(v.boolean()),
+  /** They said no, and only the other one of the two accounts can go on. */
+  otherDecides: v.optional(v.literal(true)),
 
-  /** Only for the owner account. */
+  /** Only for the account that decides about their "no" (`mayDecideAbout`). */
   message: v.optional(messageValidator),
+};
+const holderValidator = v.object(holderFields);
+
+/** With what the account that asks may do for this person. */
+const eachValidator = v.object({
+  ...holderFields,
+  /** Whether it may give them the document again now. */
+  mayGive: v.boolean(),
+  /** Only for the accounts that may ask `openedCopy`, once this person signed. */
+  mayReadOpenings: v.optional(v.literal(true)),
 });
 
 const documentValidator = v.object({
@@ -109,15 +133,20 @@ const documentValidator = v.object({
   active: v.boolean(),
   stopped: v.union(doneValidator, v.null()),
   withdrawnAt: v.union(v.number(), v.null()),
-  signingOn: v.boolean(),
   /** Whether this account runs signing. "nobody": no account can now, which only
    * owners and developers are told. */
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
   /** What this account may do to the document itself. */
   change: v.union(v.literal("stop"), v.literal("bringBack"), v.null()),
-  /** Whether this account may give it now: to anybody who can have it while nobody
-   * had it, after that only to the same person again. */
+  /** Whether this account may give it now: to somebody while nobody had it, after
+   * that to the one who got it last. For a page that shows only one. */
   mayGive: v.boolean(),
+  /** Whether this account may give it now to somebody who never had it. Who that can
+   * be is in `paperGiving.people`. */
+  mayGiveAnyone: v.boolean(),
+  /** Everybody who has it or had it, whoever got it last first. */
+  holders: v.array(eachValidator),
+  /** The first of them, for a page that shows only one. */
   holder: v.union(holderValidator, v.null()),
   /** Only for the accounts that may ask `openedBy`, once it is signed. */
   mayReadOpenings: v.optional(v.literal(true)),
@@ -130,17 +159,25 @@ async function paperBy(ctx: QueryCtx, asked: string) {
   return task?.kind === "sign" ? task : null;
 }
 
-/** The last time anybody was given it, however it ended. */
-async function lastGiven(
-  ctx: QueryCtx,
-  { _id }: Doc<"onboardingTasks">,
-): Promise<Assignment | undefined> {
-  const rows = await ctx.db
+/** Every time anybody was given a document to sign, the newest first. */
+const allGiven = (ctx: QueryCtx): Promise<Assignment[]> =>
+  ctx.db
     .query("onboardingAssignments")
     .withIndex("by_kind", (q) => q.eq("kind", "sign"))
     .order("desc")
     .collect();
-  return rows.find(({ taskId }) => taskId === _id);
+
+/** The last time each person was given this one, however it ended. */
+function lastOfEach(
+  given: Assignment[],
+  { _id }: Doc<"onboardingTasks">,
+): Assignment[] {
+  const people = new Set<Id<"adminUsers">>();
+  return given.filter(({ taskId, userId }) => {
+    if (taskId !== _id || people.has(userId)) return false;
+    people.add(userId);
+    return true;
+  });
 }
 
 const wordsOf = (ctx: QueryCtx, versionId: Id<"onboardingVersions">) =>
@@ -167,8 +204,11 @@ async function messageOf(ctx: QueryCtx, assignment: Assignment) {
   const message = await wontSignOf(ctx, assignment);
   if (!message) return {};
   const { _id: messageId, text, at, handledAt, handledBy } = message;
+  const textRemoved = message.textRemovedAt !== undefined;
   const handled = handledAt ? await done(ctx, handledBy, handledAt) : null;
-  return { message: { messageId, text: text ?? null, at, handled } };
+  return {
+    message: { messageId, text: text ?? null, textRemoved, at, handled },
+  };
 }
 
 /** What the accounts that run signing are told on top, and nobody else. */
@@ -181,14 +221,23 @@ async function forSigning(
   if (!(await mayRunSigning(ctx, access.user))) return {};
   const refusal = await refusalOf(ctx, assignment);
   const open = assignment.state === "open";
+  const decides = await mayDecideAbout(ctx, access, assignment);
+  // Nobody is told why their own document was closed, only by whom and when.
+  const own = assignment.userId === access.user._id;
   return {
+    ...(person && !own && { userId: person._id }),
     ...(person && { email: person.email }),
-    ...(assignment.ended && { reason: assignment.ended.reason }),
+    ...(assignment.ended && !own && { reason: assignment.ended.reason }),
     ...(refusal && {
-      refused: { earlier: refusal.why.endsWith("Earlier"), at: refusal.at },
+      refused: {
+        said: refusal.why.startsWith("refused") ? "refused" : "wontSign",
+        earlier: refusal.why.endsWith("Earlier"),
+        at: refusal.at,
+      },
+      ...(!decides && { otherDecides: true as const }),
     }),
     mayClose: open && (await mayClose(ctx, access, assignment)).may,
-    ...(mayDecideRefusal(access) ? await messageOf(ctx, assignment) : {}),
+    ...(decides && (await messageOf(ctx, assignment))),
   };
 }
 
@@ -197,7 +246,13 @@ async function copyOf(ctx: QueryCtx, access: Access, assignment: Assignment) {
   const own = assignment.userId === access.user._id;
   if (!own && !access.permissions.has(OTHERS_COPIES)) return "no";
   const record = await ownRecord(ctx, assignment.userId, assignment._id);
-  return record && (await finishedFile(ctx, record._id)) ? "ready" : "making";
+  if (!record) return "making";
+  if (await finishedFile(ctx, record._id)) return "ready";
+  const job = await ctx.db
+    .query("signCopyJobs")
+    .withIndex("by_record", (q) => q.eq("recordId", record._id))
+    .unique();
+  return job && isCopyStopped(job, Date.now()) ? "stopped" : "making";
 }
 
 async function problemOf(
@@ -232,6 +287,20 @@ async function holderOf(
   };
 }
 
+async function eachOf(
+  ctx: QueryCtx,
+  access: Access,
+  task: Doc<"onboardingTasks">,
+  assignment: Assignment,
+): Promise<Infer<typeof eachValidator>> {
+  return {
+    ...(await holderOf(ctx, access, assignment)),
+    mayGive: await mayGivePaper(ctx, access, task, assignment.userId),
+    ...(assignment.state === "done" &&
+      mayReadOpenings(access) && { mayReadOpenings: true as const }),
+  };
+}
+
 /** Whether it can be stopped or brought back. `retireTask` refuses a starter task. */
 async function changeOf(
   ctx: QueryCtx,
@@ -249,6 +318,8 @@ async function runsSigning(ctx: QueryCtx, { user, role }: Access) {
   return told && !(await designatedOwner(ctx)) ? "nobody" : "no";
 }
 
+const rowHolder = v.object({ name: v.string(), state: stateValidator });
+
 /** Every published document to sign, the newest first. */
 export const list = query({
   args: { token: v.string() },
@@ -258,33 +329,37 @@ export const list = query({
       title: v.string(),
       editionLabel: v.string(),
       editionDate: v.number(),
+      act: signAct,
       publishedAt: v.number(),
       active: v.boolean(),
-      holder: v.union(
-        v.object({ name: v.string(), state: stateValidator }),
-        v.null(),
-      ),
+      withdrawn: v.boolean(),
+      /** Everybody who has it or had it, whoever got it last first. */
+      holders: v.array(rowHolder),
+      holder: v.union(rowHolder, v.null()),
     }),
   ),
   handler: async (ctx, { token }) => {
     await requireAccess(ctx, token, "onboarding.manage");
     const tasks = await ctx.db.query("onboardingTasks").order("desc").collect();
+    const given = await allGiven(ctx);
     const rows = [];
     for (const task of tasks) {
       const edition = task.kind === "sign" && (await editionOf(ctx, task));
       if (!edition) continue;
-      const { editionLabel, editionDate } = edition.words;
-      const given = await lastGiven(ctx, task);
+      const { editionLabel, editionDate, act } = edition.words;
+      const holders = await Promise.all(
+        lastOfEach(given, task).map(async (assignment) => ({
+          name: nameOf(await ctx.db.get(assignment.userId)),
+          state: stateOf(assignment),
+        })),
+      );
       rows.push({
         ...{ taskId: task._id, title: task.title, active: task.active },
-        ...{ editionLabel, editionDate },
+        ...{ editionLabel, editionDate, act },
         publishedAt: edition.version.createdAt,
-        holder: given
-          ? {
-              name: nameOf(await ctx.db.get(given.userId)),
-              state: stateOf(given),
-            }
-          : null,
+        withdrawn: (await withdrawnAt(ctx, edition.version.file)) !== null,
+        holders,
+        holder: holders[0] ?? null,
       });
     }
     return rows;
@@ -308,7 +383,8 @@ export const document = query({
     const { editionLabel, editionDate, pages, act, statement } = edition.words;
     const { file } = edition.version;
     const withdrawn = await withdrawnAt(ctx, file);
-    const given = await lastGiven(ctx, task);
+    const everybody = lastOfEach(await allGiven(ctx), task);
+    const given = everybody.at(0);
     return {
       ...{ taskId: task._id, title: task.title },
       ...{ editionLabel, editionDate, pages, act, statement },
@@ -318,10 +394,13 @@ export const document = query({
       active: task.active,
       stopped: await stoppedOf(ctx, task),
       withdrawnAt: withdrawn,
-      signingOn: await signingIsOn(ctx),
       runsSigning: await runsSigning(ctx, access),
       change: await changeOf(ctx, task, withdrawn !== null),
       mayGive: await mayGivePaper(ctx, access, task, given?.userId),
+      mayGiveAnyone: await mayGivePaper(ctx, access, task),
+      holders: await Promise.all(
+        everybody.map((each) => eachOf(ctx, access, task, each)),
+      ),
       holder: given ? await holderOf(ctx, access, given) : null,
       ...(given?.state === "done" &&
         mayReadOpenings(access) && { mayReadOpenings: true as const }),
@@ -329,24 +408,50 @@ export const document = query({
   },
 });
 
-/** Who opened the signed copy of the document, apart from the person who signed
- * it: only for owners and the second account that runs signing. */
+const openings = v.object({
+  rows: v.array(v.object({ by: v.string(), at: v.number() })),
+  more: v.boolean(),
+});
+
+/** Who opened the signed copy, apart from the person who signed it: only for owners
+ * and the second account that runs signing. Everybody else gets the same refusal,
+ * whatever they ask for. */
+async function requireReadsOpenings(ctx: QueryCtx, token: string) {
+  const access = await requireAccess(ctx, token, "onboarding.manage");
+  if (!mayReadOpenings(access)) {
+    throw new ConvexError("You do not have access to that.");
+  }
+}
+
+async function openingsOf(
+  ctx: QueryCtx,
+  given: Assignment | null | undefined,
+): Promise<Infer<typeof openings>> {
+  const record = given && (await ownRecord(ctx, given.userId, given._id));
+  if (!record) return { rows: [], more: false };
+  const { rows, more } = await copyOpenings(ctx, OPENINGS, record);
+  return { rows: rows.map(({ by, at }) => ({ by, at })), more };
+}
+
+/** Who opened what one person signed. Nobody for an ID of anything else. */
+export const openedCopy = query({
+  args: { token: v.string(), assignmentId: v.string() },
+  returns: openings,
+  handler: async (ctx, { token, assignmentId }) => {
+    await requireReadsOpenings(ctx, token);
+    const id = ctx.db.normalizeId("onboardingAssignments", assignmentId);
+    const given = id && (await ctx.db.get(id));
+    return openingsOf(ctx, given?.kind === "sign" ? given : null);
+  },
+});
+
+/** The same for whoever got the document last. */
 export const openedBy = query({
   args: one,
-  returns: v.object({
-    rows: v.array(v.object({ by: v.string(), at: v.number() })),
-    more: v.boolean(),
-  }),
+  returns: openings,
   handler: async (ctx, { token, taskId }) => {
-    const access = await requireAccess(ctx, token, "onboarding.manage");
-    if (!mayReadOpenings(access)) {
-      throw new ConvexError("You do not have access to that.");
-    }
+    await requireReadsOpenings(ctx, token);
     const task = await paperBy(ctx, taskId);
-    const given = task && (await lastGiven(ctx, task));
-    const record = given && (await ownRecord(ctx, given.userId, given._id));
-    if (!record) return { rows: [], more: false };
-    const { rows, more } = await copyOpenings(ctx, OPENINGS, record);
-    return { rows: rows.map(({ by, at }) => ({ by, at })), more };
+    return openingsOf(ctx, task && lastOfEach(await allGiven(ctx), task).at(0));
   },
 });

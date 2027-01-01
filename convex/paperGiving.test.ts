@@ -28,9 +28,10 @@ const MADE = Date.UTC(2027, 0, 4, 9);
 const PASSWORD = "a-long-enough-password";
 const NO_ACCESS = "You do not have access to that.";
 const NOT_THIS_PERSON =
-  "This document can only go to an active account that is marked as a contractor and isn't an owner, a developer or one of the two that run signing.";
+  "This document can only go to an active account that's marked as a contractor.";
+const NOT_YOURSELF =
+  "You can't give this document to yourself. The other account that runs signing has to do it.";
 const NOT_NOW = "Example paper can't be given right now.";
-const ONE_PERSON = "This document can go to one person for now.";
 const NOT_CLOSED = "Example paper can be given again only after it was closed.";
 const OWNER_DECIDES = "Only the owner can give this one again.";
 const IS_OPEN = "Example paper is already open for this person.";
@@ -52,9 +53,7 @@ beforeEach(async () => {
   vi.stubEnv("ADMIN_OWNER_ID", owner.id);
   vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
   worker = await account({ name: "Pat Example", email: "pat@example.com" });
-  await signing(true);
   paper = await make();
-  await reserve(paper);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -74,14 +73,6 @@ const account = (fields: Person = {}) =>
   );
 const change = (id: UserId, fields: Person) =>
   t.run((ctx) => ctx.db.patch(id, fields));
-
-const signing = (signingOn: boolean) =>
-  t.run(async (ctx) => {
-    const row = await ctx.db.query("signSettings").unique();
-    if (row) return await ctx.db.patch(row._id, { signingOn });
-    const by = { updatedBy: owner.id, updatedAt: NOW };
-    await ctx.db.insert("signSettings", { signingOn, ...by });
-  });
 
 const filesWith = (digit: string) => ({
   bucket: "signing" as const,
@@ -113,13 +104,6 @@ async function make(
   if (kind === "sign") await addSignVersion(await versionOf(id));
   return id;
 }
-/** Makes this the one document that can be given, by hand. */
-const reserve = (taskId: TaskId) =>
-  t.run((ctx) =>
-    ctx.db.insert("signTrialPapers", { taskId, by: owner.id, at: NOW }),
-  );
-const papers = () => t.run((ctx) => ctx.db.query("signTrialPapers").collect());
-
 type Sent = Partial<FunctionArgs<typeof api.paperGiving.give>>;
 const give = (sent: Sent = {}) =>
   t.mutation(api.paperGiving.give, {
@@ -129,7 +113,6 @@ const give = (sent: Sent = {}) =>
 
 const assignments = () =>
   t.run((ctx) => ctx.db.query("onboardingAssignments").collect());
-const people = () => t.run((ctx) => ctx.db.query("signTrialPeople").collect());
 const givenRows = () =>
   t.run(async (ctx) =>
     (await ctx.db.query("auditLog").collect()).filter(
@@ -155,8 +138,7 @@ const triesLeft = () =>
 /** Everything giving can write, the counts of password tries too. */
 const written = async () => ({
   assignments: await assignments(),
-  people: await people(),
-  papers: await papers(),
+  accounts: await t.run((ctx) => ctx.db.query("adminUsers").collect()),
   audit: await t.run((ctx) => ctx.db.query("auditLog").collect()),
   tries: await triesLeft(),
 });
@@ -218,21 +200,17 @@ describe("giving the document", () => {
       },
     ]);
     const assignmentId = saved[0]?._id;
-    expect(await people()).toEqual([
-      {
-        ...{ ...row, userId: worker, assignmentId, by: by.id, at: NEARLY_NOW },
-        ...{ email: "pat@example.com", accountCreatedAt: MADE },
-        invitedBy: "notKnown",
-      },
-    ]);
     expect(await givenRows()).toEqual([
       {
         ...{ ...row, at: NEARLY_NOW, actorId: by.id, targetId: worker },
         action: "onboarding.assigned",
-        after: { assignmentId, taskId: paper, versionId, role, right },
+        after: {
+          ...{ assignmentId, taskId: paper, versionId, role, right },
+          ...{ email: "pat@example.com", accountCreatedAt: MADE },
+          invitedBy: "notKnown",
+        },
       },
     ]);
-    expect(await papers()).toHaveLength(1);
     // The right password was counted as one try, of the caller only.
     expect(await triesLeft()).toEqual(role === "owner" ? [19, 20] : [20, 19]);
   });
@@ -250,16 +228,22 @@ describe("giving the document", () => {
     expect(await latest()).toMatchObject({ order: 2, versionId });
   });
 
-  test.each(["employee", "manager", "hr"] as const)(
-    "a contractor whose role is %s can have it",
+  test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
+    "a contractor whose role is %s can have it, from either account",
     async (role) => {
       await change(worker, { role });
+      const other = await account({ role });
       expect(await give()).toMatchObject({ result: "given" });
+      expect(
+        await give({ token: developer.token, userId: other }),
+      ).toMatchObject({ result: "given" });
     },
   );
 
-  test("`give` and `person` are the module's only functions, and `give` says no to other arguments", async () => {
-    expect(Object.keys(paperGiving).sort()).toEqual(["give", "person"]);
+  test("`give`, `people` and `person` are the module's only functions, and `give` says no to other arguments", async () => {
+    expect(Object.keys(paperGiving).sort()).toEqual([
+      ...["give", "people", "person"],
+    ]);
     const { value } = JSON.parse(argsOf(paperGiving.give as never));
     expect(Object.keys(value).sort()).toEqual([
       ...["password", "taskId", "token", "userId"],
@@ -295,9 +279,6 @@ describe("who can give it", () => {
       await refused(NO_ACCESS, { token });
       await refused(NO_ACCESS, { token, taskId: page });
       await refused(NO_ACCESS, { token, userId: owner.id });
-      await signing(false);
-      await refused(NO_ACCESS, { token });
-      await signing(true);
       await give();
       await refused(NO_ACCESS, { token });
       await patchLatest({
@@ -342,70 +323,61 @@ describe("who can have it", () => {
   test.each<[string, Person]>([
     ["was invited and never signed in", { status: "invited" }],
     ["has no role", { role: undefined }],
-    ["is an owner", { role: "owner" }],
-    ["is a developer", { role: "developer" }],
     ["is marked an employee", { workType: "employee" }],
     ["has no work type saved", { workType: undefined }],
+    ["is an owner without a work type", { role: "owner", workType: undefined }],
+    ["has an account that is off", { status: "deactivated" }],
   ])("nobody who %s", async (_, fields) => {
     await change(worker, fields);
-    // The first account doesn't see another owner or a developer at all.
+    await refused(NOT_THIS_PERSON);
     await refused(NOT_THIS_PERSON, { token: developer.token });
   });
 
-  test("nobody whose account is off", async () => {
-    await change(worker, { status: "deactivated" });
-    await refused("This account is off. Tasks can't be added.");
-  });
-
-  test("neither of the two accounts, whatever its role is now", async () => {
-    const token = owner.token;
-    const contractor = { workType: "contractor" } as const;
-    await change(owner.id, contractor);
-    await change(developer.id, contractor);
-    await refused(NOT_THIS_PERSON, { userId: owner.id });
-    for (const userId of [owner.id, developer.id]) {
-      await refused(NOT_THIS_PERSON, { userId, token: developer.token });
+  test("each of the two accounts from the other one, and never from itself", async () => {
+    const both = [
+      [owner, developer],
+      [developer, owner],
+    ] as const;
+    for (const [by, other] of both) {
+      const { token } = by;
+      await refused(NOT_YOURSELF, { token, userId: by.id });
+      await refused(NOT_THIS_PERSON, { token, userId: other.id });
     }
-    await change(developer.id, { role: "employee" });
-    await refused(NOT_THIS_PERSON, { token, userId: developer.id });
-    // Named by the setting only now, after somebody else was.
-    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", worker);
-    await refused(NOT_THIS_PERSON);
+    for (const { id } of [owner, developer]) {
+      await change(id, { workType: "contractor" });
+    }
+    for (const [{ id: userId, token }, other] of both) {
+      await refused(NOT_YOURSELF, { token, userId });
+      const sent = { token: other.token, userId };
+      expect(await give(sent)).toMatchObject({ result: "given" });
+      expect(await latest()).toMatchObject({ userId, assignedBy: other.id });
+    }
   });
 
-  test("nobody at all gets the answer of somebody they can't see", async () => {
+  test("nobody at all", async () => {
     const gone = await account();
     await t.run((ctx) => ctx.db.delete(gone));
     await refused(NO_ACCESS, { userId: gone });
-    await refused(NO_ACCESS, { userId: await account({ role: "owner" }) });
   });
 });
 
 describe("when it can be given", () => {
-  test("only while signing is on, and never without the setting", async () => {
-    const OFF = "Signing is off, so nothing was given.";
-    await signing(false);
-    await refused(OFF);
-    await t.run(async (ctx) => {
-      const row = await ctx.db.query("signSettings").unique();
-      if (row) await ctx.db.delete(row._id);
-    });
-    await refused(OFF);
+  test("without any row for a switch", async () => {
+    expect(await give()).toMatchObject({ result: "given" });
+    const switches = await t.run((ctx) =>
+      ctx.db.query("signSettings").collect(),
+    );
+    expect(switches).toEqual([]);
   });
 
-  test("only the one document that is saved for it", async () => {
+  test("more than one document, also to the same person", async () => {
     const other = await make("Other paper");
-    await refused("Other paper can't be given right now.", { taskId: other });
-    // Two rows: none of them.
-    await reserve(other);
-    await refused(NOT_NOW);
-    await refused("Other paper can't be given right now.", { taskId: other });
-    await t.run(async (ctx) => {
-      for (const { _id } of await ctx.db.query("signTrialPapers").collect()) {
-        await ctx.db.delete(_id);
-      }
-    });
-    await refused(NOT_NOW);
+    await give();
+    expect(await give({ taskId: other })).toMatchObject({ result: "given" });
+    expect(await assignments()).toMatchObject([
+      { taskId: paper, state: "open", order: 1 },
+      { taskId: other, state: "open", order: 2 },
+    ]);
   });
 
   test("only with one saved statement for its current version", async () => {
@@ -464,41 +436,59 @@ describe("when it can be given", () => {
       await refused(NOT_A_PAPER, { taskId });
     },
   );
+
+  test("a video they can't see is refused like one that is gone or was never there", async () => {
+    const video = async () => {
+      const taskId = await make("Example video", "both", "acknowledge");
+      const resourceId = await t.run((ctx) =>
+        ctx.db.insert("resources", {
+          ...{ kind: "video", name: "Example video", description: "" },
+          ...{ topic: "Time clock", credit: "", roles: [], people: [] },
+          ...{ createdBy: owner.id, updatedAt: NOW },
+        }),
+      );
+      await t.run((ctx) => ctx.db.patch(taskId, { kind: "video", resourceId }));
+      return { taskId, resourceId };
+    };
+    const [seen, gone, never] = [await video(), await video(), await video()];
+    await t.run((ctx) => ctx.db.delete(gone.resourceId));
+    await t.run((ctx) => ctx.db.delete(never.taskId));
+    await refused(NOT_A_PAPER, { taskId: seen.taskId });
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: owner.id, permission: "resources.manage" },
+        ...{ effect: "deny", reason: "test", grantedBy: developer.id },
+        createdAt: NOW,
+      }),
+    );
+    for (const { taskId } of [seen, gone, never]) {
+      await refused("That task doesn't exist.", { taskId });
+    }
+  });
 });
 
-describe("one person", () => {
-  test("nobody else is given it after the first, however that one ended", async () => {
+describe("more than one time", () => {
+  test("several people have it at once, and what happens to one changes no other", async () => {
     const second = await account({ name: "Sam Example" });
+    const third = await account({ role: "owner" });
     await give();
-    await refused(ONE_PERSON, { userId: second });
-    await waive();
-    await refused(ONE_PERSON, { userId: second });
-    await patchLatest({ state: "done", finishedAt: NOW });
-    await refused(ONE_PERSON, { userId: second });
-    await patchLatest({ state: "paper" });
-    await refused(ONE_PERSON, { userId: second });
-    await change(worker, { status: "deactivated" });
-    await refused(ONE_PERSON, { userId: second });
-    expect(await people()).toHaveLength(1);
-  });
-
-  test("nor when only one of the two records says who has it", async () => {
-    const second = await account();
-    // Any document to sign that anybody was ever given counts.
-    const other = await make("Other paper");
-    await t.run((ctx) => saveGiven(ctx, owner.id, second, other));
-    await refused(ONE_PERSON);
-    await refused(NOT_NOW, { userId: second });
-    await t.run(async (ctx) => {
-      for (const row of await ctx.db.query("onboardingAssignments").collect()) {
-        await ctx.db.delete(row._id);
-      }
+    await give({ userId: second });
+    await give({ token: developer.token, userId: third });
+    const [first, ...others] = await assignments();
+    if (!first) throw new Error("nothing was given");
+    expect(others).toMatchObject([
+      { userId: second, state: "open" },
+      { userId: third, state: "open" },
+    ]);
+    await t.mutation(api.onboarding.closeTask, {
+      ...{ token: owner.token, assignmentId: first._id, reason: "Example" },
     });
-    await give();
-    const { _id } = await latest();
-    await t.run((ctx) => ctx.db.delete(_id));
-    await refused(ONE_PERSON, { userId: second });
-    await refused(NOT_NOW);
+    expect((await assignments()).slice(1)).toEqual(others);
+    // Whether it can be given again is asked for each of them alone.
+    await patchLatest({ state: "done", finishedAt: NOW });
+    await refused(NOT_CLOSED, { userId: third });
+    await refused(IS_OPEN, { userId: second });
+    expect(await give()).toMatchObject({ result: "given" });
   });
 
   test("the same person again, only after it was closed", async () => {
@@ -509,7 +499,6 @@ describe("one person", () => {
     await patchLatest({ state: "paper" });
     await refused(NOT_CLOSED);
     await waive();
-    const first = await people();
 
     // What was saved the first time stays, also when the account changed.
     vi.setSystemTime(NOW + 60_000);
@@ -517,13 +506,16 @@ describe("one person", () => {
     expect(await give({ token: developer.token })).toMatchObject({
       ...{ result: "given", email: "new@example.com" },
     });
-    expect(await people()).toEqual(first);
     const states = (await assignments()).map(({ state }) => state);
     expect(states).toEqual(["waived", "open"]);
     expect((await givenRows()).map(({ after }) => after)).toMatchObject([
-      { right: "signingOwner" },
-      { right: "signingDeveloper" },
+      { right: "signingOwner", email: "pat@example.com" },
+      { right: "signingDeveloper", email: "new@example.com" },
     ]);
+
+    // The closed one before it doesn't count once the later one is signed.
+    await patchLatest({ state: "done", finishedAt: NOW });
+    await refused(NOT_CLOSED);
   });
 
   test("never again once it was signed, also when a later one was closed", async () => {
@@ -544,11 +536,11 @@ describe("again after they said no", () => {
       },
     });
   const say = async (kind: "wontSign" | "question", isHandled = false) => {
-    const { _id: assignmentId } = await latest();
+    const { _id: assignmentId, userId } = await latest();
     const handled = { handledAt: NOW, handledBy: owner.id };
     await t.run(async (ctx) => {
       await ctx.db.insert("onboardingMessages", {
-        ...{ userId: worker, assignmentId, kind, text: "Example", at: NOW },
+        ...{ userId, assignmentId, kind, text: "Example", at: NOW },
         ...(isHandled ? handled : {}),
       });
     });
@@ -584,6 +576,27 @@ describe("again after they said no", () => {
     expect(await give()).toMatchObject({ result: "given" });
   });
 
+  test.each<[string, () => Promise<void>]>([
+    ["it was refused", refuse],
+    ["they said they don't want to sign", () => say("wontSign")],
+  ])(
+    "one of the two accounts gets it again only from the other once %s",
+    async (_, no) => {
+      for (const [by, other] of [
+        [owner, developer],
+        [developer, owner],
+      ] as const) {
+        await change(by.id, { workType: "contractor" });
+        const sent = { token: other.token, userId: by.id };
+        await give(sent);
+        await no();
+        await waive();
+        await refused(NOT_YOURSELF, { token: by.token, userId: by.id });
+        expect(await give(sent)).toMatchObject({ result: "given" });
+      }
+    },
+  );
+
   test("a question isn't a no", async () => {
     await give();
     await say("question");
@@ -598,7 +611,6 @@ describe("the password", () => {
   /** Nothing but the count of tries changed. */
   const gaveNothing = async () => {
     expect(await assignments()).toEqual([]);
-    expect(await people()).toEqual([]);
     expect(await givenRows()).toEqual([]);
   };
 
@@ -650,7 +662,7 @@ describe("who made the account", () => {
   const invitedBy = async () => {
     const answer = await give();
     if (answer.result !== "given") throw new Error(answer.result);
-    return [answer.invitedBy, (await people())[0]?.invitedBy];
+    return [answer.invitedBy, (await givenRows())[0]?.after.invitedBy];
   };
 
   test("the person who invited them", async () => {
@@ -693,6 +705,128 @@ describe("who made the account", () => {
   ])("not known with %s", async (_, rows) => {
     await rows();
     expect(await invitedBy()).toEqual(["notKnown", "notKnown"]);
+  });
+});
+
+describe("the list of who can have it", () => {
+  const list = (token = owner.token, taskId: string = paper) =>
+    t.query(api.paperGiving.people, { token, taskId });
+  const pat = () => ({
+    ...{ userId: worker, name: "Pat Example", email: "pat@example.com" },
+  });
+
+  test("both accounts see name and email of everybody who can, by name", async () => {
+    const second = await account({
+      name: "Ana Example",
+      email: "ana@example.com",
+    });
+    for (const { token } of [owner, developer]) {
+      expect(await list(token)).toEqual([
+        {
+          ...{ userId: second, name: "Ana Example", email: "ana@example.com" },
+          had: null,
+        },
+        { ...pat(), had: null },
+      ]);
+    }
+  });
+
+  test("it has whoever `person` shows, whatever their role, but never the caller", async () => {
+    const contractor = { workType: "contractor" } as const;
+    await change(owner.id, contractor);
+    await change(developer.id, contractor);
+    const others = [
+      await account({ role: "owner" }),
+      await account({ role: "developer" }),
+    ];
+    for (const [{ token }, other] of [
+      [owner, developer.id],
+      [developer, owner.id],
+    ] as const) {
+      const ids = (await list(token)).map(({ userId }) => userId);
+      expect(ids.sort()).toEqual([worker, ...others, other].sort());
+      for (const userId of ids) {
+        await t.query(api.paperGiving.person, { token, userId });
+      }
+    }
+    // Also not once they have it themselves.
+    await give({ token: developer.token, userId: owner.id });
+    expect((await list()).map(({ userId }) => userId)).not.toContain(owner.id);
+  });
+
+  test("it leaves out whoever `person` refuses", async () => {
+    for (const fields of [
+      { status: "deactivated" },
+      { status: "invited" },
+      { role: undefined },
+      { workType: "employee" },
+      { workType: undefined },
+    ] as Person[]) {
+      await account(fields);
+    }
+    expect((await list()).map(({ userId }) => userId)).toEqual([worker]);
+  });
+
+  test("it says who has it already, and who had it until it was closed", async () => {
+    await give();
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+    await patchLatest({ state: "done" });
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+    await waive();
+    expect(await list()).toEqual([{ ...pat(), had: "closed" }]);
+    await give();
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+  });
+
+  test("everybody in it can be given it, one after the other", async () => {
+    const second = await account({ name: "Ana Example" });
+    for (const { userId, had } of await list()) {
+      expect(had).toBeNull();
+      expect(await give({ userId })).toMatchObject({ result: "given" });
+    }
+    expect((await list()).map(({ userId, had }) => [userId, had])).toEqual([
+      [second, "hasIt"],
+      [worker, "hasIt"],
+    ]);
+  });
+
+  test("somebody it can't be given to again isn't in it", async () => {
+    await give();
+    await waive();
+    await patchLatest({
+      refusal: {
+        ...{ by: owner.id, at: NOW, givenOn: NOW, how: "paper" },
+        witness: { name: "Wanda Witness" },
+      },
+    });
+    expect(await list(owner.token)).toHaveLength(1);
+    expect(await list(developer.token)).toEqual([]);
+  });
+
+  test("any other ID has nobody", async () => {
+    const reading = await make("Example reading", "both", "acknowledge");
+    for (const id of [reading, worker, "nonsense", ""]) {
+      expect(await list(owner.token, id)).toEqual([]);
+    }
+  });
+
+  test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
+    "another account whose role is %s has no access",
+    async (role) => {
+      const { id, token } = await person(t, "hr");
+      await change(id, { role });
+      for (const asked of [paper, "nonsense"]) {
+        await expect(list(token, asked)).rejects.toMatchObject({
+          data: NO_ACCESS,
+        });
+      }
+    },
+  );
+
+  test("not without being signed in", async () => {
+    await expect(list("nobody")).rejects.toMatchObject({
+      data: "Not signed in.",
+    });
   });
 });
 
@@ -765,9 +899,9 @@ describe("looking at the person before giving", () => {
     const off = await account({ status: "deactivated" });
     const employee = await account({ workType: "employee" });
     for (const [message, userId] of [
-      ["This account is off. Tasks can't be added.", off],
+      [NOT_THIS_PERSON, off],
       [NOT_THIS_PERSON, employee],
-      [NOT_THIS_PERSON, owner.id],
+      [NOT_YOURSELF, owner.id],
       [NO_ACCESS, await nobody()],
     ] as const) {
       await lookRefused(message, userId);
@@ -801,23 +935,15 @@ describe("the code", () => {
       return count ? [[file, count]] : [];
     });
 
-  test("one place makes an assignment, and only giving saves who has the document", () => {
+  test("one place makes an assignment, and nothing uses the two old tables", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50);
     const insertInto = (table: string) =>
       matches(new RegExp(`insert\\(\\s*"${table}"`, "g"));
     const assign = ["./lib/onboardingAssign.ts", 1];
     expect(insertInto("onboardingAssignments")).toEqual([assign]);
-    expect(insertInto("signTrialPeople")).toEqual([assign]);
-    const catalog = ["./lib/onboardingCatalog.ts", 1];
-    expect(insertInto("signTrialPapers")).toEqual([catalog]);
-    // No other file that writes names the two tables, so none changes a row or
-    // removes one. paperPublishing.ts only reads.
-    expect(matches(/signTrialPeople/g).map(([file]) => file)).toEqual([
-      ...["./lib/onboardingAssign.ts", "./lib/paperTrial.ts", "./schema.ts"],
-    ]);
-    expect(matches(/signTrialPapers/g).map(([file]) => file)).toEqual([
-      ...["./lib/onboardingCatalog.ts", "./lib/paperTrial.ts"],
-      ...["./paperPublishing.ts", "./schema.ts"],
+    // Only the schema names them: nothing reads them or adds a row.
+    expect(matches(/signTrial(People|Papers)/g).map(([file]) => file)).toEqual([
+      "./schema.ts",
     ]);
   });
 

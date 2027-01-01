@@ -2,26 +2,47 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const ROOT = path.join(__dirname, "..", "..");
+const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/;
 
-/** The backend `make e2e` starts, and nothing else. A deploy key counts for more
- * than the address, so with one of these set the command would go elsewhere. */
-export const isLocalBackend = () =>
-  !process.env.E2E_CONVEX_FLAGS &&
-  !process.env.CONVEX_DEPLOY_KEY &&
-  !process.env.CONVEX_DEPLOYMENT_TOKEN &&
-  /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(
-    process.env.CONVEX_SELF_HOSTED_URL ?? "",
-  );
+/** Stops a run that isn't set up the way `make e2e` does it. The Playwright
+ * config calls this before every run except `make smoke`. */
+export function assertLocalBackend() {
+  const wrong = [
+    ...["CONVEX_SELF_HOSTED_URL", "NEXT_PUBLIC_CONVEX_URL"]
+      .filter((name) => !LOCAL.test(process.env[name] ?? ""))
+      .map((name) => `${name} is not a local address`),
+    ...["CONVEX_DEPLOY_KEY", "CONVEX_DEPLOYMENT_TOKEN", "E2E_CONVEX_FLAGS"]
+      .filter((name) => process.env[name])
+      .map((name) => `${name} is set`),
+  ];
+  if (wrong.length > 0) {
+    throw new Error(
+      `The browser tests run against a local backend only: ${wrong.join(", ")}. Use \`make e2e\`.`,
+    );
+  }
+}
 
-/** Any other Convex command, on the local backend only. Gives what it printed,
- * and undefined when it failed. */
-export function convexLocal(...command: string[]): string | undefined {
-  if (!isLocalBackend()) throw new Error("This is for a local backend only.");
-  const { status, stdout } = spawnSync("npx", ["convex", ...command], {
+/** Every Convex command of the tests goes through here. */
+function convex(command: string[]) {
+  assertLocalBackend();
+  return spawnSync("npx", ["convex", ...command], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    // Empty, as in the Makefile: only the local address counts.
+    env: {
+      ...process.env,
+      CONVEX_DEPLOY_KEY: "",
+      CONVEX_DEPLOYMENT_TOKEN: "",
+      CONVEX_DEPLOYMENT: "",
+    },
   });
+}
+
+/** Any Convex command but `run`. Gives what it printed, and undefined when it
+ * failed. */
+export function convexLocal(...command: string[]): string | undefined {
+  const { status, stdout } = convex(command);
   return status === 0 ? stdout.trim() : undefined;
 }
 
@@ -34,16 +55,7 @@ export function localRows<Row>(table: string): Row[] {
 
 /** Run an internal Convex function on the backend under test. */
 export function convexRun(fn: string, args: Record<string, unknown>): unknown {
-  // E2E_CONVEX_FLAGS targets a remote backend, e.g. "--preview-name pr-12".
-  const flags = process.env.E2E_CONVEX_FLAGS?.split(" ").filter(Boolean) ?? [];
-  const { error, status, stdout } = spawnSync(
-    "npx",
-    ["convex", "run", ...flags, fn, JSON.stringify(args)],
-    {
-      cwd: ROOT,
-      encoding: "utf8",
-    },
-  );
+  const { error, status, stdout } = convex(["run", fn, JSON.stringify(args)]);
   // Short on purpose: the function's name says which call to run by hand.
   // `error` also covers a call cut off for printing too much, which can exit 0.
   if (error || status !== 0) {

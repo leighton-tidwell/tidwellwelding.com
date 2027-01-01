@@ -15,9 +15,9 @@ import type { Permission } from "./lib/permissions";
 import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { person, setup, type T } from "./testing.setup";
-import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
+import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
@@ -280,6 +280,25 @@ describe("what a look gives", () => {
   });
 });
 
+test("a paper that can't have the sample's band says so, without a row", async () => {
+  // Its page mixes its colors in another way than the plain ones.
+  const file = testPaper("colors", 1, "/Group<</CS/Made>>");
+  const sha256 = await sha256Hex(file.buffer);
+  fake.test.push(await listed(file, sha256, 1, "d"));
+  await load(file, sha256);
+  await expectNone(NO_SAMPLE, hr.token, sha256);
+});
+
+test("a paper with more than 32 drawings says so too, without a row", async () => {
+  const file = await drawnPaper(33);
+  const sha256 = await sha256Hex(file.buffer);
+  fake.test.push(await listed(file, sha256, 33, "d"));
+  await load(file, sha256);
+  await expectNone(NO_SAMPLE, hr.token, sha256);
+  // The turn is free again.
+  expect(await check()).toMatchObject({ sha256: ONE });
+});
+
 describe("which papers can be looked at", () => {
   const gone = async () => {
     expect(await loaded()).toEqual([]);
@@ -367,8 +386,10 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
     async () => {
       const [entry] = fake.test;
       if (!entry) throw new Error("no entry");
-      fake.test[0] = { ...entry, words: await wordsSha256(testWords(TWO)) };
-      await patchDraft({ words: testWords(TWO) });
+      // Not the other paper's: a list with the same words twice gives nothing.
+      const words = testWords("f".repeat(64));
+      fake.test[0] = { ...entry, words: await wordsSha256(words) };
+      await patchDraft({ words });
     },
   ],
 ])(
@@ -386,8 +407,11 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
 describe("how often", () => {
   const TOO_OFTEN = "You have opened documents too many times. Try again";
   /** Uses up the looks without making 30 samples. */
-  const find = (token = hr.token, sha256 = ONE) =>
-    t.mutation(internal.paperLook.find, { token, sha256 });
+  const find = async (token = hr.token, sha256 = ONE) => {
+    const asked = { token, sha256 };
+    const { turn } = await t.mutation(internal.paperLook.find, asked);
+    await t.mutation(internal.paperTurn.end, { turn });
+  };
   // A second over, because the test backend's clock runs a little ahead.
   const windowAt = (i: number) => NOW + i * (15 * MINUTE + 1000);
   const again = async () => {

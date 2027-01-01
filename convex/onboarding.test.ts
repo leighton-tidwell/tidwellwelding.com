@@ -209,28 +209,30 @@ function unnamedInserts(source: string, file = "code.ts"): string[] {
   return found.map(({ start, end }) => source.slice(start, end));
 }
 
-/** Each place in the code that puts `audience` or `replacedBy` in an object, or
- * sets it on one, by that name: the usual ways to write one. Not found, so for
+/** Each place in the code that puts one of `names` in an object, or sets it on
+ * one, by that name: the usual ways to write one. Not found, so for
  * the reviewer to see: a name worked out while running, another task's row
  * spread into a patch, an argument saved as it came, and an assignment through a
  * cast or a pattern. */
-function written(source: string, file = "code.ts"): string[] {
-  const isEither = (key: unknown) => {
+function written(
+  source: string,
+  file = "code.ts",
+  names = ["audience", "replacedBy"],
+): string[] {
+  const isNamed = (key: unknown) => {
     const { name, value, quasis } = key as Node;
     const [text] = (quasis as { value: { cooked: string } }[]) ?? [];
-    return ["audience", "replacedBy"].includes(
-      String(name ?? value ?? text?.value.cooked),
-    );
+    return names.includes(String(name ?? value ?? text?.value.cooked));
   };
   const found: Node[] = [];
   eachNode(source, file, (node) => {
     if (node.type === "ObjectExpression") {
       const properties = node.properties as Node[];
-      found.push(...properties.filter((p) => p.key && isEither(p.key)));
+      found.push(...properties.filter((p) => p.key && isNamed(p.key)));
     }
     if (node.type === "AssignmentExpression") {
       const { property } = node.left as Node;
-      if (property && isEither(property)) found.push(node);
+      if (property && isNamed(property)) found.push(node);
     }
   });
   return found.map(({ start, end }) => source.slice(start, end));
@@ -549,7 +551,8 @@ describe("a document that took another's place", () => {
 
   test("only saving a resource, the job for older videos, the W-9's own function and publishing a paper make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
-    // The tests save a document by hand. Convex doesn't deploy that file.
+    // The tests save a document by hand. Convex doesn't deploy these two files.
+    const lock = "./lock.setup.ts";
     const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
     const resourceTasks = "./resourceTasks.ts";
@@ -578,10 +581,10 @@ describe("a document that took another's place", () => {
           resources,
         ],
       ],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, tests]],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, lock, tests]],
       [
         /\binsert\(\s*"onboardingVersions"/g,
-        [catalog, catalog, catalog, tests, tests],
+        [catalog, catalog, catalog, lock, tests, tests],
       ],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
@@ -637,6 +640,8 @@ describe("a document that took another's place", () => {
       // The words of a paper that is loaded, on its draft.
       "./lib/paperWords.ts audience: v.string()",
       './lib/signPapers.ts audience: v.literal("contractor")',
+      // What the tests save by hand.
+      './lock.setup.ts audience: kind === "video" ? undefined : "contractor"',
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
@@ -686,6 +691,57 @@ describe("a document that took another's place", () => {
         expect(written(code, file), file).toEqual(["replacedBy: other"]);
       }
     }
+  });
+
+  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+    const giving = "./lib/onboardingAssign.ts";
+    const catalog = "./lib/onboardingCatalog.ts";
+    for (const [name, files] of [
+      // `saveAssignment`, then what the tests save by hand. Convex doesn't
+      // deploy those three files.
+      [
+        /\binsert\(\s*"onboardingAssignments"/g,
+        [
+          giving,
+          "./lock.setup.ts",
+          "./testHolders.setup.ts",
+          "./testing.setup.ts",
+        ],
+      ],
+      // Its import, then `requireGivable` and `requireMadeRequired`, then where
+      // it is made.
+      [
+        /\brequireVideosCanBeGiven\b/g,
+        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
+      ],
+    ] as const) {
+      const found = Object.entries(sources).flatMap(([file, source]) =>
+        Array.from(source.matchAll(name), () => file),
+      );
+      expect(found.sort(), String(name)).toEqual(files);
+    }
+
+    const links = Object.entries(sources).flatMap(([file, source]) =>
+      written(source, file, ["resourceId"]).map((code) => `${file} ${code}`),
+    );
+    expect(links).toEqual([
+      // What `assign` takes.
+      `${giving} resourceId: v.id("resources")`,
+      // The files of a version that are checked, on their way to its row.
+      `${catalog} resourceId`,
+      // `saveResourceTask`: the task, its version, then the audit log.
+      `${catalog} resourceId`,
+      `${catalog} resourceId`,
+      `${catalog} resourceId`,
+      // What the tests save by hand.
+      "./lock.setup.ts resourceId",
+      // A task and a version.
+      './schema.ts resourceId: v.optional(v.id("resources"))',
+      './schema.ts resourceId: v.optional(v.id("resources"))',
+      // `starterTasks:setTask` says which video is behind a task.
+      './starterTasks.ts resourceId: v.id("resources")',
+      "./starterTasks.ts resourceId: resource._id",
+    ]);
   });
 });
 
@@ -1382,12 +1438,18 @@ test("no public function takes or returns a file's key, size or hash", () => {
     exportArgs: () => string;
     exportReturns: () => string;
   };
-  const functions = Object.values(onboarding) as unknown as Registered[];
+  const functions = Object.entries(
+    onboarding as unknown as Record<string, Registered>,
+  ).filter(([, fn]) => fn.isPublic);
   expect(functions.length).toBeGreaterThan(0);
-  for (const fn of functions.filter((f) => f.isPublic)) {
+  for (const [name, fn] of functions) {
+    // Giving a video says which one it is in Resources, once. Nothing else does.
+    const named = argsOf(fn).match(/"resourceId"/g) ?? [];
+    expect(named, name).toHaveLength(name === "assign" ? 1 : 0);
+    const args = argsOf(fn).replace(/"resourceId"/g, "");
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
-    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
+    expect(args + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
     );
     // They can show who a document is for, never set it.

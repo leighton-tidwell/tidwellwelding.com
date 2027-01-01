@@ -16,9 +16,9 @@ import {
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
-import { MAX_NAME } from "../people";
 import { requireAccess, requireSessionEvenLocked, roleOf } from "./access";
 import { checkedWording } from "./consent";
+import { MAX_NAME } from "./names";
 import {
   documentFits,
   finishAssignment,
@@ -32,16 +32,12 @@ import { isWithdrawn } from "./paperJobs";
 import { hasCurrentConsent, requireMaySign } from "./paperTrial";
 import { OTHERS_COPIES } from "./permissions";
 import { LONGEST_ID } from "./server";
-import { signingIsOn } from "./signSwitches";
-
-export { signingIsOn };
 
 /**
- * Signing a document: the switch, the password check, saving the consent wording,
- * what must be true before a signature, the evidence of who signed, and saving it
- * all. Five public functions use this: `isOn` (convex/signing.ts) tells the signer
- * whether signing is on, `open` (convex/papers.ts) gives somebody their document,
- * `confirmPassword` (convex/signing.ts) saves the password check that
+ * Signing a document: the password check, saving the consent wording, what must be
+ * true before a signature, the evidence of who signed, and saving it all. Four
+ * public functions use this: `open` (convex/papers.ts) gives somebody their
+ * document, `confirmPassword` (convex/signing.ts) saves the password check that
  * `passwordCheckedAt` reads, `sign` (convex/papers.ts) signs it, and `openSigned`
  * (convex/papers.ts) gives the finished copy.
  */
@@ -123,8 +119,8 @@ export const FILE_CHANGED = "The document's file has changed. Tell the office.";
 
 /** What signing this assignment's version means, or an error: its task is a
  * document to sign, its file wasn't withdrawn, it fits their work type, their
- * account may have one, and it has its signVersions row, approved with the current
- * consent wording. */
+ * account may have one, and it has exactly one signVersions row, approved with the
+ * current consent wording. */
 async function requireSignVersion(
   ctx: Ctx,
   person: Doc<"adminUsers">,
@@ -138,11 +134,11 @@ async function requireSignVersion(
   if (await isWithdrawn(ctx, version.file)) throw new ConvexError(WITHDRAWN);
   await requireFits(ctx, person, version._id);
   requireMaySign(person, assignment);
-  const signVersion = await ctx.db
+  const [signVersion, second] = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
-    .unique();
-  if (!signVersion) throw new ConvexError(CANT_SIGN_HERE);
+    .take(2);
+  if (!signVersion || second) throw new ConvexError(CANT_SIGN_HERE);
   if (!(await hasCurrentConsent(signVersion))) {
     throw new ConvexError(APPROVE_AGAIN);
   }
@@ -152,7 +148,7 @@ async function requireSignVersion(
 /**
  * The document the caller may open, or an error: it is their own open task to
  * sign, fits their work type, their account may have one, and it can be signed
- * here. Works while locked and while signing is off. It doesn't look at the file in storage. The session
+ * here. Works while locked. It doesn't look at the file in storage. The session
  * holds the token's hash, so it must never leave the server.
  */
 export async function requirePaper(
@@ -208,7 +204,7 @@ async function newestRelease(
 /**
  * The newest release of a document the caller may give their password for, or an
  * error: it is their own open task to sign, fits their work type, and was opened
- * in this session. Works while locked and while signing is off.
+ * in this session. Works while locked.
  */
 export async function requireOpened(
   ctx: Ctx,
@@ -371,9 +367,6 @@ async function requireAll(
   const person = access.user;
   const session = await findSession(ctx, token);
   if (!session) throw new Error("The session was there a moment ago");
-  if (!(await signingIsOn(ctx))) {
-    throw new ConvexError("Signing here is off. Ask the office for paper.");
-  }
 
   const signVersion = await requireSignVersion(
     ctx,
@@ -620,8 +613,8 @@ export async function ownRecord(
 /**
  * The signature behind the copy the caller asks for: their own, or anybody's with
  * the permission `OTHERS_COPIES`. Only for a task to sign, never a tax form. It
- * doesn't matter whether signing is on, or what became of the task or the document
- * since. Everything else gets one answer, so it never says whether somebody signed.
+ * doesn't matter what became of the task or the document since. Everything else gets
+ * one answer, so it never says whether somebody signed.
  */
 export async function requireSignedCopy(
   ctx: Ctx,
@@ -736,9 +729,8 @@ export async function prepareSignature(
 /**
  * Saves a signature with its evidence, once, finishes the task and writes the
  * audit line, all or nothing. The caller's own record of this assignment, if there
- * is one, comes back as it is with `created` false, also when signing is off by
- * now, and nothing changes. Anybody else's assignment is refused just like one that
- * was never there.
+ * is one, comes back as it is with `created` false, and nothing changes. Anybody
+ * else's assignment is refused just like one that was never there.
  *
  * The mutation that calls this must let every error through: catching one would
  * keep what was saved before it.

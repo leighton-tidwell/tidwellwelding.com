@@ -9,6 +9,7 @@ import {
   type PDFRef,
   PDFStream,
 } from "pdf-lib";
+import { checkDrawings } from "./count-drawings";
 import {
   isPageTime,
   isRecordId,
@@ -101,10 +102,10 @@ async function readOriginal(bytes: Uint8Array) {
  * always gives the same bytes, so a second try can be compared with the first:
  * no clock, nothing random. `layoutVersion` is the one the signature was saved
  * with: the page is drawn that way or not at all. Throws a SignedPdfError when
- * the original isn't the one the facts name, is encrypted, or fails the checks
- * above, when this can't draw that layout, when the record's ID or the time it
- * was signed isn't a real one, and when a text can't be printed (see
- * whyNotPrintable).
+ * the original isn't the one the facts name, is encrypted, has too many separate
+ * drawings, or fails the checks above, when this can't draw that layout, when the
+ * record's ID or the time it was signed isn't a real one, and when a text can't be
+ * printed (see whyNotPrintable).
  */
 export async function finishSignedPdf(
   original: Uint8Array,
@@ -128,6 +129,7 @@ export async function finishSignedPdf(
     throw new SignedPdfError("The original PDF is not the expected file");
   }
   const { pdf, last, isTable, Prev } = await readOriginal(bytes);
+  checkDrawings(pdf);
   const { recordId, lines } = pageRows(pageTexts(facts));
   await addSignaturePages(pdf, recordId, lines);
   await pdf.flush();

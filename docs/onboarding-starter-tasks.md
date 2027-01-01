@@ -1,6 +1,6 @@
 # Starter tasks
 
-The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. [A function run by hand](#setting-or-clearing-the-task-behind-a-key) sets those tasks, and [some things can't be done to them](#what-cant-be-done-to-a-starter-task). **Nothing else uses the list yet**: nobody is given a task because of it, and no screen shows it. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+The onboarding tasks that a new contractor has to be given. The list is in code (`convex/lib/starterTasks.ts`), and a small table says which task is behind each key. [A function run by hand](#setting-or-clearing-the-task-behind-a-key) sets those tasks, and [some things can't be done to them](#what-cant-be-done-to-a-starter-task). `isLockedNow` and `isLockedNowOrLater` ([the onboarding lock](onboarding-lock.md)) use the list too, but only **while the lock setting is on, and it is off**. Nobody is given a task because of the list, and no screen shows it. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## The list
 
@@ -40,7 +40,7 @@ New files for the same video and a new edition of the same document are fine: th
 
 Both look at every task the person was ever given, in any version. A task given as required counts however it ended: done, signed on paper, declined or closed. Whether it is required is read as it is now, so one that was made optional later no longer counts.
 
-- **`missingToday`** lists the keys that count today and were never given. A video always counts, a document while signing is on, and the W-9 while signing and W-9s are both on. Nothing is missing for an account that is off. An invited person counts like any other.
+- **`missingToday`** lists the keys that count today and were never given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
 - **`hasWholeSet`** says whether every key was given, also the ones that don't count today.
 
 A key with nothing behind it counts as never given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
@@ -88,7 +88,7 @@ To undo the first setting of a key, clear it. To undo a change from one task to 
 It refuses, with or without `save`:
 
 - a task that can't be behind the key (see above)
-- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does. Only one document can be published so far, so `pay` and `safety` can't both be set yet
+- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does. Only one document that isn't withdrawn can be published at a time, so `pay` and `safety` can't both be set yet
 - a document that was withdrawn ([papers](onboarding-papers.md))
 - a video task whose video isn't in Resources
 - a task that is already behind another key
@@ -96,10 +96,10 @@ It refuses, with or without `save`:
 
 While `onboardingLock` is on, it also refuses to save when `newlyMissing` isn't 0. To replace a task then, give people the new one first and move the key after that. Two keys can't trade tasks in one step, because a task can't be behind two keys: move one of them to a third task first.
 
-`newlyMissing` goes by what counts today, like `missingToday`. While signing is off, moving or clearing `pay`, `safety` or `w9` gives 0 and isn't refused, also for people who were given that task. The same goes for `w9` while W-9s are off.
+`newlyMissing` goes by what counts today, like `missingToday`. While W-9s are off, moving or clearing `w9` gives 0 and isn't refused, also for people who were given that task.
 
 A key with two rows is repaired by setting or clearing it: both rows go, and setting writes one. A key whose task went out of use can be cleared too.
 
 Setting writes the row in `onboardingStarterTasks` and one `onboarding.starterTask.set` line in the audit log. Clearing deletes the row and writes one `onboarding.starterTask.clear` line. Both lines name the tasks before and after, have the reason "by hand" and no person. Setting the same task again, or clearing a key that has none, writes nothing. Neither one gives anybody a task, takes one away or changes the task itself.
 
-A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Set another task behind the key once there is one. For now no other document can be published after a withdrawn one.
+A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Another document can be published after that ([publishing a paper](onboarding-publish-paper.md)). Set its task behind the key once there is one.

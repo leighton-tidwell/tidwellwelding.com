@@ -2,16 +2,15 @@
 
 import {
   type KeyboardEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { Button, Icon } from "@/components/ds";
-import type { IconName } from "@/components/ds/icon";
+import { Button, Icon, type IconName } from "@/components/ds";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { cannotFocus, useFailureInView } from "./focus";
+import { Note } from "./note";
 import { ErrorState } from "./shell";
 import { LEAD_MS, useRequiredVideo } from "./use-required-video";
 
@@ -530,21 +529,5 @@ function Stopped(props: {
         {elsewhere ? "Watch it here" : "Try again"}
       </Button>
     </Note>
-  );
-}
-
-export function Note(props: {
-  icon: IconName;
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="ob-note">
-      <Icon name={props.icon} size={20} />
-      <div>
-        <strong>{props.title}</strong>
-        {props.children}
-      </div>
-    </div>
   );
 }

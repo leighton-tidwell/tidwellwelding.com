@@ -1,17 +1,26 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { currentWording } from "./lib/consent";
 import { wordsSha256 } from "./lib/paperWords";
 import type { Permission } from "./lib/permissions";
 import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
-import { approvedConsent, person, setup, type T } from "./testing.setup";
-import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
+import { TURN_TAKEN } from "./paperTurn";
+import {
+  approvedConsent,
+  person,
+  saveDocumentVersion,
+  setup,
+  type T,
+} from "./testing.setup";
+import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
@@ -24,7 +33,7 @@ const fake = vi.hoisted(() => ({
   samples: 0,
   /** The current consent wording. Nothing: the real one. */
   consent: undefined as { version: string; wording: string } | undefined,
-  /** Whether to go by the real mark, which says that it is a draft. */
+  /** Whether it is a draft. */
   isDraft: false,
 }));
 vi.mock("./lib/consent", async (original) => {
@@ -34,8 +43,10 @@ vi.mock("./lib/consent", async (original) => {
     if (!consent) return await real.currentWording();
     return { ...consent, sha256: await sha256Hex(consent.wording) };
   };
-  const checkedWording = async () =>
-    fake.isDraft ? await real.checkedWording() : await currentWording();
+  const checkedWording = async () => {
+    if (fake.isDraft) throw new ConvexError("Still a draft.");
+    return await currentWording();
+  };
   return { ...real, currentWording, checkedWording };
 });
 vi.mock("./lib/signPapers", async (original) => ({
@@ -102,7 +113,6 @@ beforeEach(async () => {
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   await load(one, ONE);
   hr = await person(t, "hr");
-  await signing(true);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -121,13 +131,6 @@ async function load(
   });
   expect(answer).toBe(expected);
 }
-const signing = (signingOn: boolean) =>
-  t.run(async (ctx) => {
-    const row = await ctx.db.query("signSettings").unique();
-    if (row) return await ctx.db.patch(row._id, { signingOn });
-    const by = { updatedBy: owner.id, updatedAt: NOW };
-    await ctx.db.insert("signSettings", { signingOn, ...by });
-  });
 const rows = (table: TableNames) =>
   t.run((ctx) => ctx.db.query(table).collect());
 
@@ -151,7 +154,6 @@ const SAVED = [
   "onboardingTasks",
   "onboardingVersions",
   "signVersions",
-  "signTrialPapers",
 ] as const;
 const auditOf = async (action: string) =>
   (await t.run((ctx) => ctx.db.query("auditLog").collect())).filter(
@@ -163,8 +165,8 @@ const counts = async () => {
   const audit = await auditOf("onboarding.task.created");
   return [...saved, audit].map(({ length }) => length);
 };
-const NONE = [0, 0, 0, 0, 0];
-const JUST_ONE = [1, 1, 1, 1, 1];
+const NONE = [0, 0, 0, 0];
+const JUST_ONE = [1, 1, 1, 1];
 
 /** Answers that, and nothing is saved. */
 async function expectAnswer(sent: Sent, result: Answer["result"]) {
@@ -210,9 +212,9 @@ const setPermission = (
       ...{ grantedBy: userId, createdAt: NOW },
     }),
   );
-const withdraw = (version?: string) =>
+const withdraw = (version?: string, sha256 = ONE) =>
   t.mutation(internal.paperWithdrawing.withdrawPaper, {
-    ...{ sha256: ONE, typedName: "Wanda Example", version },
+    ...{ sha256, typedName: "Wanda Example", version },
   });
 async function signInAgain() {
   const session = await t.mutation(api.auth.login, {
@@ -304,9 +306,6 @@ describe("what is published", () => {
         ...{ editionLabel, editionDate, ...(await approvedConsent()) },
       }),
     ]);
-    expect(await rows("signTrialPapers")).toEqual([
-      expect.objectContaining({ taskId, by: hr.id, at: expect.any(Number) }),
-    ]);
     const [line] = await auditOf("onboarding.task.created");
     expect(line).toMatchObject({ actorId: hr.id, recordId: taskId });
     const after = line?.after;
@@ -373,6 +372,35 @@ describe("what is published", () => {
   });
 });
 
+describe("whether anything can be published now", () => {
+  const now = (token = hr.token) =>
+    t.query(api.paperPublishing.canPublish, { token });
+  const state = async () => (await now()).state;
+
+  test("it says what publishing itself would answer", async () => {
+    expect(await state()).toBe("open");
+    fake.isDraft = true;
+    expect(await state()).toBe("draftWording");
+    fake.isDraft = false;
+    const taskId = await published(await look());
+    expect(await state()).toBe("already");
+    await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
+    expect(await state()).toBe("already");
+    const [version] = await rows("onboardingVersions");
+    await withdraw(version?._id);
+    expect(await state()).toBe("open");
+  });
+
+  test("it needs the permission to publish", async () => {
+    const { id, token } = await person(t, "manager");
+    await setPermission(id, "signedpapers.read", "grant");
+    await expect(now(token)).rejects.toMatchObject({ data: NO_ACCESS });
+    await expect(now("made up")).rejects.toMatchObject({ data: NOT_SIGNED_IN });
+    await setPermission(id, "onboarding.manage", "grant");
+    expect(await now(token)).toEqual({ state: "open" });
+  });
+});
+
 describe("only one document", () => {
   test("not the same one again, nor another, also not after the first was archived", async () => {
     await load(two, TWO);
@@ -384,28 +412,106 @@ describe("only one document", () => {
     await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
     await expectAnswer(first, "already");
     await expectAnswer(second, "already");
-    // Either of the two rows is enough.
-    const [paper] = await rows("signTrialPapers");
-    if (!paper) throw new Error("no row");
-    await t.run((ctx) => ctx.db.delete(paper._id));
+  });
+
+  test.each(["in use", "archived"])(
+    "another one once the first, %s, is withdrawn, and then no third",
+    async (state) => {
+      await load(two, TWO);
+      const first = await look();
+      const second = await look(hr.token, TWO);
+      const taskId = await published(first);
+      if (state === "archived") {
+        await t.mutation(api.onboarding.retireTask, {
+          token: hr.token,
+          taskId,
+        });
+      }
+      const [version] = await rows("onboardingVersions");
+      await withdraw(version?._id);
+      await expectError(first, NO_PAPER);
+      await published(second);
+      expect(await counts()).toEqual([2, 2, 2, 2]);
+      await expectAnswer(second, "already");
+    },
+  );
+
+  test.each(["older", "newer"])(
+    "not while only the file of the %s version is withdrawn",
+    async (which) => {
+      await load(two, TWO);
+      const second = await look(hr.token, TWO);
+      const taskId = await published(await look());
+      const [older] = await rows("onboardingVersions");
+      const file = { key: "a", sha256: "e".repeat(64), bytes: 1 };
+      const newer = await t.run((ctx) =>
+        saveDocumentVersion(ctx, owner.id, taskId, {
+          ...{ title: "Example paper", files: { bucket: "signing", file } },
+        }),
+      );
+      const both = [
+        () => withdraw(older?._id),
+        () => withdraw(newer, file.sha256),
+      ];
+      if (which === "newer") both.reverse();
+      await both[0]?.();
+      await expectAnswer(second, "already");
+      await both[1]?.();
+      await published(second);
+    },
+  );
+
+  /** Two at the same moment: one gets the turn, the other is told to wait. */
+  async function atOnce(first: Sent, second: Sent) {
+    const calls = [publish(first), publish(second)];
+    const settled = await Promise.allSettled(calls);
+    const results = settled.map((one) =>
+      one.status === "fulfilled" ? one.value.result : one.reason.data,
+    );
+    expect(results.toSorted()).toEqual([TURN_TAKEN, "published"]);
+    expect(await counts()).toEqual(JUST_ONE);
     await expectAnswer(second, "already");
-  });
+  }
+  /** One loses its turn while its sample is made, and the other gets it. */
+  async function oneTooLate(first: Sent, second: Sent) {
+    fake.meanwhile = async () => {
+      fake.meanwhile = undefined;
+      vi.setSystemTime(Date.now() + 31 * MINUTE);
+      await published(await look(second.token, second.sha256));
+    };
+    await expect(publish(first)).rejects.toMatchObject({ data: TURN_TAKEN });
+    expect(await counts()).toEqual(JUST_ONE);
+  }
+  /** Both have made their sample, one after the other, before either is saved. */
+  async function bothSaving(...both: Sent[]) {
+    const { version, sha256 } = await currentWording();
+    const answers = both.map(({ statementChecked, sampleChecked, ...asked }) =>
+      t.mutation(internal.paperPublishing.save, {
+        ...{ ...asked, consent: { version, sha256 } },
+      }),
+    );
+    const results = (await Promise.all(answers)).map(({ result }) => result);
+    expect(results.toSorted()).toEqual(["already", "published"]);
+    expect(await counts()).toEqual(JUST_ONE);
+  }
+  const TWO_WAYS = [
+    ["at once", atOnce],
+    ["one of them too late", oneTooLate],
+    ["both saving", bothSaving],
+  ] as const;
 
-  test("two at once give one document", async () => {
+  test.each(TWO_WAYS)("two, %s, give one document", async (_, both) => {
     await load(two, TWO);
-    const calls = [await look(), await look(owner.token, TWO)].map(publish);
-    const results = (await Promise.all(calls)).map(({ result }) => result);
-    expect(results.toSorted()).toEqual(["already", "published"]);
-    expect(await counts()).toEqual(JUST_ONE);
+    await both(await look(), await look(owner.token, TWO));
   });
 
-  test("the same one twice at once gives one document", async () => {
-    const seen = await look();
-    const answers = await Promise.all([publish(seen), publish(seen)]);
-    const results = answers.map(({ result }) => result);
-    expect(results.toSorted()).toEqual(["already", "published"]);
-    expect(await counts()).toEqual(JUST_ONE);
-  });
+  test.each(TWO_WAYS)(
+    "the same one twice, %s, gives one document",
+    async (_, both) => {
+      const seen = await look();
+      await both(seen, seen);
+    },
+  );
 });
 
 describe("what was looked at", () => {
@@ -433,6 +539,7 @@ describe("what was looked at", () => {
 
   test("a look that gets too old while the sample is made doesn't count", async () => {
     const seen = await look();
+    vi.setSystemTime(NOW + 29 * MINUTE);
     fake.meanwhile = async () => vi.setSystemTime(NOW + 31 * MINUTE);
     await expectAnswer(seen, "lookAgain");
   });
@@ -448,12 +555,13 @@ describe("what was looked at", () => {
   });
 
   test.each([
-    ["version", { version: "2", wording: "TEST consent" }],
-    ["wording alone", { version: "1", wording: "TEST consent" }],
+    ["version", { version: "another" }],
+    ["wording alone", { wording: "TEST consent" }],
   ])(
     "another consent %s since the look is a change, until both files are opened again",
-    async (_, consent) => {
+    async (_, change) => {
       const seen = await look();
+      const consent = { ...(await currentWording()), ...change };
       fake.consent = consent;
       await expectAnswer(seen, "changed");
       await published(await look());
@@ -481,7 +589,37 @@ describe("what was looked at", () => {
     const seen = await look();
     fake.extra = 1;
     await expectAnswer(seen, "changed");
+    // Nor with the new one's SHA-256, known from somebody else's look.
+    const { sampleSha256 } = await look(owner.token);
+    expect(sampleSha256).not.toBe(seen.sampleSha256);
+    await expectAnswer({ ...seen, sampleSha256 }, "changed");
     expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("a sample that can't be made any more says so, before the password", async () => {
+    const seen = await look();
+    fake.meanwhile = async () => {
+      throw new Error("no band");
+    };
+    await expectError(seen, NO_SAMPLE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("a paper with more than 32 drawings has no sample, before the password", async () => {
+    const file = await drawnPaper(33);
+    const sha256 = await sha256Hex(file.buffer);
+    fake.papers.push(await listed(file, sha256, 33, "d"));
+    await load(file, sha256);
+    const words = await wordsSha256(testWords(sha256));
+    const seen = { ...(await look()), sha256, wordsSha256: words };
+    // As if it was looked at before there was this limit.
+    const [row] = await rows("signLooks");
+    if (!row) throw new Error("No look was saved");
+    await t.run((ctx) => ctx.db.patch(row._id, { sha256, wordsSha256: words }));
+    await expectError(seen, NO_SAMPLE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+    // The turn is free again.
+    await published(await look());
   });
 
   test("both boxes have to be ticked", async () => {
@@ -491,6 +629,88 @@ describe("what was looked at", () => {
     }
   });
 });
+
+const giveTo = (userId: Id<"adminUsers">, taskId: Id<"onboardingTasks">) =>
+  t.mutation(api.paperGiving.give, {
+    ...{ token: owner.token, userId, taskId, password: PASSWORD },
+  });
+/** Publishes it, gives it to a contractor, who opens it and confirms their
+ * password. */
+async function readyToSign() {
+  const taskId = await published(await look());
+  const { id: userId, token } = await person(t, "employee");
+  await t.run((ctx) => ctx.db.patch(userId, { workType: "contractor" }));
+  expect(await giveTo(userId, taskId)).toMatchObject({ result: "given" });
+  const [assignment] = await t.run((ctx) =>
+    ctx.db.query("onboardingAssignments").collect(),
+  );
+  if (!assignment) throw new Error("not given");
+  const mine = { token, assignmentId: assignment._id };
+  await t.action(api.papers.open, mine);
+  vi.setSystemTime(Date.now() + 1000);
+  expect(
+    await t.mutation(api.signing.confirmPassword, {
+      ...{ ...mine, password: PASSWORD },
+    }),
+  ).toEqual({ ok: true });
+  return { taskId, userId, mine };
+}
+async function sign(mine: Awaited<ReturnType<typeof readyToSign>>["mine"]) {
+  const { act, statement } = testWords(ONE);
+  const { version, wording } = await currentWording();
+  return await t.action(api.papers.sign, {
+    ...{ ...mine, typedName: "Wanda Example", shownSha256: ONE, act },
+    statementSha256: await sha256Hex(statement),
+    ...{ consentVersion: version, consentSha256: await sha256Hex(wording) },
+  });
+}
+
+test("with no row for a switch it is published, given, opened and signed", async () => {
+  const { userId, mine } = await readyToSign();
+  await sign(mine);
+  expect(await rows("signRecords")).toMatchObject([{ userId, sha256: ONE }]);
+  expect(await rows("onboardingAssignments")).toMatchObject([
+    { state: "done" },
+  ]);
+  expect(await rows("signSettings")).toEqual([]);
+});
+
+test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
+  [
+    "off",
+    () => t.run((ctx) => ctx.db.patch(owner.id, { status: "deactivated" })),
+    () => t.run((ctx) => ctx.db.patch(owner.id, { status: "active" })),
+  ],
+  [
+    "not set",
+    async () => vi.stubEnv("ADMIN_OWNER_ID", undefined),
+    async () => vi.stubEnv("ADMIN_OWNER_ID", owner.id),
+  ],
+])(
+  "withdrawn while the owner's account is %s: nobody is given it, opens it or signs it any more",
+  async (_, without, again) => {
+    const { taskId, mine } = await readyToSign();
+    const other = await person(t, "manager");
+    await t.run((ctx) => ctx.db.patch(other.id, { workType: "contractor" }));
+    const [version] = await rows("onboardingVersions");
+    await without();
+    expect(await withdraw(version?._id)).toMatchObject({
+      ...{ result: "accepted", openTasks: 1 },
+    });
+    await again();
+    const { title } = testWords(ONE);
+    await expect(giveTo(other.id, taskId)).rejects.toMatchObject({
+      data: `${title} was withdrawn.`,
+    });
+    const blocked = { data: expect.stringContaining("was withdrawn, so it") };
+    await expect(t.action(api.papers.open, mine)).rejects.toMatchObject(
+      blocked,
+    );
+    await expect(sign(mine)).rejects.toMatchObject(blocked);
+    expect(await rows("signRecords")).toEqual([]);
+    expect(await rows("onboardingAssignments")).toHaveLength(1);
+  },
+);
 
 describe("a paper that can't be published", () => {
   test.each<[string, () => unknown]>([
@@ -504,13 +724,6 @@ describe("a paper that can't be published", () => {
 
   test("one that isn't loaded", async () => {
     await expectError({ ...(await look()), sha256: TWO }, NO_PAPER);
-  });
-
-  test("any, while signing is off", async () => {
-    const seen = await look();
-    await signing(false);
-    await expectAnswer(seen, "signingOff");
-    expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
   test("any, while the consent wording is a draft, but both files can be opened", async () => {
@@ -568,7 +781,6 @@ test.each<
   ],
   ["the paper is withdrawn", { data: NO_PAPER }, () => withdraw()],
   ["the words change, on the list too", "changed", changeWords],
-  ["signing is turned off", "signingOff", () => signing(false)],
   [
     "the consent wording becomes a draft",
     "draftWording",
@@ -580,15 +792,14 @@ test.each<
     "the consent wording changes",
     "changed",
     async () => {
-      fake.consent = { version: "1", wording: "TEST consent" };
+      fake.consent = { ...(await currentWording()), wording: "TEST consent" };
     },
   ],
   [
     "the consent wording gets another version",
     "changed",
     async () => {
-      const { currentWording } = await import("./lib/consent");
-      fake.consent = { ...(await currentWording()), version: "2" };
+      fake.consent = { ...(await currentWording()), version: "another" };
     },
   ],
   [
@@ -614,10 +825,19 @@ test.each<
 
 test("a permission that ends while the sample is made saves nothing", async () => {
   const { id, token } = await person(t, "employee");
-  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
+  const granted = await setPermission(
+    ...([id, "onboarding.manage", "grant", NOW + MINUTE] as const),
+  );
   const seen = await look(token);
+  // Taken away again, then over by itself.
+  fake.meanwhile = () => t.run((ctx) => ctx.db.delete(granted));
+  // Refused before the password, so a wrong one isn't told from the right one.
+  await expectError({ ...seen, password: "wrong" }, NO_ACCESS);
+  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
   fake.meanwhile = async () => vi.setSystemTime(NOW + MINUTE);
   await expectError(seen, NO_ACCESS);
+  expect(await counts()).toEqual(NONE);
+  expect(await triesLeft(id)).toEqual(ALL_TRIES);
 });
 
 describe("the password", () => {
@@ -646,14 +866,19 @@ describe("the password", () => {
 
 test("20 tries in 15 minutes for each person, over all sessions, and refusals don't count", async () => {
   const seen = await look();
-  const start = (sent: Sent) => {
+  const start = async (sent: Sent) => {
     const { token, sha256, sampleSha256, wordsSha256 } = sent;
     const asked = { token, sha256, sampleSha256, wordsSha256 };
-    return t.mutation(internal.paperPublishing.start, asked);
+    const answer = await t.mutation(internal.paperPublishing.start, asked);
+    if (answer.result === "ready") {
+      const { turn } = answer.paper;
+      await t.mutation(internal.paperTurn.end, { turn });
+    }
+    return answer;
   };
-  await signing(false);
-  for (let i = 0; i < 5; i++) await expectAnswer(seen, "signingOff");
-  await signing(true);
+  fake.isDraft = true;
+  for (let i = 0; i < 5; i++) await expectAnswer(seen, "draftWording");
+  fake.isDraft = false;
   const other = await look(await signInAgain());
   for (let i = 0; i < 10; i++) {
     for (const sent of [seen, other]) {

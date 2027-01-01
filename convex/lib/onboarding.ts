@@ -38,6 +38,33 @@ export const workTypeValidator = v.union(
 );
 export type WorkType = typeof workTypeValidator.type;
 
+/** The files a video's version can have. */
+export const filePart = v.union(
+  v.literal("file"),
+  v.literal("captions"),
+  v.literal("cover"),
+);
+
+/** Why a file of a video has no result (docs/onboarding-video-files.md). */
+export const fileFailure = v.union(
+  v.literal("notMp4"),
+  v.literal("unsupported"),
+  v.literal("damaged"),
+  v.literal("unclear"),
+  v.literal("tooShort"),
+  v.literal("tooLong"),
+  v.literal("tooLarge"),
+  v.literal("overLimit"),
+  v.literal("empty"),
+  v.literal("missing"),
+  v.literal("changed"),
+  v.literal("changedWhileReading"),
+  v.literal("notSetUp"),
+  v.literal("timeout"),
+  v.literal("badAnswer"),
+  v.literal("noResult"),
+);
+
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 

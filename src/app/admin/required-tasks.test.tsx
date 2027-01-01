@@ -45,6 +45,7 @@ const task = (fields: Partial<Task> = {}): Task => ({
   assignmentId: `task-${++made}` as Task["assignmentId"],
   kind: "video",
   title: `Task ${made}`,
+  required: true,
   state: "open",
   givenAt: day(1),
   closedAt: null,

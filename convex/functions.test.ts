@@ -119,13 +119,20 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   "./chat.ts": { "patch(threadId": [1, "chatThreads"] },
   "./estimate.ts": { "delete(row._id": [1, "estimateDrafts"] },
   "./lib/customers.ts": { "patch(customer._id": [1, "customers"] },
+  "./lib/fileAttempts.ts": {
+    "delete(_id": [1, "fileReadTickets"],
+    "patch(_id": [2, "onboardingFiles"],
+    "patch(file._id": [2, "onboardingFiles"],
+    "patch(going.file._id": [1, "onboardingFiles"],
+    "patch(row._id": [1, "onboardingFiles"],
+  },
   "./lib/jobs.ts": { "patch(jobId": [1, "jobs"] },
   "./lib/onboarding.ts": {
     "patch(assignment._id": [1, "onboardingAssignments"],
     "patch(personId": [1, "adminUsers"],
   },
   "./lib/onboardingAssign.ts": {
-    "patch(assignmentId": [1, "onboardingAssignments"],
+    "patch(assignmentId": [2, "onboardingAssignments"],
   },
   "./lib/onboardingCatalog.ts": {
     "patch(oldId": [1, "onboardingTasks"],

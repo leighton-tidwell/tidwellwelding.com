@@ -2,9 +2,10 @@
 
 `papers.open` and `papers.sign` (`convex/papers.ts`) give a person the document they
 have to sign, and sign it. `papers.openSigned` gives the finished copy afterwards. The
-page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three.
-No document is published yet, so nobody has one to open or sign. All three work for a
-person who is locked. Both ways of opening work while signing is off; signing doesn't.
+page in [Reading and signing a paper](onboarding-read-and-sign.md) calls all three, and
+the page of a published document in the console calls the last one
+([The pages for documents to sign](onboarding-papers-screen.md)). No document is published yet, so
+nobody has one to open or sign. All three work for a person who is locked.
 
 | Part                                                              | Where                                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -12,7 +13,7 @@ person who is locked. Both ways of opening work while signing is off; signing do
 | What must be true, and the saving                                 | `convex/lib/signing.ts`                                            |
 | The mutation that saves a signature                               | `recordSignature` in `convex/signing.ts`                           |
 | The job that makes the lasting copy                               | `convex/signedCopies.ts` and `convex/signedCopyPdf.ts`             |
-| Opening the lasting copy, and the list of copies that need a look | `convex/signedCopyOpens.ts`                                        |
+| Opening the lasting copy, listing problems and starting one again | `convex/signedCopyOpens.ts`                                        |
 | The page's texts, its limits, the PDF                             | `src/lib/signed-pdf/` ([The signed PDF](onboarding-signed-pdf.md)) |
 
 ## Opening: what it takes and gives
@@ -52,7 +53,8 @@ One person can open documents 30 times in a fixed 15-minute window (`OPENS`) and
 100 times in a fixed 24-hour window (`DAILY_OPENS`), all documents and all their
 sessions together. A refusal in step 1 counts for neither, one in step 2 or 3 for
 both. Nobody can open a document over 15 MiB. One over 4 MiB can be opened but not
-signed, and none is loaded, so none can be published.
+signed, and none is loaded, so none can be published. A real paper can only be on the
+list with at most 128 KiB and 10 pages; a test paper may have 4 MiB and 150 pages.
 
 ## The consent wording it was approved with
 
@@ -71,8 +73,8 @@ signature, and the signed copy opens as before.
 `papers.sign` takes the session token, the assignment's ID and the typed name, and
 says what the person was shown: the file's SHA-256, the consent's version and
 SHA-256, received or agreed, and the statement's SHA-256. It gives only `signedAt`,
-the time of the signature. Signing again gives the time of the first one, also when
-signing is off by now. It doesn't say which of the two it was.
+the time of the signature. Signing again gives the time of the first one. It doesn't say
+which of the two it was.
 
 ## Signing: what it checks
 
@@ -95,8 +97,8 @@ together (`SIGNS`). A refusal in step 1 doesn't count, and neither does signing
 again. A refusal in a later step does.
 
 A document over 4 MiB (`MAX_ORIGINAL_BYTES`) is refused in steps 1 and 4. That is the
-most `cleanOriginal` gives, and leaves room for the signature pages in a copy that can
-be at most 15 MiB.
+most `cleanOriginal` gives, for a test paper too, and leaves room for the signature
+pages in a copy that can be at most 15 MiB.
 
 Most refusals say what the person can do. When a text other than the typed name doesn't
 fit the page, it names that text and says to tell the office. That is also what
@@ -106,10 +108,6 @@ before those limits. Every error that isn't one of our own sentences becomes
 because it can come after the signature was saved. `papers.sign` then logs the step and
 the kind of error, never the error's own words. Convex keeps its own log of an error
 inside `prepare` or `recordSignature`, and that one has the message.
-
-`signing.isOn` says whether signing is on, for the caller's own open task of the kind
-`sign`. A screen can show a pause with it. It allows nothing: `papers.sign` checks the
-switch itself.
 
 ## Where the files are
 
@@ -130,8 +128,8 @@ the command line, the SHA-256, accepted or refused, and one fixed reason. Who ma
 at a loaded paper before it is published is in `docs/onboarding-look-at-paper.md`, and
 publishing it in `docs/onboarding-publish-paper.md`. No function gives a storage ID to a
 browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by the SHA-256 of
-the file and one over the words: one list for the live site, empty so far, and one of
-test papers for a local backend.
+the file and one over the words: one list for the live site, and one of test papers for
+a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
@@ -189,13 +187,13 @@ From then on the file is refused in every version that has it:
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.
 
-It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`, and
-that the version is a document's and has exactly this file. Without a version, the
-paper has to be on the list for this site or have a draft.
+It checks the site, the name, the SHA-256, and that the version is a document's and has
+exactly this file. Without a version, the paper has to be on the list for this site or
+have a draft. It needs no owner account.
 
 | Table               | What it holds                                                                                                                                                                                             |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                                                                 |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner if there was an active one, and when                                                                     |
 | `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, one fixed reason and, when accepted, the two numbers from the answer |
 
 The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted
@@ -206,7 +204,7 @@ and gives the numbers of that moment.
 ## The lasting copy
 
 Each signature is meant to get one PDF: the document exactly as it was, with the
-signature pages after it. Signing is off, so there is none yet.
+signature pages after it. Nobody has signed one yet, so there is none.
 
 `papers.sign` calls `signing.recordSignature`, which saves the signature. In the
 same mutation `queueCopy` (`convex/signedCopies.ts`) adds a `signCopyJobs` row and
@@ -215,35 +213,53 @@ already there gets no second job. The record itself never changes.
 
 One try:
 
-1. `start` counts the try and plans the next one. It does nothing when the copy is
-   there or when another try began since.
-2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID. `load` gives
-   it the record and the rows the record names, never the account, today's wording
-   or the switch.
+1. `start` takes the turn (`docs/onboarding-paper-turn.md`), counts the try and plans
+   the next one. While the turn is taken or another copy goes first, the job waits, and
+   that is no try. It starts no try when the copy is there, when another try began
+   since or when no try is left.
+2. `make` (`convex/signedCopyPdf.ts`, in Node) gets only the job's ID and the turn's
+   number. `load` gives it the record and the rows the record names, never the
+   account or today's wording.
 3. It checks the file's size against the version and its SHA-256 against both the
    version and the record, and that the page's texts still have the fingerprint saved
    in the record (`textsSha256`).
 4. It makes the PDF (`finishSignedPdf`), refuses one over 15 MiB, stores it, reads it
    back and compares it.
-5. `keep` adds the `signFiles` row and marks the job done. When two tries ran at
-   once, the first one's row stays. The other file has no row, so the daily cleanup
-   deletes it. Nothing here deletes a file.
+5. `keep` adds the `signFiles` row and marks the job done, if the try still has its
+   turn. If not, the file has no row, so the daily cleanup deletes it, and the log says
+   that it was dropped. Nothing here deletes a file.
 
 Tries come at once and then 1, 5 and 15 minutes after the try before
 (`RETRY_AFTER`). After that, `sweep` runs every hour (`convex/crons.ts`). It starts at
 most 25 jobs without a copy (`SWEEP_ROWS`): first those never tried, then those
 whose last try is longest ago. It leaves out a job whose last try began less than 30
-minutes ago (`SWEEP_AFTER`). It never gives up on a job, but while the cause of a
-`problem` stays, every try fails and there is no copy.
+minutes ago (`SWEEP_AFTER`), one that waits for the turn and one without tries left. A
+job that waits starts when the turn is free. In case nobody started it, the sweep also
+starts the first one that waits if the turn is free.
 
-The job goes on when signing is off, for a locked person, and after the person was
-deactivated or the document withdrawn.
+A job gets 28 tries (`MAX_TRIES`): the first, the 3 quick ones and 24 by the sweep,
+about a day in all. Waiting for the turn is no try. After the last one the copy has
+stopped: nothing tries it again by itself, and it keeps nobody else waiting. It has
+stopped once that last try says why it failed, or 30 minutes after it began if it said
+nothing. A run that was cut off can then still have its turn for up to 2 minutes, because
+the turn's own 30 minutes count from when the run began its work. `isCopyStopped` is the
+one place that says a copy has stopped. It is worked out from the job's row, never saved.
+The signature stays as it is.
 
-The job's row holds no name, no typed text and no storage ID. `problem` says why a
-try made no copy. It is the newest answer since the last try began, so when two tries
-overlap it can come from the older one. A job without a copy and without a `problem`
-hasn't been tried, is being tried, or its last try ended without an answer. The log
-gets the job's ID and the same `problem`, never an error's own words.
+`signedCopyOpens.startAgain` gives a stopped copy 3 more tries (`TRIES_AGAIN`), the first
+one at once and the others by the sweep. Then it stops again if there is still no copy.
+While the cause stays, these fail too, so look at the `problem` first. It is in the job's
+row and in the log, not in the list.
+
+The job goes on for a locked person, and after the person was deactivated or the
+document withdrawn.
+
+The job's row holds no name, no typed text and no storage ID. `problem` says why the
+last try made no copy. A try that lost its turn says nothing there. A job without a
+copy and without a `problem` hasn't been tried, is being tried, was started again and
+waits for its next try, or its last try ended without an answer. The log gets the job's ID and the same `problem`, never an error's
+own words. It also gets the job's ID when a copy has stopped, 30 minutes after its last
+try began, and when a finished file is dropped, with `turn over` or `not needed`.
 
 | `problem`          | What it means                                                                                                                      |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -256,22 +272,23 @@ gets the job's ID and the same `problem`, never an error's own words.
 | `not made`         | Something else went wrong, such as an error while reading or storing a file                                                        |
 
 A copy is late when it isn't there an hour after signing. `isCopyLate` is the one
-place that says so.
+place that says so. If it still isn't there after 24 hours, the person who looks after the
+site gets an email (`docs/onboarding-late-copy-email.md`).
 
 ## Opening the lasting copy
 
 `papers.openSigned` takes the session token and the assignment's ID. It gives
-`{ state: "making" }` while there is no copy yet, or `{ state: "ready", fileName, file }`
-with the PDF itself, as bytes. It never gives a link, where the file is stored or the
+`{ state: "making" }` while there is no copy yet, also when the job has stopped, or
+`{ state: "ready", fileName, file }` with the PDF itself, as bytes. It never gives a link, where the file is stored or the
 record's ID.
 
 The person who signed can open their own copy, without any permission. Anybody with
 `signedpapers.read` can open everybody's, whatever role the signer has. HR, owners and
-developers have that permission by role, and it can be given to or denied for one person.
-`onboarding.manage` alone opens nothing. Only tasks to sign have such a copy, never a
-W-9. It works while signing is off, and after the document was archived or the signer's
-account was turned off. Being locked stops nobody from opening their own copy, but it
-does stop them from opening somebody else's. A deactivated person can open nothing.
+developers have that permission by role, and it can be given to or denied for one
+person. `onboarding.manage` alone opens nothing. Only tasks to sign have such a copy,
+never a W-9. It still works after the document was archived or the signer's account was
+turned off. Being locked stops nobody from opening their own copy, but it does stop them
+from opening somebody else's. A deactivated person can open nothing.
 
 1. `locate` checks that (`requireSignedCopy` in `convex/lib/signing.ts`) and counts the
    opening. Then it compares the size and SHA-256 that storage has for the file with the
@@ -306,8 +323,10 @@ off again. Nothing makes such a copy again.
 
 `signedCopyOpens.list` is for anybody with `onboarding.manage` who isn't locked. It opens
 no copy. It gives the ones that need somebody to look, only of tasks to sign: the person,
-the document's title, when it was signed, how many tries the job had, and which of two
-problems it is.
+the document's title, when it was signed, how many of its 28 tries are used (starting it
+again sets this back to 25), and which of two problems it is. For a late copy it also
+gives the job's ID, whether it has stopped (`stopped`) and whether it can be started again
+now (`canStart`).
 
 | `problem`    | What it means                                                 |
 | ------------ | ------------------------------------------------------------- |
@@ -316,12 +335,25 @@ problems it is.
 
 Wrong files come first, then late copies, each with the longest first. It gives at most
 100 (`LIST_ROWS`) and says in `more` whether there are others. A file that went wrong is
-only on the list once somebody tried to open it. A late copy needs no button: the job
-goes on trying by itself.
+only on the list once somebody tried to open it. A late copy that hasn't stopped needs
+nobody: the job goes on trying by itself.
+
+`signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
+the job's ID from the list and answers `{ started: true }`. It does so once a day for each
+copy (`STARTS_AGAIN`), whoever asks: the next time is 24 hours after the last one. For a
+copy that was started less than 24 hours ago and for any other job, such as one that
+still has tries or whose file went wrong, it changes nothing and answers
+`{ started: false }`. Such a call doesn't count, and neither does reading the list. If the
+turn is taken, the copy waits and is made later without another click. It adds one line to
+the audit log, `onboarding.signedCopyStartedAgain`: who did it, whose signature it is and
+the ID of its record. The list and its button are on the page "Documents for signing"
+(`docs/onboarding-papers-screen.md`).
 
 ## Who opened a copy
 
-No screen shows this yet. `signedCopyOpens.openings` is an internal query to run by hand.
+The page of a signed document shows the newest 10 to who may know them
+(`docs/onboarding-papers-screen.md`). For all documents at once,
+`signedCopyOpens.openings` is an internal query to run by hand.
 It takes nothing and changes nothing. On the local stack, with the stack's own URL and
 admin key as in the Makefile:
 

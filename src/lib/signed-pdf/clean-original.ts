@@ -1,9 +1,17 @@
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
+import { currentWording } from "../../../convex/lib/consent";
 import { isDrawnOneWay } from "./drawn-values";
 import { finishSignedPdf, sha256Hex } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
 import { MAX_ORIGINAL_BYTES } from "./limits";
-import { FIRST_TIME, LAYOUT_VERSION, type SignatureFacts } from "./page-texts";
+import {
+  EDITION_MAX,
+  FIRST_TIME,
+  LAYOUT_VERSION,
+  type SignatureFacts,
+  STATEMENT_MAX,
+  TITLE_MAX,
+} from "./page-texts";
 import {
   type Dict,
   dictOf,
@@ -16,12 +24,13 @@ import {
   type Value,
   whole,
 } from "./pdf-reader";
+import { addSampleBand, SAMPLE_TEXT } from "./sample-band";
 import { SignedPdfError } from "./signature-page";
 
 const MAX_PAGES = 150;
 const MAX_TREE_DEPTH = 50;
 /** How long all texts in pairs of digits may be together. */
-const MAX_DIGITS = 512 * 1024;
+const MAX_DIGITS = 64 * 1024;
 
 const keys = (names: string) => names.split(" ").map((name) => `/${name}`);
 // A key that is in neither list of its kind refuses the file.
@@ -78,23 +87,29 @@ const FILTERS = keys(
   "FlateDecode LZWDecode ASCII85Decode ASCIIHexDecode RunLengthDecode DCTDecode CCITTFaxDecode JBIG2Decode JPXDecode",
 );
 
-const TRIAL: Omit<SignatureFacts, "sha256"> = {
-  title: "Trial",
-  editionLabel: "1",
+/** The texts that take the most code on signature pages, and a little more: a
+ * statement can be all lines of one letter. No words that a paper may have, and
+ * no sample, need as much. Exported only for the tests. */
+export const LONGEST: Omit<
+  SignatureFacts,
+  "sha256" | "consentWording" | "consentVersion"
+> = {
+  title: "W".repeat(TITLE_MAX),
+  editionLabel: "W".repeat(EDITION_MAX),
   editionDate: FIRST_TIME,
   act: "received",
-  statement: "Trial",
-  consentWording: "Trial",
-  consentVersion: "1",
-  typedName: "Trial",
-  accountName: "Trial",
-  accountEmail: "Trial",
+  statement: `${"x\n".repeat(STATEMENT_MAX / 2 + 50)}x`,
+  typedName: SAMPLE_TEXT,
+  accountName: SAMPLE_TEXT,
+  accountEmail: SAMPLE_TEXT,
   // The earliest time a signature page takes.
   releasedAt: FIRST_TIME,
   passwordCheckedAt: FIRST_TIME,
   signedAt: FIRST_TIME,
-  recordId: "trial",
+  recordId: "SAMPLE-nobody-signed-this",
 };
+/** The statement that takes the most signature pages: almost only empty lines. */
+export const EMPTIEST = `x${"\n".repeat(STATEMENT_MAX)}x`;
 
 function pick(dict: Dict, kept: string[], leftOut: string[]): Dict {
   for (const key of dict.keys()) must(kept.concat(leftOut).includes(key));
@@ -378,6 +393,7 @@ class Copy {
     const { dict, data } = value;
     must(!REFUSED_STREAM_KEYS.some((key) => dict.has(key)));
     must(dict.get("/Subtype") !== "/PS");
+    must(dict.get("/Subtype") !== "/Image"); // A paper has no pictures.
     const filter = this.pdf.resolve(dict.get("/Filter")) ?? [];
     must(this.pdf.isPackedOneWay(dict));
     must([filter].flat().every((one) => FILTERS.some((name) => name === one)));
@@ -516,6 +532,12 @@ class Copy {
       // In a list such a key is a name that the paper chose, so it's needed.
       const isNamed = ["list", "dictionaries", "notes"].includes(role);
       must(!isNamed || !LEFT_OUT_EVERYWHERE.some((key) => value.has(key)));
+      // Only this kind of font has small drawings. In a list, a letter or an
+      // ink can have that name.
+      const isDrawn = !role && value.get("/Subtype") === "/Type3";
+      const drawings = this.pdf.resolve(value.get("/CharProcs"));
+      const isName = role === "list" && !(drawings instanceof Map);
+      must(isDrawn || isName || !value.has("/CharProcs"));
       const kept = [...value]
         .filter(([key]) => !LEFT_OUT_EVERYWHERE.includes(key))
         .map(([key, one]) => {
@@ -538,12 +560,18 @@ class Copy {
 }
 
 /** Finishes the new file on trial: every page is still there, in order, with the
- * same contents. */
+ * same contents. Then it makes the sample of that, and the one with the most
+ * signature pages, so that this takes no file whose sample can't be made later,
+ * whatever its words are. */
 async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
-  const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, {
-    ...TRIAL,
+  const { wording, version } = await currentWording();
+  const facts = {
+    ...LONGEST,
     sha256,
-  });
+    consentWording: wording,
+    consentVersion: version,
+  };
+  const finished = await finishSignedPdf(bytes, LAYOUT_VERSION, facts);
   const pages = (await PDFDocument.load(finished)).getPages();
   must(pages.length > contents.length);
   contents.forEach((content, i) => {
@@ -558,6 +586,13 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
     });
     must(shown.join("") === content);
   });
+  await addSampleBand(finished);
+  await addSampleBand(
+    await finishSignedPdf(bytes, LAYOUT_VERSION, {
+      ...facts,
+      statement: EMPTIEST,
+    }),
+  );
 }
 
 /**

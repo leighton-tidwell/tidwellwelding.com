@@ -1,8 +1,8 @@
 import { whyNotPrintable } from "../../src/lib/signed-pdf/signature-page";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { MAX_NAME } from "../people";
 import { isAdminOwnerId, roleOf, statusOf } from "./access";
+import { MAX_NAME } from "./names";
 import { HIDDEN } from "./onboarding";
 import {
   areSoundLists,

@@ -1,5 +1,4 @@
 import {
-  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFDocument,
@@ -11,7 +10,22 @@ import {
   PDFStream,
   StandardFonts,
 } from "pdf-lib";
+import {
+  dictIn,
+  having,
+  isDrawing,
+  LETTERS,
+  lettersOf,
+  PATTERN,
+  SUBTYPE,
+} from "./count-drawings";
 import { SignedPdfError } from "./signature-page";
+import {
+  FILTER,
+  PLAIN_PACKING,
+  TOO_MUCH_CODE,
+  unpackCode,
+} from "./unpack-code";
 
 /** What the band says. */
 export const SAMPLE_TEXT = "SAMPLE. Nobody signed this.";
@@ -62,14 +76,9 @@ function topOf([left, low, right, top]: Sides, angle: number) {
 const plain = (...numbers: number[]) =>
   numbers.map((number) => Number(number.toFixed(5))).join(" ");
 
-const FILTER = PDFName.of("Filter");
-const PLAIN_PACKING = PDFName.of("FlateDecode");
 const RESOURCES = PDFName.of("Resources");
-const SUBTYPE = PDFName.of("Subtype");
 const FORM = PDFName.of("Form");
 const IMAGE = PDFName.of("Image");
-const PATTERN = PDFName.of("PatternType");
-const LETTERS = PDFName.of("CharProcs");
 /** What a paper can put in place of plain black, for example. */
 const DEFAULT_COLORS = ["DefaultGray", "DefaultRGB", "DefaultCMYK"];
 const GROUP = PDFName.of("Group");
@@ -77,23 +86,6 @@ const COLORS = PDFName.of("CS");
 const PLAIN_COLORS = ["DeviceGray", "DeviceRGB", "DeviceCMYK"].map((name) =>
   PDFName.of(name),
 );
-
-/** What a part of a page says, one letter for each byte. Only a part that every
- * reader unpacks in the same way is taken. */
-function codeOf(part: PDFRawStream): string {
-  const { dict } = part;
-  const filter = dict.lookup(FILTER);
-  const isAlone = filter instanceof PDFArray && filter.size() === 1;
-  const packing = isAlone ? filter.lookup(0) : filter;
-  const keys = dict.keys(); // `has` doesn't see a key that is null.
-  if (
-    keys.includes(PDFName.of("DecodeParms")) ||
-    (keys.includes(FILTER) && packing !== PLAIN_PACKING)
-  ) {
-    throw new SignedPdfError("A page has a part that is packed in another way");
-  }
-  return Buffer.from(decodePDFRawStream(part).decode()).toString("latin1");
-}
 
 /** A comment, the start or end of a list, a text in <>, a name, a word, or anything else. */
 const PIECE =
@@ -112,6 +104,9 @@ const TOO_DEEP = "A page has parts that are nested too deep";
 /** The most that `levelCheck` looks at in one file: letters of names, entries, parts. */
 const MOST_STEPS = 200_000;
 const TOO_MANY = "A file uses too many names and parts";
+/** The most code that is read in one file, in bytes. A part counts each time it is read,
+ * and one byte more. */
+const MOST_CODE = 256_000;
 /** What isn't clear: a sign that starts or ends nothing, a picture inside the code
  * (BI, ID), a word with one of these or a q or Q inside, a name with a # that lacks its
  * two digits or has 00, a name of more than 255 bytes with its slash, and the bytes 128
@@ -195,26 +190,6 @@ function hasOnlyLinks({ node }: PDFPage): boolean {
   });
 }
 
-/** Every dictionary that has this key, in this part and in the lists inside it. */
-function having(key: PDFName, part?: PDFObject): PDFDict[] {
-  if (part instanceof PDFStream) return having(key, part.dict);
-  if (part instanceof PDFArray) {
-    return part.asArray().flatMap((one) => having(key, one));
-  }
-  if (!(part instanceof PDFDict)) return [];
-  const inside = part.values().flatMap((one) => having(key, one));
-  return part.has(key) ? [part, ...inside] : inside;
-}
-
-/** The dictionary under this key. A paper can use the same word for something else. */
-function dictIn(dict: PDFDict | undefined, key: PDFName): PDFDict | undefined {
-  const found = dict?.lookup(key);
-  return found instanceof PDFDict ? found : undefined;
-}
-
-/** A font's letters, when they are small drawings. */
-const lettersOf = (font: PDFDict) => dictIn(font, LETTERS)?.values() ?? [];
-
 const FORMS = PDFName.of("XObject");
 const PATTERNS = PDFName.of("Pattern");
 const STATES = PDFName.of("ExtGState");
@@ -286,8 +261,12 @@ function levelCheck(
   const inCode = (code: string, level: number, lists?: PDFDict): Inside => {
     const drawn = new Set<PDFObject>(SHOWS_TEXT.test(code) ? fonts : []);
     const chosen = new Set<PDFObject>();
-    for (const word of new Set(code.match(NAME))) {
-      countSteps(word.length); // pdf-lib never forgets a name.
+    const seen = new Set<string>();
+    // One at a time, so there is never a list of all of them.
+    for (const [word] of code.matchAll(NAME)) {
+      if (seen.has(word)) continue;
+      seen.add(word);
+      countSteps(word.length); // Each letter counts.
       const [text = "", ...rest] = word.slice(1).split(BLANKS);
       const name = PDFName.of(
         text.replace(/#[\da-f]{2}/gi, (hex) => hex.toUpperCase()),
@@ -353,12 +332,12 @@ function levelCheck(
  * taller at the top that a reader sees, so the band covers nothing, and what was cut
  * off stays cut off. The same input always gives the same bytes. Throws a
  * SignedPdfError when a page or a part of one doesn't close exactly what it opened, has
- * an unclear piece, has too much inside each other, uses too many names and parts, or
- * is packed in any way but the plain one, when a page mixes its colors in any way but
- * plain gray, RGB or CMYK, and when the file has layers, form fields or notes. What was
- * checked is packed again, so that a reader gets exactly that, and each page draws it
- * as one closed block with the page's own fonts, colors and pictures. The band uses
- * none of those. Only for the sample: a signed copy never goes through here.
+ * an unclear piece, has too much inside each other, uses too many names and parts, has
+ * too much code, or is packed in any way but the plain one, when a page mixes its colors
+ * in any way but plain gray, RGB or CMYK, and when the file has layers, form fields or
+ * notes. What was checked is packed again, so that a reader gets exactly that, and each
+ * page draws it as one closed block with the page's own fonts, colors and pictures. The
+ * band uses none of those. Only for the sample: a signed copy never goes through here.
  */
 export async function addSampleBand(
   bytes: Uint8Array,
@@ -384,16 +363,22 @@ export async function addSampleBand(
       throw new SignedPdfError("A page doesn't close exactly what it opened");
     }
   };
+  let left = MOST_CODE;
+  const count = (code: string) => {
+    left -= code.length + 1;
+    if (left < 0) throw new SignedPdfError(TOO_MUCH_CODE);
+    return code;
+  };
   const codes = new Map<PDFObject, string>();
   /** What this part says. The same words, packed again, take its place. */
   const repack = (ref: PDFObject): string => {
     const known = codes.get(ref);
-    if (known !== undefined) return known;
+    if (known !== undefined) return count(known);
     const part = context.lookup(ref);
     if (!(ref instanceof PDFRef && part instanceof PDFRawStream)) {
       throw new SignedPdfError("A page has a part that can't be read");
     }
-    const code = codeOf(part);
+    const code = count(unpackCode(part, left + 1)); // zlib takes no 0.
     // Each letter becomes the one byte that it stands for.
     const packed = context.flateStream(code).getContents();
     const dict = part.dict.clone(context);
@@ -403,12 +388,10 @@ export async function addSampleBand(
     return code;
   };
   for (const [ref, part] of context.enumerateIndirectObjects()) {
-    for (const letter of having(LETTERS, part).flatMap(lettersOf)) {
-      check(repack(letter));
+    for (const font of having(LETTERS, part)) {
+      for (const letter of lettersOf(font)) check(repack(letter));
     }
-    if (!(part instanceof PDFStream)) continue;
-    const isForm = part.dict.get(SUBTYPE) === FORM;
-    if (isForm || part.dict.has(PATTERN)) check(repack(ref));
+    if (isDrawing(part)) check(repack(ref));
   }
   const checkLevels = levelCheck(pdf, repack);
 

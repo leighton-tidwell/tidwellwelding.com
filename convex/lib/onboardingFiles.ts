@@ -1,23 +1,38 @@
-import type { Doc } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { canBeAsked, rowOf } from "./fileAttempts";
+import { filesAreRead } from "./filesAreRead";
 
-/** Reading the files of a video task's version is asked for here, and only
+/** Reading the files of video tasks' versions is asked for here, and only
  * here. `saveResourceTask` calls it once for each version it makes, in the same
- * mutation, once the row is saved. Nothing reads them yet, so it does nothing. */
+ * mutation, once the row is saved. Giving videos calls it once, with the current
+ * version of each, also of one the person has open and didn't start: that is how
+ * to ask again. It only plans `lineUp`, one job of its own for all versions with a
+ * file that can be put in line, so the save or the give doesn't wait for a place.
+ * Without such a version it plans nothing. */
 export async function askToReadFiles(
-  _ctx: MutationCtx,
-  _version: Doc<"onboardingVersions">,
-): Promise<void> {}
+  ctx: MutationCtx,
+  versions: Doc<"onboardingVersions">[],
+  askedBy: Id<"adminUsers">,
+): Promise<void> {
+  if (!filesAreRead()) return;
+  const versionIds: Id<"onboardingVersions">[] = [];
+  for (const { _id, file, captions, cover } of versions) {
+    for (const part of [file, captions, cover]) {
+      if (!part || !canBeAsked(await rowOf(ctx, part.key))) continue;
+      versionIds.push(_id);
+      break;
+    }
+  }
+  if (versionIds.length === 0) return;
+  const asked = { versionIds, askedBy };
+  await ctx.scheduler.runAfter(0, internal.fileJobs.lineUp, asked);
+}
 
 type Ctx = Pick<QueryCtx, "db">;
 type Row = Doc<"onboardingFiles">;
 type Version = Doc<"onboardingVersions">;
-
-const rowOf = (ctx: Ctx, key: string) =>
-  ctx.db
-    .query("onboardingFiles")
-    .withIndex("by_key", (q) => q.eq("key", key))
-    .unique();
 
 const isRead = (row: Row | null): row is Row & { etag: string; size: number } =>
   Boolean(row?.state === "ready" && row.etag && row.size);

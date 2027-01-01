@@ -4,6 +4,7 @@ import {
   hasWholeSet,
   isCovered,
   missingToday,
+  missingWith,
   STARTER_KINDS,
   STARTER_SETS,
   type StarterKey,
@@ -34,8 +35,8 @@ const ALL = SET.map((key) => give(key));
 const without = (key: StarterKey) =>
   ALL.filter(({ taskId }) => taskId !== taskOf(key));
 
-const ON = { signingOn: true, w9On: true };
-const OFF = { signingOn: false, w9On: false };
+const ON = { w9On: true };
+const OFF = { w9On: false };
 
 test("the set of each role, in order", () => {
   expect(STARTER_SETS).toEqual({
@@ -63,16 +64,10 @@ test.each([
 });
 
 describe("missing today", () => {
-  const VIDEOS = ["6A", "6B", "6C"];
+  const NOT_W9 = ["pay", "safety", "6A", "6B", "6C"];
   test.each([
-    ["both off", OFF, VIDEOS],
-    ["only W-9s on", { signingOn: false, w9On: true }, VIDEOS],
-    [
-      "only signing on",
-      { signingOn: true, w9On: false },
-      ["pay", "safety", ...VIDEOS],
-    ],
-    ["both on", ON, ["w9", "pay", "safety", ...VIDEOS]],
+    ["W-9s off", OFF, NOT_W9],
+    ["W-9s on", ON, ["w9", ...NOT_W9]],
   ])("a person with no task at all, %s", (_, now, expected) => {
     expect(missingToday(HR, BEHIND, [], now)).toEqual(expected);
     // Nor does it matter whether there is a task to give.
@@ -81,8 +76,13 @@ describe("missing today", () => {
 
   test("only what is in the set of their role", () => {
     const employee = somebody({ role: "employee" });
-    expect(missingToday(employee, BEHIND, [], OFF)).toEqual(["6A"]);
-    expect(missingToday(employee, BEHIND, [give("6A")], OFF)).toEqual([]);
+    expect(missingToday(employee, BEHIND, [], OFF)).toEqual([
+      "pay",
+      "safety",
+      "6A",
+    ]);
+    const given = [give("pay"), give("safety"), give("6A")];
+    expect(missingToday(employee, BEHIND, given, OFF)).toEqual([]);
   });
 
   test("never for an owner, a developer or somebody on payroll", () => {
@@ -102,8 +102,18 @@ describe("missing today", () => {
     const missing = (status: Doc<"adminUsers">["status"]) =>
       missingToday(somebody({ status }), BEHIND, [], OFF);
     expect(missing("deactivated")).toEqual([]);
-    expect(missing("invited")).toEqual(VIDEOS);
-    expect(missing("active")).toEqual(VIDEOS);
+    expect(missing("invited")).toEqual(NOT_W9);
+    expect(missing("active")).toEqual(NOT_W9);
+  });
+
+  test("missingWith counts for an account that is off too", () => {
+    for (const status of ["deactivated", "invited", "active"] as const) {
+      const person = somebody({ status });
+      expect(missingWith(person, BEHIND, [], OFF)).toEqual(NOT_W9);
+      expect(missingWith(person, BEHIND, ALL, ON)).toEqual([]);
+    }
+    const payroll = somebody({ workType: "employee", status: "deactivated" });
+    expect(missingWith(payroll, BEHIND, [], ON)).toEqual([]);
   });
 
   test("given as required isn't missing, also when it says so by itself", () => {
@@ -195,9 +205,10 @@ describe("the whole set", () => {
     }
   });
 
-  test("the videos alone are not missing today, and not the whole set", () => {
+  test("with W-9s off only the W-9 isn't missing today, and without it the set isn't whole", () => {
+    expect(missingToday(HR, BEHIND, without("w9"), OFF)).toEqual([]);
+    expect(hasWholeSet(HR, BEHIND, without("w9"))).toBe(false);
     const videos = [give("6A"), give("6B"), give("6C")];
-    expect(missingToday(HR, BEHIND, videos, OFF)).toEqual([]);
-    expect(hasWholeSet(HR, BEHIND, videos)).toBe(false);
+    expect(missingToday(HR, BEHIND, videos, OFF)).toEqual(["pay", "safety"]);
   });
 });

@@ -35,13 +35,25 @@ export const signPaperWords = v.object({
 /** The live site's backend, the same as in `.env.production`. */
 export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
 
-/** 4 MiB, the most that can be signed. */
+/** 4 MiB, the most that can be signed. Only a test paper may be this big. */
 export const MAX_PAPER_BYTES = MAX_ORIGINAL_BYTES;
 /** As many as `cleanOriginal` takes. */
 export const MAX_PAPER_PAGES = 150;
+/** The most for the cleaned file of a real one: 128 KiB and 10 pages. */
+export const MAX_REAL_PAPER_BYTES = 128 * 1024;
+export const MAX_REAL_PAPER_PAGES = 10;
 
 /** The real ones, for the live site only. */
-export const REAL_PAPERS: readonly SignPaper[] = [];
+export const REAL_PAPERS: readonly SignPaper[] = [
+  {
+    original:
+      "03a8d8552cdfcadf86a3a014d47f71b86a89471546509b0e9d1bd042fabc577a",
+    cleaned: "28ea9513bce8ec7be410f784448edcc0715cfa6af84871be76be67cb306b2663",
+    bytes: 36_990,
+    pages: 1,
+    words: "01f9afd3c475b280963f6f61030b45b66b6af7c1e4954db01957f60e6eb59647",
+  },
+];
 
 /** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
  * makes their files, and `testWords` their words. */
@@ -78,13 +90,17 @@ export const isSha256 = (text: string) => /^[0-9a-f]{64}$/.test(text);
 const isCount = (value: number, most: number) =>
   Number.isSafeInteger(value) && value > 0 && value <= most;
 
-/** Whether both lists can be used. No fingerprint may be there twice: not in one
- * entry, not in two, and not in both lists. */
+/** Whether both lists can be used. Each has its own limits for a file. No fingerprint
+ * may be there twice: not in one entry, not in two, and not in both lists. */
 export function areSoundLists(
   real: readonly SignPaper[],
   test: readonly SignPaper[],
 ): boolean {
   const papers = [...real, ...test];
+  const fits = (list: readonly SignPaper[], size: number, most: number) =>
+    list.every(
+      ({ bytes, pages }) => isCount(bytes, size) && isCount(pages, most),
+    );
   const prints = papers.flatMap(({ original, cleaned, words }) => [
     original,
     cleaned,
@@ -93,10 +109,8 @@ export function areSoundLists(
   return (
     prints.every(isSha256) &&
     new Set(prints).size === prints.length &&
-    papers.every(
-      ({ bytes, pages }) =>
-        isCount(bytes, MAX_PAPER_BYTES) && isCount(pages, MAX_PAPER_PAGES),
-    )
+    fits(real, MAX_REAL_PAPER_BYTES, MAX_REAL_PAPER_PAGES) &&
+    fits(test, MAX_PAPER_BYTES, MAX_PAPER_PAGES)
   );
 }
 
@@ -138,6 +152,7 @@ export const signWithdrawReason = v.union(
   v.literal("unknown site"),
   v.literal("bad name"),
   v.literal("bad SHA-256"),
+  // Only in older rows: no owner is needed any more.
   v.literal("no owner"),
   v.literal("bad version"),
   v.literal("other file"),

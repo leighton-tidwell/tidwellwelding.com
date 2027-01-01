@@ -8,7 +8,7 @@ import {
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { configOf } from "./list-filters";
@@ -21,7 +21,6 @@ type Task = FunctionReturnType<
 const server = vi.hoisted(() => ({
   people: [] as object[],
   loading: false,
-  canGive: true,
   tasks: [] as object[],
   refusal: null as Error | null,
   asked: [] as unknown[],
@@ -33,7 +32,7 @@ vi.mock("convex/react", () => ({
     server.asked.push(args);
     if (server.refusal) throw server.refusal;
     if (server.loading) return undefined;
-    return { canGive: server.canGive, tasks: server.tasks };
+    return { canGive: true, tasks: server.tasks };
   },
   useMutation: () => async () => null,
   useAction: () => async () => null,
@@ -47,6 +46,7 @@ const task = (title: string, fields: Partial<Task> = {}) => ({
   taskId: `of ${title}`,
   kind: "video",
   title,
+  required: true,
   state: "open",
   givenAt: day(1),
   givenBy: "Hana Example",
@@ -70,12 +70,13 @@ function open(
   id: string,
   tasks: object[],
   permissions = ["onboarding.manage"],
+  who: object = { id: "hr", role: "hr" },
 ) {
   server.tasks = tasks;
   render(
     <People
       token="t"
-      me={{ id: "hr", role: "hr", permissions } as unknown as Me}
+      me={{ ...who, permissions } as unknown as Me}
       openId={id as Id<"adminUsers">}
       onOpen={() => {}}
       back={{ label: "All people", to: { name: "people" }, onOpen: () => {} }}
@@ -96,7 +97,6 @@ const rows = () =>
 beforeEach(() => {
   Object.assign(server, {
     loading: false,
-    canGive: true,
     refusal: null,
     asked: [],
   });
@@ -121,6 +121,21 @@ beforeEach(() => {
       name: "Olga Example",
       email: "o@x.test",
       role: "owner",
+    },
+    {
+      ...account,
+      id: "dev",
+      name: "Dana Example",
+      email: "d@x.test",
+      role: "developer",
+    },
+    {
+      ...account,
+      id: "off",
+      name: "Otto Example",
+      email: "f@x.test",
+      role: "developer",
+      status: "deactivated",
     },
   ];
 });
@@ -219,16 +234,58 @@ test("no tasks, and an account that is off", () => {
   );
   cleanup();
 
-  server.canGive = false;
-  open("eli", []);
+  const developer = { id: "dev", role: "developer" };
+  open("off", [], undefined, developer);
   expect(card()).toHaveTextContent(
     "This account is off. Tasks can't be added or signed.",
   );
   cleanup();
 
-  open("eli", [task("Still here")]);
+  open("off", [task("Still here")], undefined, developer);
   expect(card()).toHaveTextContent("This account is off.");
   expect(rows()).toHaveLength(1);
+});
+
+describe("somebody above an account that runs signing", () => {
+  const SIGNER = { id: "boss", role: "owner", runsSigning: true };
+  const openAs = (who: object, id: string, tasks: object[]) =>
+    open(id, tasks, undefined, who);
+
+  test("their documents to sign show, without a count of all their tasks", () => {
+    openAs(SIGNER, "dev", [
+      task("Agreement", { kind: "sign" }),
+      task("Old agreement", { kind: "sign", state: "done", closedAt: day(3) }),
+    ]);
+    expect(server.asked).toContainEqual({ token: "t", userId: "dev" });
+    expect(rows()).toEqual([
+      "Agreement Given Dec 1, 2026 by Hana Example To do",
+      "Old agreement Finished Dec 3, 2026, 8:10 AM Agreed and signed here",
+    ]);
+    expect(card()).not.toHaveTextContent(/closed|account is off/);
+    cleanup();
+
+    openAs(SIGNER, "off", [task("Agreement", { kind: "sign" })]);
+    expect(card()).toHaveTextContent("This account is off.");
+  });
+
+  test("nothing shows while there is none, as they can have other tasks", () => {
+    openAs(SIGNER, "dev", []);
+    server.loading = true;
+    openAs(SIGNER, "dev", []);
+    expect(server.asked).toHaveLength(2);
+    expect(screen.queryByText("Required tasks")).toBeNull();
+  });
+
+  test("another owner sees nothing of it and asks for nothing", () => {
+    openAs({ ...SIGNER, runsSigning: false }, "dev", [task("Agreement")]);
+    expect(server.asked).toEqual([]);
+    expect(screen.queryByText("Required tasks")).toBeNull();
+    cleanup();
+
+    // What the same page shows once they do run signing.
+    openAs(SIGNER, "dev", [task("Agreement")]);
+    expect(rows()).toHaveLength(1);
+  });
 });
 
 test("their own page uses the words of their own list", () => {

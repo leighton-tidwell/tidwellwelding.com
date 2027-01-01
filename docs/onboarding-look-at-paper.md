@@ -3,11 +3,12 @@
 A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
 before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
 onboarding: the paper's file, its words, and a sample of the copy a signer gets.
+The screen for it is in `docs/onboarding-papers-screen.md`.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
 by default. No other setting or account matters, and neither does whose account the
 paper was loaded for. Without the permission the answer is the same for a paper that
-is there and one that isn't. Both calls work while signing is off.
+is there and one that isn't.
 
 ## The calls
 
@@ -52,16 +53,23 @@ these:
 - the byte 128 or 255 outside a text or comment
 - an inline picture, one written into the drawing code itself (`BI`)
 
-This goes for the pages and for the forms, patterns and drawn letters in the file. A
-picture stored as its own part of the file is fine.
+This goes for the pages and for the forms, patterns and drawn letters in the file. The
+sample has nothing against a picture stored as its own part of the file, but the cleaning
+takes no paper with one.
 
 A paper is also refused when its parts are nested too deep: more than 28 `q` open at the
 same time in one part, or more than 20 parts inside each other below the page. Forms,
 patterns, soft masks and drawn letters all count, also mixed. Parts that draw each other
 in a circle are refused too, and text inside a drawn letter counts as a circle. The count
-is an estimate: it can be higher than what a page really draws. It stops at 200,000: each
-letter of a name in the drawing code counts, and so does each entry and part. One that is
-used in several places can count more than once. A file that needs more isn't taken.
+is an estimate: it can be higher than what a page really draws. It stops at 200,000. Each
+different name in a part's drawing code counts with all its letters and its slash. If `Do`,
+`gs`, `scn`, `SCN` or `Tf` comes next, everything up to the end of that command counts too.
+So does each entry and part. One that is used in several places can count more than once. A
+file that needs more isn't taken.
+
+A file can have at most 256,000 bytes of drawing code, unpacked. That includes the code of
+the signature pages. A part counts each time it is read, as one byte more than it has. So
+a form can count twice, and a drawn letter counts again for each font that has it.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).
@@ -82,7 +90,15 @@ box. The page itself draws only the band and then that block. The page keeps its
 and a copy of the paper's lists (fonts, colors, pictures and the rest). Only the paper's
 own meaning of plain gray, RGB and CMYK is left out of that copy. The block still has it.
 
-A refused paper can't be published. The answer is then an error without a sentence of
+A file can have at most 32 separate drawings: parts of a page, forms, patterns and drawn
+letters. One that is used many times counts once.
+
+The cleaning refuses all of these already, because it makes such a sample too
+(`docs/onboarding-signed-pdf.md`, "What is refused").
+
+A refused paper can't be published. The answer is then "We can't make a sample of this
+document.", and to tell whoever looks after the site. What exactly is wrong with the file
+is said and saved nowhere. A sample that needs too much time or memory has no sentence of
 ours.
 Save the original again with another program, one that packs the pages in the plain way
 and exports in plain RGB, without layers, form fields or notes. Then clean and load it
@@ -107,3 +123,7 @@ read. Rows are only ever added. Publishing needs one from the last 30 minutes.
 One person can look 30 times in 15 minutes and 100 times in 24 hours, over all papers
 and sessions. Both limits count when a look starts, so one that ends without a file
 counts too. Being refused at the start doesn't count.
+
+Only one paper is worked on at a time. While another look, publishing or a signed copy
+has the turn, the answer is "Only one document can be prepared at a time. Try again in
+a few minutes." (`docs/onboarding-paper-turn.md`).

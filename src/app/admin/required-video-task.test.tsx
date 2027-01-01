@@ -24,6 +24,7 @@ const TASK = {
   assignmentId: "task1" as Id<"onboardingAssignments">,
   kind: "video",
   title: "Ladder safety",
+  required: true,
   state: "open",
   givenAt: 1,
   closedAt: null,

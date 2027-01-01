@@ -18,7 +18,7 @@ A document, the W-9 and a video that isn't in Resources keep the version they we
 
 The page calls it with the assignment when the person starts the task. It answers with the version they do (`versionId`).
 
-- It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that will still let a person in once open tasks lock the console.
+- It is only for the caller's own open task of a video in Resources. Anything else gets the same answer: "That task is not open for you." It uses the check that also lets in a person whom open tasks lock.
 - The first start saves the version and the server's time (`startedAt`) together, and writes `onboarding.started` to `auditLog`, with the person and the ids of the assignment, task and version.
 - While the task is open, a later start gives the same version, checks no files and saves nothing. So the page can call it each time until the task has ended.
 - Opening or reading the list starts nothing.
@@ -32,7 +32,7 @@ Every file of the version has to be read by the server first: the video, and the
 | --------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `ready`   | Read. The row has the fingerprint the storage gives (`etag`), the size and, for a video, the length. | The task starts                                       |
 | `waiting` | Not read yet. No row, or a ready one with any of those missing, counts as this too.                  | "This video was just updated. Try again in a minute." |
-| `failed`  | It can't be used. `reason` is one of a fixed list of codes, never free text.                         | "This video can't be started yet. Tell HR."           |
+| `failed`  | It can't be used, or couldn't be read. `reason` is one of a fixed list of codes.                     | "This video can't be started yet. Tell HR."           |
 
 One failed file is enough for the last sentence, also while others wait. `filesStateOf` (`convex/lib/onboardingFiles.ts`) is the only check on this. A start only looks: it doesn't ask for a file to be read. The `etag` is kept without the quotes that a header puts around it.
 

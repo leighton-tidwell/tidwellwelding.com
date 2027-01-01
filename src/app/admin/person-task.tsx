@@ -5,7 +5,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { MayClose } from "../../../convex/lib/onboardingClose";
 import { outranks, ROLE_LABELS } from "../../../convex/lib/permissions";
 import { ask, recheckQuestions, returnFocusTo, useAskWhy } from "./ask";
 import { CloseTaskForm } from "./close-task";
@@ -13,16 +12,12 @@ import { formatDay } from "./figures";
 import { HistoryList } from "./history-list";
 import { ScreenLink } from "./links";
 import { OnboardingState } from "./onboarding-state";
-import { canSeeTasksOf, displayName, type Me, type Person } from "./people";
-import type { Task as ListedTask } from "./person-tasks";
+import { displayName, type Me, type Person, tasksSeenOf } from "./people";
+import type { Task } from "./person-tasks";
 import { stateOf } from "./required-tasks";
 import { type Back, LoadingState, PageHeader, RecordGone } from "./shell";
 import { TaskNote } from "./task-note";
 import { WORK_TYPE_LABELS } from "./work-type";
-
-/** `mayEnd`: whether this viewer may close it. The server doesn't send it yet.
- * Without it nothing is offered, and nothing is guessed from their role. */
-type Task = ListedTask & { mayEnd?: MayClose | null };
 
 const isOpen = (task: Task) => task.state === "open";
 
@@ -80,7 +75,11 @@ function MisfitNote({
 }
 
 /** What stands in place of the button, or null for nothing at all. */
-function whyNot(answer: Task["mayEnd"], person: Person, me: Me): ReactNode {
+function whyNot(
+  { kind, mayEnd: answer }: Task,
+  person: Person,
+  me: Me,
+): ReactNode {
   if (!answer || answer.may) return null;
   switch (answer.cause) {
     case "signing":
@@ -98,7 +97,8 @@ function whyNot(answer: Task["mayEnd"], person: Person, me: Me): ReactNode {
       const refused =
         answer.why === "refused" || answer.why === "refusedEarlier";
       // The site's owner account is an owner, so it can't close one of these.
-      const nobodyCan = !outranks("owner", person.role);
+      // For a document to sign, rank isn't asked.
+      const nobodyCan = kind !== "sign" && !outranks("owner", person.role);
       return (
         <TaskNote
           title={
@@ -219,7 +219,7 @@ function Shown({
     });
   };
 
-  const instead = open ? whyNot(task.mayEnd, person, me) : null;
+  const instead = open ? whyNot(task, person, me) : null;
   return (
     <>
       <PageHeader
@@ -250,7 +250,10 @@ function Shown({
               task={task}
               person={person}
               back={back}
-              canSetWorkType={me.permissions.includes("users.manage")}
+              canSetWorkType={
+                me.permissions.includes("users.manage") &&
+                outranks(me.role, person.role)
+              }
             />
           ) : null}
           {open && task.mayEnd?.may ? (
@@ -345,7 +348,7 @@ export function PersonTask({
   };
   if (!people) return <Loading back={back} />;
   // Not asked for: the server would refuse, and an address can hold anything.
-  if (!person || !canSeeTasksOf(me, person)) {
+  if (!person || !tasksSeenOf(me, person)) {
     return <RecordGone noun="task" back={back} />;
   }
   return <OfPerson token={token} me={me} person={person} id={id} back={back} />;

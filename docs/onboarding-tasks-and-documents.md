@@ -15,6 +15,9 @@ given to anyone yet.
   also needs `users.read`; its way back leads there. Anyone else gets their
   opening screen. The console only decides what to show: `onboarding.tasks`,
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
+- **Documents for signing.** A row at the top leads to the documents to sign: the ones
+  that wait to be published, and the published ones with who has each
+  ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.
 - **What a row says.** The title; "Video" with its length, or what someone does
@@ -48,5 +51,6 @@ given to anyone yet.
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
-Not here yet: publishing a document (`docs/onboarding-publish-paper.md`), and which
-usual lists hold a task. A video in Resources is renamed there.
+Not here: publishing a document, which is done on its own page
+(`docs/onboarding-publish-page.md`). Not here yet: which usual lists hold a task. A video in
+Resources is renamed there.

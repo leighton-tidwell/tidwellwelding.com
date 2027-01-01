@@ -3,11 +3,13 @@ import {
   getFunctionName,
   type WithoutSystemFields,
 } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { sha256Hex } from "./auth";
+import { NO_ROLE_MESSAGE } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
 import { prepareSignature } from "./lib/signing";
 import { sign } from "./papers";
@@ -22,9 +24,10 @@ vi.mock("./lib/access", async (original) => ({
   },
 }));
 
+const DRAFT = "Still a draft.";
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  /** The checked wording. Nothing: the real one, which is a draft. */
+  /** The checked wording. Nothing: it is a draft. */
   wording: undefined as string | undefined,
   /** What `checkedWording` was given, for each call. */
   given: [] as unknown[][],
@@ -35,7 +38,7 @@ vi.mock("./lib/consent", async (original) => {
   const checkedWording = async (...given: []) => {
     fake.given.push(given);
     const { wording } = fake;
-    if (wording === undefined) return await real.checkedWording(...given);
+    if (wording === undefined) throw new ConvexError(DRAFT);
     return { version: "v1", wording, sha256: await sha256Hex(wording) };
   };
   return { ...real, checkedWording };
@@ -56,7 +59,6 @@ const PASSWORD = "a-long-enough-password";
 const STATEMENT = "I received the example.";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
-const OFF = "Signing here is off. Ask the office for paper.";
 const CANT_SIGN_HERE = "This document can't be signed here. Tell the office.";
 const NOT_YOU =
   "You can't open or sign this document with this account. Tell the office.";
@@ -111,10 +113,6 @@ async function start(content: BlobPart = "A made-up paper. é") {
     for (const id of [userId, other.id]) {
       await ctx.db.patch(id, { workType: "contractor" });
     }
-    const updated = { updatedBy: other.id, updatedAt: START };
-    const settings = await ctx.db.insert("signSettings", {
-      ...{ signingOn: true, ...updated },
-    });
     const by = { createdBy: other.id, title: "Example paper" };
     const taskId = await ctx.db.insert("onboardingTasks", {
       ...{ ...by, kind: "sign", audience: "both", active: true },
@@ -145,7 +143,7 @@ async function start(content: BlobPart = "A made-up paper. é") {
       ...{ ...task, userId },
     });
     await ctx.db.delete(gone);
-    const ids = { storageId, settings, taskId, versionId, signVersion };
+    const ids = { storageId, taskId, versionId, signVersion };
     return { ...ids, assignmentId, theirs, gone };
   });
   const { assignmentId, versionId } = rows;
@@ -305,9 +303,8 @@ test("a locked person signs once, and signing again gives the first time", async
   const after = await s.saved();
   expect(after.jobs).toHaveLength(1);
 
-  // Also with signing off, a draft wording and other texts. It counts nothing and
-  // reads no file, so more than 20 times is fine.
-  await s.set(s.settings, { signingOn: false });
+  // Also with a draft wording and other texts. It counts nothing and reads no
+  // file, so more than 20 times is fine.
   fake.wording = undefined;
   vi.setSystemTime(Date.now() + 60 * MINUTE);
   const before = await s.saved();
@@ -387,10 +384,7 @@ test("the wording comes only from `checkedWording`, without arguments", async ()
   const draft = await start();
   fake.wording = undefined;
   const read = reading();
-  await refused(
-    draft,
-    "The wording to agree to before signing is still a draft. Ask the office for paper.",
-  );
+  await refused(draft, DRAFT);
   expect(read).not.toHaveBeenCalled();
 });
 
@@ -417,13 +411,57 @@ test("an open task with a refusal on record can still be signed, and keeps it", 
 
 test("an account that may no longer have a document can't sign, and keeps what it signed", async () => {
   const s = await start();
-  await s.set(s.userId, { role: "developer" });
+  await s.set(s.userId, { workType: "employee" });
   await expect(s.sign()).rejects.toMatchObject({ data: NOT_YOU });
   expect(await s.records()).toEqual([]);
-  await s.set(s.userId, { role: "employee" });
+  await s.set(s.userId, { workType: "contractor" });
   const signed = await s.sign();
-  await s.set(s.userId, { role: "developer" });
+  await s.set(s.userId, { workType: "employee" });
   expect(await s.sign()).toEqual(signed);
+  expect(await s.records()).toHaveLength(1);
+});
+
+test.each(["owner", "developer"] as const)(
+  "somebody who became %s with it open can still sign it, and the same document of somebody else stays open",
+  async (role) => {
+    const s = await start();
+    const theirs = () => s.t.run((ctx) => ctx.db.get(s.theirs));
+    const before = await theirs();
+    await s.set(s.userId, { role });
+    await s.sign();
+    expect(await s.records()).toHaveLength(1);
+    expect(await theirs()).toEqual(before);
+    await s.ready(s.other.token, s.theirs);
+    await s.sign({ token: s.other.token, assignmentId: s.theirs });
+    expect(await s.records()).toHaveLength(2);
+  },
+);
+
+test("made a developer while the file is read: signed, but not by an account whose role is gone, before or meanwhile", async () => {
+  const s = await start();
+  const withRole = (role?: "employee" | "developer") =>
+    s.set(s.userId, { role });
+  await withRole(undefined);
+  const read = reading();
+  // More than 20 times: none of them counts.
+  for (let i = 0; i < 21; i++) await refused(s, NO_ROLE_MESSAGE);
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+
+  await withRole("employee");
+  const after: unknown[] = [];
+  const meanwhile = reading(async () => {
+    await withRole(undefined);
+    after.push(await s.saved());
+  });
+  await expect(s.sign()).rejects.toMatchObject({ data: NO_ROLE_MESSAGE });
+  expect(meanwhile).toHaveBeenCalledOnce();
+  expect([await s.saved()]).toEqual(after);
+  meanwhile.mockRestore();
+
+  await withRole("employee");
+  reading(() => withRole("developer"));
+  await s.sign();
   expect(await s.records()).toHaveLength(1);
 });
 
@@ -473,9 +511,18 @@ test("an ID that is too long is refused before it is looked up", async () => {
 });
 
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
-  ["signing off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["a file withdrawn since it was opened", WITHDRAWN, (s) => s.withdraw()],
-  ["an owner by now", NOT_YOU, (s) => s.set(s.userId, { role: "owner" })],
+  [
+    "a document set up for signing twice",
+    CANT_SIGN_HERE,
+    (s) =>
+      s.t.run(async (ctx) => {
+        const row = await ctx.db.get(s.signVersion);
+        if (!row) throw new Error("no row");
+        const { _id, _creationTime, ...fields } = row;
+        await ctx.db.insert("signVersions", fields);
+      }),
+  ],
   [
     "an employee by now",
     NOT_YOU,
@@ -748,9 +795,7 @@ test.each<
       }),
   ],
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
-  ["signing turned off", OFF, (s) => s.set(s.settings, { signingOn: false })],
   ["file withdrawn", WITHDRAWN, (s) => s.withdraw()],
-  ["made a developer", NOT_YOU, (s) => s.set(s.userId, { role: "developer" })],
   [
     "paper withdrawn from signing here",
     CANT_SIGN_HERE,

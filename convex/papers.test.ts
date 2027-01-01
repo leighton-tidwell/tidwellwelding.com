@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_ROLE_MESSAGE } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
-import { requireOpened, signingIsOn } from "./lib/signing";
+import { requireOpened } from "./lib/signing";
 import { approvedConsent, person, setup } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
@@ -114,7 +115,7 @@ async function signIn(t: Started["t"]) {
   return again.token;
 }
 
-test("a locked person gets their document with signing off, and the row holds this session", async () => {
+test("a locked person gets their document with no row for a switch, only the password is missing, and the row holds this session", async () => {
   const { t, userId, token, open, opens, ...rest } = await start();
   const { assignmentId, versionId, bytes, sha256, storageId } = rest;
   // Signed in a second time, so there are two sessions to choose from.
@@ -134,7 +135,6 @@ test("a locked person gets their document with signing off, and the row holds th
   const logs = methods.map((name) => vi.spyOn(console, name));
 
   vi.setSystemTime(START + MINUTE);
-  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   const { file, ...details } = await open(again.token);
   expect(Buffer.from(file)).toEqual(Buffer.from(bytes));
   expect(details).toEqual({
@@ -162,6 +162,13 @@ test("a locked person gets their document with signing off, and the row holds th
     t.run((ctx) => requireOpened(ctx, from, assignmentId));
   expect((await opened(again.token))._id).toBe(row?._id);
   await expect(opened(token)).rejects.toThrow("Open the document first.");
+  const signing = t.action(api.papers.sign, {
+    ...{ token: again.token, assignmentId, typedName: "Wanda Example" },
+    ...{ shownSha256: sha256, act: "received", consentVersion: "v1" },
+    statementSha256: await sha256Hex("I received the example."),
+    consentSha256: await sha256Hex("TEST"),
+  });
+  await expect(signing).rejects.toThrow("Give your password again.");
 });
 
 test("somebody else's task answers exactly like one that was never there", async () => {
@@ -210,18 +217,6 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
   ],
   ["no saved work type", NOT_YOU, (s) => s.account({ workType: undefined })],
   ["an employee", NOT_YOU, (s) => s.account({ workType: "employee" })],
-  ["an owner by now", NOT_YOU, (s) => s.account({ role: "owner" })],
-  ["a developer by now", NOT_YOU, (s) => s.account({ role: "developer" })],
-  [
-    "the account in the owner's setting",
-    NOT_YOU,
-    async ({ userId }) => vi.stubEnv("ADMIN_OWNER_ID", userId),
-  ],
-  [
-    "the account in the second setting",
-    NOT_YOU,
-    async ({ userId }) => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", userId),
-  ],
   [
     "a task they gave themselves",
     NOT_YOU,
@@ -231,6 +226,17 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
     "a document nobody set up for signing",
     CANT_SIGN,
     ({ t, signVersionId }) => t.run((ctx) => ctx.db.delete(signVersionId)),
+  ],
+  [
+    "a document set up for signing twice",
+    CANT_SIGN,
+    ({ t, signVersionId }) =>
+      t.run(async (ctx) => {
+        const row = await ctx.db.get(signVersionId);
+        if (!row) throw new Error("no row");
+        const { _id, _creationTime, ...fields } = row;
+        await ctx.db.insert("signVersions", fields);
+      }),
   ],
   [
     "one approved with another version of the consent wording",
@@ -309,6 +315,38 @@ test.each(refusals)("refused, with no row: %s", async (_, data, change) => {
   await expect(started.open()).rejects.toMatchObject({ data });
   expect(await started.opens()).toEqual([]);
 });
+
+test.each<[string, (s: Started) => unknown]>([
+  ["an owner", (s) => s.account({ role: "owner" })],
+  ["a developer", (s) => s.account({ role: "developer" })],
+  [
+    "the owner account",
+    async (s) => {
+      await s.account({ role: "owner" });
+      vi.stubEnv("ADMIN_OWNER_ID", s.userId);
+    },
+  ],
+  [
+    "the second account that runs signing",
+    async (s) => {
+      await s.account({ role: "developer" });
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId);
+    },
+  ],
+])(
+  "%s who is a contractor opens theirs like anybody else, and not without a role",
+  async (_, change) => {
+    const started = await start();
+    await started.account({ role: undefined });
+    await expect(started.open()).rejects.toMatchObject({
+      data: NO_ROLE_MESSAGE,
+    });
+    expect(await started.opens()).toEqual([]);
+    await change(started);
+    await started.open();
+    expect(await started.opens()).toHaveLength(1);
+  },
+);
 
 test("arguments that don't fit are refused like everywhere else", async () => {
   const { t, token, open, opens, taskId } = await start();

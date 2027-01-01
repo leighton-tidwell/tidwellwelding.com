@@ -14,14 +14,7 @@ import {
 
 /** Starting a video task, and which version its person does. */
 
-vi.mock("./lib/access", async (original) => {
-  const actual = await original<typeof import("./lib/access")>();
-  return {
-    ...actual,
-    requireSession: vi.fn(actual.requireSession),
-    requireSessionEvenLocked: vi.fn(actual.requireSessionEvenLocked),
-  };
-});
+vi.mock("./lib/access", { spy: true });
 
 const NOT_OPEN = "That task is not open for you.";
 const UPDATED = "This video was just updated. Try again in a minute.";
@@ -43,6 +36,7 @@ const REASONS = [
   "notSetUp",
   "timeout",
   "badAnswer",
+  "noResult",
 ] as const;
 
 type Person = Awaited<ReturnType<typeof person>>;
