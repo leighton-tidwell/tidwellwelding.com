@@ -53,7 +53,7 @@ describe("the list", () => {
   test("says who misses what and why", () => {
     show("?screen=onboarding");
     expect(words(section())).toBe(
-      "Not given yetOn their default list, but they never got it." +
+      "Not given yetOn their default list, but still missing." +
         "Priya Example Manager, on payroll Shop tour It can be given now.Give it now" +
         "W-9 The W-9 isn't turned on yet." +
         "Rita Example Manager, on payroll Shop tour It can be given now.Give it now",

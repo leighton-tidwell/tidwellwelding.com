@@ -170,7 +170,7 @@ function Missing({
         <section className="adm-stack" aria-labelledby="not-given">
           <Heading />
           <p className="admin-note">
-            On their default list, but they never got it.
+            On their default list, but still missing.
           </p>
           <PeopleList people={people} headingId="not-given">
             {(person) => (
