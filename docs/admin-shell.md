@@ -161,8 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `week` is the Monday of a week on Time, `person` is whose
-  task it is on the page of one person's task, and the rest is what a list
+  record, person or default list (`hr.employee`), `week` is the Monday of a
+  week on Time, `person` is whose task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
   the status `overdue`); `from` and `to` as dates, or
@@ -193,8 +193,8 @@ The structure:
   loaded, the tab has its section's name. Back and Forward reach the console
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
   the page while a question is open, and reads out the new name. An open
-  person, and the week and person on Time, are entries of their own, so Back
-  from one returns to the list. A reload stays on the same screen. If someone
+  person or default list, and the week and person on Time, are entries of their
+  own, so Back from one returns to the list. A reload stays on the same screen. If someone
   else signs in on the same tab, or the account can no longer open that
   section, the console shows the opening screen instead. A record that does not
   exist, or that the account can't read, shows "can't be shown" with a way back to
@@ -454,14 +454,14 @@ The structure:
   show the change is refused. A change that does not say what it was typed
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
-  account menu and not among the sections: the terms
-  and days to pay that new proposals start with, in the same boxes. Changed
+  account menu and not among the sections. Who also has `onboarding.manage`
+  gets a section "Onboarding" first, with the same rows as "Set up" on the
+  Onboarding page (`docs/onboarding-default-lists.md`). The section "Proposals"
+  has the terms and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
   keep theirs. A History card under them lists the newest changes: who, when,
-  which terms boxes changed, and the days to pay from and to. Who also has
-  `onboarding.manage` gets a row to the documents for signing
-  (`docs/onboarding-papers-screen.md`).
+  which terms boxes changed, and the days to pay from and to.
 - **Profile** (`profile.tsx`), for everyone signed in, also with no section to
   open, in the account menu and not among the sections. People change their own
   name and phone there, and read their email, role, job title, supervisor and

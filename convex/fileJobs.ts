@@ -14,8 +14,8 @@ const attemptFields = {
 };
 
 /** Puts the files of all these versions in line and plans their starts.
- * `askToReadFiles` plans it, with who asked. A file that gets no place stays as it
- * was. */
+ * `askToReadFiles` plans it, with who asked. It stops at the first file the limits
+ * have no place for: that one and those after it stay as they were. */
 export const lineUp = internalMutation({
   args: {
     versionIds: v.array(v.id("onboardingVersions")),
@@ -26,11 +26,12 @@ export const lineUp = internalMutation({
     if (!filesAreRead()) return null;
     // One start for all that are due at the same moment.
     const due = new Set<number>();
-    for (const versionId of versionIds) {
+    all: for (const versionId of versionIds) {
       const version = await ctx.db.get(versionId);
       if (!version) continue;
       for (const part of ["file", "captions", "cover"] as const) {
         const at = await putInLine(ctx, askedBy, version, part);
+        if (at === "full") break all;
         if (at !== null) due.add(at);
       }
     }
