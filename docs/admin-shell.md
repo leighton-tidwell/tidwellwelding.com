@@ -457,8 +457,9 @@ The structure:
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
   account menu and not among the sections. Who also has `onboarding.manage`
-  gets a section "Onboarding" first, with the same rows as "Set up" on the
-  Onboarding page (`docs/onboarding-default-lists.md`). The section "Proposals"
+  gets a section "Onboarding" first, with a row "Progress" that leads to the
+  Onboarding page and the same rows as "Set up" there
+  (`docs/onboarding-default-lists.md`). The section "Proposals"
   has the terms and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there

@@ -68,6 +68,7 @@ beforeEach(() => {
   }));
   as("onboarding.manage", "users.read");
   server.reads[LIST] = [LATE, TODAY, UNDATED];
+  server.reads["onboardingMissing:list"] = [];
   return () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();

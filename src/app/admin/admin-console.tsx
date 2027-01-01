@@ -680,7 +680,7 @@ function Screens({
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           onOpenOnboarding={
             can("onboarding.manage")
-              ? () => go({ name: "onboarding" })
+              ? () => go({ name: "onboarding", id: "not-given" })
               : undefined
           }
           {...filtered("people")}
@@ -696,7 +696,12 @@ function Screens({
         />
       )}
       {view?.name === "onboarding" && (
-        <Onboarding token={token} opensPeople={can("users.read")} onOpen={go} />
+        <Onboarding
+          token={token}
+          opensPeople={can("users.read")}
+          opensNotGiven={view.id !== undefined}
+          onOpen={go}
+        />
       )}
       {view?.name === "onboarding-lists" && (
         <DefaultLists

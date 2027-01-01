@@ -48,13 +48,13 @@ People (`src/app/admin/given-tasks.tsx`) says it after the change:
 
 - After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, or nobody can tell, that comes first.
 - After another role or work type, or turning an account on: "They got 1 more task." When nothing was given and nothing was left out, it says nothing about tasks.
-- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." With it comes a link to Onboarding.
+- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." With it comes a link to ["Not given yet"](#the-screen) on the Onboarding page.
 
 No email says any of this.
 
 ## What is missing, and giving it
 
-Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No screen calls them yet.
+Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [The screen](#the-screen) calls both.
 
 `list` returns, by name, each person who misses something: `userId`, `name`, the `role` and `workType` of their list (the work type that counts for them, also when none is saved), and `tasks`. Those are the tasks on that list **today** that they never had, in any state, each with `taskId`, `title` and `reason` as in the table above. It is worked out at each call and not saved, so it also names what was put on the list after they got it. Without a `reason`, nothing about the task or the person stops it from being given now.
 
@@ -67,6 +67,15 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. With 100 people who each miss 20 tasks it stays under half of that.
+
+### The screen
+
+"Not given yet" on the Onboarding page (`src/app/admin/not-given-yet.tsx`), under "Progress". It is there only while `list` has somebody, or didn't load. `/admin?screen=onboarding&id=not-given` opens the page with the focus on it.
+
+- **A row** is a person, with each task they miss and one sentence on why. A video without a `title` is called "A video".
+- **"Give it now"** is there when the task has a `title` and no `reason`. Once given, "Luis Example has it now." is at the top of the page and has the focus. When it is refused, "Luis Example wasn't given anything." and why stand under the button, or above the list when the row is gone.
+- **Without a `reason` or a `title`** it says "Somebody who can see it in Resources has to give it."
+- **`notInUse` and `withdrawn`** have a link to that person's default list, to take the task off.
 
 ## A document to sign
 

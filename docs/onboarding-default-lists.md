@@ -15,7 +15,9 @@ narrower window, "Set up" has a row for each part that has a page:
   how many wait for a look ([The pages for documents to sign](onboarding-papers-screen.md)).
 
 A number that is zero is left out. When the numbers don't load, the rows still open their
-pages. Settings has the same rows in its section "Onboarding", for who also has
+pages. Under "Progress" is [who should have a task and didn't get
+it](onboarding-default-list.md#the-screen). Settings has the same rows in its section
+"Onboarding", under a row "Progress" that leads to this page, for who also has
 `settings.shop`, so HR doesn't see that one. "Default lists" and "Documents for
 signing" have a link back to Onboarding, also when they were opened from Settings.
 
