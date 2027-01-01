@@ -2,7 +2,8 @@
 
 Publishing turns a paper that was loaded (`docs/onboarding-load-paper.md`) into the
 document that can be given to sign (`docs/onboarding-give-paper.md`). The code is in
-`convex/paperPublishing.ts`. No screen calls it yet.
+`convex/paperPublishing.ts`, and the page that calls it is in
+`docs/onboarding-publish-page.md`.
 
 It needs the permission `onboarding.manage`. No role name, no other setting and not
 whose account the paper was loaded for matters.
@@ -46,6 +47,9 @@ A sample can't be made when, for example, the paper's pages are packed in anothe
 the plain one. The original then has to be saved again (`docs/onboarding-look-at-paper.md`).
 Everything but `published` saves no document. When no answer comes, look at the list of
 tasks before trying again.
+
+`paperPublishing.canPublish({ token })` gives the `state` before anybody types a
+password: `open`, `already` or `draftWording`. It needs `onboarding.manage`.
 
 ## What it checks
 
