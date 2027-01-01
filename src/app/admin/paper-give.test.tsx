@@ -254,6 +254,40 @@ describe("giving", () => {
     expect(alerts()).toEqual([]);
   });
 
+  test("a refusal that comes after only the document changed leaves the list there", async () => {
+    const view = await ask();
+    const said = "Example paper can't be given right now.";
+    server.run = async () => {
+      nowIs(view, { "paperState:document": paper({ sha256: SHA }) });
+      throw new ConvexError(said);
+    };
+    await send();
+    await waitFor(() => expect(alerts()).toEqual([said]));
+    expect(select().value).toBe("sam.two@example.com");
+  });
+
+  test.each([
+    ["nobody can get it", []],
+    [
+      "everybody has it",
+      [person("Sam Example", "sam.two@example.com", "hasIt")],
+    ],
+  ])("a refusal that comes once %s is still shown", async (_, people) => {
+    const view = await ask();
+    const said = "Example paper is already open for this person.";
+    server.run = async () => {
+      nowIs(view, {
+        "paperState:document": nowHas(),
+        "paperGiving:people": people,
+      });
+      throw new ConvexError(said);
+    };
+    await send();
+    await waitFor(() => expect(alerts()).toEqual([said]));
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    expect(main()).toContain("It can only go to an active account");
+  });
+
   const LOST =
     "This person can't get it now. Their account or work type has changed. Pick again.";
   test("somebody who can't get it any more has to be picked again", async () => {

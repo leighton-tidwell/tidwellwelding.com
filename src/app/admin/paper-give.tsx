@@ -139,6 +139,7 @@ function Giving({
   }
   const lost = failure?.kind === "person" || Boolean(people && pick && !inList);
   const canGetIt = people?.some(({ had }) => had !== "hasIt");
+  const wrong = people && (lost && canGetIt ? LOST : failure?.text);
   const press = () => {
     setTried(!picked);
     if (!picked || lost) {
@@ -170,6 +171,13 @@ function Giving({
             {canGetIt && holders.some(({ state }) => state !== "closed") ? (
               <p>You can give it to someone else too.</p>
             ) : null}
+            {wrong && canGetIt ? (
+              <p className="admin-gate__error" role="alert">
+                {wrong}
+              </p>
+            ) : wrong ? (
+              <Refused>{wrong}</Refused>
+            ) : null}
             {people === undefined ? (
               <div className="admin-live" role="status">
                 <p className="admin-note">Getting the list of people…</p>
@@ -182,11 +190,6 @@ function Giving({
               <WhoCan onOpenPeople={onOpenPeople} />
             ) : (
               <>
-                {lost || failure ? (
-                  <p className="admin-gate__error" role="alert">
-                    {lost ? LOST : failure?.text}
-                  </p>
-                ) : null}
                 <Select
                   id={PERSON}
                   label="Person"
