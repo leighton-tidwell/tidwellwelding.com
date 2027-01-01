@@ -20,7 +20,7 @@ import {
   setup,
   type T,
 } from "./testing.setup";
-import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
+import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
@@ -603,6 +603,23 @@ describe("what was looked at", () => {
     };
     await expectError(seen, NO_SAMPLE);
     expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("a paper with more than 32 drawings has no sample, before the password", async () => {
+    const file = await drawnPaper(33);
+    const sha256 = await sha256Hex(file.buffer);
+    fake.papers.push(await listed(file, sha256, 33, "d"));
+    await load(file, sha256);
+    const words = await wordsSha256(testWords(sha256));
+    const seen = { ...(await look()), sha256, wordsSha256: words };
+    // As if it was looked at before there was this limit.
+    const [row] = await rows("signLooks");
+    if (!row) throw new Error("No look was saved");
+    await t.run((ctx) => ctx.db.patch(row._id, { sha256, wordsSha256: words }));
+    await expectError(seen, NO_SAMPLE);
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+    // The turn is free again.
+    await published(await look());
   });
 
   test("both boxes have to be ticked", async () => {
