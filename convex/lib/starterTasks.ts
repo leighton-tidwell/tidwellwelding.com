@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { roleOf, statusOf } from "./access";
-import { isRequired, type TaskKind, workTypeOf } from "./onboarding";
+import { countsAsHad, type TaskKind, workTypeOf } from "./onboarding";
 import type { Role } from "./permissions";
 
 /**
@@ -99,28 +99,32 @@ export function tasksBehind(
   return behind;
 }
 
-type Given = Pick<Doc<"onboardingAssignments">, "taskId" | "required">;
+type Given = Pick<
+  Doc<"onboardingAssignments">,
+  "taskId" | "required" | "state"
+>;
 
 const setOf = (person: Doc<"adminUsers">): StarterSet | null => {
   const role = roleOf(person);
   return (role && isCovered(person) && STARTER_SETS[role]) || null;
 };
 
-/** Whether the task behind the key was given as required, in any version and
- * however it ended. Never when nothing is behind the key. */
+/** Whether the person had the task behind the key, in any version: given as
+ * required, however it ended, or finished as optional (`countsAsHad`). Never when
+ * nothing is behind the key. */
 function wasGiven(key: StarterKey, behind: Behind, given: readonly Given[]) {
   const taskId = behind.get(key);
   return (
     taskId !== undefined &&
-    given.some((one) => one.taskId === taskId && isRequired(one))
+    given.some((one) => one.taskId === taskId && countsAsHad(one))
   );
 }
 
-/** Which starter tasks count with this switch and were never given to this
- * person as required, in the set's order. `given` is all of their assignments,
- * ended ones too. A key with nothing behind it is missing like any other.
- * Nothing is missing for somebody who isn't covered. It doesn't ask whether the
- * account is off. */
+/** Which starter tasks count with this switch and this person never had, in the
+ * set's order. One they have open or closed as optional is missing, one they
+ * finished isn't. `given` is all of their assignments, ended ones too. A key with
+ * nothing behind it is missing like any other. Nothing is missing for somebody who
+ * isn't covered. It doesn't ask whether the account is off. */
 export function missingWith(
   person: Doc<"adminUsers">,
   behind: Behind,
@@ -143,8 +147,8 @@ export function missingToday(
   return missingWith(person, behind, given, now);
 }
 
-/** Whether this person was given their whole set as required, also what doesn't
- * count today. Never for somebody who isn't covered. */
+/** Whether this person had their whole set, each one as required or finished,
+ * also what doesn't count today. Never for somebody who isn't covered. */
 export function hasWholeSet(
   person: Doc<"adminUsers">,
   behind: Behind,
