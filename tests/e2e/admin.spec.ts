@@ -2967,6 +2967,44 @@ test.describe("on a phone", () => {
     expect(results.violations).toEqual([]);
   });
 
+  test("the default lists, beside each other and one at a time", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("link", { name: "Onboarding", exact: true }).click();
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toHaveText("Onboarding");
+    await page.getByRole("link", { name: /^Default lists/ }).click();
+    await expect(heading).toHaveText("Default lists");
+    const open = page.getByRole("heading", { name: "HR, on payroll" });
+
+    for (const width of [1280, 1100, 1099, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/admin?screen=onboarding-lists&id=hr.employee");
+      // Beside the lists, or as the page itself.
+      await expect(open).toBeVisible({ timeout: 15_000 });
+      await expect(heading).toHaveText(
+        width < 1100 ? "HR, on payroll" : "Default lists",
+      );
+      if (width >= 1100) {
+        const first = page.getByRole("heading", {
+          name: "On payroll",
+          exact: true,
+        });
+        const beside = (await open.boundingBox())!.x;
+        expect(beside).toBeGreaterThan((await first.boundingBox())!.x + 300);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, String(width)).toEqual([]);
+    }
+  });
+
   test("the terms in Settings fit the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signIn(page);

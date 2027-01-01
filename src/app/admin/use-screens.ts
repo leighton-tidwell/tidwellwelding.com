@@ -23,8 +23,7 @@ type Entry = {
   adminLists?: Lists;
 };
 
-/** The lists as last left, with what they were searched and filtered by. `papers`
- * has no filters: it keeps the screen that leads there and was open last. */
+/** The lists as last left, with what they were searched and filtered by. */
 export type Lists = Partial<Record<View["name"], View>>;
 
 /** Safari refuses more than 100 address changes in ten seconds, which a held
@@ -80,15 +79,11 @@ export function useForgetBetweenPeople(ready: boolean, signedIn: boolean) {
   }, [ready, signedIn]);
 }
 
-/** Those with this view in its place, when it is a list or leads to `papers`. */
-export const withList = (lists: Lists, view: View | null): Lists => {
-  const leads = view?.name === "settings" || view?.name === "task-list";
-  if (!view || (!leads && !isList(view))) return lists;
-  const place = leads ? "papers" : view.name;
-  return sameScreen(lists[place] ?? null, view)
+/** Those with this view in its place, when it is a list. */
+export const withList = (lists: Lists, view: View | null): Lists =>
+  !view || !isList(view) || sameScreen(lists[view.name] ?? null, view)
     ? lists
-    : { ...lists, [place]: view };
-};
+    : { ...lists, [view.name]: view };
 
 /**
  * Which screen the console shows, with each one in the address and in the
