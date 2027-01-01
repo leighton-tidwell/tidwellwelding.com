@@ -30,6 +30,13 @@ const draw = (data: string) => {
   return file.isBlank(table?.find(97) ?? 0);
 };
 const OUTLINE = two(1, 50, 0, 450, 400);
+/** A square, and then an outline of three points: each one is a step from the last. */
+const withMore = (...steps: [x: number, y: number][]) => {
+  const all = [[50, 0], [400, 0], [0, 400], [-400, 0], ...steps];
+  const places = [0, 1].flatMap((i) => all.map((step) => step[i] ?? 0));
+  const ends = two(2, 50, 0, 450, 400, 3, 6, 0);
+  return withSquare(`${ends}${"\x01".repeat(7)}${two(...places)}\0`);
+};
 
 describe("a font file", () => {
   test("gives the drawing of a letter", () => {
@@ -100,5 +107,55 @@ describe("a font file", () => {
   test("can have a letter near to where it says", () => {
     expect(draw(withSquare(box(400, 99)))).toBe(false);
     expect(() => draw(withSquare(box(400, 101)))).toThrow(UnreadablePdf);
+  });
+
+  test.each<[string, [number, number][]]>([
+    [
+      "a triangle",
+      [
+        [0, 0],
+        [99, 0],
+        [0, 99],
+      ],
+    ],
+    [
+      "a single point",
+      [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+      ],
+    ],
+  ])("can have a letter with %s in it", (_, steps) => {
+    expect(draw(withMore(...steps))).toBe(false);
+  });
+
+  test.each<[string, [number, number][]]>([
+    [
+      "a line",
+      [
+        [0, 0],
+        [99, 0],
+        [99, 0],
+      ],
+    ],
+    [
+      "a line that is turned",
+      [
+        [0, 0],
+        [30, 60],
+        [-10, -20],
+      ],
+    ],
+    [
+      "a point very far away",
+      [
+        [0, 0],
+        [32_767, 0],
+        [0, 99],
+      ],
+    ],
+  ])("can't have a letter with %s in it", (_, steps) => {
+    expect(() => draw(withMore(...steps))).toThrow(UnreadablePdf);
   });
 });

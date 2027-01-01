@@ -1,3 +1,4 @@
+import { type Point, sizeOf } from "./drawn-shapes";
 import { must } from "./pdf-reader";
 
 /** One of a font's tables that say which drawing belongs to a letter. */
@@ -22,6 +23,8 @@ const KINDS = new Map<string, LetterTable["kind"]>([
 /** How far a letter may be from where its font says it starts, as a part of its
  * size. Real fonts have it in the same place, or nearly. */
 const MOST_AWAY = 1 / 20;
+/** The highest number for a place in a letter. */
+const MOST_PLACE = 32_767;
 /** Parts in parts of a letter: real fonts have one or two levels. */
 const MOST_LEVELS = 8;
 /** Tables that give letters their drawings. Real fonts have up to about ten. */
@@ -145,25 +148,46 @@ export class FontFile {
   /** A drawing of lines: gives where it ends. */
   private points(from: number, lines: number, end: number): number {
     let points = 0;
+    const ends: number[] = [];
     for (let i = 0; i < lines; i++) {
       const next = this.two(from + 2 * i) + 1;
       must(next > points);
       points = next;
+      ends.push(next);
     }
     let at = from + 2 * lines;
     if (lines > 0) at += 2 + this.two(at);
-    let size = 0;
-    for (let left = points; left > 0; ) {
+    const hows: number[] = []; // How each point is written.
+    this.spend(points);
+    while (hows.length < points) {
       must(at < end);
       const how = this.byte(at++);
       const times = how & 8 ? this.byte(at++) + 1 : 1;
-      const across = how & 2 ? 1 : how & 16 ? 0 : 2;
-      const up = how & 4 ? 1 : how & 32 ? 0 : 2;
-      size += times * (across + up);
-      left -= times;
-      must(left >= 0);
+      for (let i = 0; i < times; i++) hows.push(how);
     }
-    return at + size;
+    must(hows.length === points);
+    const [across = [], up = []] = [
+      [2, 16],
+      [4, 32],
+    ].map(([isSmall = 0, isMore = 0]) => {
+      let place = 0;
+      return hows.map((how) => {
+        if (how & isSmall) place += (how & isMore ? 1 : -1) * this.byte(at++);
+        else if (!(how & isMore)) {
+          place += this.signed(at);
+          at += 2;
+        }
+        must(Math.abs(place) <= MOST_PLACE);
+        return place;
+      });
+    });
+    const all = across.map((x, i): Point => [x, up[i] ?? 0]);
+    for (const [i, last] of ends.entries()) {
+      // One line, there and back, is no shape. A single point is fine.
+      const { length, thick } = sizeOf(all.slice(ends[i - 1] ?? 0, last));
+      must(length === 0 || thick > 0);
+    }
+    return at;
   }
 
   /** A letter made of other letters: gives where the list of those ends. */

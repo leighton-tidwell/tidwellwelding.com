@@ -257,8 +257,6 @@ describe("an uploaded PDF", () => {
   const painted = (way: number) => ({ code: `${way} Tr ${WORDS}` });
   test.each<[string, Parts]>([
     ["fills its letters", painted(0)],
-    ["draws its letters as lines", painted(1)],
-    ["fills its letters and draws their lines", painted(2)],
     ["sets another way, but not for letters", { code: `q 3 Tr Q ${WORDS}` }],
     ["says that the whole page is shown", { page: "/CropBox[0 0 612 792.0]" }],
     ["says that more than the page is", { page: "/CropBox[-9 0 700 800]" }],
@@ -276,6 +274,31 @@ describe("an uploaded PDF", () => {
   ])("that %s is refused", async (_, parts) => {
     expect(await problemsOf(paper(parts))).toEqual([
       { code: "hidden", page: 2 },
+    ]);
+  });
+
+  test.each([1, 2])("with lines around its letters is refused", async (way) => {
+    expect(await problemsOf(paper(painted(way)))).toEqual([
+      { code: "font", page: 2 },
+    ]);
+  });
+
+  test.each([
+    ["half its size", ".5 0 0 .5 0 0", []],
+    ["a third of its size", ".3 0 0 .3 0 0", [{ code: "unreadable", page: 2 }]],
+    ["less high", "1 0 0 .3 0 0", [{ code: "unreadable", page: 2 }]],
+  ])("can draw a part at %s, or not", async (_, place, problems) => {
+    const parts = { ...drawing, code: `${place} cm /X Do` };
+    const found = await problemsOf(paper({ ...parts, more: [form(fill)] }));
+    expect(found).toEqual(problems);
+  });
+
+  test.each([
+    ["on the page", "0 0 m 9 0 l f"],
+    ["that is small only there", ".1 0 0 .1 0 0 cm 0 0 9 1 re f"],
+  ])("with a shape without a size %s is refused", async (_, code) => {
+    expect(await problemsOf(paper({ code }))).toEqual([
+      { code: "unreadable", page: 2 },
     ]);
   });
 

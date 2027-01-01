@@ -1,4 +1,5 @@
 import { commandsIn } from "./drawing-code";
+import { DrawnShapes } from "./drawn-shapes";
 import { FontFile } from "./font-file";
 import {
   type Dict,
@@ -9,6 +10,7 @@ import {
   type Value,
   whole,
 } from "./pdf-reader";
+import { START } from "./upload-values";
 
 /** The two ways of a simple font to say which letter a code is. Blank for the codes
  * that a PDF doesn't give the same letter as others do, or none at all. */
@@ -130,7 +132,9 @@ function drawnFont(pdf: PdfReader, font: Dict, codes: Set<number>) {
     const drawing = pdf.resolve(drawings.get(String(names.get(code))));
     must(drawing instanceof Stream);
     let box: number[] | undefined;
-    for (const { name, values } of commandsIn([pdf.unpack(drawing)])) {
+    const shapes = new DrawnShapes();
+    for (const command of commandsIn([pdf.unpack(drawing)])) {
+      const { name, values } = command;
       const numbers = values.map(Number);
       if (!box) {
         must(name === "d1");
@@ -139,6 +143,7 @@ function drawnFont(pdf: PdfReader, font: Dict, codes: Set<number>) {
         continue;
       }
       must(IN_DRAWING.includes(name));
+      shapes.add(command, START);
       const [x = 0, y = 0, width = 0, height = 0] = numbers;
       const points = name === "re" ? [x, y, x + width, y + height] : numbers;
       const [left = 0, low = 0, right = 0, high = 0] = box;

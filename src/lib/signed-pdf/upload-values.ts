@@ -29,6 +29,14 @@ export function placeIn(outer: Place, inner: Place): Place {
   return [p, q, r, s, x, y];
 }
 
+/** Whether something here is drawn at less than half its size, in any way. */
+export function isMuchSmaller([a = 0, b = 0, c = 0, d = 0]: Place): boolean {
+  const both = Math.hypot(a, b, c, d) ** 2;
+  const area = a * d - b * c;
+  const less = (both - Math.sqrt(Math.max(0, both ** 2 - 4 * area ** 2))) / 2;
+  return less < 0.249; // The square of a half, and a bit for rounded numbers.
+}
+
 const isShare = (one: number) => one >= 0 && one <= 1;
 
 /** Whether these numbers can be a color. Each goes from 0 to 1, or is a number in a
