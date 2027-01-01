@@ -381,7 +381,7 @@ describe("signVersions and signOpens", () => {
       'insert("signOpens", {',
     ]);
     expect(sources["./onboardingAssign.ts"]?.match(write)).toEqual([
-      "patch(assignmentId, { required: undefined, dueOn: undefined });",
+      "patch(assignmentId, { required: undefined, dueOn });",
       'insert("onboardingAssignments", {',
       "patch(assignmentId, { versionId, startedAt: Date.now() });",
     ]);
@@ -468,6 +468,7 @@ describe("signVersions and signOpens", () => {
       "../signedCopies.ts",
       "../signedCopyOpens.ts",
       "../signedCopyPdf.ts",
+      "../signedFileCheck.ts", // Only reads it: "the daily check adds ..." below.
     ];
     expect(filesNaming("signCopyJobs")).toEqual(naming);
     const write = /\b(insert|patch|replace|delete)\b|db\[|Object\.values/;
@@ -620,12 +621,15 @@ describe("signVersions and signOpens", () => {
 
   test("the daily check adds and changes only its own row, removes nothing, and only the clock starts it", () => {
     const own = "../signedFileCheck.ts";
-    expect(filesNaming("signedFileChecks")).toEqual(["../schema.ts", own]);
+    // signedCopyOpens.ts only reads the last one: "opening a signed copy writes
+    // only ..." holds that it changes no row.
+    const reader = "../signedCopyOpens.ts";
+    const naming = ["../schema.ts", reader, own];
+    expect(filesNaming("signedFileChecks")).toEqual(naming);
     expect(filesNaming("signedFileCheck")).toEqual([
       "../_generated/api.d.ts",
       "../crons.ts",
-      "../schema.ts",
-      own,
+      ...naming,
     ]);
     let rest = sources[own] ?? "";
     for (const form of [
@@ -654,6 +658,7 @@ describe("signVersions and signOpens", () => {
       "convex/server",
       "convex/values",
       "./_generated/api",
+      "./_generated/dataModel",
       "./_generated/server",
       "./lib/server",
       "./lib/storedFile",
@@ -795,6 +800,7 @@ describe("signRecords and signCorrections", () => {
       "signCorrections to signRecords",
       "signFiles to signRecords",
       "signRecords to signRecords",
+      "signedFileChecks to signFiles",
     ]);
 
     // The cleanup reads signFiles, but never the ID of a signature in it.
@@ -903,6 +909,7 @@ describe("signRecords and signCorrections", () => {
     expect(filesNaming("signedCopyOpens")).toEqual([
       "../../src/app/admin/files-attention.tsx",
       "../../src/app/admin/paper-test-setup.tsx", // For tests only.
+      "../../src/app/admin/wrong-copies.tsx",
       "../_generated/api.d.ts",
       "../paperState.ts",
       "../papers.ts",
@@ -917,6 +924,10 @@ describe("signRecords and signCorrections", () => {
       "signedCopyOpens.list",
       "signedCopyOpens.startAgain",
     ]);
+    const found = sources["../../src/app/admin/wrong-copies.tsx"];
+    expect(new Set(found?.match(/signedCopyOpens\b.\w*/g))).toEqual(
+      new Set(["signedCopyOpens.foundWrong"]),
+    );
     // The test backend knows no second spelling of an ID, so only this holds
     // that another one is refused.
     expect(sources["./signing.ts"]).toContain(

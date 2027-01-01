@@ -12,6 +12,7 @@ import { isEmail, SIGN_IN_LINK_SUBJECT } from "../../../convex/emailTemplates";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
+  OTHERS_COPIES,
   type Permission,
   ROLE_LABELS,
 } from "../../../convex/lib/permissions";
@@ -19,6 +20,7 @@ import { shopWeekStart } from "../../../convex/lib/timesheet";
 import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
+import { DefaultLists } from "./default-lists";
 import { unbroken } from "./figures";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
@@ -36,6 +38,7 @@ import {
   type SectionId,
   visibleSections,
 } from "./nav";
+import { Onboarding } from "./onboarding";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
@@ -371,6 +374,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   customers: { name: "customers" },
   slips: { name: "slips" },
   people: { name: "people" },
+  onboarding: { name: "onboarding" },
   time: { name: "time" },
   settings: { name: "settings" },
   resources: { name: "resources" },
@@ -389,15 +393,9 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
-  // Settings leads there too, so not only for who sees People.
-  if (view.name === "papers" || view.name === "paper") {
-    return can("onboarding.manage");
-  }
-  if (
-    (view.name === "task-list" || view.name === "person-task") &&
-    !can("onboarding.manage")
-  ) {
-    return false;
+  // The way there, and the way back, is People.
+  if (view.name === "person-task") {
+    return can("onboarding.manage") && can("users.read");
   }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
@@ -520,16 +518,11 @@ function Screens({
   };
 
   const openPapers = () => go({ name: "papers" });
-  /** Where the way to the documents for signing began. */
-  const waysToPapers: (View | undefined)[] = [
-    lists.papers,
-    { name: "task-list" },
-    { name: "settings" },
-  ];
-  // Without People the tasks are closed, and they may have come from an address.
-  const toPapers = waysToPapers.find(
-    (way) => way && mayOpen(way, sections, can),
-  );
+  const toOnboarding: Back = {
+    label: "Onboarding",
+    to: { name: "onboarding" },
+    onOpen: () => go({ name: "onboarding" }),
+  };
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
@@ -558,8 +551,11 @@ function Screens({
       screenKey={
         view === null
           ? "none"
-          : // A person's week opens inside the Time screen, which stays.
-            "id" in view && view.name !== "time"
+          : // A person's week opens inside the Time screen, which stays, and so
+            // does one of the default lists beside the others.
+            "id" in view &&
+              view.name !== "time" &&
+              view.name !== "onboarding-lists"
             ? `${view.name}:${view.id}`
             : view.name
       }
@@ -670,11 +666,6 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
-          onOpenTasks={
-            can("onboarding.manage")
-              ? () => go({ name: "task-list" })
-              : undefined
-          }
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           {...filtered("people")}
         />
@@ -688,26 +679,31 @@ function Screens({
           onOpenPerson={() => go({ name: "people", id: view.person })}
         />
       )}
+      {view?.name === "onboarding" && <Onboarding token={token} onOpen={go} />}
+      {view?.name === "onboarding-lists" && (
+        <DefaultLists
+          token={token}
+          openId={view.id}
+          back={toOnboarding}
+          runsSigning={me.runsSigning}
+          visit={visit}
+          onOpen={go}
+          onSettle={settle}
+        />
+      )}
       {view?.name === "task-list" && (
         <TaskList
           token={token}
-          back={{ ...back("people"), label: "People" }}
-          onOpenPapers={openPapers}
+          back={toOnboarding}
+          onOpen={go}
+          seesResources={sections.some(({ id }) => id === "resources")}
         />
       )}
       {view?.name === "papers" && (
         <PaperList
           token={token}
-          back={
-            toPapers && {
-              label:
-                toPapers.name === "settings"
-                  ? "Settings"
-                  : "Tasks and documents",
-              to: toPapers,
-              onOpen: () => go(toPapers),
-            }
-          }
+          opensCopies={can(OTHERS_COPIES)}
+          back={toOnboarding}
           onOpen={(id) => go({ name: "paper", id })}
         />
       )}
@@ -863,7 +859,7 @@ function Screens({
       {view?.name === "settings" && (
         <ShopSettings
           token={token}
-          onOpenPapers={can("onboarding.manage") ? openPapers : undefined}
+          onOpenSetUp={can("onboarding.manage") ? go : undefined}
         />
       )}
       {view?.name === "profile" && <Profile token={token} />}

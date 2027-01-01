@@ -1154,8 +1154,8 @@ describe("work type", () => {
         assignedAt: 0,
         state: "open",
       });
-      // What a new contractor would get. They must not be given it.
-      const { taskId } = await task("Example task for contractors");
+      // On their new list, but it can't be given: it isn't in Resources.
+      const { taskId } = await task("Example video for contractors");
       await ctx.db.insert("onboardingDefaults", {
         role: "employee",
         workType: "contractor",

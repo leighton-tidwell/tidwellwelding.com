@@ -1,8 +1,10 @@
 # Saving the usual lists
 
 `onboardingLists.saveLists` (`convex/onboardingLists.ts`) saves the usual lists: what a new
-person gets, for each role and work type. No screen calls it yet, and no list is given out
-yet. `onboarding.usualLists` reads the lists ([admin-rbac-jobs.md](admin-rbac-jobs.md)).
+person gets, for each role and work type. The page "Default lists" calls it
+([The Onboarding page and the default lists](onboarding-default-lists.md)).
+`onboarding.usualLists` reads the lists ([admin-rbac-jobs.md](admin-rbac-jobs.md)), and
+[onboarding-default-list.md](onboarding-default-list.md) says when somebody is given theirs.
 
 It takes the session token and `lists`, one or more, each role and work type at most once.
 Each list has:

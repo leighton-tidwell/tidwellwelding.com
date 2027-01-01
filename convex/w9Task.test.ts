@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
@@ -60,6 +60,8 @@ beforeEach(async () => {
   worker = await person(t, "employee");
   await setWorker({ name: "Pat Example", workType: "contractor" });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 const setWorker = (fields: Partial<Doc<"adminUsers">>) =>
   t.run((ctx) => ctx.db.patch(worker.id, fields));
@@ -469,6 +471,8 @@ describe.each(["video", "acknowledge", "sign"] as const)(
 
     test.each(EVERY)("made, changed, given and done with %s", async (_, to) => {
       await turn(to);
+      // Only an account that runs signing brings back a document to sign.
+      vi.stubEnv("ADMIN_OWNER_ID", owner.id);
       const taskId = await makePage("Page", kind);
       await t.run(async (ctx) => {
         const title = "Page 2";

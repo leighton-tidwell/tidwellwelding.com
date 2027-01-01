@@ -96,7 +96,6 @@ export default function People({
   onOpen,
   back,
   onGone,
-  onOpenTasks,
   onOpenTask,
   ...filtering
 }: FilterProps & {
@@ -110,8 +109,6 @@ export default function People({
   back: Back;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
-  /** Undefined for someone who may not manage the tasks. */
-  onOpenTasks?: () => void;
   onOpenTask: OpenTask;
 }) {
   const people = useQuery(api.people.list, { token });
@@ -153,17 +150,6 @@ export default function People({
         people?.length === 0
           ? "Everyone with an account on this console."
           : undefined
-      }
-      aside={
-        onOpenTasks && (
-          <ScreenLink
-            className="tsws-btn tsws-btn--secondary tsws-btn--md"
-            to={{ name: "task-list" }}
-            onOpen={onOpenTasks}
-          >
-            Tasks and documents
-          </ScreenLink>
-        )
       }
       stats={
         people?.length ? (

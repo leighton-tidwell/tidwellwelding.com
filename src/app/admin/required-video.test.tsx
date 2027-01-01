@@ -3034,6 +3034,86 @@ describe("when saving stops", () => {
     scrolled.mockRestore();
   });
 
+  test("the reason takes the focus from Play, which Start gave it, when it scrolls it away", async () => {
+    let top = 10;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      top = -100;
+    });
+    vi.spyOn(
+      HTMLButtonElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    await startAndPlay(3000);
+    expect(button("Pause")).toHaveFocus();
+    await breakFile();
+    await wait(100);
+    expect(top).toBe(-100);
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+  });
+
+  test("a link above the player that it scrolls away has the focus again once the file is there", async () => {
+    let top = 10;
+    const scroll = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {
+        top = -100;
+      });
+    vi.spyOn(
+      HTMLAnchorElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    await openPage(
+      <>
+        <a href="#list">Your required tasks</a>
+        {one()}
+      </>,
+    );
+    const link = screen.getByRole("link");
+    link.focus();
+    await breakFile();
+    await wait(100);
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    const message = screen.getByRole("alert").parentElement as HTMLElement;
+    // To its own button and back, and to another window and back, when the
+    // browser names nothing it came from.
+    button("Try again").focus();
+    message.focus();
+    fireEvent.focus(message);
+    const messages: number[] = [];
+    scroll.mockImplementation(function (this: Element) {
+      if (this === link)
+        messages.push(document.querySelectorAll('[role="alert"]').length);
+    });
+    player.reachable = true;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(link).toHaveFocus();
+    // The page scrolls to it, once the message is gone.
+    expect(messages).toEqual([0]);
+  });
+
+  test("when what it took the focus from goes away with it, Play has the focus", async () => {
+    let top = 10;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      top = -100;
+    });
+    vi.spyOn(
+      HTMLButtonElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    await openPage();
+    button("Start video").focus();
+    await breakFile();
+    await wait(100);
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    server.taskOf(FIRST).open = false;
+    server.changed();
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Play")).toHaveFocus();
+  });
+
   test("it says offline only when the browser does", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await watchTo(9000);
@@ -3742,6 +3822,32 @@ describe("why a file didn't load", () => {
     expect(startButtons().below).toHaveAttribute("aria-disabled", "true");
     await wait(1100);
     expect(screen.getByRole("alert")).toHaveTextContent(LOAD);
+  });
+
+  test("it still says that it tries when loading stops just before the error", async () => {
+    let arrive = (_: Response) => {};
+    vi.mocked(fetch).mockImplementation(
+      () =>
+        new Promise((done) => {
+          arrive = done;
+        }),
+    );
+    await failWith(null);
+    const said = screen.getByRole("status");
+    player.loadMs = 4000;
+    press("Try again");
+    await wait(3900);
+    // Chromium does both, a few milliseconds before the error.
+    player.putsOff = true;
+    fireEvent(theVideo(), new Event("suspend"));
+    await wait(3000);
+    expect(theVideo().error).not.toBeNull();
+    expect(said.textContent).toBe("Trying again…");
+    expect(screen.queryByRole("alert")).toBeNull();
+    arrive(new Response(null, { status: 206 }));
+    await wait(100);
+    expect(said).toBeEmptyDOMElement();
+    expect(screen.getByRole("alert")).toHaveTextContent(FILE);
   });
 
   test("an answer that comes after the file has loaded says nothing", async () => {

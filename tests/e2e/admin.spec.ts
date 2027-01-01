@@ -14,6 +14,7 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
@@ -2967,6 +2968,44 @@ test.describe("on a phone", () => {
     expect(results.violations).toEqual([]);
   });
 
+  test("the default lists, beside each other and one at a time", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("link", { name: "Onboarding", exact: true }).click();
+    const heading = page.locator("h1.admin-title");
+    await expect(heading).toHaveText("Onboarding");
+    await page.getByRole("link", { name: /^Default lists/ }).click();
+    await expect(heading).toHaveText("Default lists");
+    const open = page.getByRole("heading", { name: "HR, on payroll" });
+
+    for (const width of [1280, 1100, 1099, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/admin?screen=onboarding-lists&id=hr.employee");
+      // Beside the lists, or as the page itself.
+      await expect(open).toBeVisible({ timeout: 15_000 });
+      await expect(heading).toHaveText(
+        width < 1100 ? "HR, on payroll" : "Default lists",
+      );
+      if (width >= 1100) {
+        const first = page.getByRole("heading", {
+          name: "On payroll",
+          exact: true,
+        });
+        const beside = (await open.boundingBox())!.x;
+        expect(beside).toBeGreaterThan((await first.boundingBox())!.x + 300);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations, String(width)).toEqual([]);
+    }
+  });
+
   test("the terms in Settings fit the narrowest phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await signIn(page);
@@ -3272,6 +3311,14 @@ test.describe("signing out", () => {
   });
 });
 
+function importRows(table: string, ...rows: object[]) {
+  const file = test.info().outputPath(`${table}.jsonl`);
+  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n"));
+  expect(
+    convexLocal("import", "--table", table, "--append", file),
+  ).toBeDefined();
+}
+
 // @live: imports its task to skip a video upload; only the local stack allows it.
 test("a video is stopped and brought back", { tag: "@live" }, async ({
   page,
@@ -3280,24 +3327,33 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   const createdBy = convexRun("auth:createAdminUser", {
     email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
   });
-  const file = test.info().outputPath("task.jsonl");
   const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
-  writeFileSync(file, JSON.stringify(task));
-  expect(
-    convexLocal("import", "--table", "onboardingTasks", "--append", file),
-  ).toBeDefined();
+  importRows("onboardingTasks", task);
 
   await signIn(page);
-  await page.getByRole("link", { name: "People", exact: true }).click();
-  await page.getByRole("link", { name: "Tasks and documents" }).click();
+  await page.getByRole("link", { name: "Onboarding", exact: true }).click();
+  await page.getByRole("link", { name: /^Videos/ }).click();
   const heading = page.locator("h1.admin-title");
-  await expect(heading).toHaveText("Tasks and documents");
+  await expect(heading).toHaveText("Videos");
   const row = page.getByRole("listitem").filter({ hasText: title });
   const summary = row.locator("summary");
   const question = page.getByRole("alertdialog");
   const unused = page.locator("summary", { hasText: "No longer in use" });
 
+  await expect(summary).toContainText("The file hasn't been checked yet.");
   await summary.click();
+  await expect(row).toContainText("It isn't on any of your default lists.");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, String(width)).toEqual([]);
+  }
+
   await row.getByRole("button", { name: "Stop using it" }).click();
   await expect(question).toContainText(`Stop using "${title}"?`);
   await question.getByRole("button", { name: "Stop using it" }).click();
@@ -3312,4 +3368,136 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   await expect(summary).toContainText("It is in use again.");
   await page.reload();
   await expect(summary).toBeVisible();
+});
+
+// @live: imports its videos, as the test above does its task.
+test("a default list is changed, saved and read back", {
+  tag: "@live",
+}, async ({ page }) => {
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-lists-${Date.now()}@tidwellwelding.test`,
+  });
+  const first = uniqueName("Eye protection");
+  const second = uniqueName("Crane signals");
+  const titles = [first, second];
+  const file = test.info().outputPath("videos.jsonl");
+  const videos = titles.map((name) => ({
+    ...{ kind: "video", name, topic: "Other", file: `made-up/${name}` },
+    ...{ roles: [], people: [], createdBy, updatedAt: 1 },
+  }));
+  writeFileSync(file, videos.map((one) => JSON.stringify(one)).join("\n"));
+  expect(
+    convexLocal("import", "--table", "resources", "--append", file),
+  ).toBeDefined();
+  convexRun("resourceTasks:makeMissing", {});
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  await page.goto("/admin?screen=onboarding-lists&id=manager.employee");
+  const sheet = page.getByRole("dialog", { name: "Add a task" });
+  const fits = async (what: string) => {
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, what).toEqual([]);
+  };
+  for (const title of titles) {
+    await page.getByRole("button", { name: "Add a task" }).click();
+    await sheet.getByRole("radio", { name: title }).check();
+    await sheet.getByText("Manager, contractor").click();
+    await fits("the sheet");
+    await sheet.getByRole("button", { name: "Add to 2 lists" }).click();
+    await expect(sheet).toBeHidden();
+  }
+  await expect(page.getByText("Added to 2 lists.").first()).toBeVisible();
+
+  const mine = page.locator("main ol > li").filter({
+    hasText: new RegExp(titles.join("|")),
+  });
+  await expect(mine).toContainText([first, second]);
+  const up = page.getByRole("button", { name: `Move ${second} up` });
+  await up.click();
+  await expect(up).toBeFocused();
+  const off = page.getByRole("button", { name: `Take ${first} off` });
+  for (const button of [up, off]) {
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await fits("the list");
+  await page.getByRole("button", { name: "Save this list" }).click();
+  await expect(
+    page.getByText("Saved. Used from the next invite.").first(),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(mine).toContainText([second, first]);
+  // The other list got them in the order they were added.
+  await page.goto("/admin?screen=onboarding-lists&id=manager.contractor");
+  await expect(mine).toContainText([first, second]);
+});
+
+// @live: imports its tasks, and a session of the local owner who runs signing.
+test("a document to sign is brought back by who runs signing", {
+  tag: "@live",
+}, async ({ page }) => {
+  const now = Date.now();
+  const paper = uniqueName("Shop rules");
+  const video = uniqueName("Grinder safety");
+  // admin.setup.ts makes this account. The one the specs sign in with is another
+  // owner, who doesn't run signing.
+  const userId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  const token = randomUUID();
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = now + 3_600_000;
+  importRows("adminSessions", { tokenHash, userId, createdAt: now, expiresAt });
+  const stopped = { active: false, createdBy: userId, updatedAt: now };
+  importRows(
+    "onboardingTasks",
+    { kind: "sign", title: paper, audience: "both", ...stopped },
+    { kind: "video", title: video, ...stopped },
+  );
+
+  const list = `${ADMIN_URL}?screen=task-list`;
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+  const rowOf = (title: string) =>
+    page.getByRole("listitem").filter({ hasText: title });
+  const button = (title: string) =>
+    rowOf(title).getByRole("button", { name: "Bring it back" });
+  const only =
+    "Only an account that runs signing can bring this document back.";
+
+  await signIn(page);
+  await page.goto(list);
+  await unused.click();
+  await expect(rowOf(paper)).toContainText(only);
+  await expect(button(paper)).toHaveCount(0);
+  await expect(button(video)).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+
+  await page.evaluate(
+    ([key, value]) => window.sessionStorage.setItem(key, value),
+    ["tsws_admin_session", token] as const,
+  );
+  // The list's history entry is the first account's, and a visit to the same
+  // address keeps it: that would open the Overview.
+  await page.goto(ADMIN_URL);
+  await page.goto(list);
+  await unused.click();
+  await expect(button(video)).toBeVisible();
+  await expect(rowOf(paper)).not.toContainText(only);
+  await button(paper).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText(`Use "${paper}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  const summary = rowOf(paper).locator("summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
 });

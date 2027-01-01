@@ -5506,18 +5506,153 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   max-width: 920px;
 }
 
+/* As far as between two groups. */
+.ob-task-groups > .adm-empty + section {
+  margin-top: var(--adm-space-4);
+}
+
 .ob-task-groups summary {
   cursor: pointer;
   list-style: none;
 }
 
-.ob-papers-door {
-  margin-bottom: var(--adm-space-5);
-  max-width: 920px;
+.vi-lists {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.adm-signing-door {
-  margin-top: var(--adm-space-3);
+.vi-lists__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--adm-target);
+}
+
+/* The default lists beside the one that is open. */
+.dl-split {
+  display: grid;
+  gap: var(--adm-space-5);
+  align-items: start;
+}
+
+.dl-split > * {
+  min-width: 0;
+}
+
+/* As in default-lists.tsx. */
+@media (min-width: 1100px) {
+  .dl-split {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: var(--adm-space-6);
+  }
+}
+
+.admin-row[aria-current="true"] {
+  background: var(--adm-sunken);
+}
+
+.dl-head p {
+  margin: var(--adm-space-1) 0 0;
+  color: var(--adm-ink-2);
+}
+
+.dl-row__num {
+  flex: none;
+  align-self: flex-start;
+  min-width: 1.25rem;
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-small);
+  line-height: 24px;
+  color: var(--adm-ink-2);
+}
+
+/* One task on a list: its number, the words and three buttons. */
+.ob-tasks div.dl-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+  align-items: flex-start;
+}
+
+.ob-tasks .dl-row > .admin-row__main {
+  flex: 1 1 14rem;
+}
+
+.ob-tasks div.dl-row--wrong {
+  background: var(--adm-danger-tint);
+}
+
+.dl-foot,
+.dl-off {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.dl-off {
+  justify-items: start;
+}
+
+.dl-foot__buttons {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.dl-foot .admin-gate__error {
+  margin: 0;
+}
+
+.dl-clash {
+  display: grid;
+  gap: var(--adm-space-4);
+  justify-items: start;
+}
+
+/* The sheet to add a task. */
+.dl-add .adm-sheet__body > section {
+  padding: var(--adm-space-4) var(--adm-space-1) var(--adm-space-3);
+}
+
+.adm .dl-add .adm-sheet__body h3 {
+  padding: 0 var(--adm-space-3) var(--adm-space-2);
+  font-weight: var(--adm-weight-medium);
+  color: inherit;
+}
+
+.dl-add .adm-option__label > span {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.dl-add .adm-option:has(:disabled) {
+  color: var(--adm-ink-2);
+  cursor: default;
+}
+
+.dl-add > .admin-gate__error {
+  margin: var(--adm-space-3) var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .dl-row > .admin-milestone-moves {
+    align-self: center;
+  }
+
+  .dl-foot__buttons {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* A box in the middle. */
+  .adm-sheet.dl-add {
+    inset: 0;
+    width: 480px;
+    height: fit-content;
+    max-height: min(720px, calc(100dvh - 64px));
+    margin: auto;
+    border: var(--adm-hairline) solid var(--adm-rule);
+    border-radius: var(--adm-radius-card);
+  }
 }
 
 /* One document to sign: one column, as wide as a line reads well. */
@@ -5649,6 +5784,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .ob-tasks > li + li {
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+/* The edge of the list would cut the ring off. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
 }
 
 .ob-tasks summary.admin-row {

@@ -558,6 +558,109 @@ describe("one file read by hand, while reading is switched off", () => {
   });
 });
 
+describe("the list of tasks says about a video", () => {
+  let token: string;
+  beforeEach(async () => {
+    token = (await person(t, "developer")).token;
+  });
+  const says = async () =>
+    (await t.query(api.onboarding.tasks, { token })).map(({ video }) => video);
+  const nothing = { state: "notChecked", lengthMs: null };
+  const checking = { state: "checking", lengthMs: null };
+
+  test("that it is checked from its place in line until it is ready, and then its length", async () => {
+    const { version } = await video();
+    expect(await says()).toStrictEqual([nothing]);
+    await ask(version);
+    expect(await says()).toStrictEqual([checking]);
+    await startNext();
+    expect(await says()).toStrictEqual([checking]);
+    await settle();
+    expect(await says()).toStrictEqual([{ state: "ready", lengthMs: 120_000 }]);
+  });
+
+  test("that it is checked between two tries, and failed after the last", async () => {
+    answerWith(status(500));
+    await ask((await video(true)).version);
+    await settle();
+    expect(await says()).toStrictEqual([checking]);
+    await pass(MINUTE);
+    expect(await says()).toStrictEqual([checking]);
+    await pass(10 * MINUTE + 1000);
+    expect(await says()).toStrictEqual([{ state: "failed", lengthMs: null }]);
+  });
+
+  test("that it isn't checked once its files left the line", async () => {
+    const { version, file } = await video();
+    await ask(version);
+    await t.run((ctx) => ctx.db.patch(version.taskId, { active: false }));
+    await startNext();
+    expect(await rowOf(file)).toMatchObject({ state: "waiting", run: 1 });
+    expect(await says()).toStrictEqual([nothing]);
+  });
+
+  test("that it isn't checked while reading is off, also with a file in line", async () => {
+    await ask((await video()).version);
+    expect(await says()).toStrictEqual([checking]);
+    vi.mocked(filesAreRead).mockReturnValue(false);
+    expect(await says()).toStrictEqual([nothing]);
+  });
+
+  test("that it is ready or failed also while reading is off", async () => {
+    await ask((await video()).version);
+    await settle();
+    answerWith(status(500));
+    await ask((await video(true)).version);
+    await settle();
+    await pass(MINUTE);
+    await pass(10 * MINUTE + 1000);
+    vi.mocked(filesAreRead).mockReturnValue(false);
+    expect(await says()).toStrictEqual([
+      { state: "ready", lengthMs: 120_000 },
+      { state: "failed", lengthMs: null },
+    ]);
+  });
+
+  describe.each(["captions", "cover"] as const)("with its %s", (part) => {
+    test.each([
+      ["in line", { inLineSince: NOW }, "checking"],
+      ["being read", { attempt: 1, endsAt: NOW + MINUTE }, "checking"],
+      ["out of line", {}, "notChecked"],
+      ["failed", { state: "failed", reason: "empty" }, "failed"],
+    ] as const)(
+      "the state that goes with it, when that is %s",
+      async (_, row, state) => {
+        const { version, [part]: key } = await video();
+        await ask(version);
+        await settle();
+        await t.run(async (ctx) => {
+          const old = await ctx.db
+            .query("onboardingFiles")
+            .withIndex("by_key", (q) => q.eq("key", key))
+            .unique();
+          if (!old) throw new Error("No row");
+          await ctx.db.replace(old._id, { key, state: "waiting", ...row });
+        });
+        expect(await says()).toStrictEqual([{ state, lengthMs: 120_000 }]);
+      },
+    );
+  });
+
+  test("the state of its newest version", async () => {
+    const { version } = await video();
+    await ask(version);
+    await settle();
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...same } = version;
+      const currentVersion = await ctx.db.insert("onboardingVersions", {
+        ...{ ...same, number: 2, file: { key: "another" } },
+      });
+      await ctx.db.patch(version.taskId, { currentVersion });
+    });
+    expect(await says()).toStrictEqual([nothing]);
+  });
+});
+
 test("as it is now, no file is read: nothing in line, no ticket, nothing planned", async () => {
   const real =
     await vi.importActual<typeof import("./lib/filesAreRead")>(

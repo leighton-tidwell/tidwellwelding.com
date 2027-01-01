@@ -270,6 +270,7 @@ beforeEach(() => {
     "people:list": [],
     "onboarding:tasks": [],
     "signedCopyOpens:list": { rows: [], more: false },
+    "signedCopyOpens:foundWrong": null,
     "paperLook:loaded": [],
     "paperPublishing:canPublish": { state: "open" },
     "settings:getProposalDefaults": {
