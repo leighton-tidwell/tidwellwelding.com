@@ -1,5 +1,8 @@
 import { v } from "convex/values";
-import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
+import {
+  MAX_ORIGINAL_BYTES,
+  UPLOAD_LIMITS,
+} from "../../src/lib/signed-pdf/limits";
 
 /**
  * Which papers may be loaded, by the SHA-256 of their files and of their words.
@@ -39,9 +42,9 @@ export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
 export const MAX_PAPER_BYTES = MAX_ORIGINAL_BYTES;
 /** As many as `cleanOriginal` takes. */
 export const MAX_PAPER_PAGES = 150;
-/** The most for the cleaned file of a real one: 128 KiB and 10 pages. */
-export const MAX_REAL_PAPER_BYTES = 128 * 1024;
-export const MAX_REAL_PAPER_PAGES = 10;
+/** The most for the cleaned file of a real one, as for an uploaded one. */
+export const MAX_REAL_PAPER_BYTES = UPLOAD_LIMITS.sign.bytes;
+export const MAX_REAL_PAPER_PAGES = UPLOAD_LIMITS.sign.pages;
 
 /** The real ones, for the live site only. */
 export const REAL_PAPERS: readonly SignPaper[] = [

@@ -13,8 +13,9 @@ import type { Reason } from "./reason";
  * closing an onboarding task, giving it a new version, giving it to a person or
  * changing its due date, setting or clearing the task behind a starter key,
  * sending or handling a message about a task or removing its text, opening a
- * signed copy or starting a stopped one again, withdrawing a paper, changing a
- * usual list, and changing what new proposals start with
+ * signed copy or starting a stopped one again, withdrawing a paper, throwing an
+ * uploaded one away, changing a usual list, and changing what new proposals
+ * start with
  * (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.
@@ -37,7 +38,7 @@ export async function writeAudit(
     // The shop's settings are nobody's and no record's.
     | { action: `settings.${string}` }
     // A paper is a file, by its SHA-256.
-    | { action: "paper.withdrawn" }
+    | { action: "paper.withdrawn" | "paper.thrownAway" }
   ),
 ): Promise<void> {
   await ctx.db.insert("auditLog", { ...entry, at: Date.now() });
