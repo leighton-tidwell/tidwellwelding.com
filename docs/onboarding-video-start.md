@@ -32,7 +32,7 @@ Every file of the version has to be read by the server first: the video, and the
 | --------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `ready`   | Read. The row has the fingerprint the storage gives (`etag`), the size and, for a video, the length. | The task starts                                       |
 | `waiting` | Not read yet. No row, or a ready one with any of those missing, counts as this too.                  | "This video was just updated. Try again in a minute." |
-| `failed`  | It can't be used. `reason` is one of a fixed list of codes, never free text.                         | "This video can't be started yet. Tell HR."           |
+| `failed`  | It can't be used, or couldn't be read. `reason` is one of a fixed list of codes.                     | "This video can't be started yet. Tell HR."           |
 
 One failed file is enough for the last sentence, also while others wait. `filesStateOf` (`convex/lib/onboardingFiles.ts`) is the only check on this. A start only looks: it doesn't ask for a file to be read. The `etag` is kept without the quotes that a header puts around it.
 

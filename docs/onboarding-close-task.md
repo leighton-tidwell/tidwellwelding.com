@@ -9,10 +9,12 @@ history.
   ([onboarding-person-tasks.md](onboarding-person-tasks.md)). Without
   `onboarding.manage` or the People section, the address shows the opening
   screen instead. For a person whose tasks you may not see, or a task that isn't
-  that person's, the page says the task can't be shown.
+  that person's, the page says the task can't be shown. That is also the answer
+  for another task of somebody of whom you see only the documents to sign.
 - **Notes on an open task.** A document for the other work type, one that needs
   a work type first, and one that can't be opened yet each say so. They don't
-  show on your own task.
+  show on your own task. The link to set the work type shows only for a person
+  below you.
 - **What now?** Whether "Close this task" shows is the server's answer, `mayEnd`
   on the task. The page never works it out from roles. When the answer is no,
   the page says so, and who can close it if there is somebody to name. On an
@@ -20,14 +22,17 @@ history.
   two accounts that run signing can close
   ([onboarding-give-paper.md](onboarding-give-paper.md)), everybody else reads
   "Only the accounts that run signing can close this task."
-  `onboarding.forPerson` doesn't send `mayEnd` yet, and without it the page
-  offers nothing and says nothing.
 - **After a refusal, or "I don't want to sign".** The page says that only the
   site's owner account can close it. That is the account in `ADMIN_OWNER_ID`, so
   another owner can read it too. It also shows when nobody can: while that
   setting is missing or its account isn't an Owner. Nobody can ever close such a
   task of an owner or a developer, so there a developer reads "You can't close
-  this task."
+  this task." A document to sign is the exception: the two accounts that run
+  signing can close one of anybody but themselves, and about a "no" of the owner
+  account itself the other one decides
+  ([onboarding-give-paper.md](onboarding-give-paper.md)). So after a "no" of
+  another owner or a developer, the page names the owner account for a document
+  to sign.
 - **History.** When the task was given and when it ended, with who. Your own
   page doesn't say who gave it. The reason for closing isn't in the server's
   answer, so it doesn't show.

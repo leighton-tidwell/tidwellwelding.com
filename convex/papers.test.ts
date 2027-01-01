@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_ROLE_MESSAGE } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
 import { requireOpened } from "./lib/signing";
 import { approvedConsent, person, setup } from "./testing.setup";
@@ -216,18 +217,6 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
   ],
   ["no saved work type", NOT_YOU, (s) => s.account({ workType: undefined })],
   ["an employee", NOT_YOU, (s) => s.account({ workType: "employee" })],
-  ["an owner by now", NOT_YOU, (s) => s.account({ role: "owner" })],
-  ["a developer by now", NOT_YOU, (s) => s.account({ role: "developer" })],
-  [
-    "the account in the owner's setting",
-    NOT_YOU,
-    async ({ userId }) => vi.stubEnv("ADMIN_OWNER_ID", userId),
-  ],
-  [
-    "the account in the second setting",
-    NOT_YOU,
-    async ({ userId }) => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", userId),
-  ],
   [
     "a task they gave themselves",
     NOT_YOU,
@@ -237,6 +226,17 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
     "a document nobody set up for signing",
     CANT_SIGN,
     ({ t, signVersionId }) => t.run((ctx) => ctx.db.delete(signVersionId)),
+  ],
+  [
+    "a document set up for signing twice",
+    CANT_SIGN,
+    ({ t, signVersionId }) =>
+      t.run(async (ctx) => {
+        const row = await ctx.db.get(signVersionId);
+        if (!row) throw new Error("no row");
+        const { _id, _creationTime, ...fields } = row;
+        await ctx.db.insert("signVersions", fields);
+      }),
   ],
   [
     "one approved with another version of the consent wording",
@@ -315,6 +315,38 @@ test.each(refusals)("refused, with no row: %s", async (_, data, change) => {
   await expect(started.open()).rejects.toMatchObject({ data });
   expect(await started.opens()).toEqual([]);
 });
+
+test.each<[string, (s: Started) => unknown]>([
+  ["an owner", (s) => s.account({ role: "owner" })],
+  ["a developer", (s) => s.account({ role: "developer" })],
+  [
+    "the owner account",
+    async (s) => {
+      await s.account({ role: "owner" });
+      vi.stubEnv("ADMIN_OWNER_ID", s.userId);
+    },
+  ],
+  [
+    "the second account that runs signing",
+    async (s) => {
+      await s.account({ role: "developer" });
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId);
+    },
+  ],
+])(
+  "%s who is a contractor opens theirs like anybody else, and not without a role",
+  async (_, change) => {
+    const started = await start();
+    await started.account({ role: undefined });
+    await expect(started.open()).rejects.toMatchObject({
+      data: NO_ROLE_MESSAGE,
+    });
+    expect(await started.opens()).toEqual([]);
+    await change(started);
+    await started.open();
+    expect(await started.opens()).toHaveLength(1);
+  },
+);
 
 test("arguments that don't fit are refused like everywhere else", async () => {
   const { t, token, open, opens, taskId } = await start();

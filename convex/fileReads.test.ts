@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { rowOf } from "./lib/fileAttempts";
 import { person, setup, type T } from "./testing.setup";
 
 const NOW = 1_800_000_000_000;
@@ -62,7 +63,7 @@ afterEach(() => {
 
 type Row = Doc<"fileReadTickets">;
 
-/** Saves a ticket's row, for a version of its own. */
+/** Saves a ticket's row, for a version of its own if it names none. */
 async function give(
   row: Partial<Row> = {},
   of: Partial<typeof version> = {},
@@ -70,10 +71,13 @@ async function give(
 ) {
   const hash = await sha256Hex(ticket);
   return await t.run(async (ctx) => {
-    const versionId = await ctx.db.insert("onboardingVersions", {
-      ...version,
-      ...of,
-    });
+    const versionId =
+      row.versionId ??
+      (await ctx.db.insert("onboardingVersions", { ...version, ...of }));
+    for (const part of ["file", "captions", "cover"] as const) {
+      const row = await rowOf(ctx, version[part]?.key ?? "");
+      if (row) await ctx.db.patch(row._id, { versionId, part });
+    }
     await ctx.db.insert("fileReadTickets", {
       hash,
       endsAt: NOW + 60_000,
@@ -94,8 +98,8 @@ const take = (ticket = TICKET) =>
 const rows = () => t.run((ctx) => ctx.db.query("fileReadTickets").collect());
 
 test("a ticket gives its piece once", async () => {
-  await give();
-  await give({}, {}, "f".repeat(64));
+  const versionId = await give();
+  await give({ versionId }, {}, "f".repeat(64));
 
   expect(await take()).toEqual({
     key: "video-key",

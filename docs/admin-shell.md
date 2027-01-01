@@ -327,6 +327,11 @@ The structure:
   Closing somebody's required task asks in the same kind of question, with a
   form of its own (`close-task.tsx`,
   [onboarding-close-task.md](onboarding-close-task.md)).
+- **Asking for the password** (`password` of a question in `ask.tsx`,
+  `password-form.tsx`). `useAskHere` asks it and drops it when its screen is left.
+  A password that isn't taken empties the box and the question stays. Any other
+  answer closes it, and the screen that asked shows what came of it. If that screen
+  is gone by then, a failure is told in a notice, which `failedAway` can word.
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs

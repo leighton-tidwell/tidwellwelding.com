@@ -34,6 +34,7 @@ import {
   type Access,
   isInTeam,
   isKeptAccount,
+  mayRunSigning,
   requireAccess,
   requireSession,
   requireSessionEvenLocked,
@@ -43,12 +44,11 @@ import {
 import { inHowLong } from "./lib/accountLinks";
 import { writeAudit } from "./lib/audit";
 import { requireDate } from "./lib/dates";
-import { shownName } from "./lib/names";
+import { MAX_NAME, shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import { mayDecideRefusal } from "./lib/onboardingClose";
 import { lockIsOn } from "./lib/onboardingLock";
 import { isLockedNow, isLockedNowOrLater } from "./lib/onboardingLockNow";
-import { requireNoOpenPaper } from "./lib/paperTrial";
 import {
   NO_ROLE_LABEL,
   neverGranted,
@@ -70,8 +70,6 @@ import { hasResources } from "./resources";
  * and, for links and turning accounts off and on, in lib/accountRules.ts; this
  * file applies them to rows.
  */
-
-export const MAX_NAME = 100;
 
 /** The longest a name of MAX_NAME can be as typed, less its extra spaces: at
  * most five typed units become one, such as a two-unit alpha and three accents. */
@@ -332,6 +330,8 @@ export const me = query({
       seesResources: await hasResources(ctx, access),
       /** Whether open tasks lock the console for them. */
       locked: await isLockedNow(ctx, access.user),
+      /** Whether they are one of the two accounts that run signing now. */
+      runsSigning: await mayRunSigning(ctx, access.user),
     };
   },
 });
@@ -721,9 +721,6 @@ export const setRole = mutation({
       throw new ConvexError("This account's role can't be changed here.");
     }
     if (before === role) return;
-    if (role === "owner" || role === "developer") {
-      await requireNoOpenPaper(ctx, userId);
-    }
     if (!target.workType && !mayLackWorkType(role)) {
       const workType = "contractor";
       await ctx.db.patch(userId, { role, workType });

@@ -2,7 +2,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recheckPassword } from "../auth";
-import { type Access, roleOf, statusOf } from "./access";
+import { type Access, mayRunSigning, roleOf, statusOf } from "./access";
 import { writeAudit } from "./audit";
 import { shownName } from "./names";
 import {
@@ -25,6 +25,7 @@ import {
   requireTask,
   taskOfResource,
 } from "./onboardingCatalog";
+import { mayClose, mayCloseValidator } from "./onboardingClose";
 import { askToReadFiles, filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./paperTrial";
 import { outranks } from "./permissions";
 import { seenResource } from "./resourceAccess";
+import type { signInvitedBy } from "./signPapers";
 import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
 import { requireVideosCanBeGiven } from "./videosCanBeGiven";
@@ -42,8 +44,9 @@ import { requireVideosCanBeGiven } from "./videosCanBeGiven";
 /**
  * Giving a person onboarding tasks, starting a video, what the two lists of
  * somebody's tasks show, and whether anybody started a file or has a task open.
- * Nothing here returns a reason, a refusal, a sign that there is one, or
- * anything about a file but whether it was started. Whether a video's files are
+ * Nothing here returns the reason of a closing, or anything about a file but
+ * whether it was started. That a person said no shows only in `mayEnd`, to
+ * somebody who can't close the task because of it. Whether a video's files are
  * still waiting or one failed is told only by a refused start, and to whoever
  * gives it as required. The public functions are in ../onboarding.ts.
  */
@@ -57,8 +60,9 @@ const MAX_AT_ONCE = 50;
 
 /** Whose tasks a caller may see and give: their own, and those of the people
  * below them (a developer: anyone's). The one rule for that. It says nothing
- * about the permission, about who may close a task, or about a video, which
- * nobody gives to themselves (`requireMayGiveVideo`). */
+ * about the permission, about who may close a task, about a document to sign
+ * (`requirePersonToSign`), or about a video, which nobody gives to themselves
+ * (`requireMayGiveVideo`). */
 export const maySeeTasksOf = (access: Access, person: Person): boolean =>
   person._id === access.user._id || outranks(access.role, roleOf(person));
 
@@ -74,6 +78,21 @@ export async function requireTasksOf(
   if (!person || !maySeeTasksOf(access, person)) {
     throw new ConvexError("You do not have access to that.");
   }
+  return person;
+}
+
+/** Somebody to give a document to sign. Only for the two accounts that run
+ * signing, so the person's rank isn't asked, and nobody gives it to themselves. */
+async function requirePersonToSign(
+  ctx: Ctx,
+  access: Access,
+  personId: Id<"adminUsers">,
+): Promise<Person> {
+  requirePermission(access, "onboarding.manage");
+  await requireRunsSigning(ctx, access);
+  const person = await ctx.db.get(personId);
+  if (!person) throw new ConvexError("You do not have access to that.");
+  requireTrialPerson(access, person);
   return person;
 }
 
@@ -288,13 +307,15 @@ async function requireGivable(
   taskId: Id<"onboardingTasks">,
   how: "alone" | "paper",
 ): Promise<Givable> {
-  const person = await requireMayGive(ctx, access, personId);
+  const person =
+    how === "paper"
+      ? await requirePersonToSign(ctx, access, personId)
+      : await requireMayGive(ctx, access, personId);
   const task = await requireSeenTask(ctx, access, taskId);
   if (how === "paper" && task.kind !== "sign") {
     throw new ConvexError("Only a document to sign is given this way.");
   }
   requireMayGiveVideo(access, personId, task);
-  if (how === "paper") requireTrialPerson(person);
   if (how === "alone" && task.kind === "sign") {
     await requireRunsSigning(ctx, access);
     throw new ConvexError(
@@ -355,12 +376,22 @@ async function saveRequired(
   });
 }
 
+/** What the audit row of giving a document to sign keeps on top: who gave it, and
+ * whose account got it, as the giver was shown it. */
+type PaperAudit = {
+  role: string | null;
+  right: SigningRight;
+  email: string;
+  accountCreatedAt: number;
+  invitedBy: typeof signInvitedBy.type;
+};
+
 /** The one place that makes an assignment. */
 async function saveAssignment(
   ctx: MutationCtx,
   { user }: Access,
   { person, task, versionId, required }: Givable,
-  audited?: { role: string | null; right: SigningRight },
+  audited?: PaperAudit,
 ): Promise<Assignment> {
   const last = (await assignmentsOf(ctx, person._id)).at(-1);
   const assignmentId = await ctx.db.insert("onboardingAssignments", {
@@ -444,7 +475,7 @@ export async function assignVersion(
     access,
     required ? givable : { ...givable, required },
   );
-  if (version) await askToReadFiles(ctx, version);
+  if (version) await askToReadFiles(ctx, version, access.user._id);
   return assignment;
 }
 
@@ -456,9 +487,7 @@ export async function requirePaperPerson(
   access: Access,
   personId: Id<"adminUsers">,
 ) {
-  await requireRunsSigning(ctx, access);
-  const person = await requireMayGive(ctx, access, personId);
-  requireTrialPerson(person);
+  const person = await requirePersonToSign(ctx, access, personId);
   return { person, invitedBy: await inviterOf(ctx, personId) };
 }
 
@@ -506,26 +535,17 @@ export async function assignPaper(
   const right = await requireRunsSigning(ctx, access);
   const givable = await requireGivable(ctx, access, personId, taskId, "paper");
   const { person } = givable;
-  const known = await requireTrial(ctx, access, givable);
+  await requireTrial(ctx, access, givable);
   const checked = await recheckPassword(ctx, access.user, password);
   if (checked.result === "limited") return checked;
   if (checked.result !== "right") return { result: "wrong" as const };
 
-  const audited = { role: access.role, right };
-  const { _id } = await saveAssignment(ctx, access, givable, audited);
   const { email, createdAt } = person;
-  const invitedBy = known?.invitedBy ?? (await inviterOf(ctx, personId));
-  if (!known) {
-    await ctx.db.insert("signTrialPeople", {
-      userId: personId,
-      assignmentId: _id,
-      by: access.user._id,
-      at: Date.now(),
-      email,
-      accountCreatedAt: createdAt,
-      invitedBy,
-    });
-  }
+  const invitedBy = await inviterOf(ctx, personId);
+  await saveAssignment(ctx, access, givable, {
+    ...{ role: access.role, right },
+    ...{ email, accountCreatedAt: createdAt, invitedBy },
+  });
   const name = shownName(person);
   return { result: "given" as const, name, email, createdAt, invitedBy };
 }
@@ -592,7 +612,8 @@ export async function assignTasks(
     const open = await findOne(ctx, personId, task._id, "open");
     if (open && (isRequired(open) || !required)) {
       if (isVideo && !(await isStarted(ctx, open))) {
-        await askToReadFiles(ctx, await currentVersionOf(ctx, task._id));
+        const version = await currentVersionOf(ctx, task._id);
+        await askToReadFiles(ctx, version, access.user._id);
       }
       continue;
     }
@@ -608,7 +629,7 @@ export async function assignTasks(
       isVideo && required ? await notReadyOf(ctx, task, version) : null;
     if (missing) {
       notReady.push(missing);
-      await askToReadFiles(ctx, version);
+      await askToReadFiles(ctx, version, access.user._id);
     }
   }
   if (notReady.length > 0) return { given: [], madeRequired: [], notReady };
@@ -710,6 +731,8 @@ export const personTaskValidator = v.object({
   edition: v.null(),
   /** `null` on the caller's own page. */
   givenBy: v.union(v.string(), v.null()),
+  /** Whether the caller may close it, and why not. `null` once it has ended. */
+  mayEnd: v.union(mayCloseValidator, v.null()),
 });
 
 async function nameOf(
@@ -808,15 +831,35 @@ export async function ownTasks(ctx: Ctx, person: Person) {
   );
 }
 
-export async function personTasks(ctx: Ctx, access: Access, person: Person) {
+/** Somebody's tasks, for whoever may see them. An account that runs signing gets
+ * only the documents to sign of somebody it may not see otherwise, and gives them
+ * nothing from there. Anybody else gets the refusal of `requireTasksOf`. */
+export async function personTasks(
+  ctx: Ctx,
+  access: Access,
+  personId: Id<"adminUsers">,
+) {
+  requirePermission(access, "onboarding.manage");
+  const found = await ctx.db.get(personId);
+  const onlyPapers =
+    found !== null &&
+    !maySeeTasksOf(access, found) &&
+    (await mayRunSigning(ctx, access.user));
+  const person = onlyPapers
+    ? found
+    : await requireTasksOf(ctx, access, personId);
   const isOwn = person._id === access.user._id;
-  const rows = await assignmentsOf(ctx, person._id);
-  return Promise.all(
+  const rows = (await assignmentsOf(ctx, personId)).filter(
+    ({ kind }) => !onlyPapers || kind === "sign",
+  );
+  const tasks = await Promise.all(
     rows.map(async (row) => ({
       ...(await shownOf(ctx, person, row, await versionOf(ctx, row))),
       taskId: row.taskId,
       edition: null,
       givenBy: isOwn ? null : await nameOf(ctx, row.assignedBy),
+      mayEnd: row.state === "open" ? await mayClose(ctx, access, row) : null,
     })),
   );
+  return { canGive: !onlyPapers && canBeGiven(person), tasks };
 }
