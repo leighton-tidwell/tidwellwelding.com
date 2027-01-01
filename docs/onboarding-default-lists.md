@@ -22,8 +22,8 @@ signing" have a link back to Onboarding, also when they were opened from Setting
 
 `/admin?screen=onboarding-lists`, in `src/app/admin/default-lists.tsx`: the tasks that belong
 to each role and work type. The code and other pages call them usual lists. They can
-only be looked at here so far. Nothing saves one yet, so each is empty, and nothing gives one
-to a person yet.
+only be looked at here so far. No screen saves one yet, so each is empty.
+[Giving somebody their default list](onboarding-default-list.md) says when a person gets theirs.
 
 - **Which lists.** What `onboarding.usualLists` gives, in its order, under "On payroll" and
   "Contractors". The server leaves out the roles this person may not hand out. With none left,
