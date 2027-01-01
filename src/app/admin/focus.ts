@@ -87,8 +87,8 @@ const valueIn = (at: Element | null) =>
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
  * ones under the lines push it down, so it is brought back then, unless the
- * person had scrolled away from it. Once neither is left, a focus on that block
- * goes back to what was pressed.
+ * person had scrolled away from it. A button or link that this takes off the
+ * screen gives its focus to that block, and gets it back once neither is left.
  */
 export function useFailureInView<T extends HTMLElement>(
   failure: string,
@@ -100,7 +100,7 @@ export function useFailureInView<T extends HTMLElement>(
   // Where the person was when it failed, and what that box held.
   const failedAt = useRef<{ at: Element | null; value: unknown }>(null);
   // The button last pressed, or the box Enter was pressed in, which keeps the
-  // focus.
+  // focus. Later, what the reason took the focus from.
   const started = useRef<{ at: Element; value: unknown }>(null);
   const seen = useRef(true);
   useEffect(() => {
@@ -146,18 +146,19 @@ export function useFailureInView<T extends HTMLElement>(
       const reason = box.current;
       // It can be gone by now, and an empty block is no place for the focus.
       if (!reason || shown.current !== failure) return;
+      const at = document.activeElement;
+      // Somebody who types in a box keeps it.
+      const wasSeen =
+        at?.matches("a, button, [type=range]") && onScreen(at, 0.5);
       reason.scrollIntoView({ block });
       seen.current = true;
       // What has the focus may be off the screen now, or partly, and the next
       // key would jump back to it.
+      if (!isNew || !at) return;
       const from = started.current;
-      if (
-        isNew &&
-        from &&
-        from.at === document.activeElement &&
-        from.value === valueIn(from.at) &&
-        !onScreen(from.at, 1)
-      ) {
+      const isPressed = from?.at === at && from.value === valueIn(at);
+      if ((isPressed && !onScreen(at, 1)) || (wasSeen && !onScreen(at, 0.5))) {
+        started.current = { at, value: valueIn(at) };
         reason.tabIndex = -1;
         reason.focus({ preventScroll: true });
       }

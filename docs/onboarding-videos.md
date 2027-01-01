@@ -9,7 +9,7 @@ How a person watches a video they have to watch. What a task, a version and an a
 - **Not started**: opening the page starts nothing and asks for no file. "Start video" calls `onboarding.start`, and only after its answer the player comes on the page, asks for the files and plays. If the browser no longer counts the press by then, the person presses play once more.
 - **Carrying on**: the same way each time the page is opened. A second start changes nothing, and the video goes on from the saved place.
 - **It can't start**: the page shows the server's own words. Without an answer in 10 seconds, or without a connection, it says that the video didn't start. The reason is scrolled into view, and "Start video" works again either way.
-- **Finished**: the page stays, says so and links back to the list of required tasks. A finished video can be watched again freely, and nothing is saved then.
+- **Finished**: the page stays, says so and links back to the list of required tasks. A finished video can be watched again freely, and nothing is saved then. If the office opens the task again meanwhile, the start view comes back, and a focus that was on the player goes to the page's title.
 - **Closed by somebody else**: the page says that the task no longer has to be done.
 
 The files are at `/admin/resources/task/<assignment>/<part>?tab=<tab>`, with `file` or `cover` as the part ([Opening the files of a video task](onboarding-video-opening.md)).
@@ -30,7 +30,7 @@ The player is `required-video.tsx`, with `use-required-video.ts` between the bro
 | "Almost there."                       | The same, after 2 seconds. Another video started first leaves this one not done.                  | Keeping the page open                   |
 | The server's own words                | The server says no, for example after the person was signed out.                                  | "Start video", once the server says yes |
 
-When saving stops, or the video can't be loaded or played, the message is scrolled into view once.
+When another video or window takes over, saving gets no answer, or the video can't be loaded or played, the message is scrolled into view once. If that takes the focused button or link off the screen, the message gets the focus. The server's own words during a video are not scrolled to.
 
 The browser gives the same error for a lost connection and for a file it can't play. At first the player always says "didn't load", because "Try again" also asks for new access. If the file fails again after that, the player asks for one byte of it. An answer, also "not found", means that it can't be played. No answer, or a fault of the server (500 and up), means "didn't load" once more. A file that has loaded in between starts from the beginning of this again.
 
