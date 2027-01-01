@@ -43,6 +43,7 @@ const task = (id: string, fields: Partial<Task> = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: 97,
   secondsLeft: null,
   askedAgain: null,

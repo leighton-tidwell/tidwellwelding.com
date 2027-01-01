@@ -173,16 +173,16 @@ a paper that was never published.
 
 From then on the file is refused in every version that has it:
 
-| What                            | Where                                                                 |
-| ------------------------------- | --------------------------------------------------------------------- |
-| Loading it                      | `paperLoading.loadPaper`, with the reason `withdrawn`                 |
-| Looking at it                   | `paperLook.loaded` leaves it out, `paperLook.check` refuses           |
-| Publishing it                   | `paperPublishing.publish`, at both checks                             |
-| Bringing it back                | `onboarding.unretireTask`, after it was archived                      |
-| Setting it behind a starter key | `starterTasks.setTask` ([starter tasks](onboarding-starter-tasks.md)) |
-| Giving it                       | `paperGiving.give`: it gives nothing                                  |
-| Opening it to sign              | `papers.open`, also when the task was given before                    |
-| Signing it                      | `papers.sign`, at the first check and again when it saves             |
+| What                            | Where                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| Loading it                      | `paperLoading.loadPaper`, with the reason `withdrawn`                                       |
+| Looking at it                   | `paperLook.loaded` leaves it out, `paperLook.check` refuses                                 |
+| Publishing it                   | `paperPublishing.publish`, at both checks                                                   |
+| Bringing it back                | `onboarding.unretireTask`, after it was archived                                            |
+| Setting it behind a starter key | `starterTasks.setTask` ([starter tasks](onboarding-starter-tasks.md))                       |
+| Giving it                       | `paperGiving.give`: it gives nothing. A [default list](onboarding-default-list.md) skips it |
+| Opening it to sign              | `papers.open`, also when the task was given before                                          |
+| Signing it                      | `papers.sign`, at the first check and again when it saves                                   |
 
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.

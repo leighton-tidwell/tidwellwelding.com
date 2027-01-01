@@ -30,6 +30,7 @@ const TASK = {
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: 20,
   secondsLeft: 20,
   askedAgain: null,

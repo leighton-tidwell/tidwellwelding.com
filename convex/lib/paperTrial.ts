@@ -8,21 +8,25 @@ import { mayDecideAbout, refusalOf } from "./onboardingClose";
 import type { signInvitedBy } from "./signPapers";
 
 /**
- * What giving a document to sign asks on top of any other task. Only the two
- * accounts that run signing give one, to anybody who can have it but themselves.
- * `assignPaper` (onboardingAssign.ts) does the giving. Opening and signing ask
+ * What giving a document to sign asks on top of any other task. By hand, only the
+ * two accounts that run signing give one, to anybody who can have it but
+ * themselves: `assignPaper` (onboardingAssign.ts). One on a default list also comes
+ * with that list: `giveDefaultList` (onboardingGiveList.ts). Opening and signing ask
  * about the person again (signing.ts).
  */
 
 type Ctx = Pick<QueryCtx, "db">;
 type Person = Doc<"adminUsers">;
 
-/** Whether this account may have a document to sign: active, with a role, and
- * saved as a contractor. The role itself doesn't matter. */
+/** Whether a default list may give this account a document to sign: with a role,
+ * and saved as a contractor. The role itself doesn't matter. */
+export const canBeListedPaper = (person: Person): boolean =>
+  roleOf(person) !== null && isSavedContractor(person);
+
+/** Whether this account may have a document to sign given by hand, open it and
+ * sign it: as above, and active. */
 export const canHavePaper = (person: Person): boolean =>
-  statusOf(person) === "active" &&
-  roleOf(person) !== null &&
-  isSavedContractor(person);
+  statusOf(person) === "active" && canBeListedPaper(person);
 
 /** Refuses to give a document to sign to the caller, or to an account that can't
  * have one. */

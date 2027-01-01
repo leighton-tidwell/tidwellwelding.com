@@ -28,6 +28,9 @@ itself gives or closes one.
   one that needs a work type says to set it first. A finished task says when, in
   Central time. One that somebody closed has no such line: its state says who
   closed it and when, and never the reason.
+- **Agreed or received.** A signed document reads "Agreed and signed here", or
+  "Received here" when it only had to be received
+  ([Received or agreed](onboarding-open-a-task.md#received-or-agreed)).
 - **An account that is off.** The card says that tasks can't be added or signed.
   It goes by the account's status, not by whether you may give tasks. The list
   stays.
