@@ -54,7 +54,7 @@ An open optional one that is asked for as required goes through every check abov
 - One row in `onboardingAssignments` for each new task. `required` is only saved for an optional video, as `false`; a row without it is required.
 - One `onboarding.assigned` row in `auditLog` for each, with `required: false` for an optional video.
 - For an open optional video that becomes required, no new row: `required` is taken off the one it has, and `dueOn` is set to the date of the call or taken off. `auditLog` gets one `onboarding.madeRequired` row, with the assignment, the task, the version that was checked and the due date if there is one.
-- `askToReadFiles` is called once, with the current version of each video, so the server can read their files. An open one that is skipped and isn't started is among them, so giving it again is how to ask again. With an answer with `notReady`, so is each version that isn't ready. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
+- `askToReadFiles` is called once for all videos together, so the server can read their files. It gets the current version of each video that is newly given, and of each open one that is skipped and isn't started, so giving it again is how to ask again. With an answer with `notReady` nothing is given, and it gets the versions that aren't ready instead of the newly given ones. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
 
 Giving a video doesn't share it: the person can't open it in Resources because of it. Once they have started it, its files open [through the task](onboarding-video-opening.md).
 
