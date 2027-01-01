@@ -379,14 +379,18 @@ describe("stopping a published one and bringing it back", () => {
   });
 
   it("offers only what the server says this account can do", () => {
-    for (const role of ROLES) {
-      signs(false, role);
+    const refused = (runsSigning: "yes" | "no") => {
       for (const fields of [{}, stopped]) {
-        page({ ...fields, runsSigning: "no", change: null });
+        page({ ...fields, runsSigning, change: null });
         expect(heading()).toBe("Example paper");
         expect(buttonNow(/Stop using it|Bring it back/)).toBeNull();
         cleanup();
       }
+    };
+    refused("yes");
+    for (const role of ROLES) {
+      signs(false, role);
+      refused("no");
     }
   });
 

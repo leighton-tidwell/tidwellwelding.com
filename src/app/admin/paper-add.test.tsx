@@ -85,9 +85,9 @@ describe("the way in", () => {
     server.reads["people:me"] = undefined;
     const view = show("?screen=papers");
     const door = () => screen.queryByRole("button", { name: "Add a document" });
-    expect(heading()).toBe("Documents");
     expect(door()).not.toBeInTheDocument();
     nowIs(view, { "people:me": account });
+    expect(heading()).toBe("Documents");
     expect(door()).toBeVisible();
     await press(/Add a document/);
     expect(heading()).toBe("Add a document");
