@@ -70,7 +70,7 @@ export type LockFacts = {
   /** All of the person's assignments. Ended and optional ones don't count. */
   assignments: readonly Assignment[];
   /** The kind of each starter task the person was never given, or has only as
-   * optional now, also when it has ended. */
+   * optional and didn't finish. */
   neverGiven: readonly TaskKind[];
   switches: SwitchesNow;
   /** The server's own time, never a caller's. */

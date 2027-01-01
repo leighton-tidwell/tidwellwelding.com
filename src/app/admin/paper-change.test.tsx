@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ROLES } from "../../../convex/lib/permissions";
 import {
   alerts,
   draft,
@@ -73,6 +74,16 @@ describe("changing one that waits", () => {
   };
   const retitle = (value: string) =>
     fireEvent.change(title(), { target: { value } });
+
+  it("offers no changes to accounts that don't run signing", () => {
+    for (const role of ROLES) {
+      signs(false, role);
+      waiting(draft());
+      expect(heading()).toBe("Example paper");
+      expect(buttonNow(/Change the words|Throw it away/)).toBeNull();
+      cleanup();
+    }
+  });
 
   it("starts with its words, and saves other ones without a file", async () => {
     answers({
@@ -368,11 +379,14 @@ describe("stopping a published one and bringing it back", () => {
   });
 
   it("offers only what the server says this account can do", () => {
-    for (const fields of [{}, stopped]) {
-      page({ ...fields, change: null });
-      expect(heading()).toBe("Example paper");
-      expect(buttonNow(/Stop using it|Bring it back/)).toBeNull();
-      cleanup();
+    for (const role of ROLES) {
+      signs(false, role);
+      for (const fields of [{}, stopped]) {
+        page({ ...fields, runsSigning: "no", change: null });
+        expect(heading()).toBe("Example paper");
+        expect(buttonNow(/Stop using it|Bring it back/)).toBeNull();
+        cleanup();
+      }
     }
   });
 

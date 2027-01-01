@@ -9,12 +9,8 @@ import type { Permission } from "./lib/permissions";
 import type { ResourceFile } from "./lib/resources";
 import { person, saveDocument, setup, type T } from "./testing.setup";
 
-/** What giving a video does once videos can be given. Until then every one is
- * refused: onboardingAssign.test.ts shows that. */
+/** What giving a video does. */
 
-vi.mock("./lib/videosCanBeGiven", () => ({
-  requireVideosCanBeGiven: () => undefined,
-}));
 /** Asking saves a row for each version, so a refused call takes them back. */
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
@@ -880,7 +876,8 @@ describe("an open optional video asked for as required", () => {
       dueOn: "2031-02-03",
     });
     expect(kept.assignedBy).toBe(developer.id);
-    expect(after.assignments).toEqual([first, kept, last]);
+    const since = { requiredSince: expect.any(Number) };
+    expect(after.assignments).toEqual([first, { ...kept, ...since }, last]);
     expect(after.audit.slice(0, -1)).toEqual(before.audit);
     expect(after.audit.at(-1)).toMatchObject({
       actorId: hr.id,
@@ -897,6 +894,36 @@ describe("an open optional video asked for as required", () => {
     expect(await again()).toEqual({ given: 0 });
     expect(await give([{ resourceId, required: false }])).toEqual({ given: 0 });
     expect(await stored()).toEqual(after);
+  });
+
+  test("their own list has it as given when it became required, HR's list as first given", async () => {
+    const { resourceId, id } = await optional();
+    const given = (await stored()).assignments.map((row) => row.assignedAt);
+    const [first, video, last] = given;
+    const now = Date.now() + 60_000;
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+      await give([{ resourceId }]);
+      vi.setSystemTime(now + 60_000);
+      // Required already, so this changes nothing.
+      await give([{ resourceId }]);
+      const times = async () => {
+        const own = { token: worker.token };
+        const theirs = { token: hr.token, userId: worker.id };
+        const lists = [
+          await t.query(api.onboarding.mine, own),
+          await t.query(api.onboarding.forPerson, theirs),
+        ];
+        return lists.map(({ tasks }) => tasks.map((task) => task.givenAt));
+      };
+      expect(await times()).toEqual([[first, now, last], given]);
+
+      // One that became required before the time was saved.
+      await t.run((ctx) => ctx.db.patch(id, { requiredSince: undefined }));
+      expect(await times()).toEqual([[first, video, last], given]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("together with a new one: each is counted for what it is", async () => {

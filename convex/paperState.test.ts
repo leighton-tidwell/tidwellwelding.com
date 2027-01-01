@@ -556,7 +556,21 @@ describe("one published document", () => {
 
   test("stopped: by whom and when, and only the two accounts can bring it back", async () => {
     const args = { token: hr.token, taskId: paper };
+    const withoutAccess = [
+      await person(t, "employee"),
+      await person(t, "manager"),
+    ];
+    for (const { token } of withoutAccess) {
+      await expect(
+        t.mutation(api.onboarding.retireTask, { ...args, token }),
+      ).rejects.toMatchObject({ data: NO_ACCESS });
+    }
     await t.mutation(api.onboarding.retireTask, args);
+    for (const { token } of withoutAccess) {
+      await expect(
+        t.mutation(api.onboarding.unretireTask, { ...args, token }),
+      ).rejects.toMatchObject({ data: NO_ACCESS });
+    }
     const stopped = { by: "hr", at: NEARLY_NOW };
     const now = { active: false, stopped, mayGive: false };
     for (const by of [owner, developer]) {

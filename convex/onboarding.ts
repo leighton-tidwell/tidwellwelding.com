@@ -35,6 +35,7 @@ import { closeAssignment } from "./lib/onboardingClose";
 import { lengthOf, videoStateOf } from "./lib/onboardingFiles";
 import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
 import { isWithdrawn } from "./lib/paperJobs";
+import { mayGiveVideos } from "./lib/resourceAccess";
 import { openShiftOf } from "./timeClock";
 
 /**
@@ -76,6 +77,9 @@ export const tasks = query({
           /** The length the server read, and the one that counts. `null` while
            * it has none. */
           lengthMs: v.union(v.number(), v.null()),
+          /** Only there when it was deleted in Resources, so it can't be
+           * brought back. */
+          deleted: v.optional(v.literal(true)),
         }),
       ),
       /** The label on a document, such as "1.0". Never our own version number.
@@ -106,17 +110,20 @@ export const tasks = query({
             ? await ctx.db.get(task.currentVersion)
             : null;
         const newest = await newestReplacement(ctx, task);
+        const active = await isInUse(ctx, task);
+        const deleted = !active && (await isVideoGone(ctx, task));
         return {
           taskId: task._id,
           kind: task.kind,
           title: task.title,
-          active: await isInUse(ctx, task),
+          active,
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
           ...(version && {
             video: {
               state: await videoStateOf(ctx, version),
               lengthMs: await lengthOf(ctx, version),
+              ...(deleted && { deleted }),
             },
           }),
           edition: null,
@@ -207,6 +214,12 @@ async function setActive(
       "Only an account that runs signing can bring this document back.",
     );
   }
+  // The same words when the video is hidden from them.
+  if (active && task.kind === "video" && !mayGiveVideos(access)) {
+    throw new ConvexError(
+      "Only somebody who manages Resources can bring this video back.",
+    );
+  }
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
@@ -227,7 +240,8 @@ export const retireTask = mutation({
  * document would need a new task, and an earlier refusal would be lost. One
  * that was replaced or withdrawn, or whose video was deleted in Resources,
  * stays retired. A document to sign is brought back only by an account that runs
- * signing: it can be on a usual list, which gives it out again. */
+ * signing, and a video only by who may give videos: either can be on a usual
+ * list, which gives it out again. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

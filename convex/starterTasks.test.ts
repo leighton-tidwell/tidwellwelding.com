@@ -454,6 +454,22 @@ test("it counts who would become missing, and only them", async () => {
   expect(await count(null)).toBe(0);
 });
 
+test("of those who have it only as optional, only who finished it becomes missing", async () => {
+  const video = await task("video");
+  await set("6B", video, true);
+  for (const state of ["open", "waived", "done"] as const) {
+    const id = await t.run((ctx) =>
+      ctx.db.insert("adminUsers", {
+        ...{ email: `${state}@example.com`, role: "manager" },
+        ...{ status: "active", createdAt: 1 },
+      }),
+    );
+    const given = await give(video, id, false);
+    await t.run((ctx) => ctx.db.patch(given, { state }));
+  }
+  expect((await set("6B", null)).newlyMissing).toBe(1);
+});
+
 test("a document counts without any row for a switch", async () => {
   const taskId = await paper("sign");
   const paperNow = {

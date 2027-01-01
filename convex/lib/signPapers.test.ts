@@ -1,12 +1,13 @@
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, test } from "vitest";
+import { demoAgreement, words } from "../../local/demo-agreement.mjs";
 import { sha256Hex } from "../auth";
 import { BIGGEST, testPaper, testWords } from "../testPaper.setup";
 import { wordsSha256 } from "./paperWords";
 import { TEST_PAPERS } from "./signPapers";
 
 describe("the lists as they are", () => {
-  test("each test paper is a file `testPaper` makes, with the words of `testWords`", async () => {
+  test("each test paper matches its file and words", async () => {
     const made = [
       ["one", 2],
       ["two", 3],
@@ -29,6 +30,16 @@ describe("the lists as they are", () => {
         };
       }),
     );
+    const demo = await demoAgreement();
+    entries.push({
+      original: await sha256Hex(
+        new Uint8Array(await demoAgreement(true)).buffer,
+      ),
+      cleaned: await sha256Hex(new Uint8Array(demo).buffer),
+      bytes: demo.byteLength,
+      pages: (await PDFDocument.load(demo)).getPageCount(),
+      words: await wordsSha256(words),
+    });
     expect(TEST_PAPERS).toEqual(entries);
   });
 });
@@ -220,7 +231,7 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     ]);
   });
 
-  test("loading, showing, publishing, bringing back, giving, opening, signing, a starter key and reading a file all ask that helper", () => {
+  test("loading, showing, publishing, bringing back, filling lists, giving, opening, signing, a starter key and reading a file all ask that helper", () => {
     // Showing and publishing ask it about the paper itself in paperDrafts.ts.
     expect(filesNaming("isWithdrawn(")).toEqual([
       "../onboarding.ts",
@@ -230,6 +241,7 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
       "../starterTasks.ts",
       "./fileAttempts.ts",
       "./onboardingAssign.ts",
+      "./onboardingUsualLists.ts",
       "./paperDrafts.ts",
       "./paperJobs.ts",
       "./signing.ts",

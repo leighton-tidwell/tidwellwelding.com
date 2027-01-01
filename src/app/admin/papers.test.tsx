@@ -63,20 +63,18 @@ describe("the ways in", () => {
     },
   );
 
-  test("they open without People, and the tasks still don't", () => {
+  test("they and the videos open without People, and someone's task doesn't", () => {
     as("onboarding.manage", "settings.shop");
     list();
     expect(heading()).toBe("Documents");
     expect(link("Onboarding")).toBeTruthy();
     cleanup();
-    for (const search of [
-      "?screen=task-list",
-      "?screen=person-task&id=a1&person=eli",
-    ]) {
-      show(search);
-      expect(heading()).toBe("Onboarding");
-      cleanup();
-    }
+    show("?screen=task-list");
+    expect(heading()).toBe("Videos");
+    expect(link("Onboarding")).toBeTruthy();
+    cleanup();
+    show("?screen=person-task&id=a1&person=eli");
+    expect(heading()).toBe("Onboarding");
   });
 
   test("without the permission there is no way in, and nothing is asked for", () => {

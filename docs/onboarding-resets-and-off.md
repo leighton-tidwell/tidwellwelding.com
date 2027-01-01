@@ -23,7 +23,7 @@ Changing a role and saving a deny are different: they still need a higher role t
 
 **Off** signs the account out at once and ends every link it has. Nobody can sign in to it.
 
-**On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. They also get what is on their [default list](onboarding-default-list.md) and they never had. If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
+**On** takes the old password away in the same step and emails a link to choose a new one. An account that never had a password gets its invite instead. They also get what they miss of their [default list](onboarding-default-list.md). If the email doesn't go out, the account is still on, without a password. The page says so, and the link can be sent again.
 
 When somebody leaves for good, first take away their access to the Convex project and delete their deploy keys. Then turn the account off, lower their role, and on the person's page also remove the permissions they were granted one by one: a lower role doesn't remove those. All of it works while the account is off, and it keeps the account small if it is ever turned on again. Find the account by its email address, not by its name. If `ADMIN_OWNER_ID` or `ADMIN_SIGNING_DEVELOPER_ID` protects the account, its role can't be changed until that setting is changed or removed (see Accounts in [admin-rbac-jobs.md](admin-rbac-jobs.md#accounts)). Only a Developer can lower the role of an Owner or of another Developer: if there is none, leave the account off.
 

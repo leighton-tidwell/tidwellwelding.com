@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ROLES } from "../../../convex/lib/permissions";
 import {
   button,
   draft,
@@ -15,6 +16,7 @@ import {
   heading,
   link,
   main,
+  nowIs,
   press,
   SHA,
   server,
@@ -79,32 +81,59 @@ beforeEach(() => {
 
 describe("the way in", () => {
   it("shows only to an account that runs signing", async () => {
-    signs(false);
-    show("?screen=papers");
+    const account = server.reads["people:me"];
+    server.reads["people:me"] = undefined;
+    const view = show("?screen=papers");
     const door = () => screen.queryByRole("button", { name: "Add a document" });
     expect(heading()).toBe("Documents");
     expect(door()).not.toBeInTheDocument();
-    cleanup();
-    signs(true);
-    show("?screen=papers");
+    nowIs(view, { "people:me": account });
     expect(door()).toBeVisible();
     await press(/Add a document/);
     expect(heading()).toBe("Add a document");
     expect(link("Documents")).toBeVisible();
+    expect(pdfBox().files).toHaveLength(0);
+    const warning = "Only add documents you or someone you trust made.";
+    expect(pdfBox()).toHaveAccessibleDescription(
+      expect.stringContaining(warning),
+    );
+    expect(screen.getByText(warning, { exact: false })).toBeVisible();
   });
 
-  it("is closed by its address too for everybody else", () => {
-    show("?screen=paper-add");
-    expect(heading()).toBe("Add a document");
-    cleanup();
-    server.asked = [];
-    signs(false);
-    show("?screen=paper-add");
-    expect(heading()).not.toBe("Add a document");
+  it("waits for the account when opened by its address", () => {
+    const account = server.reads["people:me"];
+    server.reads["people:me"] = undefined;
+    const view = show("?screen=paper-add");
+    expect(screen.queryByLabelText(/^The PDF/)).not.toBeInTheDocument();
     expect(server.asked).not.toContainEqual([
       "paperUpload:limits",
       expect.anything(),
     ]);
+    nowIs(view, { "people:me": account });
+    expect(heading()).toBe("Add a document");
+  });
+
+  it("keeps the link and the form for whoever runs signing, regardless of role", () => {
+    // Even with both permissions needed to open Onboarding.
+    for (const role of ROLES) {
+      signs(false, role);
+      for (const page of ["papers", "paper-add", `paper-add&id=${SHA}`]) {
+        show(`?screen=${page}`);
+        if (page === "papers") expect(heading()).toBe("Documents");
+        expect(screen.queryByText("Change the words")).not.toBeInTheDocument();
+        expect(screen.queryByText("Add a document")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/^The PDF/)).not.toBeInTheDocument();
+        expect(screen.queryByText("Add and check")).not.toBeInTheDocument();
+        cleanup();
+      }
+    }
+    expect(server.asked).not.toContainEqual([
+      "paperUpload:limits",
+      expect.anything(),
+    ]);
+    signs(true, "developer");
+    show("?screen=paper-add");
+    expect(pdfBox()).toBeVisible();
   });
 });
 

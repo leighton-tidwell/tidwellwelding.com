@@ -72,7 +72,7 @@ async function newVideo() {
   return { resourceId, files, task: task as Doc<"onboardingTasks"> };
 }
 
-/** The task as somebody has it, by hand: a video can't be given yet. */
+/** The task as somebody has it, by hand. */
 const give = (
   task: Doc<"onboardingTasks">,
   fields: Partial<Doc<"onboardingAssignments">> = {},

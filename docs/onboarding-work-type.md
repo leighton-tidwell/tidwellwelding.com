@@ -1,6 +1,6 @@
 # Work type
 
-A person's work type says how they work for the shop: **Contractor** or **On payroll** (stored as `contractor` or `employee`, in `workType` on their account). It helps decide which onboarding documents they can be given (see [Required onboarding](admin-rbac-jobs.md)). It is not their role, and it changes nothing about their access or pay. Together with the role it also says which [default list](onboarding-default-list.md) they get: another work type gives them what is on the new list and they never had.
+A person's work type says how they work for the shop: **Contractor** or **On payroll** (stored as `contractor` or `employee`, in `workType` on their account). It helps decide which onboarding documents they can be given (see [Required onboarding](admin-rbac-jobs.md)). It is not their role, and it changes nothing about their access or pay. Together with the role it also says which [default list](onboarding-default-list.md) they get: another work type gives them what they miss of the new list.
 
 Nobody is invited without one, except as an owner or developer.
 

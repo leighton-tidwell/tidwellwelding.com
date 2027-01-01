@@ -31,7 +31,7 @@ reads such a note only right after publishing it, with who can give it.
 
 The way in is the row "Documents" under "Set up" on Onboarding, for who has
 `onboarding.manage`, and the same row in Settings for who also has `settings.shop`
-(`docs/onboarding-default-lists.md`). "Tasks and documents"
+(`docs/onboarding-default-lists.md`). The Videos page
 has a row to it too. The link back always leads to Onboarding.
 
 For published documents the server has four calls in `paperState`: `list`, `document`,

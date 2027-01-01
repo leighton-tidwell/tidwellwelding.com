@@ -1,7 +1,7 @@
 # Loading a test paper
 
 Every real document is uploaded ([Uploading a paper](onboarding-upload-paper.md)). Loading
-is only for the made-up papers of the browser tests, on a local backend.
+is only for the made-up papers of the local seed and browser tests, on a local backend.
 
 `paperLoading.loadPaper` takes only the papers on `TEST_PAPERS` in
 `convex/lib/signPapers.ts`, and only on a local backend. Anywhere else it refuses all of
