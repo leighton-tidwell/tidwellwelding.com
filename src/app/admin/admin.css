@@ -5670,6 +5670,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   display: block;
   font-size: var(--adm-text-small);
   color: var(--adm-ink-2);
+  overflow-wrap: anywhere;
 }
 
 .adm .gv-page .adm-option:has(:disabled) {
@@ -5736,6 +5737,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .gv-foot .admin-actions {
   margin: 0;
+}
+
+/* Empty, it takes no gap. */
+.gv-foot > .admin-live:empty {
+  position: absolute;
 }
 
 /* What was given, on the page they come back to. */

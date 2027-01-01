@@ -448,6 +448,43 @@ describe("who and what can be chosen", () => {
     expect(screen.queryByLabelText("Show")).toBeNull();
   });
 
+  test("people who look the same show their email address", () => {
+    const pat = (userId: string, email?: string) =>
+      person("Pat Example", { userId: userId as Person["userId"], email });
+    open({
+      people: [
+        pat("one", "pat.one@example.com"),
+        pat("two", "pat.two@example.com"),
+        person("Lee Example"),
+      ],
+    });
+    const rows = within(group("People")).getAllByRole("checkbox");
+    expect(rows.map((one) => words(one.closest("label")))).toEqual([
+      "Pat Example Employee, on payroll pat.one@example.com",
+      "Pat Example Employee, on payroll pat.two@example.com",
+      "Lee Example Employee, on payroll",
+    ]);
+  });
+
+  test("ticked people that the search hides are counted under the button", () => {
+    open({ people: many(11) });
+    const find = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Find a person"), {
+        target: { value },
+      });
+    pick(/^P0 /, /^P1 /, /^P2 /);
+    find("p2");
+    // The button doesn't name anybody yet.
+    expect(main()).not.toContain("your search");
+    pick(/^Shop rules/);
+    expect(main()).toContain("2 of them aren't shown by your search.");
+    find("example");
+    expect(main()).not.toContain("your search");
+    pick(/^P1 /, /^P2 /);
+    find("p2");
+    expect(main()).toContain("1 of them isn't shown by your search.");
+  });
+
   test("with more than ten tasks, a search", () => {
     const tasks = Array.from({ length: 11 }, (_, i) => task(`Task ${i}`));
     open({ tasks });

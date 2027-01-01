@@ -131,10 +131,12 @@ function givenIn(
   return { title, more: `${name} already had ${what}. ${stays}` };
 }
 
-/** One choice, with a line of its own under the name. */
+/** One choice, with a line of its own under the name, and one for the email
+ * address when somebody else looks the same. */
 function Tick(props: {
   name: string;
   about: string;
+  email?: string;
   checked: boolean;
   disabled?: boolean;
   onChange: () => void;
@@ -145,6 +147,7 @@ function Tick(props: {
       label={
         <span className="adm-option__label">
           {props.name} <span>{props.about}</span>
+          {props.email && <span> {props.email}</span>}
         </span>
       }
       checked={props.checked}
@@ -262,6 +265,7 @@ export function GiveTasks({
         roleLine(one) === inGroup),
   );
   const shownIds = shownPeople.map(({ userId }) => userId);
+  const hidden = chosen.filter((one) => !shownPeople.includes(one)).length;
   const findsTask = matcher(tasks.length > FEW ? task : "");
   const shownTasks = tasks.filter(({ title }) => findsTask(textOf([title])));
 
@@ -463,6 +467,7 @@ export function GiveTasks({
                     key={one.userId}
                     name={one.name}
                     about={roleLine(one)}
+                    email={one.email}
                     checked={ticked.has(one.userId)}
                     onChange={() =>
                       change([one.userId], !ticked.has(one.userId))
@@ -483,6 +488,9 @@ export function GiveTasks({
                   <li key={one.userId}>
                     <strong>{one.name}</strong>{" "}
                     <span className="admin-note">{roleLine(one)}</span>
+                    {one.email && (
+                      <span className="admin-note"> {one.email}</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -630,6 +638,12 @@ export function GiveTasks({
               </Button>
             </span>
           </div>
+          {/* "Them" are the people that the button counts. */}
+          <p className="admin-note admin-live" role="status">
+            {pairs > 0 &&
+              hidden > 0 &&
+              `${hidden} of them ${hidden === 1 ? "isn't" : "aren't"} shown by your search.`}
+          </p>
         </div>
       </div>
     </>
