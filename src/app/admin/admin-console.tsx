@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
@@ -105,7 +106,9 @@ export default function AdminConsole() {
             // on the device, and the session expires.
             endSession();
             setLeft(true);
-            signOut();
+            // At once: what a screen still saves when it goes, such as how far
+            // a video was watched, has to be sent before the session ends.
+            flushSync(signOut);
             forgetSearches();
             logout({ token }).catch(() => {});
           }}
