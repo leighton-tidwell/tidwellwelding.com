@@ -40,6 +40,7 @@ describe("the shapes of drawing code", () => {
     ["a line that is closed as it is drawn", "0 0 m 9 0 l s"],
     ["a box without a height", "0 0 9 0 re S"],
     ["a box that is too thin", "0 0 99 .1 re f"],
+    ["a tall box that is too thin", "0 0 .1 50 re f"],
     ["a cutout that is too thin", "0 0 99 .1 re W n"],
     ["a flat cutout by the other rule", "0 0 m 9 0 l W* n"],
     ["a line without a length", "5 5 m 5 5 l S"],
