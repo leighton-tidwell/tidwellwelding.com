@@ -6,6 +6,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { wordsSha256 } from "./lib/paperWords";
+import { ROLES } from "./lib/permissions";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperCleaning";
 import { person, saveDocument, setup, type T } from "./testing.setup";
@@ -136,23 +137,36 @@ describe("uploading a document", () => {
     ).rejects.toThrow();
   });
 
-  test("is only for the two accounts that run signing", async () => {
-    const sha256 = await saved();
-    const developer = await signingDeveloper();
-    await saved(TWO, { token: developer.token, words: otherWords });
-    const { token } = await person(t, "hr");
-    const calls = [
-      () => upload(ONE, { token }),
-      () => t.query(api.paperUpload.limits, { token }),
-      () => cancel("attempt-0", token),
-      () => changeWords(sha256, otherWords, token),
-      () => throwAway(sha256, token),
-    ];
-    for (const call of calls) {
-      await expect(call()).rejects.toMatchObject(NO_ACCESS);
-    }
-    expect(await drafts()).toHaveLength(2);
-  });
+  test.each([...ROLES, "no session"] as const)(
+    "is only for the two accounts that run signing: refuses %s",
+    async (role) => {
+      const sha256 = await saved();
+      const developer = await signingDeveloper();
+      await saved(TWO, { token: developer.token, words: otherWords });
+      // Free the email person() uses for a second account of the same role.
+      if (role === "owner" || role === "developer") {
+        const signing = role === "owner" ? owner : developer;
+        await t.run((ctx) =>
+          ctx.db.patch(signing.id, { email: `signing-${role}@example.com` }),
+        );
+      }
+      const token =
+        role === "no session" ? "nobody" : (await person(t, role)).token;
+      const refusal =
+        role === "no session" ? { data: "Not signed in." } : NO_ACCESS;
+      const calls = {
+        upload: () => upload(ONE, { token }),
+        limits: () => t.query(api.paperUpload.limits, { token }),
+        cancel: () => cancel("attempt-0", token),
+        changeWords: () => changeWords(sha256, otherWords, token),
+        throwAway: () => throwAway(sha256, token),
+      };
+      for (const [name, call] of Object.entries(calls)) {
+        await expect(call(), name).rejects.toMatchObject(refusal);
+      }
+      expect(await drafts()).toHaveLength(2);
+    },
+  );
 
   test("gives the limits for each kind", async () => {
     const { token } = owner;
