@@ -35,11 +35,13 @@ import { LONGEST_ID } from "./server";
 
 /**
  * Signing a document: the password check, saving the consent wording, what must be
- * true before a signature, the evidence of who signed, and saving it all. Four
+ * true before a signature, the evidence of who signed, and saving it all. Six
  * public functions use this: `open` (convex/papers.ts) gives somebody their
  * document, `confirmPassword` (convex/signing.ts) saves the password check that
  * `passwordCheckedAt` reads, `sign` (convex/papers.ts) signs it, and `openSigned`
- * (convex/papers.ts) gives the finished copy.
+ * (convex/papers.ts) gives the finished copy. `begin` and `finish`
+ * (convex/taxForms.ts) take the name check, the wording and the evidence from here
+ * for a W-9.
  */
 
 type Ctx = Pick<QueryCtx, "db">;

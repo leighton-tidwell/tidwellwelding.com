@@ -1489,13 +1489,19 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
+  test("only looking at a paper, publishing it and saving a signed W-9 take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
-    // They only say which loaded paper is meant. The server compares it with the
-    // list and works it out again from the file.
+    // The first two only say which loaded paper is meant. The server compares it
+    // with the list and works it out again from the file. Only our own web server
+    // can call the last one: it takes `serverKey`, and taxForms.test.ts holds that
+    // nothing works without it.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
+    ).toEqual([
+      "./paperLook.ts check",
+      "./paperPublishing.ts publish",
+      "./taxForms.ts finish",
+    ]);
     // An upload of a resource does announce its size.
     expect(
       matching(

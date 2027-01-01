@@ -1111,12 +1111,16 @@ describe("saveConsent", () => {
     expect(await rows(t)).toEqual([]);
   });
 
-  test("no code changes or removes a saved wording, and only a signature saves one", () => {
+  test("no code changes or removes a saved wording, and only signing saves one", () => {
     // "no backend code writes the switch" holds that signing.ts only adds.
     const allowed = ["../schema.ts", "./growOnly.ts", "./signing.ts"];
     expect(filesNaming("signConsents")).toEqual(allowed);
-    expect(filesNaming("saveConsent")).toEqual(["./signing.ts"]);
+    const saving = ["../taxForms.ts", "./signing.ts"];
+    expect(filesNaming("saveConsent")).toEqual(saving);
     expect(sources["./signing.ts"]?.match(/saveConsent\(/g)).toHaveLength(2);
+    expect(sources["../taxForms.ts"]?.match(/saveConsent\(.*/g)).toEqual([
+      "saveConsent(ctx, consent.version, consent.wording);",
+    ]);
     // The only way to its row's ID. "no code can get a row's ID to change or
     // remove it" holds that no other row has one.
     expect(filesNaming("currentConsentId")).toEqual(["./signing.ts"]);

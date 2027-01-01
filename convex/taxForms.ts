@@ -2,23 +2,26 @@ import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { constantTimeEquals } from "./auth";
-import { liveSession, roleOf } from "./lib/access";
+import { constantTimeEquals, randomHex, recheckPassword } from "./auth";
+import { liveSession, requireSessionEvenLocked, roleOf } from "./lib/access";
 import { checkedWording } from "./lib/consent";
-import { documentFits, workTypeOf } from "./lib/onboarding";
+import { documentFits, finishAssignment, workTypeOf } from "./lib/onboarding";
 import { mutation, type QueryCtx } from "./lib/server";
+import { requireTypedName, saveConsent, signerEvidence } from "./lib/signing";
 import { w9CanBeSigned } from "./lib/signSwitches";
 import {
   attemptStatusValidator,
   formRevisionValidator,
+  sealedFileValidator,
   subjectValidator,
 } from "./lib/taxFormFields";
 
 /**
  * The records of signing a W-9: each try, and one row once it is signed. Our own
  * web server calls these for a signed-in person: `start` when the form is
- * checked. Nothing here signs one yet. Everything a person could get wrong is
- * returned, not thrown: throwing undoes what the call wrote, also its counts.
+ * checked, `begin` before it makes the signed file, `finish` once that is stored.
+ * Everything a person could get wrong is returned, not thrown: throwing undoes
+ * what the call wrote, also its counts.
  *
  * The answers, the number and anything about the readable form never come here.
  */
@@ -29,11 +32,14 @@ type Subject = Infer<typeof subjectValidator>;
 
 /** From the check to signing. */
 const READY_LASTS_MS = 30 * MINUTE;
-/** From when signing begins to when it is saved. */
+/** From `begin` to `finish`. */
 const PENDING_LASTS_MS = 5 * MINUTE;
 const DAY_MS = 24 * 60 * MINUTE;
 const SIGNED_PER_DAY = 3;
 const SHORTEST_SERVER_KEY = 32;
+/** As `tax/seal.mts` makes them, with main keys from 1 to the highest. */
+const WRAPPED_KEY_LENGTH = 64;
+const HIGHEST_KEY_NUMBER = 65_535;
 
 const limiter = new RateLimiter(components.rateLimiter, {
   taxFormCheck: { kind: "fixed window", rate: 20, period: 15 * MINUTE },
@@ -48,7 +54,13 @@ const refusalValidator = v.union(
   v.literal("off"),
   v.literal("notOpen"),
   v.literal("limited"),
+  /** Something changed since the check, so it has to be checked again. */
+  v.literal("reviewAgain"),
+  v.literal("consentChanged"),
+  v.literal("name"),
+  v.literal("wrongPassword"),
   v.literal("pending"),
+  v.literal("committed"),
 );
 type Refusal = Infer<typeof refusalValidator>;
 const refusedValidator = v.object({ code: refusalValidator });
@@ -102,6 +114,8 @@ const signedForms = (ctx: Ctx, userId: Id<"adminUsers">) =>
 
 type ToSign = {
   subject: Subject;
+  /** The open task, if it is for one. */
+  assignment?: Doc<"onboardingAssignments">;
   previous: Doc<"taxForms"> | null;
   consent: Awaited<ReturnType<typeof checkedWording>>;
 };
@@ -135,7 +149,48 @@ async function toSign(
   }
   const [assignment] = open;
   const subject = assignment?._id ?? "update";
-  return { subject, previous, consent };
+  return { subject, assignment, previous, consent };
+}
+
+/** The same, if it is still what was checked. */
+async function stillToSign(
+  ctx: Ctx,
+  user: Doc<"adminUsers">,
+  proof: Proof,
+): Promise<ToSign | { code: Refusal }> {
+  const found = await toSign(ctx, user);
+  if ("code" in found) return found;
+  if (
+    found.subject !== proof.subject ||
+    (found.previous?.version ?? 0) !== proof.previousVersion
+  ) {
+    return { code: "reviewAgain" };
+  }
+  if (found.consent.version !== proof.consentVersion) {
+    return { code: "consentChanged" };
+  }
+  return found;
+}
+
+/** The attempt a proof is about, or null if any of it is another one's. */
+async function attemptOf(ctx: Ctx, proof: Proof): Promise<Attempt | null> {
+  const attempt = await ctx.db.get(proof.attemptId);
+  return attempt?.userId === proof.userId &&
+    attempt.sessionId === proof.sessionId &&
+    attempt.subject === proof.subject
+    ? attempt
+    : null;
+}
+
+function nameFits(typed: string): boolean {
+  try {
+    // First, because it is what refuses a name that is too long.
+    requireTypedName(typed);
+  } catch (error) {
+    if (error instanceof ConvexError) return false;
+    throw error;
+  }
+  return !/\s{2}/.test(typed);
 }
 
 /** What the page shows. It writes nothing, and is a mutation because our own
@@ -235,6 +290,165 @@ export const start = mutation({
   },
 });
 
+/** Checks everything, the password last, and reserves the attempt. After a
+ * wrong password or name the same attempt can be sent again. */
+export const begin = mutation({
+  args: {
+    ...fromServer,
+    proof: proofValidator,
+    /** Of the wording the person was shown. */
+    consentVersion: v.string(),
+    typedName: v.string(),
+    password: v.string(),
+  },
+  returns: v.union(
+    refusedValidator,
+    v.object({
+      recordId: v.string(),
+      version: v.number(),
+      /** The time to put on the form. */
+      signedAt: v.number(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const { token, proof, consentVersion, typedName, password } = args;
+    requireServerKey(args.serverKey);
+    const live = await liveSession(ctx, token);
+    if (!live) return { code: NO_SIGN_IN } as const;
+    const { user, session } = live;
+    const attempt = await attemptOf(ctx, proof);
+    if (attempt?.sessionId !== session._id) {
+      return { code: "reviewAgain" } as const;
+    }
+    const status = statusNow(attempt);
+    if (status === "pending" || status === "committed") return { code: status };
+    if (status !== "ready") return { code: "reviewAgain" } as const;
+
+    const found = await stillToSign(ctx, user, proof);
+    if ("code" in found) return found;
+    if (found.consent.version !== consentVersion) {
+      return { code: "consentChanged" } as const;
+    }
+    if (!nameFits(typedName)) return { code: "name" } as const;
+    const { result } = await recheckPassword(ctx, user, password);
+    if (result === "limited") return { code: "limited" } as const;
+    if (result === "wrong") return { code: "wrongPassword" } as const;
+
+    const at = Date.now();
+    const recordId = randomHex(16);
+    const version = proof.previousVersion + 1;
+    const begun = { at, recordId, version };
+    await ctx.db.patch(attempt._id, { status: "pending", begun });
+    return { recordId, version, signedAt: at };
+  },
+});
+
+/** Refuses a file that `begin` didn't ask for, and gives its main key's number. */
+function keyNumberOf(
+  recordId: string,
+  { name, sha256, wrappedKey }: Infer<typeof sealedFileValidator>,
+): number {
+  if (
+    !name.startsWith(`w9/${recordId}/`) ||
+    !/^[\w/.-]{1,100}$/.test(name) ||
+    !/^[0-9a-f]{64}$/.test(sha256) ||
+    wrappedKey.byteLength !== WRAPPED_KEY_LENGTH
+  ) {
+    throw new Error("That isn't an encrypted file of this record");
+  }
+  const number = new DataView(wrappedKey).getUint32(0);
+  if (number < 1 || number > HIGHEST_KEY_NUMBER) {
+    throw new Error("That isn't the number of a main key");
+  }
+  return number;
+}
+
+/**
+ * Checks everything but the password again, then saves the signed form and
+ * finishes the task, all or nothing. A refusal ends the attempt, so the person
+ * can start again. "unknown" changes nothing: it is not this attempt.
+ */
+export const finish = mutation({
+  args: {
+    ...fromServer,
+    proof: proofValidator,
+    recordId: v.string(),
+    version: v.number(),
+    typedName: v.string(),
+    file: sealedFileValidator,
+  },
+  returns: v.object({
+    status: v.union(attemptStatusValidator, v.literal("unknown")),
+    /** Why it was refused just now. */
+    code: v.optional(refusalValidator),
+  }),
+  handler: async (ctx, args) => {
+    requireServerKey(args.serverKey);
+    const { token, proof, recordId, version, typedName, file } = args;
+    const live = await liveSession(ctx, token);
+    const attempt = await attemptOf(ctx, proof);
+    const begun = attempt?.begun;
+    if (
+      !begun ||
+      begun.recordId !== recordId ||
+      begun.version !== version ||
+      proof.previousVersion !== version - 1 ||
+      (live && live.session._id !== attempt.sessionId)
+    ) {
+      return { status: "unknown" } as const;
+    }
+    // Before the sign-in: an answer that got lost can be asked for again.
+    const status = statusNow(attempt);
+    if (status !== "pending") {
+      if (status !== attempt.status) {
+        await ctx.db.patch(attempt._id, { status });
+      }
+      return { status };
+    }
+    const refuse = async (code: Refusal) => {
+      await ctx.db.patch(attempt._id, { status: "failed" });
+      return { status: "failed", code } as const;
+    };
+    if (!live) return await refuse(NO_SIGN_IN);
+    const { user, session } = live;
+    const found = await stillToSign(ctx, user, proof);
+    if ("code" in found) return await refuse(found.code);
+    // Before the evidence, which compares the name.
+    if (!nameFits(typedName)) return await refuse("name");
+    const keyNumber = keyNumberOf(recordId, file);
+
+    const { subject, assignment, previous, consent } = found;
+    // An update has no task: a new name counts from the last signed one.
+    const since = assignment?.assignedAt ?? previous?.signedAt ?? 0;
+    const evidence = await signerEvidence(
+      ctx,
+      user,
+      session,
+      { userId: user._id, assignedAt: since },
+      typedName,
+    );
+    await saveConsent(ctx, consent.version, consent.wording);
+    await ctx.db.insert("taxForms", {
+      recordId,
+      userId: user._id,
+      subject,
+      version,
+      formRevision: proof.formRevision,
+      file,
+      keyNumber,
+      consentVersion: consent.version,
+      signedAt: begun.at,
+      ...evidence,
+    });
+    await ctx.db.patch(attempt._id, { status: "committed" });
+    if (assignment) {
+      const access = await requireSessionEvenLocked(ctx, token);
+      await finishAssignment(ctx, access, assignment, "taxform");
+    }
+    return { status: "committed" } as const;
+  },
+});
+
 /** How the signed-in person's own attempt stands, also from another sign-in.
  * Anything else is "unknown". A mutation for the same reason as `state`. */
 export const status = mutation({
@@ -253,5 +467,25 @@ export const status = mutation({
       return { status: "unknown" } as const;
     }
     return { status: statusNow(attempt) };
+  },
+});
+
+/** Ends a begun attempt whose time is up, so that its file can go. Ask this
+ * before deleting it: only after "failed" or "expired" may it be deleted. */
+export const expire = mutation({
+  args: { serverKey: v.string(), recordId: v.string() },
+  returns: v.object({
+    status: v.union(attemptStatusValidator, v.literal("unknown")),
+  }),
+  handler: async (ctx, { serverKey, recordId }) => {
+    requireServerKey(serverKey);
+    const attempt = await ctx.db
+      .query("taxFormAttempts")
+      .withIndex("by_record", (q) => q.eq("begun.recordId", recordId))
+      .unique();
+    if (!attempt) return { status: "unknown" } as const;
+    const status = statusNow(attempt);
+    if (status !== attempt.status) await ctx.db.patch(attempt._id, { status });
+    return { status };
   },
 });

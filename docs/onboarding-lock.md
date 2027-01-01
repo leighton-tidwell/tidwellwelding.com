@@ -68,25 +68,25 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 ## What works for a locked person
 
-| Call                                                                        | For                                                                              |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `people.me`                                                                 | Who is signed in, and `locked`                                                   |
-| `people.signedIn`                                                           | Whether the session still counts. Answers `null` or refuses, and changes nothing |
-| `auth.logout`                                                               | Signing out                                                                      |
-| `onboarding.mine`                                                           | Their own tasks                                                                  |
-| `onboarding.start`                                                          | Starting the video of their own open task. It gives no file                      |
-| `onboardingMessages.send`                                                   | Telling HR about their own open task                                             |
-| `onboardingOpenFile.openFile`                                               | The files of the video of their own task, once they started it                   |
-| `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report` | Their place in the video of their own open task. None of them gives the file     |
-| `signing.confirmPassword`                                                   | Giving their password again                                                      |
-| `signing.currentConsent`                                                    | Reading the consent wording before they sign                                     |
-| `papers.open`                                                               | Getting the document of their own open task to sign                              |
-| `papers.sign`                                                               | Signing the document of their own open task                                      |
-| `papers.openSigned`                                                         | Getting the finished copy of what they signed themselves                         |
-| `taxForms.state`, `taxForms.start`, `taxForms.status`                       | Signing their own W-9. Each needs our server's key too, and none signs one yet   |
-| `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
-| `timeClock.switchTo`                                                        | Leaving a job for shop time (`time.own`). The rest is refused, see below         |
-| `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
+| Call                                                                                       | For                                                                              |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `people.me`                                                                                | Who is signed in, and `locked`                                                   |
+| `people.signedIn`                                                                          | Whether the session still counts. Answers `null` or refuses, and changes nothing |
+| `auth.logout`                                                                              | Signing out                                                                      |
+| `onboarding.mine`                                                                          | Their own tasks                                                                  |
+| `onboarding.start`                                                                         | Starting the video of their own open task. It gives no file                      |
+| `onboardingMessages.send`                                                                  | Telling HR about their own open task                                             |
+| `onboardingOpenFile.openFile`                                                              | The files of the video of their own task, once they started it                   |
+| `onboardingVideos.get`, `onboardingVideos.start`, `onboardingVideos.report`                | Their place in the video of their own open task. None of them gives the file     |
+| `signing.confirmPassword`                                                                  | Giving their password again                                                      |
+| `signing.currentConsent`                                                                   | Reading the consent wording before they sign                                     |
+| `papers.open`                                                                              | Getting the document of their own open task to sign                              |
+| `papers.sign`                                                                              | Signing the document of their own open task                                      |
+| `papers.openSigned`                                                                        | Getting the finished copy of what they signed themselves                         |
+| `taxForms.state`, `taxForms.start`, `taxForms.begin`, `taxForms.finish`, `taxForms.status` | Signing their own W-9. Each needs our server's key too                           |
+| `timeClock.myDay`                                                                          | What is running on their clock, and their hours today and this week (`time.own`) |
+| `timeClock.switchTo`                                                                       | Leaving a job for shop time (`time.own`). The rest is refused, see below         |
+| `timeClock.clockOut`, `timeClock.addPunchLocation`                                         | Clocking out, and adding where they made their own punch (`time.own`)            |
 
 `papers.open`, `papers.sign` and `papers.openSigned` are actions, so their internal steps use the gate, through helpers in `convex/lib/signing.ts`:
 
