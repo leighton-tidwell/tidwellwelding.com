@@ -74,6 +74,7 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 
 - **A row** is a person, with each task they miss and one sentence on why. A video without a `title` is called "A video".
 - **"Give it now"** is there when the task has a `title` and no `reason`. Once given, "Luis Example has it now." is at the top of the page and has the focus. When it is refused, "Luis Example wasn't given anything." and why stand under the button. Once the row is gone, it says above the list that the task "isn't missing for Luis Example any more", because somebody else can have given it.
+- **The first 5 people** show on a phone and the first 10 on a computer, as in [Progress](onboarding-progress.md#the-screen). "Show all" brings the rest.
 - **With neither a `reason` nor a `title`** it says "Somebody who can see it in Resources has to give it."
 - **`notInUse` and `withdrawn`** have a link to that person's default list, to take the task off. Who can't change that list comes to the lists they can change.
 

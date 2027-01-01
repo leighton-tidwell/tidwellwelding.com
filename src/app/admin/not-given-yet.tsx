@@ -15,7 +15,7 @@ import {
   useFocusPassedOn,
 } from "./focus";
 import { ScreenLink, type View } from "./links";
-import { PersonHead } from "./onboarding-progress";
+import { PeopleList, PersonHead } from "./onboarding-progress";
 import { News } from "./paper-common";
 import { ErrorState, ScreenBoundary } from "./shell";
 import { buttonState, useWork } from "./use-work";
@@ -172,40 +172,34 @@ function Missing({
           <p className="admin-note">
             On their default list, but they never got it.
           </p>
-          <ul
-            role="list"
-            className="admin-list ob-tasks"
-            aria-labelledby="not-given"
-          >
-            {people.map((person) => (
-              <li key={person.userId}>
-                <div className="admin-row">
-                  <div className="admin-row__main">
-                    <PersonHead person={person} {...head} />{" "}
-                    <ul role="list" className="op-left">
-                      {person.tasks.map((task) => {
-                        const one = { person, task };
-                        const key = keyOf(one);
-                        return (
-                          <MissedTask
-                            key={key}
-                            one={one}
-                            refusal={work.failed === key ? work.error : ""}
-                            state={buttonState(key, {
-                              doing: work.doing,
-                              working: work.busy,
-                            })}
-                            onGive={() => give(one)}
-                            onOpen={head.onOpen}
-                          />
-                        );
-                      })}
-                    </ul>
-                  </div>
+          <PeopleList people={people} headingId="not-given">
+            {(person) => (
+              <div className="admin-row">
+                <div className="admin-row__main">
+                  <PersonHead person={person} {...head} />{" "}
+                  <ul role="list" className="op-left">
+                    {person.tasks.map((task) => {
+                      const one = { person, task };
+                      const key = keyOf(one);
+                      return (
+                        <MissedTask
+                          key={key}
+                          one={one}
+                          refusal={work.failed === key ? work.error : ""}
+                          state={buttonState(key, {
+                            doing: work.doing,
+                            working: work.busy,
+                          })}
+                          onGive={() => give(one)}
+                          onOpen={head.onOpen}
+                        />
+                      );
+                    })}
+                  </ul>
                 </div>
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+          </PeopleList>
         </section>
       )}
     </>

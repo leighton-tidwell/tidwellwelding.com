@@ -29,8 +29,8 @@ on yet".
 - **Until when.** One day for everybody, from today to a year from now, or no date. Neither is
   chosen at first.
 
-`start` is for a page that opens this one with people chosen already. It then shows their names
-and "Change people". Nothing passes it yet.
+Whoever is [ticked in Progress](onboarding-progress.md#ticks) is chosen already (`start`). The
+page then shows their names and "Change people".
 
 ## Giving
 

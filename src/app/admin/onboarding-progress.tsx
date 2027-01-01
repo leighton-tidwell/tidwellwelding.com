@@ -6,15 +6,18 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { Button, Icon } from "@/components/ds";
+import { flushSync } from "react-dom";
+import { Button, Checkbox, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { dayOf } from "../../../convex/lib/dates";
 import { dueOf } from "./due-words";
-import { focusScreenHeading, useFocusPassedOn } from "./focus";
+import { focusScreenHeading, keepFocusInView, useFocusPassedOn } from "./focus";
+import { peopleOf } from "./give-tasks";
 import { ScreenLink, type View } from "./links";
 import { particulars } from "./person-task";
 import { EmptyState, ErrorState, LoadingState, ScreenBoundary } from "./shell";
@@ -33,6 +36,10 @@ type Props = {
 type PeopleProps = Props & {
   /** Goes up when "Not given yet" tries again after it didn't load. */
   tries: number;
+  /** By ID. Some can be hidden until "Show all". */
+  ticked: readonly string[];
+  /** Must stay the same function. */
+  onTicked: (ticked: readonly string[]) => void;
 };
 
 /** How many people show until the rest is asked for. */
@@ -79,19 +86,15 @@ export function OnboardingProgress(props: PeopleProps) {
   );
 }
 
-function People({ token, tries, ...row }: PeopleProps) {
+function People({ token, tries, ticked, onTicked, ...row }: PeopleProps) {
   // The server puts the soonest date first, so the late ones lead.
   const people = useQuery(api.onboardingProgress.list, { token });
   const today = dayOf(useMinuteTick());
-  const first = useWindowIs("(min-width: 640px)") ? ON_COMPUTER : ON_PHONE;
-  // The first person that "Show all" brought. By ID, because the list changes
-  // while it is open.
-  const [brought, setBrought] = useState<string>();
-  const broughtRow = useRef<HTMLLIElement>(null);
-  // The button goes, so the focus moves on to what it brought.
+  // Who is finished leaves the list, and nobody could untick them then.
   useEffect(() => {
-    if (brought) broughtRow.current?.focus();
-  }, [brought]);
+    const there = ticked.filter((id) => people?.some((p) => p.userId === id));
+    if (people && there.length < ticked.length) onTicked(there);
+  }, [people, ticked, onTicked]);
 
   if (!people) return <LoadingState rows={5} />;
   if (people.length === 0) {
@@ -105,13 +108,57 @@ function People({ token, tries, ...row }: PeopleProps) {
       </NobodyLeft>
     );
   }
+  return (
+    <>
+      <PeopleList people={people} headingId="progress">
+        {(person) => (
+          <PersonRow
+            person={person}
+            today={today}
+            isTicked={ticked.includes(person.userId)}
+            onTick={(isTicked) => {
+              const others = ticked.filter((id) => id !== person.userId);
+              onTicked(isTicked ? [...others, person.userId] : others);
+            }}
+            {...row}
+          />
+        )}
+      </PeopleList>
+      <TickedBar
+        count={ticked.length}
+        onUntick={() => onTicked([])}
+        onGive={() => row.onOpen({ name: "onboarding-give" })}
+      />
+    </>
+  );
+}
+
+/** On the Onboarding page: the first few people, and then "Show all". */
+export function PeopleList<P extends Person | Missing>({
+  people,
+  headingId,
+  children,
+}: {
+  people: P[];
+  headingId: string;
+  children: (person: P) => ReactNode;
+}) {
+  const first = useWindowIs("(min-width: 640px)") ? ON_COMPUTER : ON_PHONE;
+  // The first person that "Show all" brought. By ID, because the list changes
+  // while it is open.
+  const [brought, setBrought] = useState<string>();
+  const broughtRow = useRef<HTMLLIElement>(null);
+  // The button goes, so the focus moves on to what it brought.
+  useEffect(() => {
+    if (brought) broughtRow.current?.focus();
+  }, [brought]);
   const shown = brought ? people : people.slice(0, first);
   return (
     <>
       <ul
         role="list"
         className="admin-list ob-tasks"
-        aria-labelledby="progress"
+        aria-labelledby={headingId}
       >
         {shown.map((person) => (
           <li
@@ -120,7 +167,7 @@ function People({ token, tries, ...row }: PeopleProps) {
               ? { ref: broughtRow, tabIndex: -1 }
               : {})}
           >
-            <PersonRow person={person} today={today} {...row} />
+            {children(person)}
           </li>
         ))}
       </ul>
@@ -128,6 +175,7 @@ function People({ token, tries, ...row }: PeopleProps) {
         <Button
           className="op-all"
           variant="secondary"
+          ariaDescribedBy={headingId}
           onClick={() => setBrought(people[first]?.userId)}
         >
           Show all {people.length}
@@ -137,17 +185,96 @@ function People({ token, tries, ...row }: PeopleProps) {
   );
 }
 
+/** At the bottom of the window while somebody is ticked. */
+function TickedBar({
+  count,
+  onUntick,
+  onGive,
+}: {
+  count: number;
+  onUntick: () => void;
+  onGive: () => void;
+}) {
+  const isOpen = count > 0;
+  // It can come over the box they just ticked.
+  useEffect(() => {
+    const isOnTick = document.activeElement?.closest(".op-tick");
+    if (isOpen && isOnTick) keepFocusInView();
+  }, [isOpen]);
+  return (
+    // Always there, because a screen reader only says what changes in a status
+    // that it knew before.
+    <section
+      className={isOpen ? "admin-sticky-total op-bar" : "admin-sr-only"}
+      aria-label={isOpen ? "People ticked" : undefined}
+    >
+      <p role="status" className="op-bar__count">
+        {isOpen && `${peopleOf(count)} ticked`}
+      </p>
+      {isOpen && (
+        <BarButtons>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              flushSync(onUntick);
+              document
+                .querySelector<HTMLInputElement>(".op-tick input")
+                ?.focus();
+            }}
+          >
+            Untick all
+          </Button>
+          <Button onClick={onGive}>Give {peopleOf(count)} tasks</Button>
+        </BarButtons>
+      )}
+    </section>
+  );
+}
+
+/** They go by themselves when everybody who is ticked is finished. */
+function BarButtons({ children }: { children: ReactNode }) {
+  return (
+    <div
+      ref={useFocusPassedOn<HTMLDivElement>(focusScreenHeading)}
+      className="op-bar__buttons"
+    >
+      {children}
+    </div>
+  );
+}
+
 function PersonRow({
   person,
   today,
+  isTicked,
+  onTick,
   opensPeople,
   onOpen,
-}: { person: Person; today: string } & Omit<Props, "token">) {
+}: {
+  person: Person;
+  today: string;
+  isTicked: boolean;
+  onTick: (isTicked: boolean) => void;
+} & Omit<Props, "token">) {
   const more = person.left - person.tasks.length;
+  const aboutId = useId();
   return (
-    <div className="admin-row">
+    <div className="admin-row op-row">
+      <Checkbox
+        className="op-tick"
+        label={<span className="admin-sr-only">Tick {person.name}</span>}
+        // Two people can have the same name.
+        describedBy={aboutId}
+        checked={isTicked}
+        onChange={onTick}
+      />
       <div className="admin-row__main">
-        <PersonHead person={person} opensPeople={opensPeople} onOpen={onOpen}>
+        <PersonHead
+          person={person}
+          aboutId={aboutId}
+          opensPeople={opensPeople}
+          onOpen={onOpen}
+        >
           {isLate(person, today) && (
             <span className="adm-status adm-status--overdue">Late</span>
           )}
@@ -175,11 +302,14 @@ function PersonRow({
 /** Who it is, over their tasks. */
 export function PersonHead({
   person,
+  aboutId,
   opensPeople,
   onOpen,
   children,
 }: {
-  person: Person | Missing;
+  person: (Person | Missing) & { email?: string };
+  /** For the line that tells them from somebody with the same name. */
+  aboutId?: string;
   children?: ReactNode;
 } & Omit<Props, "token">) {
   const to: View = { name: "people", id: person.userId };
@@ -204,8 +334,9 @@ export function PersonHead({
         )}{" "}
         {children}
       </div>{" "}
-      <span className="admin-row__meta">
+      <span className="admin-row__meta" id={aboutId}>
         {about.charAt(0).toUpperCase() + about.slice(1)}
+        {person.email && <span className="op-email"> {person.email}</span>}
       </span>
     </>
   );

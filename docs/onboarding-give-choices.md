@@ -10,7 +10,7 @@ Everybody the caller may give tasks to, by name, also somebody with no tasks at 
 
 Each has `userId`, `name`, `role` and `workType`. `workType` is the saved one, and `null` when nobody has said. For which documents fit, somebody without one counts as a contractor, and an owner or developer as neither. So go by `notFor`, not by `workType`.
 
-`email` is there only for somebody who has the same name, role and saved work type as somebody else in `people`, and only when the caller also has `users.read`, which shows all email addresses in People.
+`email` is there only for somebody who has the same name, role and saved work type as somebody else in `people`, and only when the caller also has `users.read`, which shows all email addresses in People. [Progress](onboarding-progress.md) has the same rule for the people in it (`convex/lib/emailIfAlike.ts`).
 
 ## `tasks`
 
