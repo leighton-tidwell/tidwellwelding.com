@@ -347,6 +347,7 @@ describe("a video they have only as optional", () => {
     const clip = await makeVideo("Clip");
     await read(clip);
     const manager = await person(t, "manager");
+    await change(manager.id, { workType: "contractor" });
     const unstarted = await t.run((ctx) =>
       ctx.db.insert("adminUsers", {
         ...{ email: "sam@example.com", role: "employee", createdAt: 0 },

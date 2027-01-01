@@ -442,7 +442,7 @@ describe("a video they have only as optional", () => {
       }),
     );
     const [before, watched] = [await tasksOf(worker.id), await watches()];
-    const all = [closed, started, done, open];
+    const all = [started, closed, done, open];
     await list("employee", "contractor", all);
     await list("manager", "contractor", all);
 
