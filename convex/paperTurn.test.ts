@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { SignedPdfError } from "../src/lib/signed-pdf/signature-page";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_SAMPLE } from "./lib/paperAnswers";
 import { wordsSha256 } from "./lib/paperWords";
 import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
@@ -519,6 +521,27 @@ describe("a signed copy", () => {
 });
 
 describe("giving it back", () => {
+  test.each(["look", "publish"])(
+    "a %s says it when the paper can't have a sample, and any other error stays an error",
+    async (kind) => {
+      const sent = await seen();
+      const fails = async (error: Error) => {
+        fake.meanwhile = () => Promise.reject(error);
+        const failed = kind === "look" ? look() : publish(sent);
+        const caught = await failed.catch((reason: unknown) => reason);
+        expect(await isFree()).toBe(true);
+        return caught;
+      };
+      const refused = await fails(new SignedPdfError("made up"));
+      expect(refused).toMatchObject({ data: NO_SAMPLE });
+      const other = await fails(new TypeError("made up"));
+      expect(other).toMatchObject({ message: "made up" });
+      expect(other).not.toHaveProperty("data");
+      fake.meanwhile = undefined;
+      expect(await publish(sent)).toMatchObject({ result: "published" });
+    },
+  );
+
   test("after an error too", async () => {
     fake.meanwhile = () => Promise.reject(new Error("made up"));
     await expect(look()).rejects.toThrow("made up");

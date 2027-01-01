@@ -112,4 +112,5 @@ checked, when and by whom. With any other version or text the wording is a draft
 can be looked at in the sample, but nothing can be published with it. After a
 document is published the wording can't change: there is no way yet to approve that
 document again with other wording, and with other wording it can't be given, opened
-or signed.
+or signed. Before a longer wording goes live, clean every paper on the list again: the
+wording is part of what has to fit (`docs/onboarding-signed-pdf.md`).
