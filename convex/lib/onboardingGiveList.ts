@@ -8,6 +8,7 @@ import {
   CantGive,
   canBeGiven,
   cantGiveReason,
+  maySeeTasksOf,
   nextOrder,
   type PaperAccount,
   refusedAs,
@@ -41,7 +42,8 @@ export const notGivenValidator = v.object({
 export type NotGiven = Infer<typeof notGivenValidator>;
 /** `given` is how many tasks they got now. Left out when no list is meant for
  * them: they have no role, an owner or developer has no work type, or the
- * account is off. */
+ * account is off. Also left out, with an empty `notGiven`, for a caller who may
+ * not see this person's tasks. */
 export type GivenList = { given?: number; notGiven: NotGiven[] };
 
 /** A task on the list that the person never had. Without a reason when it can be
@@ -149,7 +151,8 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
 
 /**
  * Gives this person what is on their default list and they never had, in any
- * state, and returns how many that were and what couldn't be given now. It closes
+ * state, and returns how many that were and what couldn't be given now, to a caller
+ * who may see their tasks as they are after the change (`maySeeTasksOf`). It closes
  * and reopens nothing.
  * What can't be given is no error, so it never stops the change that calls this.
  *
@@ -180,6 +183,8 @@ export async function giveDefaultList(
     );
   }
   if (!missed) return { notGiven: [] };
+  const answer = (got: GivenList): GivenList =>
+    maySeeTasksOf(access, person) ? got : { notGiven: [] };
 
   const first = nextOrder(missed.before);
   let order = first;
@@ -217,5 +222,5 @@ export async function giveDefaultList(
   }
   // Empty while no video can be given.
   await askToReadFiles(ctx, toRead, access.user._id);
-  return { given: order - first, notGiven };
+  return answer({ given: order - first, notGiven });
 }
