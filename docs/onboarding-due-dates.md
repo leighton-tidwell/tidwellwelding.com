@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen sets or shows one yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen sets or shows one yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything. The date also decides the order in [the list of who still has tasks open](onboarding-progress.md).
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -10,7 +10,7 @@ Three optional fields in the database: the due date of a task, when a person was
 
 Tasks and accounts saved before the fields existed have none of them. They work as before, and no stored row is changed for this.
 
-Only `onboardingGroups.giveToPeople` and `onboardingGroups.setDueDate` take a due date, and only the two lists of somebody's tasks, `onboarding.mine` and `onboarding.forPerson`, give it back, as `dueOn`. It is left out for a task without one. No public function takes the other two fields or gives them back. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
+Only `onboardingGroups.giveToPeople` and `onboardingGroups.setDueDate` take a due date, and only three lists give it back, as `dueOn`: the two of somebody's tasks, `onboarding.mine` and `onboarding.forPerson`, and [the one of who still has tasks open](onboarding-progress.md). It is left out for a task without one. No public function takes the other two fields or gives them back. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
 
 ## Setting a due date
 
