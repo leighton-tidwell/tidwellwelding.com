@@ -1,8 +1,8 @@
 # Giving somebody a video
 
-Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already.
+Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already. A video on a default list is also given with that list, and then the caller's own right isn't asked ([giving the default list](onboarding-default-list.md)).
 
-**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. The server doesn't read a video's files yet either: until it does, every video to be required comes back as `waiting`. No screen gives tasks yet.
+**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. The server doesn't read a video's files yet either: until it does, every video to be required comes back as `waiting`. No screen gives a video by hand yet.
 
 ## What to send
 
@@ -32,7 +32,7 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 
 Steps 1 to 6 are done for the whole call first. Then each task goes through 7 and 8, one after the other. When one is refused in 1 to 7, the call ends with an error and nothing in it is saved, also when a video before it wasn't ready. A video that isn't ready is no error but an answer, `notReady`: its files are asked for (`askToReadFiles`), and that has to stay saved. The same goes for an open video in the list that is skipped and isn't started. Nothing else is saved.
 
-`assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too.
+`assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too, except for a default list.
 
 `paperGiving.give` gives only a document to sign. For a video the caller can't see, one that was deleted and a task that was never there, its answer is the same: "That task doesn't exist."
 
@@ -54,7 +54,7 @@ An open optional one that is asked for as required goes through every check abov
 - One row in `onboardingAssignments` for each new task. `required` is only saved for an optional video, as `false`; a row without it is required.
 - One `onboarding.assigned` row in `auditLog` for each, with `required: false` for an optional video.
 - For an open optional video that becomes required, no new row: `required` and `dueOn` are taken off the one it has. `auditLog` gets one `onboarding.madeRequired` row, with the assignment, the task and the version that was checked.
-- `askToReadFiles` is called once, with the current version of each video, so the server can read their files. An open one that is skipped and isn't started is among them, so giving it again is how to ask again. With an answer with `notReady`, so is each version that isn't ready. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
+- `askToReadFiles` is called once for all videos together, so the server can read their files. It gets the current version of each video that is newly given, and of each open one that is skipped and isn't started, so giving it again is how to ask again. With an answer with `notReady` nothing is given, and it gets the versions that aren't ready instead of the newly given ones. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
 
 Giving a video doesn't share it: the person can't open it in Resources because of it. Once they have started it, its files open [through the task](onboarding-video-opening.md).
 
