@@ -87,12 +87,16 @@ export const hasRoom = (
   askers.length < MOST_AT_ONCE.all &&
   askers.filter((one) => one === askedBy).length < MOST_AT_ONCE.person;
 
+/** Whether a file is in line or being read. */
+export const isPlanned = (row: Row | null): boolean =>
+  row?.inLineSince !== undefined || row?.endsAt !== undefined;
+
 /** Whether a file may be asked for, going by its row alone: `putInLine` checks the
  * rest. Not for a file that is read, in line or being read, whoever asked for that,
  * and for a failed one only if it can help. */
 export function canBeAsked(row: Row | null) {
   if (!row) return true;
-  if (row.inLineSince !== undefined || row.endsAt !== undefined) return false;
+  if (isPlanned(row)) return false;
   if (row.state !== "failed") return row.state === "waiting";
   const { reason, run = 0, failedAt = 0 } = row;
   return (

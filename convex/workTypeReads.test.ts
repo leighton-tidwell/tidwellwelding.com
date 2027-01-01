@@ -29,10 +29,16 @@ const files = readdirSync(here, { recursive: true, encoding: "utf8" })
   .filter((file) => !/\.test\.tsx?$|^_generated\//.test(file))
   .sort();
 
-/** These may read the stored work type: `people.ts` shows and sets it, and
+/** These may read the stored work type: `people.ts` shows and sets it,
+ * `onboardingChoices.ts` and `onboardingProgress.ts` show it, and
  * `workTypes.ts`, once there is one, fills it in. Of `lib/onboarding.ts`, only
  * `workTypeOf` and `isSavedContractor` may. */
-const ALLOWED = ["people.ts", "workTypes.ts"];
+const ALLOWED = [
+  "onboardingChoices.ts",
+  "onboardingProgress.ts",
+  "people.ts",
+  "workTypes.ts",
+];
 const HELPERS = {
   file: "lib/onboarding.ts",
   within: ["workTypeOf", "isSavedContractor"],

@@ -39,9 +39,13 @@ export const TaskNote = (props: Props) => (
   </div>
 );
 
-/** One that takes the place of what the person was doing, and so the focus. */
-export function TaskNoteInPlace(props: Props) {
-  const box = useFocusOnOpen<HTMLDivElement>();
+/** One that takes the place of what the person was doing, and so the focus. With
+ * `onElsewhere` it doesn't when they have gone on to something else, and says so. */
+export function TaskNoteInPlace({
+  onElsewhere,
+  ...props
+}: Props & { onElsewhere?: (elsewhere: true) => void }) {
+  const box = useFocusOnOpen<HTMLDivElement>(onElsewhere);
   return (
     <div
       className={`ob-message ob-message--${props.tone ?? "plain"}`}
