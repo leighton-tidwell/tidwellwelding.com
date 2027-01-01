@@ -3961,7 +3961,7 @@ html:has(.adm-side) {
 }
 
 @media (min-width: 900px) {
-  .admin-sticky-total {
+  .admin-sticky-total:not(.op-bar) {
     display: none;
   }
 }
@@ -6015,6 +6015,65 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 
 .op-all {
   justify-self: start;
+}
+
+.op-row {
+  align-items: flex-start;
+}
+
+/* Bigger than the box for a finger, without making the row higher. */
+.adm .op-tick {
+  flex: none;
+  justify-content: center;
+  width: var(--adm-target);
+  margin: -10px 0 -10px -12px;
+}
+
+/* Only for screen readers, so it must not push the box aside. */
+.op-tick .tsws-check__label {
+  position: absolute;
+}
+
+.op-email {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* What is ticked in Progress. On a phone the red button is on a line of its
+ * own. */
+.op-bar {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-space-2) var(--adm-space-3);
+  margin-top: 0;
+}
+
+.op-bar__count {
+  flex: 1 1 auto;
+  margin: 0;
+  font-weight: var(--adm-weight-medium);
+}
+
+.op-bar__buttons {
+  display: contents;
+}
+
+/* Its two lines. In a narrow column a computer has them too. */
+html:has(.op-bar) {
+  scroll-padding-bottom: calc(24px + 8rem);
+}
+
+@media (min-width: 900px) {
+  .op-bar {
+    margin-inline: 0;
+    border: var(--adm-hairline) solid var(--adm-rule);
+  }
+}
+
+@media (max-height: 400px) {
+  html:has(.op-bar) {
+    scroll-padding-bottom: 24px;
+  }
 }
 
 /* The same between Progress and "Not given yet". */

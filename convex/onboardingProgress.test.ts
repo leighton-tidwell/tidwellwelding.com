@@ -182,6 +182,33 @@ describe("what it says", () => {
     ]);
   });
 
+  test("the email address only of people in the list who look the same", async () => {
+    const pat = { name: "Pat" };
+    const ids = [
+      await account("pat.one", pat),
+      await account("pat.two", pat),
+      await account("pat.manager", { ...pat, role: "manager" }),
+      await account("lee.one", { name: "Lee" }),
+    ];
+    for (const id of ids) await give(id, "Rules");
+    // Nothing is open for this one, so Lee is the only Lee in the list.
+    await account("lee.two", { name: "Lee" });
+    const emails = (rows: Rows) => rows.flatMap(({ email }) => email ?? []);
+    const both = ["pat.one@example.com", "pat.two@example.com"];
+    expect(emails(await list()).sort()).toEqual(both);
+
+    // Who can't see accounts in People doesn't get them here.
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: hr.id, permission: "users.read", effect: "deny" },
+        ...{ reason: "Example", grantedBy: hr.id, createdAt: 1 },
+      }),
+    );
+    const rows = await list();
+    expect(rows).toHaveLength(4);
+    expect(JSON.stringify(rows)).not.toContain("@");
+  });
+
   test("three tasks at most, the soonest date first, then in their own order", async () => {
     const pat = await account("Pat");
     await give(pat, "Second without", { order: 9 });

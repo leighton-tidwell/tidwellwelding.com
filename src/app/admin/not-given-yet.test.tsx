@@ -112,6 +112,20 @@ describe("the list", () => {
     expect(window.location.search).toBe("?screen=people&id=Rita+Example");
   });
 
+  test("starts with a few people, and can show all of them", async () => {
+    server.reads[LIST] = Array.from({ length: 12 }, (_, i) =>
+      person(`Person ${i + 1}`, task("Shop tour")),
+    );
+    show("?screen=onboarding");
+    expect(rows()).toHaveLength(5);
+    const all = screen.getByRole("button", { name: "Show all 12" });
+    const about = all.getAttribute("aria-describedby") ?? "";
+    expect(words(document.getElementById(about))).toBe("Not given yet");
+    await enter(all);
+    expect(rows()).toHaveLength(12);
+    expect(focused()).toMatch(/^Person 6 /);
+  });
+
   test("is gone when nobody misses anything, and not there while it loads", () => {
     server.reads[LIST] = undefined;
     const view = show("?screen=onboarding");

@@ -1,9 +1,18 @@
-import { act, cleanup, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   as,
+  button,
   day,
   enter,
+  goBack,
   heading,
   link,
   main,
@@ -41,7 +50,16 @@ const UNDATED = person("Joanna Example", {
 
 const progress = () => screen.getByRole("region", { name: "Progress" });
 const rows = () =>
-  [...progress().querySelectorAll("ul.admin-list > li")].map(words);
+  [...progress().querySelectorAll("ul.admin-list > li .admin-row__main")].map(
+    words,
+  );
+const tick = (name: string) =>
+  screen.getByRole<HTMLInputElement>("checkbox", { name: `Tick ${name}` });
+const ticked = () =>
+  [...progress().querySelectorAll<HTMLInputElement>("input:checked")].map(
+    (at) => words(at.labels?.[0]),
+  );
+const bar = () => screen.queryByRole("region", { name: "People ticked" });
 const setUp = () => [...document.querySelectorAll("main a.admin-row")];
 
 let width = 1280;
@@ -147,6 +165,174 @@ describe("show all", () => {
     resize(390);
     expect(rows()).toHaveLength(5);
     expect(screen.getByRole("button", { name: "Show all 10" })).toBeTruthy();
+  });
+});
+
+describe("ticks", () => {
+  /** As the page Give tasks gets them. */
+  const offer = (...people: { name: string }[]) => {
+    server.reads["onboardingChoices:choices"] = {
+      people,
+      tasks: [
+        {
+          ...{ taskId: "rules", title: "Shop rules", kind: "acknowledge" },
+          ...{ audience: "both", reason: null, notFor: [] },
+        },
+      ],
+      ...{ maxPeople: 25, maxPairs: 100 },
+    };
+  };
+  const chosen = () =>
+    [...document.querySelectorAll(".gv-chosen li")].map(words);
+  const red = () =>
+    [...document.querySelectorAll("main .tsws-btn--primary")].map(words);
+
+  test("bring the bar, whose button opens Give tasks with these people", async () => {
+    offer(LATE, TODAY, UNDATED);
+    show("?screen=onboarding");
+    expect(bar()).toBeNull();
+    expect(red()).toEqual(["Give tasks"]);
+    // It has to be there before the first tick for a screen reader to say it.
+    const status = within(progress()).getByRole("status");
+    expect(words(status)).toBe("");
+
+    fireEvent.click(tick("Luis Example"));
+    expect(words(bar())).toBe("1 person tickedUntick allGive 1 person tasks");
+    fireEvent.click(tick("Dana Example"));
+    expect(bar()?.contains(status)).toBe(true);
+    expect(words(status)).toBe("2 people ticked");
+    expect(red()).toEqual(["Give 2 people tasks"]);
+
+    await press(/^Give 2 people tasks$/);
+    expect(heading()).toBe("Give tasks");
+    expect(chosen()).toEqual([
+      "Luis Example Employee, on payroll",
+      "Dana Example Manager, on payroll",
+    ]);
+
+    await goBack();
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
+    expect(ticked()).toEqual(["Tick Luis Example", "Tick Dana Example"]);
+    fireEvent.click(tick("Luis Example"));
+    await press(/^Give tasks$/);
+    expect(chosen()).toEqual(["Dana Example Manager, on payroll"]);
+  });
+
+  test("are gone once these people are given something", async () => {
+    offer(LATE, TODAY);
+    show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    await press(/^Give 1 person tasks$/);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Shop rules/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "No date" }));
+    server.run = async () => ({
+      people: [
+        { userId: "Dana Example", given: 1, madeRequired: 0, alreadyHad: 0 },
+      ],
+    });
+    await press(/^Give 1 task to 1 person$/);
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
+    expect(ticked()).toEqual([]);
+    expect(bar()).toBeNull();
+  });
+
+  test('"Untick all" gives the focus to the first tick', async () => {
+    show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    fireEvent.click(tick("Joanna Example"));
+    await press(/^Untick all$/);
+    expect(ticked()).toEqual([]);
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(tick("Luis Example"));
+  });
+
+  test("stay on people who are hidden", async () => {
+    server.reads[LIST] = crowd(12);
+    show("?screen=onboarding");
+    await press(/^Show all 12$/);
+    fireEvent.click(tick("Person 2"));
+    fireEvent.click(tick("Person 12"));
+    await press(/^Give 2 people tasks$/);
+    await goBack();
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
+    expect(ticked()).toEqual(["Tick Person 2"]);
+    expect(words(bar())).toMatch(/^2 people ticked/);
+    await press(/^Show all 12$/);
+    expect(ticked()).toEqual(["Tick Person 2", "Tick Person 12"]);
+  });
+
+  test("go with somebody who is finished, and the focus isn't lost", async () => {
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Luis Example"));
+    fireEvent.click(tick("Dana Example"));
+    nowIs(view, { [LIST]: [TODAY, UNDATED] });
+    expect(words(bar())).toMatch(/^1 person ticked/);
+    const give = await button(/^Give 1 person tasks$/);
+    act(() => give.focus());
+    nowIs(view, { [LIST]: [UNDATED] });
+    await waitFor(() =>
+      expect(words(document.activeElement)).toBe("Onboarding"),
+    );
+    expect(bar()).toBeNull();
+    expect(red()).toEqual(["Give tasks"]);
+  });
+
+  test("hand the focus on when the row with the ticked box goes", async () => {
+    const view = show("?screen=onboarding");
+    act(() => tick("Luis Example").focus());
+    fireEvent.click(tick("Luis Example"));
+    nowIs(view, { [LIST]: [TODAY, UNDATED] });
+    await waitFor(() =>
+      expect(words(document.activeElement)).toBe("Onboarding"),
+    );
+  });
+
+  test("leave the button at the top red while the list doesn't load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    nowIs(view, { [LIST]: new Error("No connection") });
+    expect(bar()).toBeNull();
+    expect(red()).toEqual(["Give tasks"]);
+    server.reads[LIST] = [LATE, TODAY];
+    await press(/^Try again$/);
+    expect(ticked()).toEqual(["Tick Dana Example"]);
+    expect(red()).toEqual(["Give 1 person tasks"]);
+  });
+
+  test("stay while the list loads again", () => {
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    nowIs(view, { [LIST]: undefined });
+    nowIs(view, { [LIST]: [LATE, TODAY] });
+    expect(ticked()).toEqual(["Tick Dana Example"]);
+  });
+
+  test("go when somebody else signs in on the same tab", async () => {
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    const me = server.reads["people:me"] as object;
+    nowIs(view, { "people:me": { ...me, id: "other" } });
+    // The one in the menu.
+    await enter(screen.getByRole("link", { name: "Onboarding" }));
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
+    expect(ticked()).toEqual([]);
+    expect(bar()).toBeNull();
+  });
+
+  test("say which of two people with one name it is", () => {
+    server.reads[LIST] = ["one", "two"].map((userId) =>
+      person("Pat Example", { userId, email: `pat.${userId}@example.com` }),
+    );
+    show("?screen=onboarding");
+    const about = screen
+      .getAllByRole("checkbox", { name: "Tick Pat Example" })
+      .map((at) => at.getAttribute("aria-describedby") ?? "")
+      .map((id) => words(document.getElementById(id)));
+    expect(about).toEqual([
+      "Employee, on payroll pat.one@example.com",
+      "Employee, on payroll pat.two@example.com",
+    ]);
   });
 });
 
