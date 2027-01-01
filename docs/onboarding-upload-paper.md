@@ -87,8 +87,8 @@ may only have this:
 - **Forms and patterns** on a page. A form has no form or pattern inside, and is drawn
   while the color is plain and letters are filled, at no less than about half its size. A
   pattern has its own colors.
-- **Shadings** that go from one place to another, without a background or a box of their
-  own.
+- **Shadings** that go from one place to another, along a line or in circles, without a
+  background or a box of their own.
 - **Plain paint**: nothing see-through, no groups, no soft mask, no way of mixing colors
   other than the normal one, and no overprint.
 

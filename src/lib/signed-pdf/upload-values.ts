@@ -61,6 +61,8 @@ export function checkNumbers(pdf: PdfReader, part: Dict) {
     must(at("/FunctionType") !== "2" || Number(at("/N")) > 0);
   }
   if (!part.has("/ShadingType")) return;
+  // Only the two that go from one place to another: along a line, or in circles.
+  must(["2", "3"].some((one) => one === at("/ShadingType")));
   must(!part.has("/Background") && !part.has("/BBox"));
   const coords = numbers("/Coords");
   if (coords.length === 0) return;

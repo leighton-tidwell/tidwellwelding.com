@@ -103,6 +103,29 @@ describe("an uploaded PDF", () => {
     lists: `/Shading<</H<</ShadingType 2/ColorSpace${color}/Coords[${coords}]/Function ${by}${keys}>>>>`,
     code: "/H sh",
   });
+  // One triangle, grid or patch, whole and in black.
+  const mesh = (kind: number) => {
+    const places = ["\0\0", "\0\xff", "\xff\xff", "\xff\0"];
+    const ring =
+      "\0\0 \0U \0\xaa \0\xff U\xff \xaa\xff \xff\xff \xff\xaa \xffU \xff\0 \xaa\0 U\0";
+    const patch = `\0${ring.replaceAll(" ", "")}`;
+    const data = [
+      places
+        .slice(1)
+        .map((place) => `\0${place}\0`)
+        .join(""),
+      places.map((place) => `${place}\0`).join(""),
+      `${patch}\0\0\0\0`,
+      `${patch}UUU\xaa\xaa\xaa\xaaU\0\0\0\0`,
+    ][kind - 4];
+    const more = kind === 5 ? "/VerticesPerRow 2" : "/BitsPerFlag 8";
+    const keys = `/ShadingType ${kind}/ColorSpace/DeviceGray/BitsPerCoordinate 8/BitsPerComponent 8/Decode[0 99 0 99 0 1]${more}`;
+    return {
+      lists: "/Shading<</H 10 0 R>>",
+      code: "/H sh",
+      more: [streamOf(data ?? "", keys)],
+    };
+  };
   const ink = `[/Separation/Ink/DeviceGray${change()}]`;
   const inks = `[/DeviceN[/Ink]/DeviceGray${change()}]`;
   test("can use each part that it lists", async () => {
@@ -209,6 +232,10 @@ describe("an uploaded PDF", () => {
     ["shades in a box", shading(undefined, "/BBox[0 0 9 9]")],
     ["shades to a color above 1", shading(undefined, "", change(2))],
     ["shades without a change", shading(undefined, "", change(1, 0))],
+    ...[4, 5, 6, 7].map((kind): [string, Parts] => [
+      `shades with a mesh of kind ${kind}`,
+      mesh(kind),
+    ]),
     ["ends a state that it didn't start", { code: "Q" }],
     ["has text without a font", { code: "BT (x) Tj ET" }],
     ["has a command that doesn't exist", { code: `${WORDS} xyz` }],
