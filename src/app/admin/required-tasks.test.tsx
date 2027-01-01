@@ -291,6 +291,41 @@ describe("the list", () => {
     ]);
   });
 
+  describe("an optional video that became required, above older tasks", () => {
+    const video = () => task({ title: "Video", givenAt: day(6) });
+    const done = (given: number, end: number) =>
+      task({
+        title: `Done ${end}`,
+        ...{ state: "done", givenAt: day(given), closedAt: day(end) },
+      });
+
+    test("leaves out one that was finished before", () => {
+      show([video(), done(1, 2)]);
+      expect(rows()).toEqual(["Video Video To do"]);
+      expect(screen.getByText("0 of 1 done")).toBeVisible();
+    });
+
+    test("counts one that was still open, and keeps its place above it", () => {
+      show([video(), done(1, 2), task({ title: "Old", givenAt: day(3) })]);
+      expect(rows()).toEqual(["Video Video To do", "Old Video To do"]);
+      expect(screen.getByText("0 of 2 done")).toBeVisible();
+    });
+
+    test("leaves out every round before it, and counts what came after", () => {
+      const before = [video(), done(1, 2), done(3, 4), done(3, 5)];
+      show(before);
+      expect(screen.getByText("0 of 1 done")).toBeVisible();
+      cleanup();
+      show([...before, done(7, 8), task({ title: "New", givenAt: day(9) })]);
+      expect(rows()).toEqual([
+        "Video Video To do",
+        "Done 8 Video Done",
+        "New Video To do",
+      ]);
+      expect(screen.getByText("1 of 3 done")).toBeVisible();
+    });
+  });
+
   test("shows the progress in words, and in blocks that aren't read out", () => {
     show([task(), task({ state: "done", closedAt: day(2) }), task()]);
     const words = screen.getByText("1 of 3 done");
