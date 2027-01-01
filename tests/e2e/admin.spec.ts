@@ -3351,3 +3351,70 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   await page.reload();
   await expect(summary).toBeVisible();
 });
+
+// @live: imports its videos, as the test above does its task.
+test("a default list is changed, saved and read back", {
+  tag: "@live",
+}, async ({ page }) => {
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-lists-${Date.now()}@tidwellwelding.test`,
+  });
+  const first = uniqueName("Eye protection");
+  const second = uniqueName("Crane signals");
+  const titles = [first, second];
+  const file = test.info().outputPath("videos.jsonl");
+  const videos = titles.map((name) => ({
+    ...{ kind: "video", name, topic: "Other", file: `made-up/${name}` },
+    ...{ roles: [], people: [], createdBy, updatedAt: 1 },
+  }));
+  writeFileSync(file, videos.map((one) => JSON.stringify(one)).join("\n"));
+  expect(
+    convexLocal("import", "--table", "resources", "--append", file),
+  ).toBeDefined();
+  convexRun("resourceTasks:makeMissing", {});
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  await page.goto("/admin?screen=onboarding-lists&id=manager.employee");
+  const sheet = page.getByRole("dialog", { name: "Add a task" });
+  const fits = async (what: string) => {
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, what).toEqual([]);
+  };
+  for (const title of titles) {
+    await page.getByRole("button", { name: "Add a task" }).click();
+    await sheet.getByRole("radio", { name: title }).check();
+    await sheet.getByText("Manager, contractor").click();
+    await fits("the sheet");
+    await sheet.getByRole("button", { name: "Add to 2 lists" }).click();
+    await expect(sheet).toBeHidden();
+  }
+  await expect(page.getByText("Added to 2 lists.").first()).toBeVisible();
+
+  const mine = page.locator("main ol > li").filter({
+    hasText: new RegExp(titles.join("|")),
+  });
+  await expect(mine).toContainText([first, second]);
+  const up = page.getByRole("button", { name: `Move ${second} up` });
+  await up.click();
+  await expect(up).toBeFocused();
+  const off = page.getByRole("button", { name: `Take ${first} off` });
+  for (const button of [up, off]) {
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await fits("the list");
+  await page.getByRole("button", { name: "Save this list" }).click();
+  await expect(page.getByText("Saved.").first()).toBeVisible();
+
+  await page.reload();
+  await expect(mine).toContainText([second, first]);
+  // The other list got them in the order they were added.
+  await page.goto("/admin?screen=onboarding-lists&id=manager.contractor");
+  await expect(mine).toContainText([first, second]);
+});

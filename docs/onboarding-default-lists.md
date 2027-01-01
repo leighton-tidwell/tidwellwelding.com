@@ -21,9 +21,8 @@ signing" have a link back to Onboarding, also when they were opened from Setting
 ## Default lists
 
 `/admin?screen=onboarding-lists`, in `src/app/admin/default-lists.tsx`: the tasks that belong
-to each role and work type. The code and other pages call them usual lists. They can
-only be looked at here so far. Nothing saves one yet, so each is empty, and nothing gives one
-to a person yet.
+to each role and work type. The code and other pages call them usual lists. They are
+looked at and changed here. Nothing gives one to a person yet.
 
 - **Which lists.** What `onboarding.usualLists` gives, in its order, under "On payroll" and
   "Contractors". The server leaves out the roles this person may not hand out. With none left,
@@ -34,3 +33,33 @@ to a person yet.
   An address for a list that isn't there for this person leads to all lists.
 - **A task** shows its place in the list, its title, and what someone does with it, as in
   "Tasks and documents". One that was stopped stays in its place and says "No longer in use".
+  A document that was withdrawn stays too, and says to take it off: the server still lets the
+  list be saved with it, but nobody can be given it.
+
+### Changing a list
+
+Each task has buttons to move it up, move it down and take it off. Nothing is kept until "Save
+this list", which sends the whole list ([Saving the usual lists](onboarding-save-lists.md)).
+Until then:
+
+- "Undo" puts back the task that was taken off last, then the one before it.
+- Leaving asks first, also for another list. Turning a phone or making the window smaller loses
+  nothing.
+- The number at the top counts what is on the screen. The row among the lists keeps the saved
+  number.
+
+**When it isn't saved**, the server's own words are under the buttons, and the list stays as
+it was changed. If they are about one task, its row is marked and has the focus. If somebody
+else saved the list first, "Show the latest" shows theirs and drops the changes made here.
+
+### Adding a task
+
+"Add a task" opens a sheet, in `src/app/admin/add-task.tsx`: pick one task, then the lists it
+goes on. It is saved at once, at the end of each of those lists, in one call. Changes to the
+open list that aren't saved yet stay that way, with the new task under them.
+
+A task that is no longer in use, or a document that was withdrawn, isn't there to pick. A
+document to sign is last, and only the accounts that run signing can pick it (`runsSigning` in
+`people.me`). A list that can't take the task says why: it is already on it, it was taken off
+and that isn't saved yet, the document is for the other work type, or the list holds only
+videos. With more than 10 tasks there is a box to find one. The server checks all of this again.

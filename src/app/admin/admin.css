@@ -5554,6 +5554,94 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   color: var(--adm-ink-2);
 }
 
+/* One task on a list: its number, the words and three buttons. */
+.ob-tasks div.dl-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+  align-items: flex-start;
+}
+
+.ob-tasks .dl-row > .admin-row__main {
+  flex: 1 1 14rem;
+}
+
+.ob-tasks div.dl-row--wrong {
+  background: var(--adm-danger-tint);
+}
+
+.dl-foot,
+.dl-off {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.dl-off {
+  justify-items: start;
+}
+
+.dl-foot__buttons {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.dl-foot .admin-gate__error {
+  margin: 0;
+}
+
+.dl-clash {
+  display: grid;
+  gap: var(--adm-space-4);
+  justify-items: start;
+}
+
+/* The sheet to add a task. */
+.dl-add .adm-sheet__body > section {
+  padding: var(--adm-space-4) var(--adm-space-1) var(--adm-space-3);
+}
+
+.adm .dl-add .adm-sheet__body h3 {
+  padding: 0 var(--adm-space-3) var(--adm-space-2);
+  font-weight: var(--adm-weight-medium);
+  color: inherit;
+}
+
+.dl-add .adm-option__label > span {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.dl-add .adm-option:has(:disabled) {
+  color: var(--adm-ink-2);
+  cursor: default;
+}
+
+.dl-add > .admin-gate__error {
+  margin: var(--adm-space-3) var(--adm-space-4);
+}
+
+@media (min-width: 640px) {
+  .dl-row > .admin-milestone-moves {
+    align-self: center;
+  }
+
+  .dl-foot__buttons {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* A box in the middle. */
+  .adm-sheet.dl-add {
+    inset: 0;
+    width: 480px;
+    height: fit-content;
+    max-height: min(720px, calc(100dvh - 64px));
+    margin: auto;
+    border: var(--adm-hairline) solid var(--adm-rule);
+    border-radius: var(--adm-radius-card);
+  }
+}
+
 /* One document to sign: one column, as wide as a line reads well. */
 .adm-paper {
   max-width: 640px;
