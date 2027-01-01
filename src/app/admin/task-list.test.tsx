@@ -13,16 +13,19 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import AdminConsole from "./admin-console";
+import { TaskList } from "./task-list";
 import { startSession } from "./unsaved-changes";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 /** The server's own answer has no edition yet. */
 type Fields = Partial<Omit<Task, "edition">> & { edition?: string };
+type List = FunctionReturnType<typeof api.onboarding.usualLists>[number];
 
 const server = vi.hoisted(() => ({
   me: {} as unknown,
   /** Undefined while loading. */
   tasks: undefined as unknown[] | undefined,
+  lists: [] as unknown[],
   failure: null as Error | null,
   asked: [] as unknown[],
   sent: [] as unknown[],
@@ -34,6 +37,7 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(fn);
     if (name === "people:me") return server.me;
     if (name === "people:list") return [];
+    if (name === "onboarding:usualLists") return server.lists;
     if (name !== "onboarding:tasks") return undefined;
     server.asked.push(args);
     if (server.failure) throw server.failure;
@@ -48,6 +52,15 @@ vi.mock("convex/react", () => ({
   useConvexConnectionState: () => ({ inflightMutations: 0 }),
 }));
 
+type Video = NonNullable<Task["video"]>;
+const video = (state: Video["state"], lengthMs: number | null = null) => ({
+  ...{ state, lengthMs },
+});
+const list = (
+  role: List["role"],
+  workType: List["workType"],
+  ...on: Task[]
+) => ({ role, workType, entries: on.map(({ taskId }) => ({ taskId })) });
 let made = 0;
 const task = (fields: Fields = {}): Task => ({
   taskId: `task-${++made}` as Task["taskId"],
@@ -56,6 +69,7 @@ const task = (fields: Fields = {}): Task => ({
   active: true,
   audience: null,
   seconds: 97,
+  ...(fields.kind === undefined && { video: video("ready") }),
   edition: null,
   replacement: null,
   notice: null,
@@ -68,12 +82,20 @@ const w9 = (fields: Fields = {}) =>
   paper({ kind: "taxform", title: "W-9", audience: "contractor", ...fields });
 
 const as = (...permissions: string[]) => {
-  server.me = { id: "me", name: "Pat Example", role: "admin", permissions };
+  const me = { id: "me", name: "Pat Example", role: "admin", permissions };
+  server.me = { ...me, runsSigning: false };
 };
+const runSigning = () =>
+  Object.assign(server.me as object, { runsSigning: true });
 const show = (tasks: Task[] | undefined, search = "?screen=task-list") => {
   server.tasks = tasks;
   window.history.replaceState(null, "", `/admin${search}`);
   return render(<AdminConsole />);
+};
+/** The server sends another list. */
+const redraw = async (page: ReturnType<typeof show>, ...tasks: Task[]) => {
+  server.tasks = tasks;
+  await act(async () => page.rerender(<AdminConsole />));
 };
 const words = (at: Element | null | undefined) =>
   at?.textContent?.replace(/\s+/g, " ").trim();
@@ -83,7 +105,9 @@ const groups = () =>
   [...document.querySelectorAll(".ob-task-groups h2")].map((h2) => [
     words(h2),
     ...[
-      ...(h2.closest("section, .ob-unused")?.querySelectorAll("li") ?? []),
+      ...(h2
+        .closest("section, .ob-unused")
+        ?.querySelectorAll(".ob-tasks > li") ?? []),
     ].map((li) => words(li.querySelector(".admin-row__main"))),
   ]);
 /** With the keyboard: clicks in jsdom all land on one spot, where the console
@@ -102,7 +126,8 @@ const answer = async (name: string) => {
 };
 
 beforeEach(() => {
-  as("users.read", "onboarding.manage");
+  as("onboarding.manage");
+  server.lists = [list("hr", "employee")];
   server.failure = null;
   server.asked = [];
   server.sent = [];
@@ -118,32 +143,29 @@ afterEach(() => {
 });
 
 describe("who gets there", () => {
-  test("People links to it, and it links back", async () => {
-    show([], "?screen=people");
-    await enter(screen.getByRole("link", { name: "Tasks and documents" }));
-    expect(heading()).toBe("Tasks and documents");
+  test("Onboarding links to it, and it links back", async () => {
+    show([task()], "?screen=onboarding");
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
+    expect(heading()).toBe("Videos");
     expect(server.asked).toContainEqual({ token: "the-token" });
-    await enter(
-      within(screen.getByRole("main")).getByRole("link", { name: "People" }),
-    );
-    await waitFor(() => expect(heading()).toBe("People"));
+    const main = within(screen.getByRole("main"));
+    await enter(main.getByRole("link", { name: "Onboarding" }));
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
   });
 
-  test("only the permission gives the link and the page", () => {
-    show([task()], "?screen=people");
-    expect(screen.getByText("Tasks and documents")).toBeTruthy();
-    cleanup();
-    show([task()]);
-    expect(heading()).toBe("Tasks and documents");
-    cleanup();
-    server.asked = [];
-    as("users.read");
+  test("only the permission opens it, and People has no link to it", () => {
+    as("users.read", "onboarding.manage");
     show([task()], "?screen=people");
     expect(heading()).toBe("People");
     expect(screen.queryByText("Tasks and documents")).toBeNull();
     cleanup();
     show([task()]);
-    expect(screen.queryByText("Tasks and documents")).toBeNull();
+    expect(heading()).toBe("Videos");
+    cleanup();
+    server.asked = [];
+    as("users.read");
+    show([task()]);
+    expect(heading()).toBe("People");
     expect(server.asked).toEqual([]);
   });
 });
@@ -157,9 +179,14 @@ describe("the list", () => {
       task({ title: "D", active: false }),
       paper({ title: "E", kind: "acknowledge" }),
       w9(),
+      task({ title: "F", video: video("checking") }),
     ]);
     expect(groups()).toEqual([
-      ["Videos", "C Video, 2 minutes"],
+      ["Ready to give", "C Video, 2 minutes · On none of your lists"],
+      [
+        "Not ready yet",
+        "F Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
+      ],
       [
         "Documents",
         "B Read and sign · Both",
@@ -168,15 +195,24 @@ describe("the list", () => {
       ],
       ["No longer in use", "A Read and sign · Both", "D Video, 2 minutes"],
     ]);
+    // Nobody can be given a video yet.
+    expect(screen.queryByText(/Give it/)).toBeNull();
     const unused = document.querySelector(".ob-unused");
     expect(unused).not.toHaveAttribute("open");
     expect(words(unused?.querySelector("summary"))).toBe("No longer in use2");
   });
 
   test.each<[string, Task]>([
-    ["Video", task({ seconds: null })],
-    ["Video, less than a minute", task({ seconds: 59 })],
-    ["Video, 1 minute", task({ seconds: 60 })],
+    ["Video · On none of your lists", task({ seconds: null })],
+    [
+      "Video, less than a minute · On none of your lists",
+      task({ seconds: 59 }),
+    ],
+    ["Video, 1 minute · On none of your lists", task({ seconds: 60 })],
+    [
+      "Video, 3 minutes · On none of your lists",
+      task({ seconds: 60, video: video("ready", 150_000) }),
+    ],
     ["Read and sign, edition 1.0 · Both", paper({ edition: "1.0" })],
     ["Read and sign · Employees only", paper({ audience: "employee" })],
     ["Read and sign · Contractors only", paper({ audience: "contractor" })],
@@ -191,7 +227,39 @@ describe("the list", () => {
     ["Fill in and sign · Contractors only", w9()],
   ])("a row reads: %s", (line, it) => {
     show([{ ...it, title: "It" }]);
-    expect(groups()[0]?.[1]).toBe(`It ${line}`);
+    expect(groups().flat()).toContain(`It ${line}`);
+  });
+
+  test.each<[string, string, Task["video"]]>([
+    [
+      "its file is being read",
+      "Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
+      video("checking"),
+    ],
+    [
+      "nobody has read its file",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
+      video("notChecked"),
+    ],
+    [
+      "the server says nothing about its file",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
+      undefined,
+    ],
+    [
+      "a file couldn't be read and it has no length yet",
+      "Video · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      video("failed"),
+    ],
+    [
+      "a file couldn't be read and it has a length",
+      "Video, 1 minute · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      video("failed", 60_000),
+    ],
+  ])("a video isn't ready yet when %s", (_, line, files) => {
+    show([task({ title: "It", video: files })]);
+    expect(groups()[0]).toEqual(["Not ready yet", `It ${line}`]);
+    expect(screen.queryByText("Ready to give")).toBeNull();
   });
 
   test("the W-9 is a plain row: nothing to press and nothing to open", () => {
@@ -210,27 +278,78 @@ describe("the list", () => {
     expect(words(row)).toBe("W-9 Fill in and sign · Contractors only");
   });
 
-  test("only a video without a length says it can't be finished", () => {
-    show([task({ seconds: null }), task(), paper()]);
-    expect(screen.getAllByText(/could not read how long/)).toHaveLength(1);
-  });
-
   test("the header says what the page lists", () => {
     show([task()]);
-    screen.getByText("Every video and document for onboarding.");
+    screen.getByText("The videos in Resources that you can give to people.");
   });
 
-  test("only a video in use says where its name and files change", () => {
-    show([
-      task({ title: "In use" }),
-      paper(),
-      paper({ kind: "acknowledge" }),
-      task({ active: false }),
-      paper({ active: false, replacement: paper() }),
+  test("a video names the lists it is on, and each one opens", async () => {
+    const it = task({ title: "Ladders" });
+    server.lists = [
+      list("hr", "employee", task(), it),
+      list("manager", "employee"),
+      list("hr", "contractor", it),
+    ];
+    show([it, task({ title: "Other" })]);
+    expect(groups()[0]).toEqual([
+      "Ready to give",
+      "Ladders Video, 2 minutes · On 2 lists",
+      "Other Video, 2 minutes · On none of your lists",
     ]);
-    const line = screen.getByText("Change its name or its files in Resources.");
-    expect(line.closest("li")).toHaveTextContent("In use");
-    expect(line.querySelector("a")).toBeNull();
+    await open("Ladders");
+    const on = screen.getByRole("list", { name: "On these lists" });
+    expect(within(on).getAllByRole("link").map(words)).toEqual([
+      "HR, on payroll",
+      "HR, contractor",
+    ]);
+    await enter(within(on).getByRole("link", { name: "HR, contractor" }));
+    expect(window.location.search).toBe(
+      "?screen=onboarding-lists&id=hr.contractor",
+    );
+    expect(heading()).toBe("HR, contractor");
+  });
+
+  test("a video on no list says so, with the way to the lists", async () => {
+    const it = task({ title: "Ladders" });
+    show([it]);
+    await open("Ladders");
+    screen.getByText(/^It isn't on any of your default lists\./);
+    await enter(screen.getByRole("link", { name: "Default lists" }));
+    expect(heading()).toBe("Default lists");
+  });
+
+  test("who may see no list isn't told that a video is on none", () => {
+    server.lists = [];
+    show([task({ title: "Ladders" })]);
+    expect(groups()[0]).toEqual(["Ready to give", "Ladders Video, 2 minutes"]);
+    expect(screen.queryByText(/default list/)).toBeNull();
+  });
+
+  test.each([true, false])(
+    "only a video in use says where its name and file change, as a link: %s",
+    (seesResources) => {
+      Object.assign(server.me as object, { seesResources });
+      show([
+        task({ title: "In use" }),
+        paper(),
+        paper({ kind: "acknowledge" }),
+        task({ active: false }),
+        paper({ active: false, replacement: paper() }),
+      ]);
+      const line = screen.getByText(/^Change its name or its file in/);
+      expect(words(line)).toBe("Change its name or its file in Resources.");
+      expect(line.closest("li")).toHaveTextContent("In use");
+      expect(line.querySelector("a") !== null).toBe(seesResources);
+    },
+  );
+
+  test("a video deleted in Resources says so, and can't come back", () => {
+    const gone = { ...video("ready"), deleted: true as const };
+    show([task({ active: false, video: gone }), task({ active: false })]);
+    screen.getByText(
+      "It was deleted in Resources, so it can't be brought back.",
+    );
+    expect(screen.getAllByText("Bring it back")).toHaveLength(1);
   });
 
   test("a replaced document says by what, and can't come back", () => {
@@ -240,22 +359,25 @@ describe("the list", () => {
     expect(screen.queryByText("Bring it back")).toBeNull();
   });
 
-  test("with no tasks it says when there will be some", () => {
-    show([]);
-    screen.getByText("No tasks yet");
-    screen.getByText("A new video shows here once it is saved in Resources.");
+  test("with no videos it says when there will be some", () => {
+    show([paper({ title: "Rules" })]);
+    screen.getByText("No videos yet");
+    screen.getByText("A video shows here once it is saved in Resources.");
+    expect(groups()).toEqual([["Documents", "Rules Read and sign · Both"]]);
   });
 
   test("while it loads it doesn't say there are none", () => {
     show(undefined);
-    expect(heading()).toBe("Tasks and documents");
-    expect(screen.queryByText("No tasks yet")).toBeNull();
+    expect(heading()).toBe("Videos");
+    expect(screen.queryByText("No videos yet")).toBeNull();
   });
 
   test("when it can't be read, it can be tried again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     server.failure = new Error("down");
     show([task({ title: "Ladders" })]);
+    expect(heading()).toBe("Videos");
+    screen.getByText("The videos didn't load");
     server.failure = null;
     await press("Try again");
     screen.getByText("Ladders");
@@ -263,9 +385,10 @@ describe("the list", () => {
 });
 
 describe("stop and bring back", () => {
-  /** The server's list changes before its answer comes. */
+  /** The server's list changes before its answer comes, but not at once. */
   const moves = (it: Task) => {
     server.answer = async () => {
+      await new Promise((done) => setTimeout(done));
       server.tasks = [{ ...it, active: !it.active }];
     };
   };
@@ -287,10 +410,21 @@ describe("stop and bring back", () => {
     expect(server.sent).toEqual([
       ["onboarding:retireTask", { token: "the-token", taskId: it.taskId }],
     ]);
-    expect(groups()).toEqual([
-      ["No longer in use", "Ladders Video, 2 minutes"],
-    ]);
+    await waitFor(() =>
+      expect(groups()).toEqual([
+        ["Documents"],
+        ["No longer in use", "Ladders Video, 2 minutes"],
+      ]),
+    );
     expect(words(document.activeElement)).toBe("No longer in use1");
+    moves({ ...it, active: false });
+    await open("No longer in use");
+    await press("Bring it back");
+    await answer("Bring it back");
+    await screen.findByText("It is in use again.");
+    expect(screen.getByText("Ladders").closest("details")).not.toHaveAttribute(
+      "open",
+    );
   });
 
   test.each<[string, Task, string]>([
@@ -306,6 +440,7 @@ describe("stop and bring back", () => {
       " Its last edition, 1.0, can be given to people again from now on.",
     ],
   ])("bring back asks first and sends it: %s", async (_, it, end) => {
+    runSigning();
     moves(it);
     show([it]);
     await open("No longer in use");
@@ -316,6 +451,7 @@ describe("stop and bring back", () => {
     expect(server.sent).toEqual([
       ["onboarding:unretireTask", { token: "the-token", taskId: it.taskId }],
     ]);
+    await screen.findByText("It is in use again.");
     expect(document.activeElement?.tagName).toBe("SUMMARY");
     expect(words(document.activeElement)).toContain(it.title);
     expect(words(document.activeElement)).toContain("It is in use again.");
@@ -328,10 +464,10 @@ describe("stop and bring back", () => {
     await open("No longer in use");
     await press("Bring it back");
     await answer("Bring it back");
-    screen.getByText("It is in use again.");
-    server.tasks = [it];
-    await act(async () => page.rerender(<AdminConsole />));
+    await screen.findByText("It is in use again.");
+    await redraw(page, it);
     expect(groups()).toEqual([
+      ["Documents"],
       ["No longer in use", "Ladders Video, 2 minutes"],
     ]);
   });
@@ -347,16 +483,161 @@ describe("stop and bring back", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That task doesn't exist.",
     );
-    expect(groups()).toEqual([["Videos", "Ladders Video, 2 minutes"]]);
+    expect(groups()[0]).toEqual([
+      "Ready to give",
+      "Ladders Video, 2 minutes · On none of your lists",
+    ]);
   });
 
   test("a question goes when its task does", async () => {
-    const page = show([task({ title: "Ladders" })]);
+    const it = task({ title: "Ladders" });
+    const page = show([it], "?screen=onboarding");
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
     await open("Ladders");
     await press("Stop using it");
     question();
-    server.tasks = [];
-    await act(async () => page.rerender(<AdminConsole />));
+    await act(async () => {
+      window.history.back();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(heading()).toBe("Onboarding");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
+    await open("Ladders");
+    await press("Stop using it");
+    question();
+    // Somebody else stopped it.
+    await redraw(page, { ...it, active: false });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await press("Bring it back");
+    question();
+    await redraw(page);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("who can bring a document to sign back", () => {
+  const ONLY =
+    "Only an account that runs signing can bring this document back.";
+  const stopped = () => [
+    paper({ title: "Rules", active: false }),
+    task({ title: "Ladders", active: false }),
+    paper({ title: "Handbook", kind: "acknowledge", active: false }),
+  ];
+  /** The stopped tasks that have the button. */
+  const withButton = () =>
+    screen
+      .queryAllByRole("button", { name: "Bring it back" })
+      .map((one) =>
+        words(one.closest("li")?.querySelector(".admin-row__title")),
+      );
+
+  test("HR is told who can, and who runs signing has the button", async () => {
+    const page = show(stopped());
+    await open("No longer in use");
+    expect(withButton()).toEqual(["Ladders", "Handbook"]);
+    expect(screen.getByText(ONLY).closest("li")).toHaveTextContent("Rules");
+    runSigning();
+    await redraw(page, ...stopped());
+    expect(withButton()).toEqual(["Rules", "Ladders", "Handbook"]);
+    expect(screen.queryByText(ONLY)).toBeNull();
+    // HR still stops one.
+    as("onboarding.manage");
+    await redraw(page, paper({ title: "Rules" }));
+    await open("Rules");
+    screen.getByRole("button", { name: "Stop using it" });
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+
+  test("until it is known, there is neither the button nor the words", async () => {
+    server.me = undefined;
+    server.tasks = stopped();
+    const back = {
+      label: "Onboarding",
+      to: { name: "onboarding" } as const,
+      onOpen: () => {},
+    };
+    render(
+      <TaskList
+        token="the-token"
+        back={back}
+        onOpen={() => {}}
+        seesResources
+      />,
+    );
+    await open("No longer in use");
+    expect(withButton()).toEqual(["Ladders", "Handbook"]);
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+});
+
+describe("a video gets ready while its row is open", () => {
+  const reading = () => task({ title: "Ladders", video: video("checking") });
+  const ready = (it: Task): Task => ({ ...it, video: video("ready", 97_000) });
+  const row = () => screen.getByText("Ladders").closest("li") as HTMLElement;
+  const line = () => row().querySelector("summary") as HTMLElement;
+  const buttonOf = (at: HTMLElement) =>
+    within(at).getByRole("button", { name: "Stop using it" });
+  const stop = () => buttonOf(row());
+
+  test.each([
+    ["the row's line", line],
+    ["its button", stop],
+    ["a link", () => screen.getByRole("link", { name: "Default lists" })],
+  ])("it stays open, with the focus on %s", async (_, control) => {
+    const it = reading();
+    const page = show([it]);
+    await open("Ladders");
+    act(() => control().focus());
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    await redraw(page, ready(it));
+    expect(groups()[0]?.[0]).toBe("Ready to give");
+    expect(row().querySelector("details")).toHaveAttribute("open");
+    expect(document.activeElement).toBe(control());
+    expect(scrolled.mock.contexts).toEqual([control()]);
+  });
+
+  test("the question stays, and a no gives the focus to its button", async () => {
+    const it = reading();
+    const page = show([it]);
+    await open("Ladders");
+    await press("Stop using it");
+    await redraw(page, ready(it));
+    expect(words(question())).toContain('Stop using "Ladders"?');
+    await answer("Keep it");
+    expect(row().querySelector("details")).toHaveAttribute("open");
+    expect(document.activeElement).toBe(stop());
+    expect(server.sent).toEqual([]);
+  });
+
+  test("it is still busy, and a refusal is still told", async () => {
+    const it = reading();
+    const other = task({ title: "Other" });
+    const page = show([it, other]);
+    let refuse = (_: Error) => {};
+    server.answer = () =>
+      new Promise((_, no) => {
+        refuse = no;
+      });
+    await open("Ladders");
+    await enter(stop());
+    await answer("Stop using it");
+    await redraw(page, ready(it), other);
+    expect(stop()).toHaveAttribute("aria-busy", "true");
+    const others = screen.getByText("Other").closest("li") as HTMLElement;
+    expect(buttonOf(others)).toHaveAttribute("aria-disabled", "true");
+    expect(buttonOf(others)).not.toHaveAttribute("aria-busy", "true");
+    await enter(stop());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await act(async () => refuse(new ConvexError("That task doesn't exist.")));
+    const told = screen.getByRole("alert");
+    expect(told).toHaveTextContent("That task doesn't exist.");
+    expect(row()).toContainElement(told);
+    expect(document.activeElement).toBe(stop());
+    expect(server.sent).toHaveLength(1);
+    // Somebody else stops it and brings it back: the refusal is old news.
+    await redraw(page, { ...ready(it), active: false }, other);
+    await redraw(page, ready(it), other);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

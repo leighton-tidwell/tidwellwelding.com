@@ -2,6 +2,7 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { type Access, requireAccess, roleOf } from "./lib/access";
+import { emailIfAlike } from "./lib/emailIfAlike";
 import { shownName } from "./lib/names";
 import {
   audienceValidator,
@@ -108,6 +109,9 @@ export const choices = query({
         role: v.union(roleValidator, v.null()),
         /** As saved. `null` when nobody has said. */
         workType: v.union(workTypeValidator, v.null()),
+        /** Only when somebody else in `people` has the same name, role and work
+         * type, and the caller may see accounts in People. */
+        email: v.optional(v.string()),
       }),
     ),
     /** In use, and none to sign. Without the videos that the caller can't see,
@@ -137,6 +141,7 @@ export const choices = query({
     const people = (await ctx.db.query("adminUsers").collect())
       .filter((one) => maySeeTasksOf(access, one) && canBeGiven(one))
       .sort((a, b) => shownName(a).localeCompare(shownName(b), "en-US"));
+    const emailOf = emailIfAlike(access, people);
     const rows = await ctx.db.query("onboardingTasks").collect();
     rows.sort((a, b) => a.title.localeCompare(b.title, "en-US"));
     const tasks = await Promise.all(
@@ -148,6 +153,7 @@ export const choices = query({
         name: shownName(one),
         role: roleOf(one),
         workType: one.workType ?? null,
+        ...emailOf(one),
       })),
       tasks: tasks.filter((task) => task !== null),
       maxPeople: MAX_PEOPLE,

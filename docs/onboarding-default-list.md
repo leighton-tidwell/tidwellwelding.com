@@ -20,7 +20,7 @@ The server reads the list itself, so nobody can send another one along. Whoever 
 
 ## What can't be given now
 
-It is skipped and never stops the change. Each one comes back in `notGiven`, with `taskId`, `title` and `reason`:
+It is skipped and never stops the change. To a caller who may see the person's tasks, each task comes back in `notGiven`, with `taskId`, `title` and `reason`:
 
 | `reason`      | Why                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------- |
@@ -32,7 +32,7 @@ It is skipped and never stops the change. Each one comes back in `notGiven`, wit
 | `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 
-`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or as below.
+`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. Nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or [one at a time from the list](#what-is-missing-and-giving-it).
 
 What they had before in any state isn't given by the list again. That includes a video they had only as optional: to require it, give it by hand.
 
@@ -40,9 +40,23 @@ A retired task stays on the list and is given again once it is brought back. Onl
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
 
+## What the screen says
+
+Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when nothing was given, also when no list is saved for them. It is left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off. When nothing changed, because they had that role or work type or the account was on already, there is no `given` either.
+
+`given` and `notGiven` follow the same rule as the person's task list (`maySeeTasksOf`), with the role they have after the change. For anybody else `given` is left out and `notGiven` is empty or left out. That includes an account that runs signing, when it sees only the person's documents to sign. The tasks are given all the same, and People says nothing about them.
+
+People (`src/app/admin/given-tasks.tsx`) says it after the change:
+
+- After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, or nobody can tell, that comes first.
+- After another role or work type, or turning an account on: "They got 1 more task." When nothing was given and nothing was left out, it says nothing about tasks.
+- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." With it comes a link to ["Not given yet"](#the-screen) on the Onboarding page.
+
+No email says any of this.
+
 ## What is missing, and giving it
 
-Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No screen calls them yet.
+Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [The screen](#the-screen) calls both.
 
 `list` returns, by name, each person who misses something: `userId`, `name`, the `role` and `workType` of their list (the work type that counts for them, also when none is saved), and `tasks`. Those are the tasks on that list **today** that they never had, in any state, each with `taskId`, `title` and `reason` as in the table above. It is worked out at each call and not saved, so it also names what was put on the list after they got it. Without a `reason`, nothing about the task or the person stops it from being given now.
 
@@ -55,6 +69,16 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. With 100 people who each miss 20 tasks it stays under half of that.
+
+### The screen
+
+"Not given yet" on the Onboarding page (`src/app/admin/not-given-yet.tsx`), under "Progress". It is there only while `list` has somebody, or didn't load. `/admin?screen=onboarding&id=not-given` opens the page with the focus on it.
+
+- **A row** is a person, with each task they miss and one sentence on why. A video without a `title` is called "A video".
+- **"Give it now"** is there when the task has a `title` and no `reason`. Once given, "Luis Example has it now." is at the top of the page and has the focus. When it is refused, "Luis Example wasn't given anything." and why stand under the button. Once the row is gone, it says above the list that the task "isn't missing for Luis Example any more", because somebody else can have given it.
+- **The first 5 people** show on a phone and the first 10 on a computer, as in [Progress](onboarding-progress.md#the-screen). "Show all" brings the rest.
+- **With neither a `reason` nor a `title`** it says "Somebody who can see it in Resources has to give it."
+- **`notInUse` and `withdrawn`** have a link to that person's default list, to take the task off. Who can't change that list comes to the lists they can change.
 
 ## A document to sign
 

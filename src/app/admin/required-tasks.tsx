@@ -2,13 +2,22 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { dayOf } from "../../../convex/lib/dates";
 import { dueOf, inDueOrder } from "./due-words";
 import { formatDay } from "./figures";
-import { ScreenLink } from "./links";
+import { cannotFocus, focusScreenHeading, useFocusPassedOn } from "./focus";
+import { ScreenLink, type View } from "./links";
 import { OnboardingState, type PersonState } from "./onboarding-state";
 import {
   countOf,
@@ -135,6 +144,10 @@ function lastRound(tasks: Task[]): Task[] {
   return inDueOrder(round);
 }
 
+/** The optional videos they can still watch. */
+const openOptional = (tasks: Task[] = []) =>
+  tasks.filter((task) => !task.required && isOpen(task));
+
 function watchConnection(onChange: () => void) {
   window.addEventListener("online", onChange);
   window.addEventListener("offline", onChange);
@@ -236,14 +249,56 @@ function Row({
   );
 }
 
+/** Goes away with its last video, and the title has the focus then. */
+function OptionalList({
+  alone,
+  heading,
+  children,
+}: {
+  /** As wide as the box over it, and not as the list. */
+  alone: boolean;
+  heading: RefObject<HTMLHeadingElement | null>;
+  children: ReactNode;
+}) {
+  const box = useFocusPassedOn<HTMLElement>(focusScreenHeading);
+  return (
+    <section
+      className={`adm-split ob-optional${alone ? " adm-split--alone" : ""}`}
+      aria-labelledby="optional-videos"
+      ref={box}
+    >
+      <div className="adm-split__main">
+        <h2
+          className="adm-section-title"
+          id="optional-videos"
+          ref={heading}
+          tabIndex={-1}
+        >
+          Optional videos
+        </h2>
+        <ul
+          role="list"
+          className="admin-list"
+          aria-labelledby="optional-videos"
+        >
+          {children}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 /** "Your required tasks": the caller's own, for everybody signed in. */
 export function RequiredTasks({
   token,
   closesTasks,
+  atOptional = false,
   onOpen,
 }: {
   token: string;
   closesTasks: boolean;
+  /** Opens at the heading "Optional videos", when it is there. */
+  atOptional?: boolean;
   onOpen: (id: Task["assignmentId"]) => void;
 }) {
   const tasks = useQuery(api.onboarding.mine, { token })?.tasks;
@@ -253,8 +308,18 @@ export function RequiredTasks({
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
   const next = round.find((task) => isOpen(task) && !task.misfit);
-  // No other screen leads to these.
-  const optional = (tasks ?? []).filter((t) => !t.required && isOpen(t));
+  const optional = openOptional(tasks);
+  const optionalHeading = useRef<HTMLHeadingElement>(null);
+  const loaded = tasks !== undefined;
+  // Once, when the list is there: a video that is given later moves nobody.
+  useEffect(() => {
+    const at = document.activeElement;
+    // Nor does it move somebody who has gone on from the title.
+    if (!loaded || !atOptional || !(cannotFocus(at) || at?.matches("h1")))
+      return;
+    optionalHeading.current?.scrollIntoView({ block: "start" });
+    optionalHeading.current?.focus({ preventScroll: true });
+  }, [loaded, atOptional]);
   const rowsOf = (some: Task[]) =>
     some.map((task) => (
       <li key={task.assignmentId}>
@@ -313,24 +378,9 @@ export function RequiredTasks({
         </div>
       )}
       {optional.length > 0 && (
-        <section
-          // As wide as the box or the list over it.
-          className={`adm-split ob-optional${left === 0 ? " adm-split--alone" : ""}`}
-          aria-labelledby="optional-videos"
-        >
-          <div className="adm-split__main">
-            <h2 className="adm-section-title" id="optional-videos">
-              Optional videos
-            </h2>
-            <ul
-              role="list"
-              className="admin-list"
-              aria-labelledby="optional-videos"
-            >
-              {rowsOf(optional)}
-            </ul>
-          </div>
-        </section>
+        <OptionalList alone={left === 0} heading={optionalHeading}>
+          {rowsOf(optional)}
+        </OptionalList>
       )}
     </>
   );
@@ -402,6 +452,48 @@ function DoneCard({ round, today }: { round: Task[]; today: string }) {
     </div>
   );
 }
+
+function OptionalCard({
+  token,
+  onOpen,
+}: {
+  token: string;
+  onOpen: (view: View) => void;
+}) {
+  const open = openOptional(useQuery(api.onboarding.mine, { token })?.tasks);
+  if (open.length === 0) return null;
+  const to = { name: "tasks", id: "optional-videos" } as const;
+  return (
+    <div className="admin-list ob-card">
+      <div className="admin-row ob-card__row">
+        <div className="admin-row__main">
+          <ScreenLink
+            className="admin-row__title ob-card__link"
+            to={to}
+            onOpen={() => onOpen(to)}
+          >
+            Optional videos
+          </ScreenLink>
+          <span className="admin-row__meta">
+            {countOf(open.length, "video")}. You don't have to watch{" "}
+            {open.length === 1 ? "it" : "them"}.
+          </span>
+        </div>
+        <Icon name="chevron-right" className="admin-row__chev" />
+      </div>
+    </div>
+  );
+}
+
+/** On a person's own profile while they have an optional video open. When it
+ * fails it isn't there: the details under it matter more. */
+export const OptionalVideosCard = (
+  props: ComponentProps<typeof OptionalCard>,
+) => (
+  <ScreenBoundary quiet>
+    <OptionalCard {...props} />
+  </ScreenBoundary>
+);
 
 /** Over a person's first screen while they have open tasks, and on the day they
  * finish them. When it fails it isn't there: the screen under it matters more. */

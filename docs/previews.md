@@ -6,7 +6,7 @@ Online previews are paused. No label or workflow builds one, and the `deploy-env
 
 Check out the branch, then run these in its folder. [local-stack.md](local-stack.md) explains the stack, its ports and its data.
 
-1. `make install` installs the dependencies and the test browser.
+1. `make install` installs the dependencies and the test browsers.
 2. `make dev` starts the whole site and prints its URL. Leave it running.
 3. `make seed`, in a second terminal, loads the accounts and the demo data.
 4. Open `/admin` at that URL and sign in as `owner@tidwellwelding.test` with `local-only-password`. The other roles have accounts too, with the same password.

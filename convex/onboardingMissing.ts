@@ -76,6 +76,7 @@ export const giveNow = mutation({
     if (!person || !mayGiveTo(access, person)) {
       throw new ConvexError("You do not have access to that.");
     }
-    return { notGiven: await giveDefaultList(ctx, access, userId, taskId) };
+    const { notGiven } = await giveDefaultList(ctx, access, userId, taskId);
+    return { notGiven };
   },
 });

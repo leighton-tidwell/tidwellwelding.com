@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already. `onboardingGroups.giveToPeople` gives to several people by the same rules, and can set a [due date](onboarding-due-dates.md#setting-a-due-date). A video on a default list is also given with that list, or later from it. Then the caller's own right isn't asked, but to give it later they have to see the video in Resources ([giving the default list](onboarding-default-list.md)).
 
-**No video can be given as required yet.** The server doesn't read a video's files so far ([Files of a video task](onboarding-video-files.md)), and until it does, every video to be required comes back as `waiting` in `notReady`. An optional one doesn't wait for its files. No screen gives a video by hand yet.
+**No video can be given as required yet, unless its files were read by hand.** The server doesn't read a video's files so far ([Files of a video task](onboarding-video-files.md)), except [by hand](onboarding-video-files.md#reading-one-file-by-hand). Until all of them are read, a video to be required comes back as `waiting` in `notReady`. An optional one doesn't wait for its files, but no screen gives one as optional. The page [Give tasks](onboarding-give-tasks.md) gives videos as required, and says "Not ready yet" at each that isn't.
 
 ## What to send
 
@@ -61,6 +61,7 @@ Giving a video doesn't share it: the person can't open it in Resources because o
 ## What an optional one changes
 
 - `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else.
-- The card over the person's first screen doesn't name or count an optional video. On Your required tasks an open one is in a list of its own, "Optional videos", below the required ones and outside their count. Once it has ended it isn't shown. No other screen leads to it, and the card isn't there for somebody who only has optional videos open, so they get to that list only by its address.
+- The card over the person's first screen doesn't name or count an optional video. On Your required tasks an open one is in a list of its own, "Optional videos", below the required ones and outside their count. Once it has ended it isn't shown.
+- While one is open, the person's own Profile has a card "Optional videos" that says how many there are. While it loads or when it fails, the card isn't there. It opens Your required tasks at that list (`/admin?screen=tasks&id=optional-videos`), with the focus on its heading, unless the person has moved the focus on while the list loaded. Somebody with only optional videos open needs it: the card over their first screen doesn't lead there for them.
 - An optional video that becomes required keeps the day it was first given. So the count on Your required tasks also takes in the required tasks that were given after that day, finished ones too. Nothing stores when it became required.
 - An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.

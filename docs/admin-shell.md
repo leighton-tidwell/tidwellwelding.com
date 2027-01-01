@@ -161,7 +161,9 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record, person or default list (`hr.employee`), `week` is the Monday of a
+  record, person or default list (`hr.employee`), `not-given` for that part
+  of the Onboarding page, or `optional-videos` for that part of Your required
+  tasks, `week` is the Monday of a
   week on Time, `person` is whose task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
@@ -190,7 +192,8 @@ The structure:
 - **Moving around** (`use-screens.ts`). Each screen is an entry in the
   browser's history, so Back goes to the last screen and not out to the public
   site. The new screen's heading takes the focus and names the tab; until it has
-  loaded, the tab has its section's name. Back and Forward reach the console
+  loaded, the tab has its section's name. Your required tasks opened at
+  `optional-videos` passes it on to the heading of that list. Back and Forward reach the console
   before Next's router (`src/lib/first-popstate.ts`), so the router never swaps
   the page while a question is open, and reads out the new name. An open
   person or default list, and the week and person on Time, are entries of their
@@ -217,7 +220,7 @@ The structure:
   customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, the open default list, and the People
+  for a new invoice or packing slip, the resource form, the open default list, the page Give tasks, and the People
   screen's invite, name, role, supervisor, work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
@@ -457,8 +460,9 @@ The structure:
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
   account menu and not among the sections. Who also has `onboarding.manage`
-  gets a section "Onboarding" first, with the same rows as "Set up" on the
-  Onboarding page (`docs/onboarding-default-lists.md`). The section "Proposals"
+  gets a section "Onboarding" first, with a row "Progress" that leads to the
+  Onboarding page and the same rows as "Set up" there
+  (`docs/onboarding-default-lists.md`). The section "Proposals"
   has the terms and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
@@ -467,9 +471,11 @@ The structure:
 - **Profile** (`profile.tsx`), for everyone signed in, also with no section to
   open, in the account menu and not among the sections. People change their own
   name and phone there, and read their email, role, job title, supervisor and
-  hire date, or "Not set". It asks the server only for
-  `people:myProfile` and `people:updateMyProfile`, which go by the session, so it never
-  says whose details it wants. A save sends only the boxes that changed; the
+  hire date, or "Not set". With an optional video open, a card over that leads to
+  it ([onboarding-giving-videos.md](onboarding-giving-videos.md#what-an-optional-one-changes)).
+  It asks the server only for `people:myProfile`, `people:updateMyProfile` and
+  `onboarding:mine`, which go by the session, so it never says whose details it
+  wants. A save sends only the boxes that changed; the
   same phone number with other punctuation is no change. A refused name or
   phone names its box (`field`) and shows under it. Any other refusal, such as
   too many changes in an hour, shows above Save changes. What was typed stays.
@@ -586,7 +592,9 @@ never says "you".
 
 Someone with open required tasks has a card over that first screen, or over the
 empty state, that leads to Your required tasks. On the day they finish the last
-one it says so instead, and leads nowhere.
+one it says so instead, and leads nowhere. On a phone HR has a row to the
+Onboarding page under that card, with [how many people aren't
+finished](onboarding-progress.md#the-screen).
 
 ## Rules the styles keep
 
