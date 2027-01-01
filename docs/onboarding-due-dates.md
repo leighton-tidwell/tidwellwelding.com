@@ -40,10 +40,11 @@ A refusal about somebody starts with their name: "Sam: Invoices is for contracto
 
 ## What the person sees
 
-The card over their first screen and Your required tasks (`src/app/admin/required-tasks.tsx`) say until when each open task is to be done: "Until Jan 8, 2027", "Today" or, in red, "Was due Dec 30, 2026". The words and the order come from `src/app/admin/due-words.ts`: the soonest date first, so the late ones lead, then the ones without a date. Today is the day in Central time, and both screens move on at midnight by themselves. Without a date they say nothing about it. Nothing on them says that something closes.
+The card over their first screen and Your required tasks (`src/app/admin/required-tasks.tsx`) say until when each open task is to be done: "Until Jan 8, 2027", "Today" or, in red, "Was due Dec 30, 2026". The words and the order come from `src/app/admin/due-words.ts`: the soonest date first, so the late ones lead, then the ones without a date. Tasks with the same date, or with none, stay in the order they were given. On Your required tasks an ended task keeps its place by its date, but no longer shows it. Today is the day in Central time, and both screens move on at midnight by themselves. Without a date they say nothing about it. Neither says that the admin or the time clock closes when a date has passed.
 
 - The card names up to three tasks and counts the rest. With a late one it has the mark "Late".
-- When the person does the last task themselves, the card says that they finished, until the end of that day. When somebody else closed the last one, the card is just gone. Its number is the one Your required tasks had, so it also counts tasks that were closed for them.
+- When the person does the last task themselves, the card says that they finished, until the end of that day. "All 3 are done." counts what Your required tasks counted, so also tasks that somebody closed for them. It has nothing to do with [the mark](#when-somebody-is-marked-as-finished).
+- When somebody else closed the last one, the card is just gone.
 
 ## When somebody is marked as finished
 

@@ -26,7 +26,7 @@ video: RequiredVideoTask,
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
   page asks for itself, by `task.assignmentId`. `back` is the way to the list, for
   a page that ends with a button to it. `next` is the first other open task that fits
-  and has a page, or null. `onOpen` goes to it, or to any other screen.
+  and has a page, the soonest due date first, or null. `onOpen` goes to it, or to any other screen.
 - Its headings start at `h2`.
 - It stays on screen when its task goes from open to ended, so it shows its own
   end. It also opens for a task that had ended before. A query that only

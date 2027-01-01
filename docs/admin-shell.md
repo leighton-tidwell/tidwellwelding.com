@@ -11,8 +11,8 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 - **Colour.** Warm neutral greys and one accent. For now the accent is the
   business's brand red, held in `--adm-accent` so it can become a
   per-workspace setting. It means something wherever it appears: the primary
-  action, the current section, overdue money and new requests, links and
-  focus.
+  action, the current section, overdue money, late tasks, new requests,
+  links and focus.
 - **Type.** Geist for text, Geist Mono for record numbers and labels, and
   Geist Serif for page titles. All three come from
   Vercel's `geist` package, which loads them through `next/font/local`.
@@ -589,8 +589,8 @@ one it says so instead, and leads nowhere.
 ## Rules the styles keep
 
 - The accent (`--adm-accent`) always means something: the primary action,
-  the current section, overdue money, new requests, links and focus. It is
-  never decoration.
+  the current section, overdue money, late tasks, new requests, links and
+  focus. It is never decoration.
 - There are no labels stacked above headings. Context goes in the meta line
   under the title, or in the title block.
 - Money is set by `Money`: a light currency mark, tabular figures and quiet

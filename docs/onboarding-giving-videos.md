@@ -47,7 +47,7 @@ Steps 1 to 6 are done for the whole call first. Then each task goes through 7 an
 
 An open required video is skipped before its files are looked at. It never becomes optional.
 
-An open optional one that is asked for as required goes through every check above again. It keeps its place in the list, who gave it and when. It gets the due date of the call, which `onboarding.assign` never has. If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
+An open optional one that is asked for as required goes through every check above again. It keeps who gave it and when. It gets the due date of the call, which `onboarding.assign` never has, and its place on Your required tasks goes by that date ([what the person sees](onboarding-due-dates.md#what-the-person-sees)). If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
 
 ## What is saved
 
