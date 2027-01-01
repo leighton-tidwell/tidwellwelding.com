@@ -206,6 +206,21 @@ export function dayProblem(value: string, rule: DayRule = {}): string | null {
   return null;
 }
 
+/** The due date as it is stored, or an error unless it is a real day from today
+ * to a year ahead. `now` is the server's clock. */
+export function requireDueDay(day: string, now: number): string {
+  const today = dayOf(now);
+  const nextYear = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+  const problem = dayProblem(day, {
+    required: true,
+    notBefore: { day: today, message: "Choose today or a later day." },
+    // Compared as text, so February 29 works as a limit in any year.
+    notAfter: { day: nextYear, message: "Choose a day within one year." },
+  });
+  if (problem) throw new ConvexError(problem);
+  return day.trim();
+}
+
 /** dayProblem for a date-and-time box. Order rules stay with the form. */
 export function dayTimeProblem(value: string): string | null {
   const parsed = dayTimeInput.safeParse(value.trim());

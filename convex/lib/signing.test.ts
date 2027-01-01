@@ -381,7 +381,7 @@ describe("signVersions and signOpens", () => {
       'insert("signOpens", {',
     ]);
     expect(sources["./onboardingAssign.ts"]?.match(write)).toEqual([
-      "patch(assignmentId, { required: undefined, dueOn: undefined });",
+      "patch(assignmentId, { required: undefined, dueOn });",
       'insert("onboardingAssignments", {',
       "patch(assignmentId, { versionId, startedAt: Date.now() });",
     ]);

@@ -50,9 +50,15 @@ function needed(fn: Registered): string[] {
 const DUE = "2031-02-03";
 const ONBOARDED = 1_234_567_890_123;
 const LISTED = 1_234_567_890_456;
-const SHOWN = new RegExp(
-  `dueOn|onboardedAt|starterList|${DUE}|${ONBOARDED}|${LISTED}`,
-);
+const DATE = new RegExp(`dueOn|${DUE}`);
+const SHOWN = new RegExp(`onboardedAt|starterList|${ONBOARDED}|${LISTED}`);
+/** The only ones that take or return a due date. */
+const WITH_DATE = [
+  "onboarding:forPerson",
+  "onboarding:mine",
+  "onboardingGroups:giveToPeople",
+  "onboardingGroups:setDueDate",
+];
 
 /** Two people who each have three open tasks. Only the rows of `dated` have the
  * new fields. */
@@ -98,11 +104,15 @@ async function twoPeople() {
   return { t, owner, dated, plain, datedTasks, plainTasks };
 }
 
-test("no public function takes or returns a due date, the starter list or the mark", async () => {
+test("only four public functions take or return a due date, and none the starter list or the mark", async () => {
   expect(functions.length).toBeGreaterThan(50);
-  for (const [name, fn] of functions) {
-    expect(argsOf(fn) + fn.exportReturns(), name).not.toMatch(SHOWN);
-  }
+  const declared = functions.map(([name, fn]) => ({
+    name,
+    text: argsOf(fn) + fn.exportReturns(),
+  }));
+  for (const { name, text } of declared) expect(text, name).not.toMatch(SHOWN);
+  const dates = declared.filter(({ text }) => DATE.test(text));
+  expect(dates.map(({ name }) => name).sort()).toEqual(WITH_DATE);
 
   // Many don't say what they return, so read the answers too.
   const { t, owner, dated, plain, datedTasks } = await twoPeople();
@@ -126,6 +136,9 @@ test("no public function takes or returns a due date, the starter list or the ma
           call,
         );
         expect(JSON.stringify(answer), name).not.toMatch(SHOWN);
+        if (!WITH_DATE.includes(name)) {
+          expect(JSON.stringify(answer), name).not.toMatch(DATE);
+        }
         answered.add(name);
       } catch (error) {
         // Not everybody may ask everything.
