@@ -1,6 +1,6 @@
 # Messages about a required task
 
-Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled, and the account that decides about a refusal can remove its text. One screen shows one so far: the page of a document to sign shows that account what somebody wrote with "I don't want to sign" ([The pages for documents to sign](onboarding-papers-screen.md)). No screen sends a message, marks one handled or removes its text yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled, and the account that decides about a refusal can remove its text. Only "I don't want to sign" about a document to sign has screens so far: the person sends it from the page where they sign ([Reading and signing a paper](onboarding-read-and-sign.md)), and the document's own page shows that account what they wrote ([The pages for documents to sign](onboarding-papers-screen.md)). No screen sends another kind, marks one handled or removes its text yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## Sending one
 

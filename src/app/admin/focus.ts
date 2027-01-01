@@ -5,10 +5,20 @@ import { flushSync } from "react-dom";
 
 /** For something that opens in place, such as a form's heading: it takes the
  * focus, so a keyboard or screen reader starts there and not at the button
- * that is gone. The element needs tabIndex -1. */
-export function useFocusOnOpen<T extends HTMLElement>() {
+ * that is gone. The element needs tabIndex -1. With `onElsewhere` it leaves
+ * the focus where the person has gone on, such as a box they are typing in, and
+ * calls that instead, for a status message. It must stay the same function. */
+export function useFocusOnOpen<T extends HTMLElement>(
+  onElsewhere?: (elsewhere: true) => void,
+) {
   const opened = useRef<T>(null);
-  useEffect(() => opened.current?.focus(), []);
+  useEffect(() => {
+    const at = document.activeElement;
+    // React's strict mode runs this twice, and then it has the focus already.
+    const isFree = at === opened.current || cannotFocus(at);
+    if (onElsewhere && !isFree) onElsewhere(true);
+    else opened.current?.focus();
+  }, [onElsewhere]);
   return opened;
 }
 
