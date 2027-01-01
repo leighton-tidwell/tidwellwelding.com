@@ -52,4 +52,5 @@ given to anyone yet.
   server's own words above the button, and nothing moves.
 
 Not here: publishing a document, which is done on its own page
-(`docs/onboarding-publish-page.md`). Not here yet: which usual lists hold a task. A video in Resources is renamed there.
+(`docs/onboarding-publish-page.md`). Not here yet: which usual lists hold a task. A video in
+Resources is renamed there.
