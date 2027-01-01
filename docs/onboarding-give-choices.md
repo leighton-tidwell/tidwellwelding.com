@@ -1,6 +1,6 @@
 # What the page for giving tasks can offer
 
-`choices` in `convex/onboardingChoices.ts` is a read-only query for somebody with `onboarding.manage`. It takes only `token` and gives back the people and tasks for [giving tasks to several people](onboarding-due-dates.md#giving-tasks-to-several-people). No screen calls it yet.
+`choices` in `convex/onboardingChoices.ts` is a read-only query for somebody with `onboarding.manage`. It takes only `token` and gives back the people and tasks for [giving tasks to several people](onboarding-due-dates.md#giving-tasks-to-several-people). The page [Give tasks](onboarding-give-tasks.md) calls it.
 
 It has no rules of its own: it asks the checks that `giveToPeople` runs. It is a picture of one moment, so `giveToPeople` still checks everything again.
 
@@ -9,6 +9,8 @@ It has no rules of its own: it asks the checks that `giveToPeople` runs. It is a
 Everybody the caller may give tasks to, by name, also somebody with no tasks at all: the people ranked below them and the caller. For a developer it is everybody. An account that is off isn't in it, an invited one is.
 
 Each has `userId`, `name`, `role` and `workType`. `workType` is the saved one, and `null` when nobody has said. For which documents fit, somebody without one counts as a contractor, and an owner or developer as neither. So go by `notFor`, not by `workType`.
+
+`email` is there only for somebody who has the same name, role and saved work type as somebody else in `people`, and only when the caller also has `users.read`, which shows all email addresses in People.
 
 ## `tasks`
 

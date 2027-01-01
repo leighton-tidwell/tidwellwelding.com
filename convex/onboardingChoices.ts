@@ -96,6 +96,10 @@ async function choiceOf(
   };
 }
 
+/** What a row on the page shows of somebody. */
+const looksOf = (one: Person) =>
+  JSON.stringify([shownName(one), roleOf(one), one.workType]);
+
 /** The people the caller may give tasks to, the caller too, and the tasks, with
  * what can't be given now. What one person had before isn't looked at. */
 export const choices = query({
@@ -108,6 +112,9 @@ export const choices = query({
         role: v.union(roleValidator, v.null()),
         /** As saved. `null` when nobody has said. */
         workType: v.union(workTypeValidator, v.null()),
+        /** Only when somebody else in `people` has the same name, role and work
+         * type, and the caller may see accounts in People. */
+        email: v.optional(v.string()),
       }),
     ),
     /** In use, and none to sign. Without the videos that the caller can't see,
@@ -137,6 +144,10 @@ export const choices = query({
     const people = (await ctx.db.query("adminUsers").collect())
       .filter((one) => maySeeTasksOf(access, one) && canBeGiven(one))
       .sort((a, b) => shownName(a).localeCompare(shownName(b), "en-US"));
+    const looks = people.map(looksOf);
+    const needsEmail = (one: Person) =>
+      access.permissions.has("users.read") &&
+      looks.filter((other) => other === looksOf(one)).length > 1;
     const rows = await ctx.db.query("onboardingTasks").collect();
     rows.sort((a, b) => a.title.localeCompare(b.title, "en-US"));
     const tasks = await Promise.all(
@@ -148,6 +159,7 @@ export const choices = query({
         name: shownName(one),
         role: roleOf(one),
         workType: one.workType ?? null,
+        ...(needsEmail(one) && { email: one.email }),
       })),
       tasks: tasks.filter((task) => task !== null),
       maxPeople: MAX_PEOPLE,

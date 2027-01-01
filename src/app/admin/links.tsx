@@ -45,6 +45,7 @@ export type View =
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
   /** With "not-given" it opens at the tasks that weren't given. */
   | { name: "onboarding"; id?: "not-given" }
+  | { name: "onboarding-give" }
   /** With the list that is open, such as "hr.employee". */
   | { name: "onboarding-lists"; id?: string }
   | { name: "task-list" }
@@ -90,6 +91,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   people: "people",
   "person-task": "people",
   onboarding: "onboarding",
+  "onboarding-give": "onboarding",
   "onboarding-lists": "onboarding",
   "task-list": "onboarding",
   papers: "onboarding",
