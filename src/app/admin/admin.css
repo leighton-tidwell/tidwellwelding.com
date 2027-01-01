@@ -6053,20 +6053,15 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   display: contents;
 }
 
-@media (max-width: 639.98px) {
-  html:has(.op-bar) {
-    scroll-padding-bottom: calc(24px + 8rem);
-  }
+/* Its two lines. In a narrow column a computer has them too. */
+html:has(.op-bar) {
+  scroll-padding-bottom: calc(24px + 8rem);
 }
 
 @media (min-width: 900px) {
   .op-bar {
     margin-inline: 0;
     border: var(--adm-hairline) solid var(--adm-rule);
-  }
-
-  html:has(.op-bar) {
-    scroll-padding-bottom: calc(24px + 5rem);
   }
 }
 

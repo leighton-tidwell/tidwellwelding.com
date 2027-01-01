@@ -22,13 +22,13 @@ With 100 people who have 20 open tasks each, one call uses less than half of wha
 - **How many.** The first 5 people on a phone and the first 10 from 640 px, then "Show all 12".
 - **Nobody has anything open:** "Everybody is finished", or "Nobody has an open task" while somebody is under ["Not given yet"](onboarding-default-list.md#the-screen), or when that list didn't load. When "Progress" itself doesn't load, it says so with "Try again", and "Set up" stays usable.
 
+On a phone, where the menu is out of sight, HR also has a row over their first screen: "Onboarding", with how many people aren't finished and how many of them are late. It leads to the Onboarding page. It is there under 900 px for who has `onboarding.manage` but not `settings.shop`, and under the card of their own required tasks. Settings has the same words in its row "Progress", for who has both rights.
+
 ### Ticks
 
 Each person has a box, and the ticked ones are chosen already when [Give tasks](onboarding-give-tasks.md) opens.
 
-- **The bar.** With somebody ticked, a bar stays at the bottom of the window while "Progress" is in view: "2 people ticked", "Untick all" and "Give 2 people tasks". The button "Give tasks" at the top does the same and turns white, so there is one red button. With nobody ticked it opens the page with nobody chosen, which is also the way to people who have nothing open.
-- **Ticks stay** on people who are hidden until "Show all", and after opening another page and coming back.
-- **Ticks go** with "Untick all", once tasks were given, for somebody who leaves the list, and when the page is loaded again.
+- **The bar.** With somebody ticked, a bar stays at the bottom of the window while "Progress" is in view: "2 people ticked", "Untick all" and "Give 2 people tasks". In a window of 400 px high or less, such as a phone on its side, it is under the list instead. The button "Give tasks" at the top does the same and is white while the bar is there, so there is one red button. With nobody ticked it opens the page with nobody chosen, which is also the way to people who have nothing open.
+- **Ticks stay** on people who are hidden until "Show all", and after opening another page and coming back. Choosing other people on "Give tasks" doesn't change them.
+- **Ticks go** with "Untick all", once tasks were given on "Give tasks", for somebody who leaves the list, and when the page is loaded again.
 - **Keyboard and screen reader.** A box is named "Tick Dana Example" and described by the line under the name. The bar is a region named "People ticked", and its number is a status. "Untick all" puts the focus on the first box.
-
-On a phone, where the menu is out of sight, HR also has a row over their first screen: "Onboarding", with how many people aren't finished and how many of them are late. It leads to the Onboarding page. It is there under 900 px for who has `onboarding.manage` but not `settings.shop`, and under the card of their own required tasks. Settings has the same words in its row "Progress", for who has both rights.

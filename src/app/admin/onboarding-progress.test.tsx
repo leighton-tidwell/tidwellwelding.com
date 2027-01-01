@@ -277,6 +277,49 @@ describe("ticks", () => {
     expect(red()).toEqual(["Give tasks"]);
   });
 
+  test("hand the focus on when the row with the ticked box goes", async () => {
+    const view = show("?screen=onboarding");
+    act(() => tick("Luis Example").focus());
+    fireEvent.click(tick("Luis Example"));
+    nowIs(view, { [LIST]: [TODAY, UNDATED] });
+    await waitFor(() =>
+      expect(words(document.activeElement)).toBe("Onboarding"),
+    );
+  });
+
+  test("leave the button at the top red while the list doesn't load", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    nowIs(view, { [LIST]: new Error("No connection") });
+    expect(bar()).toBeNull();
+    expect(red()).toEqual(["Give tasks"]);
+    server.reads[LIST] = [LATE, TODAY];
+    await press(/^Try again$/);
+    expect(ticked()).toEqual(["Tick Dana Example"]);
+    expect(red()).toEqual(["Give 1 person tasks"]);
+  });
+
+  test("stay while the list loads again", () => {
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    nowIs(view, { [LIST]: undefined });
+    nowIs(view, { [LIST]: [LATE, TODAY] });
+    expect(ticked()).toEqual(["Tick Dana Example"]);
+  });
+
+  test("go when somebody else signs in on the same tab", async () => {
+    const view = show("?screen=onboarding");
+    fireEvent.click(tick("Dana Example"));
+    const me = server.reads["people:me"] as object;
+    nowIs(view, { "people:me": { ...me, id: "other" } });
+    // The one in the menu.
+    await enter(screen.getByRole("link", { name: "Onboarding" }));
+    await waitFor(() => expect(heading()).toBe("Onboarding"));
+    expect(ticked()).toEqual([]);
+    expect(bar()).toBeNull();
+  });
+
   test("say which of two people with one name it is", () => {
     server.reads[LIST] = ["one", "two"].map((userId) =>
       person("Pat Example", { userId, email: `pat.${userId}@example.com` }),

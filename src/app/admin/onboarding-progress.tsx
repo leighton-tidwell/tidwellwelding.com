@@ -40,6 +40,9 @@ type PeopleProps = Props & {
   ticked: readonly string[];
   /** Must stay the same function. */
   onTicked: (ticked: readonly string[]) => void;
+  /** When the bar with the red button comes or goes. Must stay the same
+   * function. */
+  onBar: (isThere: boolean) => void;
 };
 
 /** How many people show until the rest is asked for. */
@@ -86,7 +89,14 @@ export function OnboardingProgress(props: PeopleProps) {
   );
 }
 
-function People({ token, tries, ticked, onTicked, ...row }: PeopleProps) {
+function People({
+  token,
+  tries,
+  ticked,
+  onTicked,
+  onBar,
+  ...row
+}: PeopleProps) {
   // The server puts the soonest date first, so the late ones lead.
   const people = useQuery(api.onboardingProgress.list, { token });
   const today = dayOf(useMinuteTick());
@@ -126,6 +136,7 @@ function People({ token, tries, ticked, onTicked, ...row }: PeopleProps) {
       </PeopleList>
       <TickedBar
         count={ticked.length}
+        onBar={onBar}
         onUntick={() => onTicked([])}
         onGive={() => row.onOpen({ name: "onboarding-give" })}
       />
@@ -188,14 +199,20 @@ export function PeopleList<P extends Person | Missing>({
 /** At the bottom of the window while somebody is ticked. */
 function TickedBar({
   count,
+  onBar,
   onUntick,
   onGive,
 }: {
   count: number;
+  onBar: PeopleProps["onBar"];
   onUntick: () => void;
   onGive: () => void;
 }) {
   const isOpen = count > 0;
+  useEffect(() => {
+    onBar(isOpen);
+    return () => onBar(false);
+  }, [isOpen, onBar]);
   // It can come over the box they just ticked.
   useEffect(() => {
     const isOnTick = document.activeElement?.closest(".op-tick");
@@ -259,7 +276,11 @@ function PersonRow({
   const more = person.left - person.tasks.length;
   const aboutId = useId();
   return (
-    <div className="admin-row op-row">
+    <div
+      // The box can have the focus when the list changes.
+      ref={useFocusPassedOn<HTMLDivElement>(focusScreenHeading)}
+      className="admin-row op-row"
+    >
       <Checkbox
         className="op-tick"
         label={<span className="admin-sr-only">Tick {person.name}</span>}
