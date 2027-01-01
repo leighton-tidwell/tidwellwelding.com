@@ -725,6 +725,8 @@ describe("a document that took another's place", () => {
       written(source, file, ["resourceId"]).map((code) => `${file} ${code}`),
     );
     expect(links).toEqual([
+      // What `tryOne` takes.
+      './fileJobs.ts resourceId: v.id("resources")',
       // What `assign` takes.
       `${giving} resourceId: v.id("resources")`,
       // The files of a version that are checked, on their way to its row.

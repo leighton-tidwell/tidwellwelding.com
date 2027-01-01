@@ -1,8 +1,15 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { endLate, endRead, putInLine, startReads } from "./lib/fileAttempts";
+import {
+  endLate,
+  endRead,
+  putInLine,
+  startOne,
+  startReads,
+} from "./lib/fileAttempts";
 import { filesAreRead } from "./lib/filesAreRead";
 import { fileFailure, filePart } from "./lib/onboarding";
+import { taskOfResource } from "./lib/onboardingCatalog";
 import { readFile } from "./lib/readFile";
 import { internalAction, internalMutation } from "./lib/server";
 
@@ -62,12 +69,42 @@ export const startNext = internalMutation({
   },
 });
 
-/** Runs one attempt. If this throws, `startNext` ends the attempt at its end time. */
+/**
+ * Reads one file of a video while reading is switched off. Run by hand, to see
+ * whether a real read works. The switch is the only thing it passes over, and only
+ * for this file: nothing else is started, and nothing tries again by itself. Counts
+ * for the person who added the video. Says that it started, or why not.
+ */
+export const tryOne = internalMutation({
+  args: { resourceId: v.id("resources"), part: filePart },
+  returns: v.string(),
+  handler: async (ctx, { resourceId, part }): Promise<string> => {
+    if (filesAreRead()) return "Not started: reading is switched on.";
+    const resource = await ctx.db.get(resourceId);
+    if (resource?.kind !== "video") return "Not started: that is no video.";
+    const task = await taskOfResource(ctx, resourceId);
+    const version =
+      task?.currentVersion && (await ctx.db.get(task.currentVersion));
+    if (!version) return "Not started: the video has no task.";
+    const one = await startOne(ctx, resource.createdBy, version, part);
+    if (typeof one === "string") return `Not started: ${one}`;
+    await ctx.scheduler.runAfter(0, internal.fileJobs.read, one);
+    return `Started. It ends by ${new Date(one.endsAt).toISOString()}.`;
+  },
+});
+
+/** Runs one attempt, and logs the reason when it gives no facts: the file's row has
+ * it only after the last try. If this throws, `startNext` ends the attempt at its end
+ * time. */
 export const read = internalAction({
   args: { ...attemptFields, endsAt: v.number() },
   returns: v.null(),
   handler: async (ctx, { endsAt, ...attempt }): Promise<null> => {
     const result = await readFile(ctx, attempt, endsAt);
+    if (!result) console.warn("A file wasn't read: refused");
+    else if ("reason" in result) {
+      console.warn(`A file wasn't read: ${result.reason}`);
+    }
     await ctx.runMutation(internal.fileJobs.end, { ...attempt, result });
     return null;
   },
