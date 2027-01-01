@@ -455,6 +455,8 @@ function Screens({
   onSignOut: () => void;
 }) {
   const { view: picked, moved, visit, go, settle } = useScreens(me.id);
+  /** The document they published last, and at which visit. */
+  const [published, setPublished] = useState<{ id: string; visit: number }>();
 
   const sections = useMemo(() => {
     const held = new Set(me.permissions);
@@ -718,6 +720,12 @@ function Screens({
           onOpenPeople={
             can("users.read") ? () => go({ name: "people" }) : undefined
           }
+          fresh={published?.id === view.id && published.visit === visit}
+          onPublished={(id) => {
+            setPublished({ id, visit });
+            // In place of the loaded one, which is gone from its list.
+            settle({ name: "paper", id });
+          }}
         />
       )}
       {view?.name === "time" && (

@@ -2,10 +2,9 @@
 
 Two screens of the console show documents to sign: the list, at `/admin?screen=papers`,
 and one document, at `/admin?screen=paper&id=<its task>`. One that waits to be published
-has no task, so its address holds the SHA-256 of its file. When it is published, the list
-leads to it under its task. Neither screen has a button that changes a document or a task.
-"Try again" in the list starts a signed copy again, see
-[Files that need attention](#files-that-need-attention).
+has no task, so its address holds the SHA-256 of its file. Once it is published from there,
+the page goes on under the address of its task. "Try again" in the list starts a signed copy
+again, see [Files that need attention](#files-that-need-attention).
 
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
 beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
@@ -16,7 +15,7 @@ beside them and `convex/paperState.ts`. What the server gives for a paper that w
 
 The page of a published document shows its title, edition and date, who published it and
 when, its pages, who can get it, what signing means and the exact statement. A note says
-when it was withdrawn or is no longer in use.
+when it was withdrawn, and only otherwise that it is no longer in use.
 
 "Who has it" names the person and says how far they are, and when they signed or said no. It
 also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
@@ -33,8 +32,7 @@ For published documents the server has three calls in `paperState`: `list`, `doc
 `paperLook`. All five need `onboarding.manage`.
 In `paperState`, who asks decides what else is in an answer. What an account may not know
 is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
-that is added later shows only for what the answer says this account may do, and its own
-call checks it again.
+shows only for what the server says this account may do, and its own call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 `ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
@@ -143,11 +141,16 @@ such button when the file isn't the one that was loaded, or when its sample can'
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
 the browser blocks the tab, the file can be downloaded instead, and the page then says
 "Downloaded". Both marks are only on the page: the server doesn't know them, and they are
-gone when the page is left.
+gone when the page is left. The files being there, and each mark, are also in a status
+region, so a screen reader says them.
 
 A published one shows the same two buttons, without the marks, for as long as it is in use,
 not withdrawn and nobody was given it. There the first press gets the files. When they come
-after the person left the page, nothing is opened or saved.
+after the person left the page, nothing is opened or saved. After an answer that no other try
+can change the buttons go away, because every press would count as another look.
+
+When a document goes away while its page is open, the focus goes to the heading that says it
+can't be shown.
 
 ## Who opened the signed copy
 

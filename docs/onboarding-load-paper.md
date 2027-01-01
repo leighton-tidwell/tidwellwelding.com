@@ -109,7 +109,9 @@ file again?".
 - Once a paper is loaded, the live site never goes back to code older than what was
   live at the first load. That code has everything that keeps the paper's file. Nobody
   deploys older code by hand.
-- When publishing papers goes live, that becomes the oldest code to go back to.
+- The oldest code to go back to is #291 (9bdb1558), because every published paper has
+  `consentSha256`, which older code doesn't know. On #291 nobody can sign, because its
+  wording is still a draft.
 - If older code is needed all the same, take the daily cleanup of files out of
   `convex/crons.ts` in that same change. Never run `uploads:deleteAbandoned` by hand on
   older code, least of all with `after: 0`. This way out counts only once it has been

@@ -16,6 +16,8 @@ type Seen = Partial<Record<Part, "Opened" | "Downloaded">>;
 const FAILED =
   "We couldn't get the files. Check the connection, then try again.";
 
+const NOT_YET = "Not opened yet";
+
 /** What no other try can change: its title, and what comes after whom to tell. */
 const FINAL: Record<string, { title: string; next: string }> = {
   [WRONG_FILE]: {
@@ -27,6 +29,9 @@ const FINAL: Record<string, { title: string; next: string }> = {
     next: "The document has to be saved in another way and loaded again.",
   },
 };
+
+/** Whether trying again can't help, so the file has to be loaded again. */
+export const isFinal = (problem: string) => problem in FINAL;
 
 const PARTS: { part: Part; title: string; open: string; about: string }[] = [
   {
@@ -53,6 +58,8 @@ export function useLook(token: string, sha256: string, atOnce: boolean) {
   const [files, setFiles] = useState<Files | null>(null);
   const [problem, setProblem] = useState("");
   const [seen, setSeen] = useState<Seen>({});
+  /** What was opened doesn't count any more, and why if the card has to say it. */
+  const [again, setAgain] = useState<{ why?: string } | null>(null);
 
   const get = useCallback(() => {
     asked.current ??= check({ token, sha256 }).catch((err) => {
@@ -75,10 +82,32 @@ export function useLook(token: string, sha256: string, atOnce: boolean) {
     if (atOnce) void load();
   }, [atOnce, load]);
 
-  return { files, get, load, problem, seen, setSeen };
+  const drop = (now: { why?: string }) => {
+    asked.current = null;
+    setFiles(null);
+    setSeen({});
+    setAgain(now);
+  };
+  const lookAgain = (why: string) => {
+    drop({ why });
+    void load();
+  };
+  /** For a problem that is final: the card says it in place of the files. */
+  const giveUp = (final: string) => {
+    drop({});
+    setProblem(final);
+  };
+
+  return {
+    ...{ files, get, load, problem, seen, setSeen },
+    ...{ again, setAgain, lookAgain, giveUp },
+  };
 }
 
 export type Look = ReturnType<typeof useLook>;
+
+/** The ID of the row a file is opened from. */
+export const fileRow = (part: Part) => `ob-file-${part}`;
 
 /** The card to open both files from. Before publishing it says which ones were opened. */
 export function PaperFiles({
@@ -91,24 +120,42 @@ export function PaperFiles({
   published?: boolean;
 }) {
   const card = useRef<HTMLHeadingElement>(null);
-  const waiting = !published && !look.files;
+  const waiting = published ? isFinal(look.problem) : !look.files;
+  const { again } = look;
+  useEffect(() => {
+    if (again) card.current?.focus();
+  }, [again]);
   return (
     <section className="admin-card">
       <h2 ref={card} tabIndex={-1} className="admin-card__title">
         Look at both files
       </h2>
-      <div className="admin-live" role="status">
+      {again?.why ? (
+        <div className="admin-gate__error" role="alert">
+          <strong>Not published</strong>
+          <p>{again.why}</p>
+        </div>
+      ) : null}
+      <div className="admin-live" role="status" aria-atomic="false">
         {waiting && !look.problem ? (
           <p className="admin-note">
             Getting the document and the sample…
             <span className="admin-sr-only"> Loading…</span>
           </p>
         ) : null}
+        {waiting || published ? null : (
+          // Read out when the files are there, and when one is opened or saved.
+          <ul className="admin-sr-only">
+            {PARTS.map(({ part, title }) => (
+              <li key={part}>{`${title}: ${look.seen[part] ?? NOT_YET}`}</li>
+            ))}
+          </ul>
+        )}
       </div>
       {waiting && look.problem ? (
         <>
-          <Problem text={look.problem} />
-          {look.problem in FINAL ? null : (
+          <Problem text={look.problem} published={published} />
+          {isFinal(look.problem) ? null : (
             <div className="admin-actions admin-actions--flush">
               <Button
                 variant="secondary"
@@ -141,18 +188,26 @@ function Rows({
   published: boolean;
 }) {
   const { open, download, busy, problem } = useOpenPdf();
-  const [pressed, setPressed] = useState<Part>("document");
+  /** The words on the button that was pressed last. */
+  const [pressed, setPressed] = useState("");
   const [blocked, setBlocked] = useState<Part | null>(null);
 
   const fileOf = (part: Part) => async () => {
-    const { file, sample } = await look.get();
-    return part === "document" ? file : sample;
+    try {
+      const { file, sample } = await look.get();
+      return part === "document" ? file : sample;
+    } catch (err) {
+      const failure = failureText(err, FAILED);
+      // Every other press would ask the server again, for the same answer.
+      if (isFinal(failure)) look.giveUp(failure);
+      throw err;
+    }
   };
   const saw = (part: Part, how: "Opened" | "Downloaded") =>
     look.setSeen((seen) => ({ ...seen, [part]: seen[part] ?? how }));
   const press = async (part: Part, button: string) => {
     if (busy) return;
-    setPressed(part);
+    setPressed(button);
     const done = await open(fileOf(part), {
       blocked: `Your browser blocked the new tab. Press “${button}” again, or download it.`,
       ...{ notYet: FAILED, failed: FAILED },
@@ -160,7 +215,10 @@ function Rows({
     setBlocked(done === "blocked" ? part : null);
     if (done === "opened") saw(part, "Opened");
   };
+  const toSave = (part: Part) => `Download the ${part}`;
   const save = async (part: Part) => {
+    if (busy) return;
+    setPressed(toSave(part));
     const name = part === "document" ? title : `${title} (sample)`;
     const words = { name: `${name}.pdf`, notYet: FAILED, failed: FAILED };
     // For a browser that opens no tabs.
@@ -172,7 +230,7 @@ function Rows({
       {problem ? <Problem text={problem} published={published} /> : null}
       <ul className="ob-files">
         {PARTS.map(({ part, title, about, open }) => (
-          <li key={part}>
+          <li key={part} id={fileRow(part)}>
             <div>
               <strong>{title}</strong>
               <p className="admin-note">
@@ -186,7 +244,7 @@ function Rows({
             <Button
               variant="secondary"
               iconLeft={<Icon name="external-link" />}
-              ariaBusy={busy && pressed === part}
+              ariaBusy={busy && pressed === open}
               onClick={() => press(part, open)}
             >
               {open}
@@ -197,8 +255,12 @@ function Rows({
       </ul>
       {blocked ? (
         <div className="admin-actions admin-actions--flush">
-          <Button variant="secondary" onClick={() => save(blocked)}>
-            Download the {blocked}
+          <Button
+            variant="secondary"
+            ariaBusy={busy && pressed === toSave(blocked)}
+            onClick={() => save(blocked)}
+          >
+            {toSave(blocked)}
           </Button>
         </div>
       ) : null}
@@ -216,7 +278,7 @@ function Mark({ seen }: { seen: Seen[Part] }) {
   return (
     <p className={`admin-note ob-state ${seen ? "ob-state--done" : ""}`.trim()}>
       <Icon name={seen ? "circle-check" : "circle-dashed"} size={16} />
-      {seen ?? "Not opened yet"}
+      {seen ?? NOT_YET}
     </p>
   );
 }
