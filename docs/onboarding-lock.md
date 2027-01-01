@@ -18,7 +18,7 @@ For the others a task counts while it is open and required and the switch for W-
 
 Nothing else holds a task back. A document that doesn't fit the person's work type and a video that can't be started yet still count, until somebody fixes or closes them.
 
-[Starter tasks](onboarding-starter-tasks.md) are the fixed set that a new contractor has to be given for their role. One that the person was never given, or has only as optional now, counts too, as an open task without a due date. The switch holds back the W-9 here too. One that is still required and has ended doesn't count, however it ended.
+[Starter tasks](onboarding-starter-tasks.md) are the fixed set that a new contractor has to be given for their role. One that the person was never given counts too, as an open task without a due date. So does a video they have only as optional, open or closed by hand. The switch holds back the W-9 here too. A video they finished doesn't count, also when it is optional, and a required task that has ended doesn't either, however it ended.
 
 "Marked" below means that `onboardedAt` is set on their account ([when that happens](onboarding-due-dates.md#when-somebody-is-marked-as-finished)). Nobody is marked yet.
 

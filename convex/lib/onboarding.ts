@@ -288,6 +288,14 @@ export const isRequired = ({
   required,
 }: Pick<Assignment, "required">): boolean => required !== false;
 
+/** Whether the person had the task, so that it isn't missing: it is required,
+ * however it ended, or they finished it as optional. One that is optional and
+ * open or closed doesn't count. The one rule for that, for a default list and for
+ * the starter tasks. Only a video can be optional. */
+export const countsAsHad = (
+  assignment: Pick<Assignment, "required" | "state">,
+): boolean => isRequired(assignment) || assignment.state === "done";
+
 /**
  * The work type that counts for somebody, for which documents fit and for the
  * finished mark: the stored one, or `contractor` when none is stored. An owner

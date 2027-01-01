@@ -11,6 +11,7 @@ import {
   approvedConsent,
   person,
   saveDocument,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
@@ -395,6 +396,152 @@ describe("what can't be given now", () => {
     const user = await t.run((ctx) => ctx.db.get(worker.id));
     expect(user).not.toHaveProperty("workType");
     expect(await idsOf(worker.id)).toEqual([]);
+  });
+});
+
+describe("a video they have only as optional", () => {
+  beforeEach(() => {
+    fake.videos = true;
+  });
+  const have = (
+    taskId: TaskId,
+    fields: Partial<Doc<"onboardingAssignments">>,
+  ) =>
+    t.run(async (ctx) => {
+      const id = await saveGiven(ctx, owner.id, worker.id, taskId);
+      await ctx.db.patch(id, { required: false, ...fields });
+      return id;
+    });
+  /** A video whose file was read. */
+  const ready = async (name: string) => {
+    const taskId = await makeVideo(name);
+    await read(taskId);
+    return taskId;
+  };
+  const watches = () =>
+    t.run((ctx) => ctx.db.query("onboardingWatches").collect());
+  const audited = async (action: string) =>
+    (await rows("auditLog")).filter((row) => row.action === action);
+
+  test("open becomes required, closed comes again, and finished counts as had", async () => {
+    const [started, done, open, closed] = [
+      await ready("Started"),
+      await ready("Done"),
+      await ready("Open"),
+      await ready("Closed"),
+    ];
+    const begun = await have(started, { startedAt: 5 });
+    await have(done, { state: "done", finishedAt: 1 });
+    await have(open, {});
+    await have(closed, { state: "waived" });
+    await t.run((ctx) =>
+      ctx.db.insert("onboardingWatches", {
+        ...{ assignmentId: begun, userId: worker.id, playing: true },
+        ...{ furthestMs: 40_000, positionMs: 40_000 },
+        ...{ play: 1, report: 4, reportedAt: 9 },
+      }),
+    );
+    const [before, watched] = [await tasksOf(worker.id), await watches()];
+    const all = [closed, started, done, open];
+    await list("employee", "contractor", all);
+    await list("manager", "contractor", all);
+
+    expect(await setType("contractor")).toEqual({ given: 3, notGiven: [] });
+    const after = await tasksOf(worker.id);
+    const nowRequired = ({
+      required: _,
+      ...row
+    }: Doc<"onboardingAssignments">) => ({
+      ...row,
+      requiredSince: expect.any(Number),
+    });
+    expect(after.slice(0, 4)).toEqual(
+      before.map((row) => (row.state === "open" ? nowRequired(row) : row)),
+    );
+    expect(after.slice(4)).toMatchObject([
+      { taskId: closed, state: "open", order: 5, assignedBy: hr.id },
+    ]);
+    expect(after[4]).not.toHaveProperty("required");
+    expect(await watches()).toEqual(watched);
+    const from = { from: "defaultList", role: "hr" };
+    expect(
+      (await audited("onboarding.madeRequired")).map(
+        ({ actorId, targetId, after }) => ({ actorId, targetId, after }),
+      ),
+    ).toEqual(
+      [before[0], before[2]].map((row) => ({
+        ...{ actorId: hr.id, targetId: worker.id },
+        after: {
+          ...{ assignmentId: row?._id, taskId: row?.taskId },
+          ...{ versionId: row?.versionId, ...from },
+        },
+      })),
+    );
+    expect(await audited("onboarding.assigned")).toMatchObject([
+      { after: { taskId: closed, ...from } },
+    ]);
+
+    // The same list again changes nothing.
+    expect(await setRole("manager")).toEqual({ given: 0, notGiven: [] });
+    expect(await tasksOf(worker.id)).toEqual(after);
+  });
+
+  test.each([
+    ["a role", () => setRole("manager")],
+    ["a work type", () => setType("contractor")],
+    ["turning on", () => turnOn()],
+  ])("becomes required after %s, and counts as given", async (how, go) => {
+    const clip = await ready("Clip");
+    const row = await have(clip, {});
+    await list("employee", "contractor", [clip]);
+    await list("manager", "contractor", [clip]);
+    if (how === "turning on") {
+      await change(worker.id, { status: "deactivated" });
+    }
+    expect(await go()).toMatchObject({ given: 1 });
+    const [now, ...others] = await tasksOf(worker.id);
+    expect(others).toEqual([]);
+    expect(now).toMatchObject({ _id: row, state: "open" });
+    expect(now).not.toHaveProperty("required");
+  });
+
+  test("stays optional and is named when it can't be required now", async () => {
+    const [retired, clip, page] = [
+      await ready("Retired"),
+      await ready("Clip"),
+      await make("Page"),
+    ];
+    await t.run((ctx) => ctx.db.patch(retired, { active: false }));
+    await have(retired, {});
+    await have(clip, {});
+    const before = await tasksOf(worker.id);
+    await list("employee", "contractor", [retired, clip, page]);
+    fake.videos = false;
+    expect(await setType("contractor")).toEqual({
+      given: 1,
+      notGiven: [
+        { taskId: retired, title: "Retired", reason: "notInUse" },
+        { taskId: clip, title: "Clip", reason: "videosOff" },
+      ],
+    });
+    const after = await tasksOf(worker.id);
+    expect(after.slice(0, 2)).toEqual(before);
+    expect(after.slice(2)).toMatchObject([{ taskId: page, order: 3 }]);
+  });
+
+  test("waits for its files, which are asked for", async () => {
+    const clip = await makeVideo("Clip");
+    await have(clip, {});
+    const before = await tasksOf(worker.id);
+    await list("employee", "contractor", [clip]);
+    expect(await setType("contractor")).toEqual({
+      given: 0,
+      notGiven: [{ taskId: clip, title: "Clip", reason: "notReady" }],
+    });
+    expect(await tasksOf(worker.id)).toEqual(before);
+    expect(vi.mocked(askToReadFiles).mock.calls).toEqual([
+      [expect.anything(), [await versionOf(clip)], hr.id],
+    ]);
   });
 });
 

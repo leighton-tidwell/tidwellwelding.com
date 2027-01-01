@@ -442,27 +442,29 @@ async function requireGivable(
 
 /** The version somebody does once their open optional video is required: the one
  * they started, or else the current one. Or the first reason why it can't become
- * required now. Ask `requireMayGive` and `requireMayGiveVideo` before it. */
-async function requireMadeRequired(
+ * required now. Ask `requireMayGive` and `requireMayGiveVideo` before it; a default
+ * list asks neither. Whether its files were read is for the caller to check. */
+export async function requireMadeRequired(
   ctx: Ctx,
   task: Doc<"onboardingTasks">,
   open: Assignment,
 ): Promise<Id<"onboardingVersions">> {
   const kept = (await isStarted(ctx, open)) ? open.versionId : undefined;
   const versionId = await requireInUse(ctx, task, " Untick it.", kept);
-  requireVideosCanBeGiven();
+  await refusedAs("videosOff", requireVideosCanBeGiven);
   return versionId;
 }
 
 /** Makes an open optional video required from now on, with this due date or none.
  * The rest of the row stays as it was, also its place in the list, who gave it
  * and when. */
-async function saveRequired(
+export async function saveRequired(
   ctx: MutationCtx,
   { user }: Access,
   { _id: assignmentId, userId, taskId }: Assignment,
   versionId: Id<"onboardingVersions">,
   dueOn?: string,
+  audited?: GivenAudit,
 ): Promise<void> {
   await ctx.db.patch(assignmentId, {
     required: undefined,
@@ -473,7 +475,11 @@ async function saveRequired(
     actorId: user._id,
     action: "onboarding.madeRequired",
     targetId: userId,
-    after: { assignmentId, taskId, versionId, ...(dueOn && { dueOn }) },
+    after: {
+      ...{ assignmentId, taskId, versionId },
+      ...(dueOn && { dueOn }),
+      ...audited,
+    },
   });
 }
 

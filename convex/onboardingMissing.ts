@@ -26,7 +26,8 @@ const mayGiveTo = (access: Access, person: Doc<"adminUsers">): boolean =>
   canBeGiven(person);
 
 /** Everybody who misses something that is on the list of their role and work type
- * today, by name. Something they ever had, in any state, isn't missing. */
+ * today, by name. What they ever had as required isn't missing, in any state, nor
+ * is a video they finished as optional. */
 export const list = query({
   args: { token: v.string() },
   returns: v.array(
@@ -56,7 +57,8 @@ export const list = query({
 });
 
 /** Gives somebody one task they miss of their default list, as the list would
- * have: required and without a date. What is on the list and what they had is
+ * have: required and without a date. A video they have open as optional becomes
+ * required. What is on the list and what they had is
  * read again here, and a task that isn't missing is refused. That is why a
  * document to sign needs no password here: the list says who gets it.
  *

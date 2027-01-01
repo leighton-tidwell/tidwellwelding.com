@@ -720,7 +720,7 @@ export const updateMyProfile = mutation({
   },
 });
 
-/** Also gives them what is on their new default list and they never had. */
+/** Also gives them what they miss of their new default list. */
 export const setRole = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
   handler: async (ctx, { token, userId, role }) => {

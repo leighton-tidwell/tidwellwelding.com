@@ -225,6 +225,20 @@ describe("with the setting on", () => {
       expect(await locked()).toBe(true);
     });
 
+    test("a starter video they have only as optional locks until they finish it", async () => {
+      await starters("6A");
+      const taskId = await t.run(async (ctx) => {
+        const all = await ctx.db.query("onboardingStarterTasks").collect();
+        return all.find(({ key }) => key === "6A")?.taskId;
+      });
+      for (const state of ["open", "waived"] as const) {
+        await give("video", { taskId, required: false, state });
+        expect(await locked()).toBe(true);
+      }
+      await give("video", { taskId, required: false, state: "done" });
+      expect(await locked()).toBe(false);
+    });
+
     test.each(KEYS)("is locked when no task is behind %s", async (key) => {
       await switches(true);
       await starters();

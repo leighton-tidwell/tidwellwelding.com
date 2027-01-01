@@ -27,10 +27,11 @@ const BEHIND = tasksBehind(ROWS, TASKS);
 const somebody = (fields: Partial<Doc<"adminUsers">> = {}) =>
   ({ role: "hr", ...fields }) as Doc<"adminUsers">;
 const HR = somebody();
-const give = (key: string, required?: boolean) => ({
-  taskId: taskOf(key),
-  required,
-});
+const give = (
+  key: string,
+  required?: boolean,
+  state: Doc<"onboardingAssignments">["state"] = "open",
+) => ({ taskId: taskOf(key), required, state });
 const ALL = SET.map((key) => give(key));
 const without = (key: StarterKey) =>
   ALL.filter(({ taskId }) => taskId !== taskOf(key));
@@ -123,10 +124,21 @@ describe("missing today", () => {
   });
 
   test("optional now is missing, and once as required isn't", () => {
-    const optional = [...without("6A"), give("6A", false)];
-    expect(missingToday(HR, BEHIND, optional, ON)).toEqual(["6A"]);
-    const both = [...optional, give("6A"), give("6A", false)];
-    expect(missingToday(HR, BEHIND, both, ON)).toEqual([]);
+    for (const state of ["open", "waived"] as const) {
+      const optional = [...without("6A"), give("6A", false, state)];
+      expect(missingToday(HR, BEHIND, optional, ON)).toEqual(["6A"]);
+      expect(hasWholeSet(HR, BEHIND, optional)).toBe(false);
+      const both = [...optional, give("6A"), give("6A", false)];
+      expect(missingToday(HR, BEHIND, both, ON)).toEqual([]);
+    }
+  });
+
+  // Also what one finished as required would be if it became optional later.
+  test("finished isn't missing, also when it is optional now", () => {
+    const finished = [...without("6A"), give("6A", false, "done")];
+    expect(missingToday(HR, BEHIND, finished, ON)).toEqual([]);
+    expect(missingWith(HR, BEHIND, finished, ON)).toEqual([]);
+    expect(hasWholeSet(HR, BEHIND, finished)).toBe(true);
   });
 
   test("another task doesn't stand in for it", () => {

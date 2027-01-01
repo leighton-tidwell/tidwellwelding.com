@@ -284,6 +284,126 @@ describe("what somebody misses", () => {
   });
 });
 
+describe("a video they have only as optional", () => {
+  beforeEach(() => {
+    fake.videos = true;
+  });
+  const have = (
+    taskId: TaskId,
+    fields: Partial<Doc<"onboardingAssignments">> = {},
+    userId = worker.id,
+  ) =>
+    t.run(async (ctx) => {
+      const id = await saveGiven(ctx, owner.id, userId, taskId);
+      await ctx.db.patch(id, { required: false, ...fields });
+      return id;
+    });
+  /** As if the server had read the file of the video's current version. */
+  const read = (taskId: TaskId) =>
+    t.run(async (ctx) => {
+      const id = (await ctx.db.get(taskId))?.currentVersion;
+      const version = id && (await ctx.db.get(id));
+      if (!version) throw new Error("no version");
+      await ctx.db.insert("onboardingFiles", {
+        ...{ key: version.file.key, state: "ready", etag: "e", size: 9 },
+        ...{ readAt: 1, lengthMs: 61_000 },
+      });
+    });
+
+  test("is missing while open or closed, and giving it agrees in every state", async () => {
+    const titles = ["Open", "Closed", "Done", "Required"];
+    const [open, closed, done, required] = [
+      await makeVideo("Open"),
+      await makeVideo("Closed"),
+      await makeVideo("Done"),
+      await makeVideo("Required"),
+    ];
+    const all = [open, closed, done, required];
+    for (const taskId of all) await read(taskId);
+    const row = await have(open);
+    await have(closed, { state: "waived" });
+    await have(done, { state: "done", finishedAt: 1 });
+    await have(required, { state: "waived", required: undefined });
+    await list("employee", "contractor", all);
+
+    expect((await missing())[0]?.tasks).toEqual([
+      { taskId: open, title: titles[0] },
+      { taskId: closed, title: titles[1] },
+    ]);
+    for (const taskId of [open, closed]) {
+      expect(await give(taskId)).toEqual({ notGiven: [] });
+    }
+    expect(await missing()).toEqual([]);
+    const after = await given();
+    expect(after).toHaveLength(5);
+    expect(after.find(({ _id }) => _id === row)).not.toHaveProperty("required");
+    for (const taskId of all) {
+      await expect(give(taskId)).rejects.toThrow(NOT_MISSING);
+    }
+    expect(await given()).toEqual(after);
+  });
+
+  test("who started it keeps that version, so its files count for them and not for others", async () => {
+    const clip = await makeVideo("Clip");
+    await read(clip);
+    const manager = await person(t, "manager");
+    const unstarted = await t.run((ctx) =>
+      ctx.db.insert("adminUsers", {
+        ...{ email: "sam@example.com", role: "employee", createdAt: 0 },
+        ...{ workType: "contractor", status: "active" },
+      }),
+    );
+    await have(clip, { startedAt: 5 });
+    // From before `startedAt`: only the row of their place says so.
+    const older = await have(clip, {}, manager.id);
+    await have(clip, {}, unstarted);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("onboardingWatches", {
+        ...{ assignmentId: older, userId: manager.id, playing: true },
+        ...{ furthestMs: 1, positionMs: 1, play: 1, report: 1, reportedAt: 1 },
+      });
+      // New files that weren't read yet.
+      const task = await ctx.db.get(clip);
+      const current =
+        task?.currentVersion && (await ctx.db.get(task.currentVersion));
+      if (!current) throw new Error("no version");
+      const { _id, _creationTime, ...fields } = current;
+      const currentVersion = await ctx.db.insert("onboardingVersions", {
+        ...{ ...fields, number: 2, file: { key: "new-file" } },
+      });
+      await ctx.db.patch(clip, { currentVersion });
+    });
+    await list("employee", "contractor", [clip]);
+    await list("manager", "contractor", [clip]);
+
+    const notReady = { taskId: clip, title: "Clip", reason: "notReady" };
+    const found = await missing();
+    const tasksOf = (id: UserId) =>
+      found.find(({ userId }) => userId === id)?.tasks;
+    expect(tasksOf(unstarted)).toEqual([notReady]);
+    for (const id of [worker.id, manager.id]) {
+      expect(tasksOf(id)).toEqual([{ taskId: clip, title: "Clip" }]);
+      expect(await give(clip, id)).toEqual({ notGiven: [] });
+    }
+    expect(await give(clip, unstarted)).toEqual({ notGiven: [notReady] });
+    expect((await given()).map(({ required }) => required)).toEqual([
+      ...[undefined, undefined, false],
+    ]);
+  });
+
+  test("isn't made required by somebody who can't see it", async () => {
+    const clip = await makeVideo("Clip");
+    await read(clip);
+    await have(clip);
+    const before = await given();
+    await list("employee", "contractor", [clip]);
+    await hideVideos();
+    expect((await missing())[0]?.tasks).toEqual([{ taskId: clip }]);
+    await expect(give(clip)).rejects.toThrow(HIDDEN);
+    expect(await given()).toEqual(before);
+  });
+});
+
 describe("who can be given something", () => {
   test("only people below the caller whose account is on", async () => {
     const page = await make("Page");
@@ -403,10 +523,20 @@ test("100 people who miss 20 tasks each stay under half of what Convex allows", 
       await list(role, workType, taskIds);
       await t.run(async (ctx) => {
         for (let i = 0; i < 25; i++) {
-          await ctx.db.insert("adminUsers", {
+          const userId = await ctx.db.insert("adminUsers", {
             ...{ email: `${role}-${workType}-${i}@example.com`, role },
             ...{ workType, status: "active", createdAt: 0 },
           });
+          // An open optional one is looked at for each person.
+          for (const [order, taskId] of taskIds.entries()) {
+            const task = await ctx.db.get(taskId);
+            if (task?.kind !== "video" || !task.currentVersion) continue;
+            await ctx.db.insert("onboardingAssignments", {
+              ...{ userId, taskId, versionId: task.currentVersion, order },
+              ...{ kind: "video", required: false, state: "open" },
+              ...{ assignedBy: owner.id, assignedAt: 1 },
+            });
+          }
         }
       });
     }
