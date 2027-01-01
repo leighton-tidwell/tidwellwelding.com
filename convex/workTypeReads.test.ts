@@ -30,10 +30,12 @@ const files = readdirSync(here, { recursive: true, encoding: "utf8" })
   .sort();
 
 /** These may read the stored work type: `people.ts` shows and sets it,
- * `onboardingChoices.ts` and `onboardingProgress.ts` show it, and
- * `workTypes.ts`, once there is one, fills it in. Of `lib/onboarding.ts`, only
- * `workTypeOf` and `isSavedContractor` may. */
+ * `onboardingChoices.ts` and `onboardingProgress.ts` show it,
+ * `lib/emailIfAlike.ts` compares what those pages show, to tell people who look
+ * the same apart, and `workTypes.ts`, once there is one, fills it in. Of
+ * `lib/onboarding.ts`, only `workTypeOf` and `isSavedContractor` may. */
 const ALLOWED = [
+  "lib/emailIfAlike.ts",
   "onboardingChoices.ts",
   "onboardingProgress.ts",
   "people.ts",
