@@ -1,7 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { type MutationCtx, mutation, query } from "./_generated/server";
-import { requireAccess, requireSessionEvenLocked } from "./lib/access";
+import {
+  mayRunSigning,
+  requireAccess,
+  requireSessionEvenLocked,
+} from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import {
   audienceValidator,
@@ -194,6 +198,15 @@ async function setActive(
       `${task.title} was withdrawn, so it can't be brought back.`,
     );
   }
+  if (
+    active &&
+    task.kind === "sign" &&
+    !(await mayRunSigning(ctx, access.user))
+  ) {
+    throw new ConvexError(
+      "Only an account that runs signing can bring this document back.",
+    );
+  }
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
@@ -213,7 +226,8 @@ export const retireTask = mutation({
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
  * that was replaced or withdrawn, or whose video was deleted in Resources,
- * stays retired. */
+ * stays retired. A document to sign is brought back only by an account that runs
+ * signing: it can be on a usual list, which gives it out again. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),

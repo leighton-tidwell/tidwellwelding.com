@@ -689,8 +689,10 @@ function Screens({
           token={token}
           openId={view.id}
           back={toOnboarding}
+          runsSigning={me.runsSigning}
+          visit={visit}
           onOpen={go}
-          onGone={() => settle({ name: "onboarding-lists" })}
+          onSettle={settle}
         />
       )}
       {view?.name === "task-list" && (

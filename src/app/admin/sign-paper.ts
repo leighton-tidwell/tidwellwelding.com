@@ -122,7 +122,7 @@ function afterReading(reason: string, notSigned: boolean): Refusal | undefined {
     ? {
         at: "here",
         title: "This task was closed while you had it open.",
-        help: "You didn't sign it here, and what you typed wasn't saved.",
+        help: "You didn't sign it here, and nothing you filled in for signing was saved.",
       }
     : {
         at: "here",

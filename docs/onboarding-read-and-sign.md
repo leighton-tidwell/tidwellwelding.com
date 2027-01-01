@@ -31,11 +31,31 @@ steps.
 The step isn't in the address. A reload starts again at step 1, and the browser's
 Back button leaves the page.
 
-Every step says "Prefer paper or don't want to sign? Ask the owner." That is text
-only and sends nothing.
+Every step says "Prefer paper? Ask the office." That is text only and sends nothing.
 
 Without a connection, the page of an open paper says "You're offline. What you typed
 stays here."
+
+## "I don't want to sign"
+
+Every step ends with this button (`src/app/admin/wont-sign.tsx`). It opens a box for an
+optional text, and "Tell the office" sends the answer, with the text if there is one,
+through `onboardingMessages.send` ([Messages about a required task](onboarding-messages.md)).
+That signs nothing and closes nothing.
+
+- Once it is sent, "You told the office you don't want to sign." stands in place of the
+  button, with the time from the server. It comes from `sent` in `onboarding.mine`, so
+  it is there after a reload too, and also once the message was marked handled. The
+  page sends it once for a task.
+- The note takes the focus from the box it was sent with. Somebody who has gone on by
+  then, such as to their password, keeps the focus and what they typed there, and a
+  status message says the note's first sentence to a screen reader.
+- The steps stay as they are, and the person can still sign.
+- What they typed stays after an error and on another step. Pressing the button again
+  closes the box and clears it, and so does a reload.
+- While a signature is on its way, nothing is sent.
+- Nobody gets an email or a text about it. The account that decides sees it on the
+  document's page.
 
 ## The paper
 
@@ -71,7 +91,8 @@ signing, after a reload and in the list.
   password only for the file it sent last, so after each such press the page asks for
   the password again, in an empty box that hides it.
 - Signing out, leaving or closing the tab while the signature is on its way asks first.
-  Before that press nothing asks, since nothing is saved yet.
+  Before that press nothing asks, since nothing is saved yet. Only signing out and
+  closing the tab also ask while "Tell the office" is being sent.
 
 After every error, the page first asks the server for the task again
 (`src/app/admin/signed-now.ts`), because this try or one in another tab may have signed
@@ -123,9 +144,9 @@ The same page shows right after signing and whenever the person comes back to it
 
 What the person ticked and typed is held by the open steps only, never in the
 browser's storage. When someone else closes the task, the steps go. The page then says
-"This task was closed while you had it open. You didn't sign it here, and what you
-typed wasn't saved.", how the task ended, and the way back to the list. Someone who
-comes later sees only the last two.
+"This task was closed while you had it open. You didn't sign it here, and nothing
+you filled in for signing was saved.", how the task ended, and the way back to the list.
+Someone who comes later sees only the last two.
 
 When the paper no longer fits the person's work type, `required-task.tsx` takes the whole
 page away and says so. A password check that is still running then ends without a call to
