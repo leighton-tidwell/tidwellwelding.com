@@ -55,8 +55,8 @@ Points 4.2 and 4.4 are about one task. The error's data is then `message`, `role
 `workType` and the `taskId` or `resourceId` that was sent, so a screen can show which row it
 is. Every other refusal is plain text.
 
-Videos can be put on a list, although they can't be given yet. A paper that was withdrawn
-isn't refused here: giving it is.
+Videos can be put on a list before the server has read their files, although they can't be
+given with it until then. A paper that was withdrawn isn't refused here: giving it is.
 
 ## What is saved
 

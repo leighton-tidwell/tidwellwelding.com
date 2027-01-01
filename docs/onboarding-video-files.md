@@ -51,9 +51,9 @@ read. A file without a row counts as `waiting`.
 
 - **Asked for**: `askToReadFiles` (`convex/lib/onboardingFiles.ts`) is called when a
   save in Resources makes a new version of a video. A save that leaves its name and
-  files as they are doesn't call it. Giving the video calls it too, but
-  [no video can be given yet](onboarding-giving-videos.md). Whoever saves or gives the
-  video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
+  files as they are doesn't call it. [Giving the video](onboarding-giving-videos.md)
+  calls it too, also when it isn't ready and nothing is given. Whoever saves or gives
+  the video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
   the person who added the video. The call only plans the job `lineUp`, one for all
   videos that are given together. When each of their files is read, in line, being
   read, or `failed` and can't be asked for again now, it plans nothing.

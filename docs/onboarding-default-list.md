@@ -28,7 +28,7 @@ It is skipped and never stops the change. Each one comes back in `notGiven`, wit
 | `withdrawn`   | The document was withdrawn                                                                           |
 | `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                                               |
 | `workType`    | The document isn't for somebody with this work type, or it is one to sign and no work type is saved  |
-| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))                            |
+| `videosOff`   | Only in answers from before videos could be given. Nothing gives it any more                         |
 | `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 

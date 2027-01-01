@@ -8,7 +8,8 @@ What the server does is in
 Saving a video in Resources puts it here. Videos from before that get here
 through a job that is
 [run once by hand](admin-rbac-jobs.md#required-onboarding). A video can't be
-given to anyone yet.
+given as required until the server has
+[read its files](onboarding-video-files.md), which it doesn't do yet.
 
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`, and
   so does the link to it on People. Its way back leads there, so it also needs

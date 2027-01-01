@@ -14,15 +14,6 @@ import {
   type T,
 } from "./testing.setup";
 
-/** What the tests change in the mock below. */
-const fake = vi.hoisted(() => ({ videos: false }));
-vi.mock("./lib/videosCanBeGiven", async (original) => {
-  const real = await original<typeof import("./lib/videosCanBeGiven")>();
-  return {
-    requireVideosCanBeGiven: () =>
-      fake.videos ? undefined : real.requireVideosCanBeGiven(),
-  };
-});
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
   askToReadFiles: vi.fn(),
@@ -43,7 +34,6 @@ let owner: Signed;
 /** An employee who works as a contractor and was given nothing yet. */
 let worker: Signed;
 beforeEach(async () => {
-  Object.assign(fake, { videos: false });
   vi.mocked(askToReadFiles).mockReset();
   t = setup();
   hr = await person(t, "hr");
@@ -152,7 +142,7 @@ describe("what somebody misses", () => {
       { taskId: withdrawn, title: "Withdrawn", reason: "withdrawn" },
       { taskId: w9, title: "W-9", reason: "w9Off" },
       { taskId: payroll, title: "Payroll page", reason: "workType" },
-      { taskId: video, title: "Clip", reason: "videosOff" },
+      { taskId: video, title: "Clip", reason: "notReady" },
       { taskId: paper, title: "Not approved", reason: "notApproved" },
     ];
     await list("employee", "contractor", [
@@ -174,7 +164,6 @@ describe("what somebody misses", () => {
   });
 
   test("a video whose files weren't read isn't ready, and pressing asks for them", async () => {
-    fake.videos = true;
     const video = await makeVideo("Clip");
     await list("employee", "contractor", [video]);
     const task = { taskId: video, title: "Clip", reason: "notReady" };
@@ -187,7 +176,6 @@ describe("what somebody misses", () => {
   });
 
   test("a video the caller can't see has no title, and they can't give it", async () => {
-    fake.videos = true;
     const video = await makeVideo("Clip");
     await list("employee", "contractor", [video]);
     await hideVideos();
@@ -218,7 +206,6 @@ describe("what somebody misses", () => {
   });
 
   test("a video that was deleted in Resources isn't in use, for everybody", async () => {
-    fake.videos = true;
     const video = await makeVideo("Clip");
     await list("employee", "contractor", [video]);
     const id = (await t.run((ctx) => ctx.db.get(video)))?.resourceId;
@@ -391,7 +378,6 @@ describe("giving one", () => {
 });
 
 test("100 people who miss 20 tasks each stay under half of what Convex allows", async () => {
-  fake.videos = true;
   // The dearest kinds to look at, with other tasks on every list.
   for (const role of ["employee", "manager"] as const) {
     for (const workType of ["employee", "contractor"] as const) {

@@ -20,7 +20,7 @@ By title. Left out are:
 
 Each has `taskId`, `title`, `kind`, `audience` (who a document is for, `null` for a video and for a document that doesn't say) and:
 
-- `reason`: why nobody can be given it now, or `null`. It is `withdrawn`, `w9Off`, `videosOff` or `notReady`, with the meaning they have for [a default list](onboarding-default-list.md#what-cant-be-given-now).
+- `reason`: why nobody can be given it now, or `null`. It is `withdrawn`, `w9Off` or `notReady`, with the meaning they have for [a default list](onboarding-default-list.md#what-cant-be-given-now).
 - `notFor`: the people in `people` who can't be given it. For a document or the W-9 it is because of their work type, and for a video it is the caller, because nobody gives themselves one. A document that doesn't say who it is for has everybody in `notFor`. When a document or the W-9 has a `reason`, `notFor` is empty, because the work type isn't looked at then.
 
 With no `reason` and somebody not in `notFor`, `giveToPeople` gives them the task, with these exceptions that `choices` doesn't look at:

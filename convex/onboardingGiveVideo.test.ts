@@ -9,12 +9,8 @@ import type { Permission } from "./lib/permissions";
 import type { ResourceFile } from "./lib/resources";
 import { person, saveDocument, setup, type T } from "./testing.setup";
 
-/** What giving a video does once videos can be given. Until then every one is
- * refused: onboardingAssign.test.ts shows that. */
+/** What giving a video does. */
 
-vi.mock("./lib/videosCanBeGiven", () => ({
-  requireVideosCanBeGiven: () => undefined,
-}));
 /** Asking saves a row for each version, so a refused call takes them back. */
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
