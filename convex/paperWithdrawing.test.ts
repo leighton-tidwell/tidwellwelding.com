@@ -204,6 +204,41 @@ describe("a paper that may be withdrawn", () => {
     expect(drafts).toHaveLength(1);
   });
 
+  test.each<[string, () => Promise<string | undefined>]>([
+    ["isn't set", async () => undefined],
+    [
+      "is a developer's",
+      () =>
+        t.run((ctx) =>
+          ctx.db.insert("adminUsers", {
+            ...{ email: "developer@example.com", role: "developer" },
+            ...{ createdAt: NOW, status: "active" },
+          }),
+        ),
+    ],
+    [
+      "is of an owner who isn't active",
+      async () => {
+        const status = "deactivated";
+        await t.run((ctx) => ctx.db.patch(owner.id, { status }));
+        return owner.id;
+      },
+    ],
+  ])(
+    "when ADMIN_OWNER_ID %s: withdrawn all the same, and no owner is noted",
+    async (_, value) => {
+      const { version } = await publish();
+      vi.stubEnv("ADMIN_OWNER_ID", await value());
+      expect(await withdraw({ version })).toMatchObject({ result: "accepted" });
+      const { withdrawals } = await kept();
+      const at = Date.now();
+      expect(withdrawals.map(bare)).toEqual([
+        { sha256: ONE, versionId: version, at },
+      ]);
+      expect((await tries()).at(-1)).toMatchObject({ reason: "withdrawn" });
+    },
+  );
+
   test("a second time changes nothing and counts again", async () => {
     const { taskId, version } = await publish();
     await withdraw({ version });
@@ -366,32 +401,6 @@ describe("refused", () => {
   ])("a typed name that %s isn't kept", async (_, typedName) => {
     const { version } = await publish();
     await refuses("bad name", { typedName, version }, ["typedName"]);
-  });
-
-  test.each<[string, () => Promise<string | undefined>]>([
-    ["isn't set", async () => undefined],
-    [
-      "is a developer's",
-      () =>
-        t.run((ctx) =>
-          ctx.db.insert("adminUsers", {
-            ...{ email: "developer@example.com", role: "developer" },
-            ...{ createdAt: NOW, status: "active" },
-          }),
-        ),
-    ],
-    [
-      "is of an owner who isn't active",
-      async () => {
-        const status = "deactivated";
-        await t.run((ctx) => ctx.db.patch(owner.id, { status }));
-        return owner.id;
-      },
-    ],
-  ])("when ADMIN_OWNER_ID %s", async (_, value) => {
-    const { version } = await publish();
-    vi.stubEnv("ADMIN_OWNER_ID", await value());
-    await refuses("no owner", { version });
   });
 
   test("on a site with no list, and by the other site's list", async () => {

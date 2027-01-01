@@ -427,7 +427,18 @@ test("reading the files is asked for once for each version, once it is saved", a
   expect(vi.mocked(askToReadFiles).mock.calls.map((call) => call[1])).toEqual(
     versions,
   );
+  for (const [, , askedBy] of vi.mocked(askToReadFiles).mock.calls) {
+    expect(askedBy).toBe(hr.id);
+  }
   expect(seen).toEqual(versions.map((version) => [version, version._id]));
+});
+
+test("the person who saves a video is the one who asks, not who added it", async () => {
+  const other = await person(t, "developer");
+  const { id } = await newVideo();
+  await save(id, { name: "Clocking in" }, other);
+  const { calls } = vi.mocked(askToReadFiles).mock;
+  expect(calls.map(([, , askedBy]) => askedBy)).toEqual([hr.id, other.id]);
 });
 
 test("a resource's task changes only in Resources, and can't be given", async () => {

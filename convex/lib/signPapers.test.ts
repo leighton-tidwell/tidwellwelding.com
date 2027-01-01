@@ -287,6 +287,7 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     expect(filesNaming("signWithdrawals")).toEqual([
       "../paperWithdrawing.ts",
       "../schema.ts",
+      "./growOnly.ts",
       "./paperJobs.ts",
     ]);
     expect(sources["./paperJobs.ts"]).not.toMatch(
@@ -298,13 +299,15 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     ]);
   });
 
-  test("loading, showing, publishing, bringing back, giving, opening, signing and a starter key all ask that helper", () => {
-    // Showing and publishing do it in paperDrafts.ts.
+  test("loading, showing, publishing, bringing back, giving, opening, signing, a starter key and reading a file all ask that helper", () => {
+    // Showing and publishing ask it about the paper itself in paperDrafts.ts.
     expect(filesNaming("isWithdrawn(")).toEqual([
       "../onboarding.ts",
       "../paperLoading.ts",
+      "../paperPublishing.ts",
       "../paperWithdrawing.ts",
       "../starterTasks.ts",
+      "./fileAttempts.ts",
       "./onboardingAssign.ts",
       "./paperDrafts.ts",
       "./paperJobs.ts",

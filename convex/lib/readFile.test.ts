@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import {
   box,
@@ -15,6 +15,7 @@ import {
   answerWith,
   asked,
   bytes,
+  ENDS,
   give,
   later,
   NOW,
@@ -44,7 +45,8 @@ const readPart = (
   versionId: Id<"onboardingVersions">,
   part: Part = "file",
   attempt = going,
-) => readFile(action, { versionId, part, ...attempt });
+  endsAt = ENDS,
+) => readFile(action, { versionId, part, ...attempt }, endsAt);
 
 let videos = 0;
 /** A video in Resources with its version. It has only a file, unless told. */
@@ -80,10 +82,16 @@ async function video(
   });
 }
 
+/** An attempt for one part of a video is going on. */
+const start = (
+  { versionId }: { versionId: Id<"onboardingVersions"> },
+  part: Part,
+  key: string,
+) => setRow(key, { ...going, versionId, part, endsAt: ENDS });
 /** A video whose file is waiting to be read. */
 async function waiting(file?: Uint8Array) {
   const made = await video(file);
-  await setRow(made.key, { ...going, endsAt: NOW + 5 * 60_000 });
+  await start(made, "file", made.key);
   return made;
 }
 const read = async (file?: Uint8Array) =>
@@ -110,7 +118,7 @@ describe("what it finds", () => {
     const { versionId, ...keys } = await video(mp4(), { extra: true });
     for (const part of ["captions", "cover"] as const) {
       const key = keys[part] ?? "";
-      await setRow(key, { ...going, endsAt: NOW + 1000 });
+      await start({ versionId }, part, key);
       const found = await readPart(versionId, part);
       expect(found).toEqual({ etag: `etag-${key}`, size: 50 });
     }
@@ -185,7 +193,7 @@ describe("the reason for each other answer", () => {
   ])("a file above the limit: %s", async (part, max) => {
     const made = await video(mp4(), { extra: true });
     const key = part === "file" ? made.key : (made[part] ?? "");
-    await setRow(key, { ...going, endsAt: NOW + 60_000 });
+    await start(made, part, key);
     const sized = (size: number): Say => {
       return (piece) => give(piece, { "Content-Range": `bytes 0-0/${size}` });
     };
@@ -341,6 +349,17 @@ describe("a request", () => {
     expect(asked[0]?.request.signal?.aborted).toBe(true);
   });
 
+  test("is broken off at the attempt's end when that is sooner", async () => {
+    answerWith(never);
+    const { versionId } = await waiting();
+    const result = readPart(versionId, "file", going, NOW + 10_000);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(asked[0]?.request.signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await result).toEqual({ reason: "timeout" });
+  });
+
   test("isn't broken off again after its answer", async () => {
     expect(await read()).toHaveProperty("etag");
     await vi.advanceTimersByTimeAsync(30_000);
@@ -359,8 +378,19 @@ describe("waiting for a ticket", () => {
         });
       }
     });
+    // The shortest pause there can be.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => random.mockRestore());
+    const asks: number[] = [];
+    const counted = {
+      get runMutation() {
+        asks.push(Date.now());
+        return action.runMutation;
+      },
+    };
     let result: unknown;
-    void readPart(versionId).then((found) => {
+    const attempt = { versionId, part: "file" as const, ...going };
+    void readFile(counted, attempt, ENDS).then((found) => {
       result = found;
     });
     await vi.waitFor(async () => {
@@ -368,6 +398,10 @@ describe("waiting for a ticket", () => {
       expect(result).toMatchObject({ lengthMs: 120_000 });
     });
     expect(Date.now()).toBeGreaterThanOrEqual(NOW + 1500);
+    const waits = asks.filter((at) => at < NOW + 1500);
+    const pauses = waits.slice(1).map((at, i) => at - (waits[i] ?? 0));
+    expect(pauses.length).toBeGreaterThan(1);
+    expect(Math.min(...pauses)).toBeGreaterThanOrEqual(250);
   });
 
   const busy = "busy" as const;
@@ -391,7 +425,7 @@ describe("waiting for a ticket", () => {
       },
     };
     let result: unknown;
-    void readFile(crowded, { versionId, part: "file", ...going }).then(
+    void readFile(crowded, { versionId, part: "file", ...going }, ENDS).then(
       () => {
         result = "found";
       },

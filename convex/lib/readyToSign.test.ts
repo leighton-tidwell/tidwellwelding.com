@@ -359,12 +359,6 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
       await s.set(s.userId, { workType: "employee" });
       await s.set(s.taskId, { audience: "both" });
     },
-    "an owner by now": (s) => s.set(s.userId, { role: "owner" }),
-    "a developer by now": (s) => s.set(s.userId, { role: "developer" }),
-    "the account in the owner's setting": (s) =>
-      vi.stubEnv("ADMIN_OWNER_ID", s.userId),
-    "the account in the second setting": (s) =>
-      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId),
     "given by themselves": (s) =>
       s.set(s.assignmentId, { assignedBy: s.userId }),
   },
@@ -521,6 +515,25 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   const before = await s.rows();
   await expect(s.send({ ...s.browser, textsSha256 })).rejects.toThrow(refusal);
   expect(await s.rows()).toEqual(before);
+});
+
+test.each<[string, (s: Start) => unknown]>([
+  ["an owner by now", (s) => s.set(s.userId, { role: "owner" })],
+  ["a developer by now", (s) => s.set(s.userId, { role: "developer" })],
+  [
+    "the account in the owner's setting",
+    (s) => vi.stubEnv("ADMIN_OWNER_ID", s.userId),
+  ],
+  [
+    "the account in the second setting",
+    (s) => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId),
+  ],
+])("%s: can still sign what somebody else gave them", async (_, change) => {
+  const s = await start();
+  await change(s);
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.sign();
+  expect(await s.records()).toHaveLength(1);
 });
 
 test("a version whose file has a key alone: refused, and no signature is saved", async () => {

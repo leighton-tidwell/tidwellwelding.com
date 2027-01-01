@@ -1,40 +1,40 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { type Access, isSigningAccountId, roleOf, statusOf } from "./access";
+import { type Access, roleOf, statusOf } from "./access";
 import { currentWording } from "./consent";
 import { isSavedContractor } from "./onboarding";
-import { mayDecideRefusal, refusalOf } from "./onboardingClose";
-import { outranks } from "./permissions";
+import { mayDecideAbout, refusalOf } from "./onboardingClose";
 import type { signInvitedBy } from "./signPapers";
 
 /**
- * What giving a document to sign asks on top of any other task: for now one
- * document, one person, and two accounts that may give it. `assignPaper`
- * (onboardingAssign.ts) does the giving. Opening and signing ask about the person
- * again (signing.ts). No refusal here names the person who has the document.
+ * What giving a document to sign asks on top of any other task. Only the two
+ * accounts that run signing give one, to anybody who can have it but themselves.
+ * `assignPaper` (onboardingAssign.ts) does the giving. Opening and signing ask
+ * about the person again (signing.ts).
  */
 
 type Ctx = Pick<QueryCtx, "db">;
 type Person = Doc<"adminUsers">;
 
-/** Whether this account may have a document to sign: active, with a role below
- * owner, saved as a contractor, and neither of the two that run signing. */
-export const canHavePaper = (person: Person): boolean => {
-  const role = roleOf(person);
-  return (
-    statusOf(person) === "active" &&
-    role !== null &&
-    outranks("owner", role) &&
-    isSavedContractor(person) &&
-    !isSigningAccountId(person._id)
-  );
-};
+/** Whether this account may have a document to sign: active, with a role, and
+ * saved as a contractor. The role itself doesn't matter. */
+export const canHavePaper = (person: Person): boolean =>
+  statusOf(person) === "active" &&
+  roleOf(person) !== null &&
+  isSavedContractor(person);
 
-export function requireTrialPerson(person: Person): void {
+/** Refuses to give a document to sign to the caller, or to an account that can't
+ * have one. */
+export function requireTrialPerson({ user }: Access, person: Person): void {
+  if (person._id === user._id) {
+    throw new ConvexError(
+      "You can't give this document to yourself. The other account that runs signing has to do it.",
+    );
+  }
   if (canHavePaper(person)) return;
   throw new ConvexError(
-    "This document can only go to an active account that is marked as a contractor and isn't an owner, a developer or one of the two that run signing.",
+    "This document can only go to an active account that's marked as a contractor.",
   );
 }
 
@@ -47,24 +47,6 @@ export function requireMaySign(
   if (canHavePaper(person) && assignedBy !== person._id) return;
   throw new ConvexError(
     "You can't open or sign this document with this account. Tell the office.",
-  );
-}
-
-/** Refuses to make somebody an owner or a developer while they have a document
- * to sign open: from then on it couldn't be signed or closed as it should. */
-export async function requireNoOpenPaper(
-  ctx: Ctx,
-  userId: Id<"adminUsers">,
-): Promise<void> {
-  const rows = await ctx.db
-    .query("onboardingAssignments")
-    .withIndex("by_user_task", (q) => q.eq("userId", userId))
-    .collect();
-  if (rows.every(({ kind, state }) => kind !== "sign" || state !== "open")) {
-    return;
-  }
-  throw new ConvexError(
-    "They have a document to sign open. It has to be signed or closed before they can become an owner or a developer.",
   );
 }
 
@@ -86,17 +68,13 @@ type TrialPaper = {
 const cantBeGiven = ({ title }: Doc<"onboardingTasks">) =>
   new ConvexError(`${title} can't be given right now.`);
 
-/** Refuses unless this is the one document that can be given, and it was approved
- * with the current consent wording. The part of `requireTrial` that needs no
- * person. */
+/** Refuses unless this version was approved with the current consent wording. The
+ * part of `requireTrial` that needs no person. */
 export async function requireTrialPaper(
   ctx: Ctx,
   { task, versionId }: TrialPaper,
 ): Promise<void> {
-  // Two rows would mean that one of the limits didn't hold: nothing is given.
-  const papers = await ctx.db.query("signTrialPapers").take(2);
-  if (papers.length !== 1 || papers[0]?.taskId !== task._id)
-    throw cantBeGiven(task);
+  // Two rows would leave open what signing it means: it isn't given.
   const signVersions = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", versionId))
@@ -106,47 +84,35 @@ export async function requireTrialPaper(
   if (!(await hasCurrentConsent(signVersion))) throw cantBeGiven(task);
 }
 
-/** `requireTrialPaper`, and refuses when anybody else was ever given one. It is
- * given again only after it was closed, and only by the owner account once this
- * person refused it or said they don't want to sign. Returns this person's row,
- * or null the first time. */
+/** `requireTrialPaper`, and what happened before between this person and this
+ * document. They get it again only after every earlier one was closed, so never
+ * once they signed it, and after a "no" only from who decides about that. */
 export async function requireTrial(
   ctx: Ctx,
   access: Access,
   given: TrialPaper & { person: Person },
-): Promise<Doc<"signTrialPeople"> | null> {
+): Promise<void> {
   const { person, task } = given;
   await requireTrialPaper(ctx, given);
-  const people = await ctx.db.query("signTrialPeople").take(2);
-  // Every document to sign that anybody was ever given, however it ended.
   const before = await ctx.db
     .query("onboardingAssignments")
-    .withIndex("by_kind", (q) => q.eq("kind", "sign"))
+    .withIndex("by_user_task", (q) =>
+      q.eq("userId", person._id).eq("taskId", task._id),
+    )
     .collect();
-  if ([...people, ...before].some(({ userId }) => userId !== person._id)) {
-    throw new ConvexError("This document can go to one person for now.");
-  }
-  const [known] = people;
   const [first] = before;
-  if (!known && !first) return null;
-  if (
-    !known ||
-    !first ||
-    people.length !== 1 ||
-    !before.some(({ _id }) => _id === known.assignmentId) ||
-    before.some(({ taskId }) => taskId !== task._id)
-  ) {
-    throw cantBeGiven(task);
-  }
+  if (!first) return;
   if (before.some(({ state }) => state !== "waived")) {
     throw new ConvexError(
       `${task.title} can be given again only after it was closed.`,
     );
   }
-  if ((await refusalOf(ctx, first)) && !mayDecideRefusal(access)) {
+  if (
+    (await refusalOf(ctx, first)) &&
+    !(await mayDecideAbout(ctx, access, first))
+  ) {
     throw new ConvexError("Only the owner can give this one again.");
   }
-  return known;
 }
 
 /** Who made this account, from the audit log. Never a guess: anything but one

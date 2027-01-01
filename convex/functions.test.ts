@@ -121,7 +121,9 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   "./lib/customers.ts": { "patch(customer._id": [1, "customers"] },
   "./lib/fileAttempts.ts": {
     "delete(_id": [1, "fileReadTickets"],
-    "patch(_id": [5, "onboardingFiles"],
+    "patch(_id": [2, "onboardingFiles"],
+    "patch(file._id": [2, "onboardingFiles"],
+    "patch(going.file._id": [1, "onboardingFiles"],
     "patch(row._id": [1, "onboardingFiles"],
   },
   "./lib/jobs.ts": { "patch(jobId": [1, "jobs"] },

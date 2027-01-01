@@ -10,13 +10,11 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
-  canBeGiven,
   notReadyValidator,
   ownTasks,
   ownTaskValidator,
   personTasks,
   personTaskValidator,
-  requireTasksOf,
   startVideo,
   videoToGiveValidator,
 } from "./lib/onboardingAssign";
@@ -231,21 +229,19 @@ export const start = mutation({
 });
 
 /** The tasks of one person, ended ones too, in the order they were given, for
- * whoever may give them tasks. */
+ * whoever may give them tasks. The two accounts that run signing get the documents
+ * to sign of everybody else too. */
 export const forPerson = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   returns: v.object({
-    /** False once deactivated. The list can still be read. */
+    /** False once deactivated, and for somebody of whom the caller sees only the
+     * documents to sign. The list can still be read. */
     canGive: v.boolean(),
     tasks: v.array(personTaskValidator),
   }),
   handler: async (ctx, { token, userId }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    const person = await requireTasksOf(ctx, access, userId);
-    return {
-      canGive: canBeGiven(person),
-      tasks: await personTasks(ctx, access, person),
-    };
+    return await personTasks(ctx, access, userId);
   },
 });
 
@@ -283,8 +279,9 @@ export const assign = mutation({
   },
 });
 
-/** Takes a task of any kind off the list of somebody below the caller, for good.
- * That person sees who closed it and when, never the reason. */
+/** Takes a task of any kind off somebody's list, for good: of somebody below the
+ * caller, and a document to sign by the rule in `mayClose`. That person sees who
+ * closed it and when, never the reason. */
 export const closeTask = mutation({
   args: {
     token: v.string(),

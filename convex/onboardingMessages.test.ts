@@ -739,24 +739,12 @@ describe("removing the text", () => {
     expect(message).not.toHaveProperty("text");
   });
 
-  test("works for the owner's own message, which the list never shows them", async () => {
+  test("not for the owner's own message", async () => {
     const id = await give("acknowledge", owner.id);
     await send(id, "broken", TEXT, owner.token);
-    expect(await listed(owner.token)).toEqual([]);
     const [own] = (await stored()).messages;
     if (!own) throw new Error("No message");
-    await remove(owner.token, own._id);
-    const { text: _, ...rest } = own;
-    const after = await stored();
-    expect(after.messages).toEqual([
-      { ...rest, textRemovedAt: expect.any(Number) },
-    ]);
-    expect(after.audit.at(-1)).toMatchObject({
-      action: "onboarding.messageTextRemoved",
-      actorId: owner.id,
-      targetId: owner.id,
-    });
-    expect(JSON.stringify(after)).not.toContain(TEXT);
+    await refused(() => remove(owner.token, own._id), NO_ACCESS);
   });
 
   test("a message without a text stays as it is", async () => {

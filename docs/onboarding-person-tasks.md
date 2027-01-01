@@ -10,7 +10,10 @@ itself gives or closes one.
   for themselves. The page itself needs `users.read`. A developer sees the card
   for everyone. For anybody else the page has no card and asks for nothing. The
   server checks the same again (`onboarding.forPerson`, in
-  `docs/admin-rbac-jobs.md`).
+  `docs/admin-rbac-jobs.md`). It also gives the two accounts that run signing
+  the documents to sign of everybody else
+  ([onboarding-give-paper.md](onboarding-give-paper.md)), which the card
+  doesn't show yet.
 - **When it can't be read.** Only the card says so, in the same words for every
   cause, a refusal too. The rest of the page stays.
 - **Order.** Open tasks first, in the order they were given. Then the ended

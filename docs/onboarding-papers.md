@@ -186,13 +186,13 @@ From then on the file is refused in every version that has it:
 A signature from before stays, and its lasting copy is still made. An open task stays
 open until one of the two accounts that run signing closes it.
 
-It checks the site, the name, the SHA-256, the owner account in `ADMIN_OWNER_ID`, and
-that the version is a document's and has exactly this file. Without a version, the
-paper has to be on the list for this site or have a draft.
+It checks the site, the name, the SHA-256, and that the version is a document's and has
+exactly this file. Without a version, the paper has to be on the list for this site or
+have a draft. It needs no owner account.
 
 | Table               | What it holds                                                                                                                                                                                             |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner and when                                                                                                 |
+| `signWithdrawals`   | One row for each withdrawn file: the SHA-256, the version if there was one, the designated owner if there was an active one, and when                                                                     |
 | `signWithdrawTries` | One row for each try: when, that it came from the command line, the name typed there, the SHA-256, the version, accepted or refused, one fixed reason and, when accepted, the two numbers from the answer |
 
 The first withdrawal also adds a `paper.withdrawn` line to the audit log. An accepted

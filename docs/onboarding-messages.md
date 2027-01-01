@@ -1,6 +1,6 @@
 # Messages about a required task
 
-Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled, and the owner can remove its text. One screen shows one so far: the page of a document to sign shows the owner account what somebody wrote with "I don't want to sign" ([The pages for documents to sign](onboarding-papers-screen.md)). No screen sends a message, marks one handled or removes its text yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
+Somebody can tell HR that a task of theirs is broken, ask a question about it, or say they don't want to sign it. HR sees the message and marks it handled, and the account that decides about a refusal can remove its text. One screen shows one so far: the page of a document to sign shows that account what somebody wrote with "I don't want to sign" ([The pages for documents to sign](onboarding-papers-screen.md)). No screen sends a message, marks one handled or removes its text yet. For the tasks themselves, see "Required onboarding" in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
 ## Sending one
 
@@ -16,7 +16,7 @@ Somebody can tell HR that a task of theirs is broken, ask a question about it, o
 - A person can send 10 of each kind an hour, in all their sessions together. The same kind and text for the same task, while the first isn't handled, saves nothing and gives no error. One whose text was removed doesn't count as the same, but still counts as one of the 3 below.
 - At most 3 of one kind about one task can wait to be handled. Another one is refused until somebody marks one of them handled. The other kinds and the person's other tasks have their own 3, so the first "I don't want to sign" about a task is never refused for this.
 
-A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. Only two things change a message: marking it handled, and the owner removing its text. No function deletes one.
+A message is a row in `onboardingMessages`. It never changes the task: the person can still do or sign it. No email or text message goes out. Only two things change a message: marking it handled, and removing its text. No function deletes one.
 
 ## What HR sees
 
@@ -24,21 +24,21 @@ A message is a row in `onboardingMessages`. It never changes the task: the perso
 
 - The list has every message that isn't handled, with one exception below: `wontSign` first, then the oldest first. It gives at most 200 of the ones the caller may see, and `more` says there are others.
 - Each has the person and their name, the kind, the text, whether the owner removed it (`textRemoved`), whether the caller may remove it (`mayRemoveText`), when it was sent, and the task: its ids, its kind, the title of the version the person got, and its state now. A screen shows the text as plain text only. A message stays in the list when its task ends.
-- `wontSign` about a document to sign is only on the list of the account in `ADMIN_OWNER_ID`, while its role is Owner, and only that account marks it handled. It stays on that list afterwards, below the `wontSign` that aren't handled, with `handledAt`. For every other message on the list `handledAt` is null.
+- `wontSign` about a document to sign is only on the list of the account that decides about it, and only that account marks it handled. That is the account in `ADMIN_OWNER_ID`, while its role is Owner. For a message of that account itself it is the other account that runs signing (`mayDecideAbout`, [onboarding-give-paper.md](onboarding-give-paper.md)). It stays on that list afterwards, below the `wontSign` that aren't handled, with `handledAt`. For every other message on the list `handledAt` is null.
 - `markHandled` means that somebody dealt with it. It changes only that message, and there is no undo. Doing it twice is no error for the same person; anybody else is told that someone already dealt with it. A message the caller may not see gets the same refusal as one that isn't there.
 
 ## Removing the text
 
-`onboardingMessages.removeText` takes the text out of a message, for one that holds something it shouldn't. Only the owner account in `ADMIN_OWNER_ID` can, for as long as its role is Owner: the account that decides about a refusal (`mayDecideRefusal`). Another owner, a developer and HR can't, and without that setting nobody can. It needs `onboarding.manage` too.
+`onboardingMessages.removeText` takes the text out of a message, for one that holds something it shouldn't. Only the account that decides about a refusal of that task can (`mayDecideAbout`): the owner account in `ADMIN_OWNER_ID`, for as long as its role is Owner, and for that account's own message about a document to sign the other account that runs signing. Nobody can for their own. Another owner, another developer and HR can't, and without that setting nobody can. It needs `onboarding.manage` too.
 
-- It works for every message, also a handled one. `onboardingMessages.list` never gives the owner's own, and of the handled ones only a `wontSign` about a document to sign. For the others the id has to come from `after.messageId` in `auditLog`. Only the text goes. The person, the kind, the times, who handled it and the task stay, it isn't marked handled, and an "I don't want to sign" keeps counting.
+- It works for every message of somebody else, also a handled one. Of the handled ones, `onboardingMessages.list` gives only a `wontSign` about a document to sign. For the others the id has to come from `after.messageId` in `auditLog`. Only the text goes. The person, the kind, the times, who handled it and the task stay, it isn't marked handled, and an "I don't want to sign" keeps counting.
 - `textRemovedAt` on the row says when. A screen shows "The owner removed this text." in its place.
 - It can't be undone. A second time, or for a message without a text, it changes nothing.
 - A backup or export of the database made before then can still hold the text.
 
 ## After "I don't want to sign"
 
-Only one account can close that task from then on: the owner account whose id is in `ADMIN_OWNER_ID`, for as long as its role is Owner. Not HR, not a developer and not another owner, and without that setting nobody can. This is the same as after a recorded refusal, and part of the same rule, `mayClose` (`convex/lib/onboardingClose.ts`). "Closing somebody's task" in [admin-rbac-jobs.md](admin-rbac-jobs.md) has that rule and how to set `ADMIN_OWNER_ID`. It holds when the message has been handled, and when the person is given the same task again, in any version, also if they signed it in between. An owner's or a developer's own such task can't be closed by anybody.
+Only one account can close that task from then on: the owner account whose id is in `ADMIN_OWNER_ID`, for as long as its role is Owner. Not HR, not a developer and not another owner, and without that setting nobody can. For a document to sign of that account itself, it is the other account that runs signing. This is the same as after a recorded refusal, and part of the same rule, `mayClose` (`convex/lib/onboardingClose.ts`). "Closing somebody's task" in [admin-rbac-jobs.md](admin-rbac-jobs.md) has that rule and how to set `ADMIN_OWNER_ID`. It holds when the message has been handled, and when the person is given the same task again, in any version, also if they signed it in between. Such a task of an owner or a developer can't be closed by anybody, unless it is a document to sign: that one can, by the account that decides about it.
 
 `mayClose` answers `ownerDecides` with `why` and a date. `wontSign` is a message about this assignment, and `wontSignEarlier` one about an earlier assignment of the same task. A recorded refusal goes first (`refused` or `refusedEarlier`). For a document to sign, an account that doesn't run signing gets `signing` before any of these: see [onboarding-give-paper.md](onboarding-give-paper.md).
 
