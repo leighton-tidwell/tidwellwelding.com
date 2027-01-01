@@ -82,9 +82,6 @@ const load = async () => {
 const inConsole = (task: Task) => (
   <div className="adm">
     <a href="#tasks">Your required tasks</a>
-    <h1 className="admin-title" tabIndex={-1}>
-      {task.title}
-    </h1>
     {page(task)}
   </div>
 );
@@ -420,25 +417,6 @@ describe("when it is over", () => {
     expect(theVideo()).toBe(before);
     expect(screen.getByText("Done. This one is finished.")).toBeVisible();
     expect(back()).toBeVisible();
-  });
-
-  test("opened again by the office while they watch it: a focus that was on the player goes to the title", async () => {
-    const shown = render(inConsole(DONE));
-    const openAgain = async (at: HTMLElement) => {
-      at.focus();
-      shown.rerender(inConsole(TASK));
-      await wait();
-      expect(theVideo()).toBeNull();
-      expect(startButton()).toBeVisible();
-    };
-    await load();
-    const link = screen.getByRole("link", { name: "Your required tasks" });
-    await openAgain(link);
-    expect(link).toHaveFocus();
-    shown.rerender(inConsole(DONE));
-    await load();
-    await openAgain(screen.getByRole("button", { name: "Play" }));
-    expect(screen.getByRole("heading")).toHaveFocus();
   });
 
   test.each(["waived", "paper", "declined"] as const)(

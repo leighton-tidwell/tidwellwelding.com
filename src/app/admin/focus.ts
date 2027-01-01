@@ -87,8 +87,9 @@ const valueIn = (at: Element | null) =>
  * the button pressed can be at the edge of the screen. `notes` is what the page
  * says about somebody else's changes. Those can come after the failure, and the
  * ones under the lines push it down, so it is brought back then, unless the
- * person had scrolled away from it. A button or link that this takes off the
- * screen gives its focus to that block, and gets it back once neither is left.
+ * person had scrolled away from it. A button, link or slider that this takes off
+ * the screen, or the box Enter was pressed in, gives its focus to that block. A
+ * block that stays on the page gives it back once neither is left.
  */
 export function useFailureInView<T extends HTMLElement>(
   failure: string,

@@ -3051,6 +3051,33 @@ describe("when saving stops", () => {
     expect(screen.getByRole("alert").parentElement).toHaveFocus();
   });
 
+  test("a link above the player that it scrolls away has the focus again once the file is there", async () => {
+    let top = 10;
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      top = -100;
+    });
+    vi.spyOn(
+      HTMLAnchorElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(() => new DOMRect(0, top, 100, 50));
+    await openPage(
+      <>
+        <a href="#list">Your required tasks</a>
+        {one()}
+      </>,
+    );
+    const link = screen.getByRole("link");
+    link.focus();
+    await breakFile();
+    await wait(100);
+    expect(screen.getByRole("alert").parentElement).toHaveFocus();
+    player.reachable = true;
+    act(() => loadFile(theVideo()));
+    await wait(200);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(link).toHaveFocus();
+  });
+
   test("it says offline only when the browser does", async () => {
     const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await watchTo(9000);

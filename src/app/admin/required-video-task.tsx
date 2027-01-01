@@ -1,15 +1,11 @@
 "use client";
 
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import {
-  focusScreenHeading,
-  useFailureInView,
-  useFocusPassedOn,
-} from "./focus";
+import { useFailureInView } from "./focus";
 import { hrefOf } from "./links";
 import { Note } from "./note";
 import { Points, RequiredVideo, StartOnPicture } from "./required-video";
@@ -36,17 +32,6 @@ export function RequiredVideoTask(props: Props) {
   return <VideoTask key={props.task.assignmentId} {...props} />;
 }
 
-/** The office can open a finished task again while somebody watches it. Then the
- * start view takes the place of this, and the focus goes to the heading. */
-function Watching({ children }: { children: ReactNode }) {
-  const box = useFocusPassedOn<HTMLDivElement>(focusScreenHeading);
-  return (
-    <div className="adm-stack" ref={box}>
-      {children}
-    </div>
-  );
-}
-
 function VideoTask({ token, task, start }: Props) {
   const { assignmentId, title, state, seconds } = task;
   const files = useResourceFiles(token);
@@ -58,7 +43,7 @@ function VideoTask({ token, task, start }: Props) {
   // Also while the task was just finished or closed: the player says so.
   if (started || done) {
     return (
-      <Watching>
+      <div className="adm-stack">
         <RequiredVideo
           token={token}
           assignmentId={assignmentId}
@@ -85,7 +70,7 @@ function VideoTask({ token, task, start }: Props) {
             </Button>
           </div>
         )}
-      </Watching>
+      </div>
     );
   }
   if (state !== "open") {
