@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { StrictMode } from "react";
 import {
   afterEach,
   beforeEach,
@@ -1506,6 +1507,16 @@ test("an answer that comes while they type their password leaves it alone, and i
   expect(passwordBox()).toHaveFocus();
   await userEvent.keyboard("-up");
   expect(passwordBox()).toHaveValue("made-up");
+});
+
+test("says it only once when the note takes the focus, also in React's strict mode", async () => {
+  const strict = (fields?: Fields) => <StrictMode>{page(fields)}</StrictMode>;
+  const { rerender } = render(strict());
+  await press(WONT);
+  await userEvent.click(button(TELL));
+  rerender(strict(TOLD));
+  expectFocusOn(KNOWS);
+  expect(screen.getAllByText(KNOWS)).toHaveLength(1);
 });
 
 test("tells the office nothing while their signature is on its way", async () => {

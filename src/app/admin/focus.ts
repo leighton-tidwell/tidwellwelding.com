@@ -13,7 +13,10 @@ export function useFocusOnOpen<T extends HTMLElement>(
 ) {
   const opened = useRef<T>(null);
   useEffect(() => {
-    if (onElsewhere && !cannotFocus(document.activeElement)) onElsewhere(true);
+    const at = document.activeElement;
+    // React's strict mode runs this twice, and then it has the focus already.
+    const isFree = at === opened.current || cannotFocus(at);
+    if (onElsewhere && !isFree) onElsewhere(true);
     else opened.current?.focus();
   }, [onElsewhere]);
   return opened;
