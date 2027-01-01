@@ -5,8 +5,9 @@ Each row of Your required tasks (`/admin?screen=tasks`,
 `/admin?screen=task&id=<assignmentId>`. Both screens open for everybody signed
 in and are in no section.
 
-- **The next one** is the first open task without a `misfit`. It keeps its place
-  in the list and has the page's only red button. With no such task there is no
+- **The next one** is the first open required task without a `misfit`, in the order of the
+  list: the soonest due date first. It keeps its place there and has the page's
+  only red button. With no such task there is no
   red button. The button only opens the task: nothing starts on the list.
 - **The task's page** (`src/app/admin/required-task.tsx`) reads
   `onboarding.mine` and finds the task by its id. An id that isn't in that answer
@@ -40,7 +41,7 @@ video: RequiredVideoTask,
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
   page asks for itself, by `task.assignmentId`. `back` is the way to the list, for
   a page that ends with a button to it. `next` is the first other open task that fits
-  and has a page, or null. `onOpen` goes to it, or to any other screen.
+  and has a page, the soonest due date first, or null. `onOpen` goes to it, or to any other screen.
 - Its headings start at `h2`.
 - It stays on screen when its task goes from open to ended, so it shows its own
   end. It also opens for a task that had ended before. A query that only
