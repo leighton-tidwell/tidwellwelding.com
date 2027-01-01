@@ -85,9 +85,10 @@ The words come from the loaded paper. Nobody is given the document by publishing
 
 `paperLook.loaded` leaves the paper out, and `paperLook.check` still shows it. It
 can't be loaded again, also not when its file is lost. It takes no new version. It can
-be archived and brought back like any task, except after it was withdrawn
-(`docs/onboarding-withdraw-paper.md`). It can be given, opened and signed only while the
-consent wording in its sample is the current one (`docs/onboarding-papers.md`).
+be archived like any task. Only an account that runs signing can bring it back, and
+nobody after it was withdrawn (`docs/onboarding-withdraw-paper.md`). It can be given,
+opened and signed only while the consent wording in its sample is the current one
+(`docs/onboarding-papers.md`).
 
 ## Who published it, and who stopped it
 
