@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
+import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -11,6 +12,7 @@ import type { Permission } from "./lib/permissions";
 import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
+import "./signedCopyPdf";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { TURN_TAKEN } from "./paperTurn";
 import {
@@ -673,6 +675,19 @@ test("with no row for a switch it is published, given, opened and signed", async
     { state: "done" },
   ]);
   expect(await rows("signSettings")).toEqual([]);
+  // A job of its own makes the copy.
+  await vi.waitFor(
+    async () => expect(await rows("signFiles")).toHaveLength(1),
+    { timeout: 20_000, interval: 50 },
+  );
+  const copy = await t.action(api.papers.openSigned, mine);
+  if (copy.state !== "ready") throw new Error(copy.state);
+  expect(await rows("signFiles")).toMatchObject([
+    { sha256: await sha256Hex(copy.file) },
+  ]);
+  const pdf = await PDFDocument.load(copy.file);
+  // Its own two pages and the signature page.
+  expect(pdf.getPageCount()).toBe(3);
 });
 
 test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([

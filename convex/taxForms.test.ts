@@ -490,3 +490,75 @@ describe("how an attempt stands", () => {
     expect(await state()).toMatchObject({ attempt: { status: "expired" } });
   });
 });
+
+describe("only what belongs to the try", () => {
+  /** One more task for them, like the W-9 one but for these fields. */
+  const copyTask = (fields: Partial<Doc<"onboardingAssignments">>) =>
+    t.run(async (ctx) => {
+      const task = await ctx.db.get(assignmentId);
+      if (!task) throw new Error("Not given");
+      const { _id, _creationTime, ...same } = task;
+      await ctx.db.insert("onboardingAssignments", { ...same, ...fields });
+    });
+
+  test("only W-9 tasks count, open or done", async () => {
+    await copyTask({ kind: "sign" });
+    expect(await checked()).toMatchObject({ subject: assignmentId });
+    await copyTask({ kind: "sign", state: "done" });
+    await addForms([Date.now() - 1]);
+    await close();
+    expect(await start()).toEqual({ code: "notOpen" });
+  });
+
+  test("another person's try and forms change nothing", async () => {
+    await addForms([Date.now(), Date.now(), Date.now()]);
+    const other = await person(t, "manager");
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("taxForms").collect()) {
+        const { _id, _creationTime, ...same } = row;
+        await ctx.db.insert("taxForms", { ...same, userId: other.id });
+        await ctx.db.delete(_id);
+      }
+      const session = await ctx.db.query("adminSessions").first();
+      if (!session) throw new Error("No session");
+      await ctx.db.insert("taxFormAttempts", {
+        userId: other.id,
+        sessionId: session._id,
+        subject: "update",
+        startedAt: Date.now(),
+        status: "pending",
+        begun: { at: Date.now(), recordId: "1".repeat(32), version: 4 },
+      });
+    });
+    expect(await state()).toMatchObject({
+      canSign: true,
+      signed: null,
+      attempt: null,
+    });
+    expect(await checked()).toMatchObject({ previousVersion: 0 });
+  });
+
+  test.each(["committed", "failed"] as const)(
+    "one that is %s stays so, and a new check is possible",
+    async (status) => {
+      const { attemptId } = await checked();
+      const at = await beginByHand(attemptId);
+      await t.run((ctx) => ctx.db.patch(attemptId, { status }));
+      expect(await start()).toHaveProperty("proof");
+      vi.setSystemTime(at + 31 * MINUTE);
+      expect(await statusOf(attemptId)).toEqual({ status });
+      const [row] = await attempts();
+      expect(row).toMatchObject({ _id: attemptId, status });
+    },
+  );
+
+  test("the proof holds the sign-in that checked", async () => {
+    const token = await signInAgain();
+    const newest = await t.run((ctx) =>
+      ctx.db.query("adminSessions").order("desc").first(),
+    );
+    expect(newest?.userId).toBe(worker.id);
+    expect(await checked(token)).toMatchObject({ sessionId: newest?._id });
+    expect((await checked()).sessionId).not.toBe(newest?._id);
+  });
+});
