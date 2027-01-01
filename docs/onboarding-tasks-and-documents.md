@@ -11,8 +11,8 @@ through a job that is
 given to anyone yet.
 
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`, and
-  so does the link to it on People. It belongs to the People section, so it
-  also needs `users.read`; its way back leads there. Anyone else gets their
+  so does the link to it on People. Its way back leads there, so it also needs
+  `users.read`. In the menu it is part of Onboarding. Anyone else gets their
   opening screen. The console only decides what to show: `onboarding.tasks`,
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
 - **Documents for signing.** A row at the top leads to the documents to sign: the ones
