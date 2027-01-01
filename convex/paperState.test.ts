@@ -554,15 +554,26 @@ describe("one published document", () => {
     expect((await holder(hr))?.problem).toBeNull();
   });
 
-  test("stopped: by whom and when, and it can be brought back but not given", async () => {
+  test("stopped: by whom and when, and only the two accounts can bring it back", async () => {
     const args = { token: hr.token, taskId: paper };
     await t.mutation(api.onboarding.retireTask, args);
     const stopped = { by: "hr", at: NEARLY_NOW };
-    const now = { active: false, stopped, change: "bringBack", mayGive: false };
-    for (const by of Object.values(everybody())) {
-      expect(await read(by)).toMatchObject(now);
+    const now = { active: false, stopped, mayGive: false };
+    for (const by of [owner, developer]) {
+      expect(await read(by)).toMatchObject({ ...now, change: "bringBack" });
     }
-    await t.mutation(api.onboarding.unretireTask, args);
+    for (const by of Object.values(others())) {
+      expect(await read(by)).toMatchObject({ ...now, change: null });
+      await expect(
+        t.mutation(api.onboarding.unretireTask, { ...args, token: by.token }),
+      ).rejects.toMatchObject({
+        data: "Only an account that runs signing can bring this document back.",
+      });
+    }
+    await t.mutation(api.onboarding.unretireTask, {
+      ...args,
+      token: developer.token,
+    });
     expect(await read(owner)).toMatchObject({
       ...{ active: true, stopped: null, change: "stop", mayGive: true },
     });
@@ -596,7 +607,10 @@ describe("one published document", () => {
     }
     await t.run((ctx) => ctx.db.patch(paper, { active: false }));
     expect(await read(owner)).toMatchObject({ change: "bringBack" });
-    await t.mutation(api.onboarding.unretireTask, args);
+    await t.mutation(api.onboarding.unretireTask, {
+      ...args,
+      token: owner.token,
+    });
     expect(await read(owner)).toMatchObject({ active: true, change: null });
   });
 

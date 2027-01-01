@@ -38,6 +38,13 @@ export default defineConfig({
           use: { ...devices["Desktop Chrome"] },
           dependencies: ["admin-setup"],
         },
+        // Safari's engine, for the one page where a video has to play to its end.
+        {
+          name: "webkit",
+          testMatch: /\/required-video\.spec\.ts$/,
+          use: { ...devices["Desktop Safari"] },
+          dependencies: ["admin-setup"],
+        },
       ],
   webServer: remote
     ? undefined

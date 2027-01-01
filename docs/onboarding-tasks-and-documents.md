@@ -46,6 +46,9 @@ given to anyone yet, so the page has no button for it.
   new. **Bring it back** gives it to nobody by itself, but a task on a
   [default list](onboarding-default-list.md) is given with that list again. Both
   ask first, and the question goes away with its row.
+- **A document to sign** is brought back only by the two accounts that run signing.
+  The others with `onboarding.manage` have the button too; the server refuses and
+  says why. They can still stop using it.
 - **The W-9** is a plain row under Documents, for contractors only, once
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be

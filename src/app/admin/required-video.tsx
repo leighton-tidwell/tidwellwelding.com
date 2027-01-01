@@ -9,7 +9,7 @@ import {
 } from "react";
 import { Button, Icon, type IconName } from "@/components/ds";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { cannotFocus, useFailureInView } from "./focus";
+import { cannotFocus, keepFocusInView, useFailureInView } from "./focus";
 import { Note } from "./note";
 import { ErrorState } from "./shell";
 import { LEAD_MS, useRequiredVideo } from "./use-required-video";
@@ -216,13 +216,32 @@ function Player(props: Props) {
     // Only while the browser still counts it as a press. Else they press again.
     if (navigator.userActivation?.isActive) player.current?.play();
   }, [unready, player]);
-  /** A message can go while the focus is on its button. */
+  /** A message can go while the focus is on its button, or on itself: then what
+   * it took the focus from gets it back. */
   const message = useCallback(
     (box: HTMLDivElement) => {
       failure.current = box;
+      let from: EventTarget | null = null;
+      box.onfocus = ({ relatedTarget }) => {
+        // None after a look at another window. Its own button goes with it.
+        if (relatedTarget && !box.contains(relatedTarget as Node))
+          from = relatedTarget;
+      };
       return () => {
         failure.current = null;
-        if (box.contains(document.activeElement)) playButton.current?.focus();
+        const at = document.activeElement;
+        if (!box.contains(at)) return;
+        // Once the message is off the page: what had the focus can go with it,
+        // and the page gets shorter. Safari doesn't scroll to it by itself then.
+        queueMicrotask(() => {
+          if (!cannotFocus(document.activeElement)) return;
+          const back =
+            at === box && from instanceof HTMLElement && !cannotFocus(from)
+              ? from
+              : playButton.current;
+          back?.focus({ preventScroll: true });
+          keepFocusInView();
+        });
       };
     },
     [failure],

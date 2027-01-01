@@ -522,8 +522,8 @@ export default defineSchema({
      * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
-     * means no date. Nothing writes it yet, and only `closesFor`
-     * (lib/onboardingLock.ts) reads it (docs/onboarding-due-dates.md). */
+     * means no date. Saved by lib/onboardingAssign.ts and onboardingGroups.ts
+     * (docs/onboarding-due-dates.md). */
     dueOn: v.optional(v.string()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */
@@ -1287,7 +1287,8 @@ export default defineSchema({
   }).index("by_user", ["userId", "effectiveFrom"]),
 
   // One daily check of the files that signing depends on, by
-  // convex/signedFileCheck.ts. Numbers and times only: no name and no ID.
+  // convex/signedFileCheck.ts. Numbers and times, and the IDs of the copies it found
+  // wrong: no name, no title and no file's ID.
   signedFileChecks: defineTable({
     startedAt: v.number(),
     /** Set once every row was looked at. Without it the check is still going,
@@ -1296,7 +1297,25 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
     documents: fileCount,
     signatures: fileCount,
-    copies: fileCount,
+    copies: fileCount.extend({
+      /** Copies that storage has as their row says, but an opening found wrong
+       * (`wrongFileAt` in signCopyJobs). Not there when it is none. */
+      marked: v.optional(v.number()),
+    }),
+    /** The first copies it found wrong, at most `WRONG_COPIES`: missing, changed or
+     * marked. Not there on a check from before they were saved. */
+    wrongCopies: v.optional(
+      v.array(
+        v.object({
+          copyId: v.id("signFiles"),
+          state: v.union(
+            v.literal("missing"),
+            v.literal("changed"),
+            v.literal("marked"),
+          ),
+        }),
+      ),
+    ),
     /** Signatures without a finished copy an hour after signing. */
     lateCopies: v.number(),
   }).index("by_finished", ["finishedAt"]),

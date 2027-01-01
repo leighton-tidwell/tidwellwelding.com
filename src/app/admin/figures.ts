@@ -87,6 +87,10 @@ export function formatDay(ms: number): string {
   });
 }
 
+/** "today at 1:34 PM", "on Nov 24, 2026 at 1:34 PM": inside a sentence. */
+export const dayAndTime = (ms: number) =>
+  `${formatDay(ms) === formatDay(Date.now()) ? "today" : `on ${formatDay(ms)}`} at ${formatClock(ms)}`;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How many days ago that was, by the shop's calendar. */
