@@ -83,12 +83,12 @@ function PublishedPaper({
   }
   wasHere.current = true;
   const { title, editionLabel, editionDate, published } = paper;
-  const { holder, active, withdrawnAt } = paper;
+  const { holders, active, withdrawnAt } = paper;
   const props = { ...rest, paper };
   const news = last?.taskId === paper.taskId ? last.says(paper) : null;
   const notices = noticesOf(paper).filter((note) => note.title !== news?.title);
   const files =
-    paper.sha256 && !holder && active && !withdrawnAt ? (
+    paper.sha256 && holders.length === 0 && active && !withdrawnAt ? (
       <PublishedFiles token={token} sha256={paper.sha256} title={title} />
     ) : null;
   return (
@@ -138,16 +138,17 @@ export const PUBLISHED = "Published. Nobody has it yet.";
 
 /** What holds for the document as a whole, over everything else. */
 export function noticesOf(paper: Paper): NoteProps[] {
-  const { active, holder, withdrawnAt, runsSigning } = paper;
+  const { active, holders, withdrawnAt, runsSigning } = paper;
   const notices: NoteProps[] = [];
-  if (!holder && active && !withdrawnAt && runsSigning === "yes") {
+  const nobody = holders.length === 0;
+  if (nobody && active && !withdrawnAt && runsSigning === "yes") {
     notices.push({ icon: "circle-check", title: PUBLISHED });
   }
   if (withdrawnAt) {
     notices.push({
       icon: "circle-slash-2",
       title: `Withdrawn on ${formatDay(withdrawnAt)}`,
-      children: <p>{withdrawnWords(holder)}</p>,
+      children: <p>{withdrawnWords(paper)}</p>,
     });
   }
   // Withdrawing is final, so whether it is in use says nothing more then.
@@ -155,22 +156,32 @@ export function noticesOf(paper: Paper): NoteProps[] {
   return notices;
 }
 
-function withdrawnWords(holder: Paper["holder"]): string {
-  if (!holder)
-    return "Nobody can get it or sign it any more. Nobody ever had it.";
-  if (holder.state === "signed") {
-    return "Nobody can get it or sign it any more. The signed copy stays.";
-  }
-  if (holder.state === "closed")
-    return "Nobody can get it or sign it any more.";
-  const close = " Close it, so that it doesn't wait for them.";
-  return `Nobody can sign it any more. ${holder.name} still has an open task.${
-    holder.mayClose ? close : ""
-  }`;
+function withdrawnWords({ holders }: Paper): string {
+  const open = holders.filter(({ state }) => state === "toDo");
+  const signed = holders.filter(({ state }) => state === "signed").length;
+  return [
+    open.length > 0
+      ? "Nobody can sign it any more."
+      : "Nobody can get it or sign it any more.",
+    ...open.map(
+      ({ name, mayClose }) =>
+        `${name} still has an open task.${
+          mayClose ? " Close it, so that it doesn't wait for them." : ""
+        }`,
+    ),
+    holders.length === 0 && "Nobody ever had it.",
+    signed === 1 && "The signed copy stays.",
+    signed > 1 && "The signed copies stay.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function notInUse(paper: Paper): NoteProps {
-  const { stopped, holder } = paper;
+  const { stopped, holders, runsSigning } = paper;
+  // The owner account is one of the two that run signing, so it can't ask itself.
+  const other =
+    runsSigning === "yes" ? "the other account that runs signing" : "the owner";
   return {
     icon: "info",
     title: "No longer in use",
@@ -183,14 +194,17 @@ function notInUse(paper: Paper): NoteProps {
         ) : null}
         <p>
           It can't be given to anyone new. Nothing was deleted.
-          {holder?.state === "signed"
+          {holders.some(({ state }) => state === "signed")
             ? " Signed copies stay and still open."
             : null}
-          {holder && canSign(paper)
-            ? ` ${holder.name} can still sign it. To stop that, ${
-                holder.mayClose ? "close the task" : "ask the owner"
-              }.`
-            : null}
+          {holders
+            .filter((holder) => canSign(paper, holder))
+            .map(
+              ({ name, mayClose }) =>
+                ` ${name} can still sign it. To stop that, ${
+                  mayClose ? "close the task" : `ask ${other}`
+                }.`,
+            )}
         </p>
       </>
     ),
@@ -201,9 +215,11 @@ function notInUse(paper: Paper): NoteProps {
 export const nameIn = ({ by }: { by: string | null }): string =>
   by ?? "someone";
 
-/** Whether the person who has it open can sign it now. */
-export const canSign = ({ holder, withdrawnAt }: Paper): boolean =>
-  holder?.state === "toDo" && !holder.problem && !withdrawnAt;
+/** Whether a person who has it open can sign it now. */
+export const canSign = (
+  { withdrawnAt }: Paper,
+  { state, problem }: Paper["holders"][number],
+): boolean => state === "toDo" && !problem && !withdrawnAt;
 
 export function About({
   paper,

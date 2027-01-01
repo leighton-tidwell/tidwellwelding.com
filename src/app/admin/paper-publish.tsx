@@ -34,7 +34,8 @@ export type PublishProps = {
 export const justPublished = (taskId: Paper["taskId"]): Did => ({
   taskId,
   says: (paper) => {
-    if (paper.holder || !paper.active || paper.withdrawnAt) return null;
+    if (paper.holders.length > 0 || !paper.active || paper.withdrawnAt)
+      return null;
     if (paper.runsSigning !== "no") {
       const note = noticesOf(paper).find(({ title }) => title === PUBLISHED);
       return note ?? { icon: "circle-check", title: PUBLISHED };

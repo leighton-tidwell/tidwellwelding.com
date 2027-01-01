@@ -17,9 +17,10 @@ The page of a published document shows its title, edition and date, who publishe
 when, its pages, who can get it, what signing means and the exact statement. A note says
 when it was withdrawn, and only otherwise that it is no longer in use.
 
-"Who has it" names the person and says how far they are, and when they signed or said no. It
-also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
-as far as the server tells it to this account. While nobody has a document that is in use and
+"Who has it" has a part for each person who has the document or had it, the one who was given
+it last first. It says how far they are, and when they signed or said no, what they wrote, the
+signed copy, and who opened that copy. Each of these shows only as far as the server tells it
+to this account. While nobody has a document that is in use and
 not withdrawn, the two accounts that run signing read that in a note on top instead.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
@@ -27,9 +28,10 @@ The way in is a row in "Tasks and documents" and one in Settings, for who has
 link back leads to the one of the two seen last, and to "Tasks and documents" when neither was.
 An account that can't open "Tasks and documents" gets Settings, or no link back at all.
 
-For published documents the server has three calls in `paperState`: `list`, `document` and
-`openedBy`. The documents that wait, and the files of both kinds, come from the two calls in
-`paperLook`. All five need `onboarding.manage`.
+For published documents the server has four calls in `paperState`: `list`, `document`,
+`openedCopy`, and `openedBy` for a page that was open before `openedCopy` was there. The
+documents that wait, and the files of both kinds, come from the two calls in `paperLook`. All
+six need `onboarding.manage`.
 In `paperState`, who asks decides what else is in an answer. What an account may not know
 is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
 shows only for what the server says this account may do, and its own call checks it again.
@@ -43,7 +45,16 @@ The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 
 `paperState.list({ token })` gives a row for every published document to sign, archived
 ones too, the newest first: title, edition and its date, what signing it means (`act`), when it
-was published, whether it is in use, and who has it. The answer is the same for everybody who may ask.
+was published, whether it is in use (`active`), whether it was `withdrawn`, and `holders`: the
+name and state of everybody who has it or had it. `holder` is the first of them. The answer is
+the same for everybody who may ask.
+
+While only one person ever had it, a row names them and their state. Otherwise it says how many
+people have it open or signed it, and a closed task doesn't count there. When all of them are
+closed, the row names the one with the newest task.
+
+Before that, a row says "Withdrawn", or "No longer in use" for one that was stopped and not
+withdrawn.
 
 ## Files that need attention
 
@@ -88,19 +99,23 @@ for any other ID. Otherwise:
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
-| `mayGive`                                                           | Whether this account may give it, see below. After the first time, only to the same person      |
-| `holder`                                                            | The person it was given to last, also when others have it                                       |
-| `mayReadOpenings`                                                   | `true` once it is signed, for the accounts that can ask `openedBy`                              |
+| `mayGive`                                                           | Whether this account may give it, see below. After the first time, to the one who had it last   |
+| `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
+| `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |
+| `mayReadOpenings`                                                   | The same field for `holder` alone. The page doesn't use it                                      |
 
 `nobody` is only told to owners and developers. Everybody else gets `no`.
 
 `mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
 `convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
 that need no person, so `give` can still refuse the one who is picked. After that it runs all of
-them for the person who had it last. `paperGiving.give` itself can also give it to somebody
-else (`docs/onboarding-give-paper.md`). The page doesn't show that yet.
+them for the person who had it last. The one in an entry of `holders` runs all of them for
+that person. `paperGiving.give` itself can also give it to somebody who never had it
+(`docs/onboarding-give-paper.md`). The page doesn't show that yet.
 
 ### Who has it
+
+An entry of `holders`, the newest task first:
 
 | Field                 | Who gets it                   | What it is                                                                                                                     |
 | --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -113,7 +128,9 @@ else (`docs/onboarding-give-paper.md`). The page doesn't show that yet.
 | `email`, `reason`     | The two accounts              | The account's email, and why the task was closed (not told about their own document)                                           |
 | `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
 | `mayClose`            | The two accounts              | Whether this account can close the task                                                                                        |
-| `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if the owner removed it, when, who dealt with it, its `messageId`  |
+| `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                               |
+| `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                     |
+| `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if it was removed, when, who dealt with it, its `messageId`        |
 
 `copy` is `no` for somebody else's copy without `signedpapers.read`, whatever became of it.
 Otherwise it is `ready`, `making` while the site still tries, or `stopped` when it no longer
@@ -126,7 +143,8 @@ Which account decides about a "no" is in `docs/onboarding-give-paper.md`, "After
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
 for every holder. It doesn't count for `mayGive` and `mayClose` either.
 
-Without a valid `ADMIN_OWNER_ID` nobody gets the last four rows.
+Without a valid `ADMIN_OWNER_ID` nobody gets `email`, `reason`, `refused`, `mayClose` or
+`message`.
 
 `approveAgain` is for a task that is still open. The words for signing electronically have
 changed since the document was approved, and with other words it can't be opened or signed.
@@ -154,14 +172,15 @@ can't be shown.
 
 ## Who opened the signed copy
 
-`paperState.openedBy({ token, taskId })` gives the newest 10 times that somebody else than
-the signer opened the signed copy, with the name and the time, and whether there are
+`paperState.openedCopy({ token, assignmentId })` gives the newest 10 times that somebody else
+than the signer opened that person's signed copy, with the name and the time, and whether there are
 `more`. It is for owners and the account in `ADMIN_SIGNING_DEVELOPER_ID`. Everybody else
-gets "You do not have access to that.", the same for every ID.
+gets "You do not have access to that.", the same for every ID. `openedBy({ token, taskId })` is
+the same for the one who had the document last.
 
-The page asks for it only when `mayReadOpenings` says so and `copy` isn't `making` or
-`stopped`. When it can't be read, that part
-says so and can be tried again, and the rest of the page stays.
+The page asks for it for each person, only when their `mayReadOpenings` says so and their
+`copy` isn't `making` or `stopped`. When it can't be read, that part says so and can be tried
+again, and the rest of the page stays.
 
 ## Opening the signed copy
 

@@ -23,7 +23,7 @@ A message is a row in `onboardingMessages`. It never changes the task: the perso
 `onboardingMessages.list` and `onboardingMessages.markHandled` need `onboarding.manage`. The caller sees messages from people below them, a developer from anyone else, and an owner from everybody else, also other owners and developers. Nobody sees or handles their own.
 
 - The list has every message that isn't handled, with one exception below: `wontSign` first, then the oldest first. It gives at most 200 of the ones the caller may see, and `more` says there are others.
-- Each has the person and their name, the kind, the text, whether the owner removed it (`textRemoved`), whether the caller may remove it (`mayRemoveText`), when it was sent, and the task: its ids, its kind, the title of the version the person got, and its state now. A screen shows the text as plain text only. A message stays in the list when its task ends.
+- Each has the person and their name, the kind, the text, whether it was removed (`textRemoved`), whether the caller may remove it (`mayRemoveText`), when it was sent, and the task: its ids, its kind, the title of the version the person got, and its state now. A screen shows the text as plain text only. A message stays in the list when its task ends.
 - `wontSign` about a document to sign is only on the list of the account that decides about it, and only that account marks it handled. That is the account in `ADMIN_OWNER_ID`, while its role is Owner. For a message of that account itself it is the other account that runs signing (`mayDecideAbout`, [onboarding-give-paper.md](onboarding-give-paper.md)). It stays on that list afterwards, below the `wontSign` that aren't handled, with `handledAt`. For every other message on the list `handledAt` is null.
 - `markHandled` means that somebody dealt with it. It changes only that message, and there is no undo. Doing it twice is no error for the same person; anybody else is told that someone already dealt with it. A message the caller may not see gets the same refusal as one that isn't there.
 
@@ -32,7 +32,7 @@ A message is a row in `onboardingMessages`. It never changes the task: the perso
 `onboardingMessages.removeText` takes the text out of a message, for one that holds something it shouldn't. Only the account that decides about a refusal of that task can (`mayDecideAbout`): the owner account in `ADMIN_OWNER_ID`, for as long as its role is Owner, and for that account's own message about a document to sign the other account that runs signing. Nobody can for their own. Another owner, another developer and HR can't, and without that setting nobody can. It needs `onboarding.manage` too.
 
 - It works for every message of somebody else, also a handled one. Of the handled ones, `onboardingMessages.list` gives only a `wontSign` about a document to sign. For the others the id has to come from `after.messageId` in `auditLog`. Only the text goes. The person, the kind, the times, who handled it and the task stay, it isn't marked handled, and an "I don't want to sign" keeps counting.
-- `textRemovedAt` on the row says when. A screen shows "The owner removed this text." in its place.
+- `textRemovedAt` on the row says when. A screen shows "This text was removed." in its place.
 - It can't be undone. A second time, or for a message without a text, it changes nothing.
 - A backup or export of the database made before then can still hold the text.
 

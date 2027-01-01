@@ -15,6 +15,7 @@ export type Paper = NonNullable<
 >;
 export type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
 export type Holder = NonNullable<Paper["holder"]>;
+export type Each = Paper["holders"][number];
 
 const server = vi.hoisted(() => ({
   /** By function name. An error is thrown, and nothing means it is loading. */
@@ -88,9 +89,12 @@ export const row = (fields: Partial<Row> = {}): Row => ({
   act: "agreed",
   publishedAt: day(5),
   active: true,
-  holder: null,
+  withdrawn: false,
+  holder: fields.holders?.[0] ?? null,
+  holders: fields.holder ? [fields.holder] : [],
   ...fields,
 });
+/** With one person as `holder`, or several as `holders`. */
 export const paper = (fields: Partial<Paper> = {}): Paper => ({
   taskId: "paper-1" as Paper["taskId"],
   title: "Example paper",
@@ -111,8 +115,9 @@ export const paper = (fields: Partial<Paper> = {}): Paper => ({
     : fields.active === false
       ? "bringBack"
       : "stop",
-  mayGive: !fields.holder,
-  holder: null,
+  mayGive: !fields.holder && !fields.holders,
+  holder: fields.holders?.[0] ?? null,
+  holders: fields.holder ? [each(fields.holder, fields)] : [],
   ...fields,
 });
 export const SHA = "a".repeat(64);
@@ -128,6 +133,15 @@ export const draft = (fields: Partial<Draft> = {}): Draft => ({
   },
   loadedAt: day(3),
   ...fields,
+});
+/** One person with what the account may do for them. */
+export const each = (
+  person: Holder,
+  { mayGive = false, mayReadOpenings }: Partial<Each> = {},
+): Each => ({
+  ...person,
+  mayGive,
+  ...(mayReadOpenings && { mayReadOpenings }),
 });
 /** As an account that doesn't run signing gets it. */
 export const holder = (fields: Partial<Holder> = {}): Holder => ({

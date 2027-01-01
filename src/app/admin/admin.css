@@ -5524,8 +5524,9 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   list-style: none;
 }
 
-/* Both files of a document, each with its button. */
-.ob-files {
+/* Both files of a document, each with its button, and everybody who has it. */
+.ob-files,
+.ob-people {
   display: grid;
   margin: 0;
   padding: 0;
@@ -5537,7 +5538,7 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   gap: var(--adm-space-3);
 }
 
-.ob-files > li + li {
+:is(.ob-files, .ob-people) > li + li {
   margin-top: var(--adm-space-4);
   padding-top: var(--adm-space-4);
   border-top: var(--adm-hairline) solid var(--adm-rule-soft);

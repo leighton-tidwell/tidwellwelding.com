@@ -12,15 +12,27 @@ import { NO_OWNER, type PaperProps } from "./paper-common";
 import { Dotted, Email, ScreenBoundary } from "./shell";
 import { useOpenPdf } from "./use-open-pdf";
 
-type Holder = NonNullable<Paper["holder"]>;
+type Holder = Paper["holders"][number];
 
 const when = (ms: number) => `${formatDay(ms)}, ${formatClock(ms)}`;
 
-/** Who has the document and how far they are. The server leaves out what an account
- * may not know, so nothing here asks who is looking. */
+/** Everybody who has the document or had it, and how far they are. The server leaves out
+ * what an account may not know, so nothing here asks who is looking. */
 export function WhoHasIt(props: PaperProps) {
-  const { holder, active, withdrawnAt, runsSigning } = props.paper;
-  if (holder) return <HasIt {...props} holder={holder} />;
+  const { holders, active, withdrawnAt, runsSigning } = props.paper;
+  if (holders.length > 0) {
+    return (
+      <Card>
+        <ul className="ob-people">
+          {holders.map((holder) => (
+            <li key={holder.assignmentId} className="adm-stack">
+              <HasIt {...props} holder={holder} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    );
+  }
   if (!active || withdrawnAt || runsSigning === "yes") return null;
   return (
     <Card>
@@ -55,7 +67,7 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
   const next = nextWords(paper, holder);
   const noCopyYet = copy === "making" || copy === "stopped";
   return (
-    <Card>
+    <>
       {open && problem && !paper.withdrawnAt ? (
         <Problem holder={holder} problem={problem} />
       ) : null}
@@ -86,7 +98,7 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
               <span className="admin-quote-desc">“{message.text}”</span>
             ) : null}
             {message.textRemoved ? (
-              <span className="admin-note">The owner removed this text.</span>
+              <span className="admin-note">This text was removed.</span>
             ) : null}
           </Field>
           <p className="admin-note">
@@ -108,7 +120,7 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
           copy={copy}
         />
       ) : null}
-      {paper.mayReadOpenings && !noCopyYet ? (
+      {holder.mayReadOpenings && !noCopyYet ? (
         <ScreenBoundary
           fallback={(retry) => (
             <div className="admin-gate__error" role="alert">
@@ -119,10 +131,10 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
             </div>
           )}
         >
-          <OpenedBy token={token} taskId={paper.taskId} />
+          <OpenedBy token={token} assignmentId={holder.assignmentId} />
         </ScreenBoundary>
       ) : null}
-    </Card>
+    </>
   );
 }
 
@@ -183,18 +195,18 @@ function timesOf({ state, givenAt, signedAt, refused }: Holder) {
 
 /** What can happen next, in one or two sentences, or null when the state says it all. */
 function nextWords(paper: Paper, holder: Holder): string | null {
-  const { name, state, refused, mayClose, message } = holder;
+  const { name, state, refused, mayClose, mayGive, message } = holder;
   if (state === "toDo" && mayClose) {
     if (!refused) {
-      return canSign(paper)
-        ? `${name} gets it under their tasks. It can't be moved to somebody else.`
+      return paper.active && canSign(paper, holder)
+        ? `${name} gets it under their tasks.`
         : null;
     }
     const still = refused.earlier ? "can" : "can still";
-    return `${canSign(paper) ? `${name} ${still} sign it here. ` : ""}Only you can close this task or give it again.`;
+    return `${canSign(paper, holder) ? `${name} ${still} sign it here. ` : ""}Only you can close this task or give it again.`;
   }
   const ended =
-    state === "closed" && !message && !paper.mayGive && !paper.withdrawnAt;
+    state === "closed" && !message && !mayGive && !paper.withdrawnAt;
   if (!refused || !(state === "toDo" || ended)) return null;
   const before = refused.earlier || ended;
   const no =
@@ -205,7 +217,7 @@ function nextWords(paper: Paper, holder: Holder): string | null {
       : before
         ? "said before that they don't want to sign it"
         : "said they don't want to sign it";
-  return `${name} ${no}, so the owner decides what happens next.`;
+  return `${name} ${no}, so the other account that runs signing decides what happens next.`;
 }
 
 const OPEN_COPY = "Open the signed copy";
@@ -271,8 +283,8 @@ function SignedCopy({
   );
 }
 
-function OpenedBy({ token, taskId }: { token: string; taskId: string }) {
-  const opened = useQuery(api.paperState.openedBy, { token, taskId });
+function OpenedBy(one: { token: string; assignmentId: string }) {
+  const opened = useQuery(api.paperState.openedCopy, one);
   if (!opened) return null;
   if (opened.rows.length === 0) {
     return <Field label="Opened by">Nobody else yet</Field>;

@@ -574,7 +574,7 @@ export default defineSchema({
     /** Plain text, at most 500 characters. A question always has one, unless
      * the owner removed it. */
     text: v.optional(v.string()),
-    /** When the owner removed the text. auditLog has who. */
+    /** When the text was removed. auditLog has by whom. */
     textRemovedAt: v.optional(v.number()),
     at: v.number(),
     /** Set together, once. */
