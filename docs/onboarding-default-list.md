@@ -20,7 +20,7 @@ The server reads the list itself, so nobody can send another one along. Whoever 
 
 ## What can't be given now
 
-It is skipped and never stops the change. Each task comes back in `notGiven`, with `taskId`, `title` and `reason`:
+It is skipped and never stops the change. To a caller who may see the person's tasks, each task comes back in `notGiven`, with `taskId`, `title` and `reason`:
 
 | `reason`      | Why                                                                                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------- |
@@ -41,6 +41,8 @@ Any other error stops the whole change, so a failed invite leaves no account and
 ## What the screen says
 
 Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when nothing was given, also when no list is saved for them. It is left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off. When nothing changed, because they had that role or work type or the account was on already, there is no `given` either.
+
+`given` and `notGiven` follow the same rule as the person's task list (`maySeeTasksOf`), with the role they have after the change. For anybody else `given` is left out and `notGiven` is empty or left out. The tasks are given all the same, and People says only that the change was made.
 
 People (`src/app/admin/given-tasks.tsx`) says it after the change:
 

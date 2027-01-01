@@ -173,9 +173,9 @@ const setType = (workType: WorkType, by = hr) =>
   t.mutation(api.people.setWorkType, {
     ...{ token: by.token, userId: worker.id, workType },
   });
-const setRole = (role: Role) =>
+const setRole = (role: Role, by = owner) =>
   t.mutation(api.people.setRole, {
-    ...{ token: owner.token, userId: worker.id, role },
+    ...{ token: by.token, userId: worker.id, role },
   });
 const turnOn = () =>
   t.action(api.accounts.turnOn, { token: hr.token, userId: worker.id });
@@ -395,6 +395,79 @@ describe("what can't be given now", () => {
     const user = await t.run((ctx) => ctx.db.get(worker.id));
     expect(user).not.toHaveProperty("workType");
     expect(await idsOf(worker.id)).toEqual([]);
+  });
+});
+
+describe("somebody who may not see the person's tasks", () => {
+  /** One that is given and one that can't be, on the list of this role. */
+  let page: TaskId;
+  const listFor = async (role: Role) => {
+    page = await make("Page");
+    await list(role, "contractor", [page, await makeW9()]);
+  };
+  /** They got the page, with its audit row. */
+  const expectGiven = async (userId: UserId) => {
+    const saved = await tasksOf(userId);
+    expect(saved).toMatchObject([{ taskId: page, assignedBy: hr.id }]);
+    const audit = (await rows("auditLog")).filter(
+      ({ action, targetId }) =>
+        action === "onboarding.assigned" && targetId === userId,
+    );
+    expect(audit).toMatchObject([
+      {
+        actorId: hr.id,
+        after: {
+          ...{ assignmentId: saved[0]?._id, taskId: page },
+          ...{ from: "defaultList", role: "hr" },
+        },
+      },
+    ]);
+  };
+
+  test.each(["hr", "owner", "developer"] as const)(
+    "turns on an account with the role %s and hears only that it is on",
+    async (role) => {
+      await listFor(role);
+      const userId = await t.run((ctx) =>
+        ctx.db.insert("adminUsers", {
+          ...{ ...NEW, role, workType: "contractor", createdAt: 0 },
+          status: "deactivated",
+        }),
+      );
+      const { token } = hr;
+      expect(
+        await t.action(api.accounts.turnOn, {
+          ...{ token, userId, password: PASSWORD },
+        }),
+      ).toStrictEqual({ on: "now", email: "refused" });
+      await expectGiven(userId);
+    },
+  );
+
+  test("invites somebody of their own role and hears only about the email", async () => {
+    await listFor("hr");
+    expect(await invite("hr")).toStrictEqual({
+      ...{ emailed: false, email: "refused" },
+    });
+    await expectGiven(await invited());
+  });
+
+  test("gives somebody their own role and hears nothing about tasks", async () => {
+    await listFor("hr");
+    expect(await setRole("hr", hr)).toStrictEqual({ notGiven: [] });
+    await expectGiven(worker.id);
+  });
+
+  test("changes a work type without the right to Onboarding and hears nothing about tasks", async () => {
+    await listFor("employee");
+    await t.run((ctx) =>
+      ctx.db.insert("permissionOverrides", {
+        ...{ userId: hr.id, permission: "onboarding.manage", effect: "deny" },
+        ...{ reason: "Example", grantedBy: developer.id, createdAt: 1 },
+      }),
+    );
+    expect(await setType("contractor")).toStrictEqual({ notGiven: [] });
+    await expectGiven(worker.id);
   });
 });
 
