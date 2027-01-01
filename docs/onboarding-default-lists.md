@@ -45,7 +45,8 @@ this list", which sends the whole list ([Saving the usual lists](onboarding-save
 Until then:
 
 - "Undo" puts back the task that was taken off last, then the one before it. Once the list is
-  saved, only the accounts that run signing can put a document to sign back on it.
+  saved, only the accounts that run signing can put a document to sign back on it, and only
+  who may give videos a video.
 - Leaving asks first, also for another list. Turning a phone or making the window smaller loses
   nothing.
 - The number at the top counts what is on the screen. The row among the lists keeps the saved
@@ -71,4 +72,5 @@ is a box to find one.
 If one of the lists is refused, the task is added to none, and the sheet stays open with the
 server's words. What the server checks is in
 [Saving the usual lists](onboarding-save-lists.md#when-it-is-refused). A withdrawn document
-isn't part of that.
+isn't part of that, and neither is a video for somebody who may not give videos: the sheet
+offers it, and the server refuses it.

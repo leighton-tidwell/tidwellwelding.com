@@ -29,6 +29,11 @@ checked for every list before anything else is said.
 or take it off. What counts is the stored list, not `were`. The W-9 and a paper to read have
 no such rule.
 
+**A video** has the same rule for who may [give one by hand](onboarding-giving-videos.md): only
+an owner or somebody with `resources.manage` can put it on a list (`mayGiveVideos`). Seeing it
+isn't enough. Everybody else who can save the list can keep one that is on it, move it or take
+it off.
+
 ## When it is refused
 
 The first problem is the answer, in this order:
@@ -42,8 +47,8 @@ The first problem is the answer, in this order:
    2. a task or video that isn't there
    3. the same task twice, also once as a task and once as a video
    4. then task by task: no longer in use, a paper on a list for Owner or Developer (those
-      hold only videos), a document for the other work type or for nobody, a document to
-      sign as above
+      hold only videos), a document for the other work type or for nobody, a video or
+      a document to sign as above
 
 A video the account can't see gets the same answer as one that isn't there. So does a
 resource that isn't a video or has no task, and a video task that doesn't name a resource.

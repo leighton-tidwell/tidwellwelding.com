@@ -37,7 +37,7 @@ import {
   requireTrialPerson,
 } from "./paperTrial";
 import { outranks } from "./permissions";
-import { seenResource } from "./resourceAccess";
+import { mayGiveVideos, seenResource } from "./resourceAccess";
 import type { signInvitedBy } from "./signPapers";
 import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
@@ -268,21 +268,22 @@ export function requireInResources({
  * resources or is an owner, and never to themselves. It passes any other task.
  * Everything that gives one by hand asks this, also when the person has it open,
  * and after `requireSeenTask` or `requireSeenVideo`, because it names the video.
- * A default list doesn't: see `giveDefaultList`. */
+ * A default list doesn't: saving one asks `mayGiveVideos` when a video is put on
+ * it, see `giveDefaultList`. */
 export function requireMayGiveVideo(
-  { user, role, permissions }: Access,
+  access: Access,
   personId: Id<"adminUsers">,
   task: Doc<"onboardingTasks">,
 ): void {
   const { kind, title } = task;
   if (kind !== "video") return;
   requireInResources(task);
-  if (role !== "owner" && !permissions.has("resources.manage")) {
+  if (!mayGiveVideos(access)) {
     throw new ConvexError(
       `${title} can only be given by somebody who manages Resources. Untick it.`,
     );
   }
-  if (personId === user._id) {
+  if (personId === access.user._id) {
     throw new ConvexError(`You can't give ${title} to yourself. Untick it.`);
   }
 }
