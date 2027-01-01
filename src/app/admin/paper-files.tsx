@@ -163,7 +163,7 @@ function Rows({
   const save = async (part: Part) => {
     const name = part === "document" ? title : `${title} (sample)`;
     const words = { name: `${name}.pdf`, notYet: FAILED, failed: FAILED };
-    // A browser that opens no tabs would otherwise keep them from ever going on.
+    // For a browser that opens no tabs.
     if (await download(fileOf(part), words)) saw(part, "Downloaded");
   };
 

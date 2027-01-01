@@ -135,12 +135,13 @@ it is open and never asks at each press. After an error "Try again" asks again. 
 such button when the file isn't the one that was loaded, or when its sample can't be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
-the browser blocks the tab, the file can be downloaded, which counts the same: a browser
-that never opens a tab would otherwise keep the paper from ever being published.
+the browser blocks the tab, the file can be downloaded instead, and the page then says
+"Downloaded". Both marks are only on the page: the server doesn't know them, and they are
+gone when the page is left.
 
-A published one shows the same two buttons for as long as it is in use and nobody was
-given it. There the first press gets the files. When they come after the person left the
-page, nothing is opened or saved.
+A published one shows the same two buttons, without the marks, for as long as it is in use,
+not withdrawn and nobody was given it. There the first press gets the files. When they come
+after the person left the page, nothing is opened or saved.
 
 ## Who opened the signed copy
 

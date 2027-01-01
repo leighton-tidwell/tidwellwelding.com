@@ -3,6 +3,7 @@
 A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
 before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
 onboarding: the paper's file, its words, and a sample of the copy a signer gets.
+The screen for it is in `docs/onboarding-papers-screen.md`.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
 by default. No other setting or account matters, and neither does whose account the
