@@ -5516,8 +5516,42 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   max-width: 920px;
 }
 
-.adm-signing-door {
-  margin-top: var(--adm-space-3);
+/* The default lists beside the one that is open. */
+.dl-split {
+  display: grid;
+  gap: var(--adm-space-5);
+  align-items: start;
+}
+
+.dl-split > * {
+  min-width: 0;
+}
+
+/* As in default-lists.tsx. */
+@media (min-width: 1100px) {
+  .dl-split {
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: var(--adm-space-6);
+  }
+}
+
+.admin-row[aria-current="true"] {
+  background: var(--adm-sunken);
+}
+
+.dl-head p {
+  margin: var(--adm-space-1) 0 0;
+  color: var(--adm-ink-2);
+}
+
+.dl-row__num {
+  flex: none;
+  align-self: flex-start;
+  min-width: 1.25rem;
+  font-family: var(--adm-mono);
+  font-size: var(--adm-text-small);
+  line-height: 24px;
+  color: var(--adm-ink-2);
 }
 
 /* One document to sign: one column, as wide as a line reads well. */
