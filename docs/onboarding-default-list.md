@@ -22,9 +22,11 @@ Every task on the list that they **miss**, in the order of the list, after the t
 | Done                  | Nothing: they had it                                                                                                                                                                          |
 | Closed by hand        | Gives it as a new required task                                                                                                                                                               |
 
+If they also have or had the same video as required, or finished it before, they don't miss it, and the optional one stays as it is.
+
 Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
 
-The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list, and only an owner or somebody who manages Resources can put a video on one. So HR can invite another HR, who then gets the list for HR.
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
 
 ## What can't be given now
 

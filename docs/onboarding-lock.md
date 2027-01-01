@@ -49,7 +49,7 @@ Nobody sets On payroll for an owner or developer while the setting is on, whatev
 
 `isLockedNowOrLater`, next to `isLockedNow`, says whether the person has such a task. It differs in three ways:
 
-- The switch for W-9s counts as on, so it doesn't read it. An open W-9 counts, and so does one of their starter tasks that they were never given as required.
+- The switch for W-9s counts as on, so it doesn't read it. An open W-9 counts, and so does a W-9 among their starter tasks that they were never given.
 - A due date that is still ahead counts like one that has passed.
 - It also answers for an account that is off.
 
