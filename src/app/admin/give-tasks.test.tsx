@@ -137,20 +137,23 @@ describe("giving", () => {
       "Given to 2 people, until Jan 8, 2027.Dana Example already had 1 of the 2 tasks. It stays as it was, with its own date.",
     ]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    // It is about what they just did, so it is gone when they come back.
-    await press(/^Give tasks$/);
-    await enter(link("Onboarding"));
-    await waitFor(() => expect(heading()).toBe("Onboarding"));
-    expect(notes()).toEqual([]);
+    // Back goes past the page that gave them, and what it said is gone.
+    act(() => window.history.back());
+    await waitFor(() => expect(notes()).toEqual([]));
+    expect(heading()).toBe("Onboarding");
   });
 
   test("one task to one person without a date", async () => {
     open();
     pick(/^Lee/, /^Shop rules/);
+    // A day that was filled in first doesn't go along.
+    fireEvent.click(radio("Until a day"));
+    fireEvent.change(dayBox(), { target: { value: "2027-01-08" } });
     fireEvent.click(radio("No date"));
     answers({ people: [result("lee", 1)] });
     await press(/^Give 1 task to 1 person$/);
     await waitFor(() => expect(notes()).toEqual(["Given to 1 person."]));
+    expect(words(document.activeElement)).toBe("Onboarding");
     expect(sent()).toEqual([
       { token: "the-token", userIds: ["lee"], taskIds: ["Shop rules"] },
     ]);
@@ -193,6 +196,8 @@ describe("giving", () => {
     // What is on its way can't be changed any more.
     pick(/^Lee/);
     expect(tick(/^Lee/).checked).toBe(true);
+    fireEvent.click(radio("Until a day"));
+    expect(screen.queryByLabelText(/^Day/)).toBeNull();
     await enter(link("Onboarding"));
     await enter(await button(/^Leave/));
     await enter(link(/^Default lists/));
@@ -455,13 +460,13 @@ describe("who and what can be chosen", () => {
     expect(screen.queryByLabelText("Find a task")).toBeNull();
   });
 
-  test("somebody who is gone by now no longer counts", () => {
+  test("somebody who is gone by now no longer counts", async () => {
     const view = open();
     fillIn();
     nowIs(view, offer({ people: [person("Dana Example")] }));
-    expect(
-      screen.getByRole("button", { name: "Give 2 tasks to 1 person" }),
-    ).toBeTruthy();
+    answers({ people: [result("dana", 2)] });
+    await press(/^Give 2 tasks to 1 person$/);
+    expect(sent()).toMatchObject([{ userIds: ["dana"] }]);
   });
 
   test("documents to sign have their own way, which only who runs signing can open", async () => {

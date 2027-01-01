@@ -85,7 +85,7 @@ function whyNot({ reason, notFor, audience }: Task, chosen: Person[]) {
       ? peopleOf(wrong.length)
       : listed.format(wrong.map(({ name }) => name));
   const one = wrong.length === 1;
-  // An owner or a developer counts as neither, whatever is saved.
+  // An owner or a developer without a saved work type counts as neither.
   const other = audience === "contractor" ? "employee" : "contractor";
   const are = one ? "is" : "are";
   const what =

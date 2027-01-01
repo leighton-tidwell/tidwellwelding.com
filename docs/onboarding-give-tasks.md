@@ -6,17 +6,24 @@ opens it. It needs `onboarding.manage`.
 
 What can be chosen comes from [`choices`](onboarding-give-choices.md), and
 [`giveToPeople`](onboarding-due-dates.md#giving-tasks-to-several-people) gives it and checks
-everything again. The page has no rules of its own about who can be given what.
+everything again. Apart from leaving out the person who is signed in, the page has no rules of
+its own about who can be given what.
+
+**For now nothing under Tasks can be ticked.** No video can be given yet, the W-9 is
+switched off, and nothing makes a document to acknowledge. Videos and the W-9 say "Not turned
+on yet".
 
 ## What can be chosen
 
 - **People.** Everybody in `choices`, also somebody with nothing open, but not the person who
-  is signed in: nobody sets their own due date or gives themselves a video. Two people with the
-  same name, role and work type look the same here. With more than ten people there is a search
-  and a list of roles, and "Tick everybody shown" goes by both.
-- **Tasks.** Videos, then documents and the W-9. One that can't be given stays in the list and
-  says why: for everybody, or for somebody who is ticked. If it was ticked before, it can
-  still be taken off. Documents to sign aren't here, only a line about how they are given.
+  is signed in: nobody sets their own due date or gives themselves a video. The server would
+  take a document for yourself without a date. Two people with the same name, role and work
+  type look the same here. With more than ten people there is a search and a list of roles.
+  "Tick everybody shown" is there from two people on, and goes by both.
+- **Tasks.** Videos, then documents and the W-9. With more than ten there is a search. One that
+  can't be given stays in the list and says why: for everybody, or for somebody who is ticked.
+  If it was ticked before, it can still be taken off. Documents to sign aren't here, only a
+  line about how they are given.
 - **Until when.** One day for everybody, from today to a year from now, or no date. Neither is
   chosen at first.
 
@@ -30,10 +37,12 @@ and "Change people". Nothing passes it yet.
   tasks a call, so the server refuses those.
 - **Something missing** is said at its own card once the button is pressed, and the first one
   gets the focus.
-- **A refusal** gives nobody anything, and everything stays ticked. A video that isn't ready
-  has a button that unticks it.
-- **Given.** Onboarding opens and says how many people got something, until when, and who had
-  some of it already. They keep what they had, with its own date. If everybody had everything,
-  the page stays and says that nothing was given.
+- **A refusal** gives nobody anything, and everything stays ticked. If videos aren't ready, one
+  button unticks them all. When no answer comes back, the page only says that something went
+  wrong, because the tasks may have been given.
+- **Given.** Onboarding opens and says how many people got something and until when. If one
+  person had some of it already, it names them. With more, it says how many. They keep what
+  they had, with the date it had or none. An open optional video that is required now counts as
+  given. If everybody had everything, the page stays and says that nothing was given.
 
 Leaving with something changed asks first, as on the other pages.

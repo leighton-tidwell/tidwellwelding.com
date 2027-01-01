@@ -2052,7 +2052,7 @@ test.describe("a person's required tasks", () => {
       role: "employee",
       name,
     });
-    // No screen gives tasks yet, so two are put in the server's own answer.
+    // No video can be given yet, so two are put in the server's own answer.
     const open = {
       assignmentId: "open",
       taskId: "open",
@@ -3491,6 +3491,9 @@ test("two people get two tasks until one day", { tag: "@live" }, async ({
   const open = page.getByRole("button", { name: "Give tasks" });
   await open.click();
   await expect(heading).toHaveText("Give tasks");
+  // Opened by its address, it still gives the focus to the page after it.
+  await page.reload();
+  await expect(heading).toHaveText("Give tasks");
 
   // Nothing is chosen yet.
   await open.click();
@@ -3511,6 +3514,7 @@ test("two people get two tasks until one day", { tag: "@live" }, async ({
   await fits("everything chosen");
   await page.getByRole("button", { name: "Give 2 tasks to 2 people" }).click();
   await expect(heading).toHaveText("Onboarding");
+  await expect(heading).toBeFocused();
   await expect(page.locator(".ob-note")).toContainText(
     "Given to 2 people, until ",
   );
