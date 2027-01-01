@@ -34,6 +34,7 @@ import {
   server,
   show,
   signed,
+  signs,
   tab,
   waiting,
   words,
@@ -41,7 +42,7 @@ import {
 
 describe("the ways in", () => {
   test.each([
-    ["?screen=task-list", /^Documents for signing/],
+    ["?screen=task-list", /^Documents/],
     ["?screen=settings", /^Documents/],
     ["?screen=onboarding", /^Documents/],
   ])(
@@ -52,11 +53,11 @@ describe("the ways in", () => {
       server.reads["paperState:document"] = paper();
       show(from);
       await enter(link(way));
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
       await enter(link(/^Example paper/));
       expect(heading()).toBe("Example paper");
-      await enter(link("Documents for signing"));
-      await waitFor(() => expect(heading()).toBe("Documents for signing"));
+      await enter(link("Documents"));
+      await waitFor(() => expect(heading()).toBe("Documents"));
       await enter(link("Onboarding"));
       await waitFor(() => expect(heading()).toBe("Onboarding"));
     },
@@ -65,7 +66,7 @@ describe("the ways in", () => {
   test("they open without People, and the tasks still don't", () => {
     as("onboarding.manage", "settings.shop");
     list();
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
     expect(link("Onboarding")).toBeTruthy();
     cleanup();
     for (const search of [
@@ -90,7 +91,7 @@ describe("the ways in", () => {
     for (const search of ["?screen=papers", "?screen=paper&id=paper-1"]) {
       cleanup();
       show(search);
-      expect(heading()).not.toMatch(/Documents for signing|can't be shown/);
+      expect(heading()).not.toMatch(/Documents|can't be shown/);
     }
     expect(JSON.stringify(server.asked)).not.toMatch(
       /paperState:|signedCopyOpens:/,
@@ -99,6 +100,8 @@ describe("the ways in", () => {
 });
 
 describe("the list", () => {
+  const W9 = "W-9Built into this site · Contractors onlyNot turned on yet";
+
   test("each document with who has it", () => {
     const pat = { name: "Pat Example" };
     list(
@@ -119,13 +122,14 @@ describe("the list", () => {
     const made = "Edition 1.0, Jan 2, 2027 · Published Jan 5, 2027";
     const rows = [...document.querySelectorAll("main .admin-row")].map(words);
     expect(rows).toEqual([
-      `New${made}`,
+      `New${made}Nobody has it yet`,
       `Open${made}Pat Example: To do`,
       `Agreed${made}Pat Example: Agreed and signed here`,
       `Received${made}Pat Example: Received here`,
       `Closed${made}Pat Example: Closed`,
       `Stopped${made}No longer in use · Pat Example: To do`,
       `Never used${made}No longer in use`,
+      W9,
     ]);
     expect(document.querySelectorAll(".lucide-info")).toHaveLength(2);
   });
@@ -146,19 +150,30 @@ describe("the list", () => {
       "Withdrawn",
       "Withdrawn · Pat Example: To do",
       "Withdrawn · Pat Example: Agreed and signed here",
+      "Not turned on yet",
     ]);
-    for (const state of states) {
+    for (const state of states.slice(0, 3)) {
       expect(state.querySelector(".lucide-circle-slash-2")).toBeTruthy();
     }
   });
 
   test("says when nothing is published, but not while it loads", () => {
     show("?screen=papers");
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
     expect(main()).not.toContain("Nothing is published yet");
     cleanup();
     list();
-    expect(main()).toContain("Nothing is published yet");
+    expect(main()).toContain(
+      `Nothing is published yetA document shows here once the owner publishes it.${W9}`,
+    );
+    // There is nothing to open.
+    expect(screen.queryByRole("link", { name: /W-9/ })).toBeNull();
+    cleanup();
+    signs(true);
+    list();
+    expect(main()).toContain(
+      `Nothing is published yetAdd a PDF, look at it, then publish it.${W9}`,
+    );
   });
 });
 
@@ -547,6 +562,7 @@ describe("several people", () => {
       expect.stringMatching(/^Three.*Jan 5, 20273 people have it$/),
       expect.stringMatching(/^One.*Jan 5, 20271 person has it$/),
       expect.stringMatching(/^None.*Jan 5, 2027Lee Sample: Closed$/),
+      expect.stringMatching(/^W-9/),
     ]);
   });
 });
@@ -671,7 +687,7 @@ describe("an open page", () => {
 
   test("keeps the last answer, and the focus, until the next one, but never for another document", async () => {
     page({ holder: signed({ copy: "making" }) });
-    const back = link("Documents for signing");
+    const back = link("Documents");
     act(() => back.focus());
     now(signed({ copy: "stopped" }));
     await wait(120_000);
@@ -752,10 +768,11 @@ describe("who opened the signed copy", () => {
 
 describe("documents that wait to be published", () => {
   test("are listed over the published ones, and open their own page", async () => {
+    signs(true);
     server.reads["paperLook:loaded"] = [draft()];
     list();
     expect(main()).toContain(
-      "Ready to look atExample paperEdition 1.0, Jan 2, 2027 · 2 pages · Contractors onlyPublished",
+      "Ready to look atExample paperEdition 1.0, Jan 2, 2027 · 2 pages · Contractors onlyNot published yetPublished",
     );
     server.run = () => new Promise(() => {});
     await enter(link(/^Example paper/));
@@ -764,20 +781,26 @@ describe("documents that wait to be published", () => {
     expect(main()).toContain("Not published yet");
   });
 
-  test("with none, the list says who loads them", () => {
-    list();
-    expect(main()).toContain(
-      "Nothing to look atWhoever looks after the site loads a document here first.",
-    );
-  });
-
-  test("the list waits for both parts", () => {
-    list();
-    expect(main()).toContain("Nothing to look at");
-    cleanup();
+  test("the list waits for both parts, and has no empty part", () => {
+    signs(true);
     server.reads["paperLook:loaded"] = undefined;
     list(row());
     expect(main()).not.toContain("Example paper");
+    cleanup();
+    server.reads["paperLook:loaded"] = [];
+    list(row());
+    expect(main()).toContain("Example paper");
+    expect(main()).not.toContain("Ready to look at");
+  });
+
+  test("other accounts see none, and don't ask for them", () => {
+    signs(false);
+    server.reads["paperLook:loaded"] = [draft({ sha256: "d".repeat(64) })];
+    server.asked = [];
+    list(row());
+    expect(main()).toContain("Only the owner can add one.");
+    expect(main()).not.toContain("Ready to look at");
+    expect(JSON.stringify(server.asked)).not.toContain("paperLook:loaded");
   });
 
   test("the page shows the words that would be signed", () => {
@@ -785,7 +808,7 @@ describe("documents that wait to be published", () => {
     waiting(draft());
     expect(main()).toContain("Contractors only");
     expect(main()).toContain("I agree to the example.");
-    expect(main()).toContain("You can't change these here.");
+    expect(screen.queryByRole("button", { name: /Change|Throw/ })).toBeNull();
   });
 
   test("one that isn't there, or not any more, can't be shown", () => {

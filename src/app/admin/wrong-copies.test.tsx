@@ -83,7 +83,7 @@ describe("the copies that the daily check found wrong", () => {
     server.asked = [];
     as("onboarding.manage");
     list();
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
     expect(section()).toBeNull();
     expect(server.asked).not.toContainEqual([FOUND, expect.anything()]);
   });

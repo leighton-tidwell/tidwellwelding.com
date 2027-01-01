@@ -1,11 +1,12 @@
 # The pages for documents to sign
 
-Three screens of the console are about documents to sign: the list, at
-`/admin?screen=papers`, one document, at `/admin?screen=paper&id=<its task>`, and the page
-that [adds one](#adding-a-document), at `/admin?screen=paper-add`. A document that waits to be
-published has no task, so its address holds the SHA-256 of its file. Once it is published from
-there, the page goes on under the address of its task. "Try again" in the list starts a signed
-copy again, see [Files that need attention](#files-that-need-attention).
+Three screens of the console are about documents to sign: the list, at `/admin?screen=papers`,
+one document, at `/admin?screen=paper&id=<its task>`, and the page that [adds
+one](#adding-a-document), at `/admin?screen=paper-add`. A document that waits to be published
+has no task, so its address holds the SHA-256 of its file. Once it is published from there,
+the page goes on under the address of its task. The page that adds one also [changes
+one](#changing-and-throwing-away) that waits, with that SHA-256 as its `id`. "Try again" in
+the list starts a signed copy again, see [Files that need attention](#files-that-need-attention).
 
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, `wrong-copies.tsx`, the
 `paper*.tsx` files beside them and `convex/paperState.ts`. What the server gives for a
@@ -19,13 +20,14 @@ The page of a published document shows its title, edition and date, who publishe
 when, its pages, who can get it, what signing means and the exact statement. A note says
 when it was withdrawn, and only otherwise that it is no longer in use.
 
-"Who has it" has a part for each person who has the document or had it, the one who was given
-it last first. It says how far they are, and when they signed or said no, what they wrote, the
-signed copy, and who opened that copy. Each of these shows only as far as the server tells it
-to this account. While nobody has a document that is in use and not withdrawn, the two
-accounts that run signing read that in a note on top instead, and so do owners and
-developers while `runsSigning` is `nobody`. Another account reads such a note only right
-after publishing it, with who can give it.
+"Who has it" has a part for each person who has the document or had it. Whoever still has to
+sign comes first, and in each group the one who was given it last. At first it shows 10 people,
+and "Show all" shows the others too. Each person's part says how far they are, and when they
+signed or said no, what they wrote, the signed copy, and who opened that copy. Each of these
+shows only as far as the server tells it to this account. While nobody has a document that is
+in use and not withdrawn, the two accounts that run signing read that in a note on top
+instead, and so do owners and developers while `runsSigning` is `nobody`. Another account
+reads such a note only right after publishing it, with who can give it.
 
 The way in is the row "Documents" under "Set up" on Onboarding, for who has
 `onboarding.manage`, and the same row in Settings for who also has `settings.shop`
@@ -45,8 +47,12 @@ The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 
 ## The list
 
-"Ready to look at" has the drafts from `paperLook.loaded`, which only the two accounts that
-run signing get, and "Published" the ones below.
+"Ready to look at" has the drafts from `paperLook.loaded`. It is only there for the two
+accounts that run signing (`runsSigning` in `people.me`), and only when a draft waits. For
+anybody else the page doesn't ask for them. "Published" has the ones below.
+
+The last row is always the W-9. It is part of the site, so it opens nothing. It says "Not
+turned on yet" as a fixed text, which has to change once people can get a W-9.
 
 `paperState.list({ token })` gives a row for every published document to sign, archived
 ones too, the newest first: title, edition and its date, what signing it means (`act`), when it
@@ -57,7 +63,8 @@ the same for everybody who may ask.
 While only one person ever had it, a row names them and their state. With more than one it says
 how many people have it open or signed it, and a closed task doesn't count there. When all of
 them are closed, the row names the one with the newest task. When nobody ever had it, the row
-says nothing about people.
+says "Nobody has it yet" while it is in use and not withdrawn, and nothing about people
+otherwise.
 
 Before that, a row says "Withdrawn", or "No longer in use" for one that was stopped and not
 withdrawn.
@@ -91,9 +98,28 @@ whether the document was saved. When no answer comes to that either, it says tha
 know, and to look at the list first.
 
 A refusal stands at the box it is about and the focus goes there: at the file, the title, the
-edition or the statement. Too many uploads and a check that didn't work stand above the
-buttons. Of several problems with a file only the first is shown. The texts are in
-`src/app/admin/paper-refusals.ts`.
+edition or the statement. Too many uploads, a check that didn't work and a document that was
+changed or is gone meanwhile stand above the buttons. Of several problems with a file only the
+first is shown. The texts are in `src/app/admin/paper-refusals.ts`.
+
+## Changing and throwing away
+
+The page of a document that waits has two buttons for the two accounts that run signing.
+
+"Change the words" opens the same form with everything filled in. Without another PDF, "Save
+and check" sends only the words, with `paperUpload.changeWords`. With one, it sends both with
+`paperUpload.upload`, and the new document takes the place of the one in `changes`. After
+either, the document's page opens anew once the list has it, so both files have to be looked at
+again. When nothing was changed, nothing is sent. When the document was published or thrown
+away meanwhile, the form says so and keeps what was typed. It also sends `wordsSha256`, the
+words it started from. When the other account changed them meanwhile, the server saves nothing,
+and the form says so and keeps what was typed too.
+
+"Throw it away" asks first and then calls `paperUpload.throwAway`. The list opens after it and
+says that the document is gone, or that it was published already. When no answer comes, the
+page says so and stays, if the document is still there. The question goes away when the words
+change while it is open. When they changed just before the yes arrived, nothing is thrown away
+and the page says so.
 
 ## Files that need attention
 
@@ -161,6 +187,9 @@ for any other ID. Otherwise:
 
 `change` is `null` for a document that was withdrawn or replaced, for a starter task in use, and
 for one that is no longer in use when the account doesn't run signing.
+
+"Stop using it" and "Bring it back" are under "About this document", for what `change` says.
+Both ask first. What they do is in `docs/onboarding-tasks-and-documents.md`.
 
 `mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
 `convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks

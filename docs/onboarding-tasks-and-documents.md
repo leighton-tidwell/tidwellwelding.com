@@ -15,8 +15,9 @@ given to anyone yet.
   `users.read`. In the menu it is part of Onboarding. Anyone else gets their
   opening screen. The console only decides what to show: `onboarding.tasks`,
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
-- **Documents for signing.** A row at the top leads to the documents to sign: the ones
-  that wait to be published, and the published ones with who has each
+- **Documents.** A row at the top leads to the documents to sign: the published
+  ones with who has each and, for the two accounts that run signing, the ones
+  that wait to be published
   ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.

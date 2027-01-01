@@ -55,7 +55,8 @@ export type View =
     }
   | { name: "papers" }
   | { name: "paper"; id: string }
-  | { name: "paper-add" }
+  /** With the SHA-256 of the document whose words change. */
+  | { name: "paper-add"; id?: string }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -188,7 +189,8 @@ export function viewIn(search: string): View | null {
     RECORDS.has(screen) ||
     screen === "people" ||
     screen === "time" ||
-    screen === "onboarding-lists";
+    screen === "onboarding-lists" ||
+    screen === "paper-add";
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,

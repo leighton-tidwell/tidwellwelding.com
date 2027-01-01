@@ -10,7 +10,7 @@ import { recheckQuestions, useAskHere } from "./ask";
 import { failureText } from "./failure-text";
 import { Note } from "./note";
 import { noticesOf, type Paper, PUBLISHED } from "./paper";
-import type { Did } from "./paper-common";
+import { type Did, useHere } from "./paper-common";
 import { fileRow, isFinal, type Look } from "./paper-files";
 import { type Answered, passwordProblem } from "./password-form";
 import { type Back, ScreenBoundary } from "./shell";
@@ -56,7 +56,7 @@ const LOOK_AGAIN: Partial<Record<Answer, string>> = {
   changed:
     "Something changed after you looked. Read the statement, open both files again, then tick both boxes again.",
   lookAgain:
-    "You opened the files more than 30 minutes ago. Open both again, then tick both boxes again.",
+    "You looked at it more than 30 minutes ago. Look at both files again.",
 };
 
 const NOT_PUBLISHED = "Not published.";
@@ -183,13 +183,7 @@ function PublishForm({
   const [ticks, setTicks] = useState({ statement: false, sample: false });
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState("");
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  const here = useHere();
 
   const agree =
     words.act === "agreed"

@@ -13,11 +13,12 @@ import {
   type NoteProps,
   type PaperProps,
 } from "./paper-common";
-import { PaperDraft } from "./paper-draft";
+import { type DraftProps, PaperDraft } from "./paper-draft";
 import { PaperFiles, useLook } from "./paper-files";
 import { GiveIt } from "./paper-give";
 import { WhoHasIt } from "./paper-holder";
 import { justPublished } from "./paper-publish";
+import { UseIt } from "./paper-use";
 import {
   type Back,
   Dotted,
@@ -39,7 +40,7 @@ type Publish = {
   fresh: boolean;
   /** Puts the address of the published document in the place of the loaded one. */
   onPublished: (taskId: Paper["taskId"]) => void;
-};
+} & Pick<DraftProps, "onChange" | "onGone">;
 
 /** One document to sign. Before it is published it has no task, so its address holds
  * the SHA-256 of its file. */
@@ -49,6 +50,8 @@ export function PaperPage({
   back,
   fresh,
   onPublished,
+  onChange,
+  onGone,
   ...doors
 }: PageProps & Doors & Publish) {
   // The console starts this page again for the new address.
@@ -58,7 +61,10 @@ export function PaperPage({
   const onDid = (did: Did) =>
     setLast((before) => ({ ...did, time: (before?.time ?? 0) + 1 }));
   return /^[0-9a-f]{64}$/.test(id) ? (
-    <PaperDraft key={id} {...{ token, id, back }} onPublished={onPublished} />
+    <PaperDraft
+      key={id}
+      {...{ token, id, back, onPublished, onChange, onGone }}
+    />
   ) : (
     <PublishedPaper {...{ token, id, back, last, onDid }} {...doors} />
   );
@@ -119,7 +125,9 @@ function PublishedPaper({
 
         <GiveIt {...props} files={files} />
 
-        <About paper={paper} />
+        <About paper={paper}>
+          <UseIt {...props} />
+        </About>
       </div>
     </>
   );
@@ -178,7 +186,7 @@ function withdrawnWords({ holders }: Paper): string {
     .join(" ");
 }
 
-function notInUse(paper: Paper): NoteProps {
+export function notInUse(paper: Paper): NoteProps {
   const { stopped, holders, runsSigning } = paper;
   // The owner account is one of the two that run signing, so it can't ask itself.
   const other =

@@ -3178,7 +3178,8 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
-  .ob-tasks div.admin-row:hover {
+  .ob-tasks div.admin-row:hover,
+  .admin-row--still:hover {
     background: none;
   }
 }
@@ -5790,6 +5791,14 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* The edge of the list would cut the ring off. */
 .ob-tasks > li:focus-visible {
   outline-offset: -2px;
+}
+
+/* Off the text, which starts at the very edge. */
+.ob-people > li:focus-visible {
+  margin-inline: calc(-1 * var(--adm-space-2));
+  margin-bottom: calc(-1 * var(--adm-space-2));
+  padding-inline: var(--adm-space-2);
+  padding-bottom: var(--adm-space-2);
 }
 
 .ob-tasks summary.admin-row {

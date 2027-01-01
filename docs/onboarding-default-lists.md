@@ -15,8 +15,8 @@ part that has a page:
 
 A number that is zero is left out. When the numbers don't load, the rows still open their
 pages. Settings has the same rows in its section "Onboarding", for who also has
-`settings.shop`, so HR doesn't see that one. "Default lists" and "Documents for
-signing" have a link back to Onboarding, also when they were opened from Settings.
+`settings.shop`, so HR doesn't see that one. "Default lists" and "Documents"
+have a link back to Onboarding, also when they were opened from Settings.
 
 ## Default lists
 

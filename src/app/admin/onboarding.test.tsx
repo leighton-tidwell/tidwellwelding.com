@@ -53,7 +53,7 @@ describe("who gets there", () => {
     expect(setUp().map(words)).toEqual(["Default lists 2 lists", documents]);
     for (const [name, title] of [
       [/^Default lists/, "Default lists"],
-      [/^Documents/, "Documents for signing"],
+      [/^Documents/, "Documents"],
     ] as const) {
       await enter(link(name));
       expect(heading()).toBe(title);

@@ -19,6 +19,7 @@ import {
   SHA,
   server,
   show,
+  signs,
   words,
 } from "./paper-test-setup";
 
@@ -36,12 +37,6 @@ const answers = (by: Record<string, unknown>) => {
 };
 const sent = (name: string) =>
   server.runs.flatMap(([ran, args]) => (ran === name ? [args] : []));
-const signs = (runsSigning: boolean) => {
-  server.reads["people:me"] = {
-    ...{ id: "me", name: "Sam Example", role: "admin", runsSigning },
-    permissions: ["users.read", "onboarding.manage"],
-  };
-};
 const pdf = (content = "%PDF-1.7") => new File([content], "example.pdf");
 const pdfBox = () => screen.getByLabelText<HTMLInputElement>(/^The PDF/);
 const textBox = (name: RegExp) => screen.getByLabelText(name);
@@ -87,7 +82,7 @@ describe("the way in", () => {
     signs(false);
     show("?screen=papers");
     const door = () => screen.queryByRole("button", { name: "Add a document" });
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
     expect(door()).not.toBeInTheDocument();
     cleanup();
     signs(true);
@@ -382,6 +377,22 @@ describe("while the file is checked", () => {
     seen.mockRestore();
   });
 
+  it("stays at the box that was refused after a Cancel that failed", async () => {
+    const check = await checking(null);
+    server.run = async () => {
+      throw new Error("Server error");
+    };
+    await press(/^Cancel$/);
+    await screen.findByRole("alert");
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    const problems = [{ code: "notPdf" }];
+    await act(async () => check.end({ result: "refused", problems }));
+    await waitFor(() => expect(pdfBox()).toHaveFocus());
+    const last = seen.mock.contexts.at(-1) as Element;
+    seen.mockRestore();
+    expect(last.contains(pdfBox())).toBe(true);
+  });
+
   it("says so when Cancel fails, and can be pressed again", async () => {
     await checking({ result: "canceled" });
     const answer = server.run;
@@ -438,11 +449,11 @@ describe("while the file is checked", () => {
     const dialog = within(screen.getByRole("alertdialog"));
     expect(sent("paperUpload:cancel")).toEqual([]);
     await enter(dialog.getByRole("button", { name: "Leave anyway" }));
-    await waitFor(() => expect(heading()).toBe("Documents for signing"));
+    await waitFor(() => expect(heading()).toBe("Documents"));
     expect(sent("paperUpload:cancel")).toEqual([attempt()]);
     // Saved all the same: it must not pull them back here.
     await act(async () => check.end({ result: "saved", sha256: SHA }));
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
   });
 });
 
@@ -475,7 +486,7 @@ describe("while the browser still reads the file", () => {
     await enter(link("Documents"));
     const dialog = within(screen.getByRole("alertdialog"));
     await enter(dialog.getByRole("button", { name: "Leave anyway" }));
-    await waitFor(() => expect(heading()).toBe("Documents for signing"));
+    await waitFor(() => expect(heading()).toBe("Documents"));
     await act(async () => read.end());
     expect(server.runs).toEqual([]);
   });

@@ -121,6 +121,13 @@ export const paper = (fields: Partial<Paper> = {}): Paper => ({
   holders: fields.holder ? [each(fields.holder, fields)] : [],
   ...fields,
 });
+/** Who is looking: an account that runs signing, or another one, such as HR's. */
+export const signs = (runsSigning: boolean) => {
+  server.reads["people:me"] = {
+    ...{ id: "me", name: "Sam Example", role: "admin", runsSigning },
+    permissions: ["users.read", "onboarding.manage"],
+  };
+};
 export const SHA = "a".repeat(64);
 /** One that waits to be published. */
 export const draft = (fields: Partial<Draft> = {}): Draft => ({

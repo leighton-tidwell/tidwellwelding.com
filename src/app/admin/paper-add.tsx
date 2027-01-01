@@ -22,6 +22,7 @@ import { dayProblem } from "../../../convex/lib/dates";
 import DateField, { useDateGate } from "./date-field";
 import { failureText } from "./failure-text";
 import { Field } from "./paper";
+import { useHere } from "./paper-common";
 import {
   type Checked,
   kilobytes,
@@ -29,7 +30,7 @@ import {
   type Refusal,
   refusalsOf,
 } from "./paper-refusals";
-import { type Back, LoadingState, PageHeader } from "./shell";
+import { type Back, LoadingState, PageHeader, RecordGone } from "./shell";
 import { FOR } from "./task-list";
 import { sameForm, trackUpload, useUnsavedChanges } from "./unsaved-changes";
 
@@ -38,9 +39,13 @@ type Act = keyof Limits;
 type Props = {
   token: string;
   back: Back;
+  /** The SHA-256 of the document that is changed, instead of adding one. */
+  changes?: string;
+  onCancel: () => void;
   /** Opens the document that was saved. */
-  onAdded: (sha256: string) => void;
+  onSaved: (sha256: string) => void;
 };
+type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
 
 const EMPTY = {
   act: "",
@@ -69,19 +74,41 @@ const ACTS: { value: Act; label: string; about: string }[] = [
   },
 ];
 
-/** Where the owner adds a PDF to sign. The server checks it and saves it as a
- * document that waits to be looked at and published. */
-export function PaperAdd({ token, back, onAdded }: Props) {
+/** Where the owner adds a PDF to sign, or changes one that waits to be published.
+ * The server checks it and saves it as a document to look at and publish. */
+export function PaperAdd(props: Props) {
+  const { token, back, changes, onSaved } = props;
   const limits = useQuery(api.paperUpload.limits, { token });
+  const drafts = useQuery(api.paperLook.loaded, changes ? { token } : "skip");
+  const found = drafts?.find(({ sha256 }) => sha256 === changes);
+  /** As it was first: another PDF takes it off that list before the answer is here. */
+  const [draft, setDraft] = useState<Draft>();
+  if (found && !draft) setDraft(found);
+  const [saved, setSaved] = useState<string>();
+  /** The answer for another PDF can be here before the list that has it. */
+  const isListed = drafts?.some(({ sha256 }) => sha256 === saved);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!saved || !isListed || opened.current) return;
+    opened.current = true;
+    onSaved(saved);
+  }, [saved, isListed, onSaved]);
+  if (drafts && !found && !draft) {
+    return <RecordGone noun="document" back={back} />;
+  }
   return (
     <>
       <PageHeader
-        title="Add a document"
+        title={changes ? "Change the words" : "Add a document"}
         meta="Nobody gets it until you have looked at it and published it."
         back={back}
       />
-      {limits ? (
-        <AddForm {...{ token, back, onAdded, limits }} />
+      {limits && (draft || !changes) && (!saved || isListed) ? (
+        <AddForm
+          {...props}
+          {...{ limits, draft }}
+          onSaved={changes ? setSaved : onSaved}
+        />
       ) : (
         <LoadingState rows={5} />
       )}
@@ -89,22 +116,35 @@ export function PaperAdd({ token, back, onAdded }: Props) {
   );
 }
 
-function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
-  const [form, setForm] = useState(EMPTY);
+function AddForm({
+  token,
+  onCancel,
+  onSaved,
+  limits,
+  draft,
+}: Props & {
+  limits: Limits;
+  draft?: Draft;
+}) {
+  const [start] = useState<Form>(() => (draft ? formOf(draft) : EMPTY));
+  const [form, setForm] = useState(start);
   const [file, setFile] = useState<File>();
   const [refusals, setRefusals] = useState<Refusal[]>([]);
   const [stopped, setStopped] = useState(false);
   const [notStopped, setNotStopped] = useState(false);
   const gate = useDateGate();
-  const check = useCheck(token);
+  const check = useCheck(token, draft);
+  const changeWords = useMutation(api.paperUpload.changeWords);
+  const here = useHere();
   const { sending, markEdited, sendEdits } = useUnsavedChanges({
-    same: !file && sameForm(form, EMPTY),
+    same: !file && sameForm(form, start),
   });
+  const checking = sending && file !== undefined;
   const limit = limits[form.act === "received" ? "received" : "agreed"];
 
   const missing: Record<Box, string | null> = {
     act: form.act ? null : "Choose what signing it means.",
-    file: file ? null : "Choose a PDF.",
+    file: file || draft ? null : "Choose a PDF.",
     title: line(form.title) ? null : "Enter a title.",
     editionLabel: line(form.editionLabel) ? null : "Enter an edition.",
     editionDate: dayProblem(form.editionDate, { required: true }),
@@ -127,10 +167,10 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
 
   const actions = useRef<HTMLDivElement>(null);
   // What appears above them pushes them down, and Cancel has to stay in reach.
+  const above = sending ? (notStopped ? "notStopped" : "checking") : null;
   useEffect(() => {
-    if (sending || notStopped)
-      actions.current?.scrollIntoView({ block: "nearest" });
-  }, [sending, notStopped]);
+    if (above) actions.current?.scrollIntoView({ block: "nearest" });
+  }, [above]);
 
   const edited = (box: Box) => {
     markEdited();
@@ -150,15 +190,16 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
     onChange: set(box),
   });
 
+  const words = {
+    title: line(form.title),
+    editionLabel: line(form.editionLabel),
+    editionDate: form.editionDate,
+    act: form.act,
+    statement: form.statement.trim(),
+    audience: "contractor" as const,
+  };
   const send = (picked: File) =>
-    check.run(() => readFile(picked, limit.bytes), {
-      title: line(form.title),
-      editionLabel: line(form.editionLabel),
-      editionDate: form.editionDate,
-      act: form.act,
-      statement: form.statement.trim(),
-      audience: "contractor",
-    });
+    check.run(() => readFile(picked, limit.bytes), words);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -168,7 +209,8 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
       boxes.map((box) => ({ id: idOf(box), problem: missing[box] })),
     );
     const picked = fileInBox() ?? file;
-    if (!isReady || !picked) return;
+    if (!isReady) return;
+    if (!picked && sameForm(form, start)) return onCancel();
     // A box that locks would drop the focus.
     event.currentTarget
       .querySelector<HTMLElement>("[type=submit]")
@@ -177,22 +219,25 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
     setStopped(false);
     setNotStopped(false);
     let found: Refusal[] = [];
-    const sha256 = await sendEdits(() =>
-      trackUpload(async () => {
-        try {
-          const answer = await send(picked);
-          if (answer.result === "saved") return answer.sha256;
-          found = refusalsOf(answer, limit);
-        } catch (err) {
-          found = [{ at: "form", text: failureText(err, NOT_KNOWN) }];
-        }
-        return false;
-      }),
-    );
-    if (sha256) {
-      onAdded(sha256);
-      return;
-    }
+    const save = async (asked: () => Promise<Checked>, fallback?: string) => {
+      try {
+        const answer = await asked();
+        if (answer.result === "saved") return answer.sha256;
+        found = refusalsOf(answer, limit);
+      } catch (err) {
+        found = [{ at: "form", text: failureText(err, fallback) }];
+      }
+      return false;
+    };
+    const sha256 = await sendEdits(async () => {
+      if (picked) return trackUpload(() => save(() => send(picked), NOT_KNOWN));
+      if (!draft) return false;
+      const { sha256, wordsSha256 } = draft;
+      return save(() => changeWords({ token, sha256, wordsSha256, words }));
+    });
+    // They may have gone Back while it was on its way.
+    if (!here.current) return;
+    if (sha256) return onSaved(sha256);
     refused.current = found.length > 0;
     setStopped(found.length === 0);
     setRefusals(found);
@@ -216,7 +261,8 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
           />
           <PdfPicker
             error={errorOf("file")}
-            hint={`Only add documents you or someone you trust made. Text only, no pictures for now. At most ${kilobytes(limit.bytes)} KB and ${limit.pages} pages.`}
+            required={!draft}
+            hint={`${draft ? "Choose one only to replace the file you added. " : ""}Only add documents you or someone you trust made. Text only, no pictures for now. At most ${kilobytes(limit.bytes)} KB and ${limit.pages} pages.`}
             onPick={(picked) => {
               setFile(picked);
               edited("file");
@@ -263,7 +309,7 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
           {formError}
         </div>
       ) : null}
-      {sending ? (
+      {checking ? (
         <div className="up-busy">
           <label htmlFor="paper-checking">Checking the file…</label>
           <progress id="paper-checking" />
@@ -273,7 +319,7 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
         </div>
       ) : null}
       <span className="admin-sr-only" role="status">
-        {sending
+        {checking
           ? "Checking the file…"
           : stopped
             ? "Canceled. Nothing was saved."
@@ -287,17 +333,31 @@ function AddForm({ token, back, onAdded, limits }: Props & { limits: Limits }) {
       <div ref={actions} className="admin-actions">
         <Button
           variant="secondary"
-          onClick={() => (sending ? cancel() : back.onOpen())}
+          onClick={() => (sending ? cancel() : onCancel())}
         >
           Cancel
         </Button>
         <Button type="submit" ariaBusy={sending}>
-          {sending ? "Checking…" : "Add and check"}
+          {checking
+            ? "Checking…"
+            : sending
+              ? "Saving…"
+              : draft
+                ? "Save and check"
+                : "Add and check"}
         </Button>
       </div>
     </form>
   );
 }
+
+const formOf = ({ words }: Draft): Form => ({
+  act: words.act,
+  title: words.title,
+  editionLabel: words.editionLabel,
+  editionDate: words.editionDate,
+  statement: words.statement,
+});
 
 /** What the file box holds now. Chrome doesn't tell when a file with the same name
  * is chosen again, and can't read the one from before any more. */
@@ -316,7 +376,10 @@ async function readFile(
 }
 
 /** One check of a file at a time, which Cancel and leaving the page stop. */
-function useCheck(token: string) {
+function useCheck(token: string, draft?: Draft) {
+  /** The one it takes the place of, as it was when the form opened: the form
+   * sends all the words, so it could undo what somebody else changed since. */
+  const from = { changes: draft?.sha256, wordsSha256: draft?.wordsSha256 };
   const upload = useAction(api.paperUpload.upload);
   const stop = useMutation(api.paperUpload.cancel);
   const running = useRef<{
@@ -336,7 +399,7 @@ function useCheck(token: string) {
       // Stopped while the file was read.
       if (running.current?.attempt !== attempt) return { result: "canceled" };
       running.current.isSent = true;
-      return upload({ token, attempt, file: ready.file, words });
+      return upload({ token, attempt, file: ready.file, words, ...from });
     };
     try {
       // The check goes on for a while after a cancel, and nobody waits for that.
@@ -459,10 +522,12 @@ function ActChoice({
 
 function PdfPicker({
   hint,
+  required,
   error,
   onPick,
 }: {
   hint: string;
+  required: boolean;
   error?: string;
   onPick: (file: File | undefined) => void;
 }) {
@@ -470,14 +535,14 @@ function PdfPicker({
   return (
     <div className="tsws-field">
       <label className="tsws-field__label" htmlFor={id}>
-        <Required>The PDF</Required>
+        {required ? <Required>The PDF</Required> : "The PDF"}
       </label>
       <input
         className="adm-file"
         id={id}
         type="file"
         accept="application/pdf,.pdf"
-        required
+        required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, error)}
         onChange={(event) => onPick(event.target.files?.[0])}
