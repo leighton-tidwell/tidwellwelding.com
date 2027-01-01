@@ -5664,6 +5664,23 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   overflow-wrap: anywhere;
 }
 
+/* What somebody got, under what was said about the change. */
+.admin-note:has(> .ob-note) {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-note > .ob-note {
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+}
+
+.adm-said > .admin-note,
+.admin-gate__error + .admin-note {
+  margin-top: var(--adm-space-3);
+}
+
 /* A thumb's height, one under the other. */
 @media (max-width: 639.98px) {
   .adm-paper .admin-actions {

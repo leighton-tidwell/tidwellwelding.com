@@ -29,6 +29,7 @@ import {
 import { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import { cannotFocus, closeAndFocus, useFocusOnOpen } from "./focus";
+import { moreGivenNote, type OpenOnboarding } from "./given-tasks";
 import type { Person } from "./people";
 import { trackAction } from "./unsaved-changes";
 import { useRun } from "./use-run";
@@ -88,10 +89,12 @@ function typesOutside(part: Element | null | undefined): boolean {
 /** What can ask before it happens. A reset asks only when it needs their own
  * password. */
 type Asked = Exclude<AccountAction, "invite">;
-/** It happened, but somebody still has to send the link. */
-type NoLink = { noLink: string };
+/** It happened, but somebody still has to send the link. `note` is the rest. */
+type NoLink = { noLink: string; note: ReactNode };
+/** What came of it. */
+type Said = { note: ReactNode };
 /** Resolves to what came of it, or why the password was not taken. */
-type Send = (password?: string) => Promise<string | NoLink | PasswordRefused>;
+type Send = (password?: string) => Promise<Said | NoLink | PasswordRefused>;
 
 /** The panel beside someone's account: send a link, turn it off or on. Which
  * of these show follows the same rules the server checks. */
@@ -101,12 +104,14 @@ export function AccountActions({
   person,
   name,
   canChangeRole,
+  onOpenOnboarding,
 }: {
   token: string;
   actor: Actor & { id: string };
   person: Person;
   name: string;
   canChangeRole: boolean;
+  onOpenOnboarding: OpenOnboarding;
 }) {
   const sendLink = useAction(api.people.sendLink);
   const setActive = useMutation(api.people.setActive);
@@ -120,7 +125,7 @@ export function AccountActions({
   const [asked, setAsked] = useState<Asked | null>(null);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const said = useRef<HTMLParagraphElement>(null);
+  const said = useRef<HTMLDivElement>(null);
 
   const may = (action: AccountAction) =>
     accountRefusal(action, actor, person.id) === null;
@@ -183,15 +188,14 @@ export function AccountActions({
         setAtBox(false);
         setNoLink("");
         const result = await send(password);
-        if (typeof result === "string") return result;
-        if ("noLink" in result) {
-          setNoLink(result.noLink);
-          return "";
+        if ("password" in result) {
+          setAtBox(true);
+          throw new ConvexError(refusedText(result));
         }
-        setAtBox(true);
-        throw new ConvexError(refusedText(result));
+        if ("noLink" in result) setNoLink(result.noLink);
+        return result.note;
       },
-      (result) => result,
+      (said) => said,
       doing,
       UNCLEAR,
     );
@@ -204,34 +208,55 @@ export function AccountActions({
       const said = EMAIL_SAID[sent.email](what);
       // Shown like every other refusal.
       if (sent.email === "refused") throw new ConvexError(said);
-      return said;
+      return { note: said };
     };
   const reactivate: Send = async (password) => {
     const done = await trackAction(() => turnOn({ ...theirs, password }));
     if ("password" in done) return done;
-    if (done.on === "already") return "This account was already turned on.";
+    if (done.on === "already") {
+      return { note: "This account was already turned on." };
+    }
+    const note = moreGivenNote(done, onOpenOnboarding);
     // Whoever can send a reset can send an invite too. The time is only true for
     // the person who turned the account on.
     const canSend = may("reset");
     const who = canSend ? "You" : "Somebody who can send password resets";
     switch (done.email) {
       case "sent":
-        return "Account reactivated. We emailed them a link to choose a password.";
+        return {
+          note: (
+            <>
+              Account reactivated. We emailed them a link to choose a password.
+              {note}
+            </>
+          ),
+        };
       case "unsure":
-        return "Account reactivated. We can't tell if the email with the link went out. Ask them to check for it before another one is sent.";
+        return {
+          note: (
+            <>
+              Account reactivated. We can't tell if the email with the link went
+              out. Ask them to check for it before another one is sent.
+              {note}
+            </>
+          ),
+        };
       case "refused":
         return {
           noLink: `Account reactivated, but they can't sign in yet: the email with the link didn't go out. ${who} can send it again.`,
+          note,
         };
       case "limited":
         return {
           noLink: `Account reactivated, but they can't sign in yet. No link was sent, because too many went out in the last 24 hours. ${who} ${canSend ? `can send one ${inHowLong(done.retryAt, Date.now())}` : "has to send one later"}.`,
+          note,
         };
     }
   };
   const deactivate: Send = async (password) =>
-    (await setActive({ ...theirs, active: false, password })) ??
-    "They are signed out and can't sign in.";
+    (await setActive({ ...theirs, active: false, password })) ?? {
+      note: "They are signed out and can't sign in.",
+    };
   const resetPassword = emailLink("Reset link");
 
   const ask = (action: Asked) => {
@@ -364,18 +389,22 @@ export function AccountActions({
         </div>
       ) : null}
       {wrongAtEnd ? (
-        <p className="admin-gate__error" role="alert" ref={said}>
+        <p
+          className="admin-gate__error"
+          role="alert"
+          ref={note ? undefined : said}
+        >
           {wrongAtEnd}
         </p>
       ) : null}
       {/* Always here, so a screen reader hears what appears in it. */}
-      <p
+      <div
         className={note ? "admin-note" : "admin-sr-only"}
         role="status"
         ref={note ? said : undefined}
       >
         {note}
-      </p>
+      </div>
     </aside>
   );
 }

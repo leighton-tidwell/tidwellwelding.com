@@ -671,6 +671,11 @@ function Screens({
               : undefined
           }
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
+          onOpenOnboarding={
+            can("onboarding.manage")
+              ? () => go({ name: "onboarding" })
+              : undefined
+          }
           {...filtered("people")}
         />
       )}
