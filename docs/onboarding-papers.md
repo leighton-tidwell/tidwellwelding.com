@@ -339,7 +339,8 @@ now (`canStart`).
 
 Wrong files come first, then late copies, each with the longest first. It gives at most
 100 (`LIST_ROWS`) and says in `more` whether there are others. A file that went wrong is
-only on the list once somebody tried to open it. A late copy that hasn't stopped needs
+only on this list once somebody tried to open it. The daily check finds the others
+(`docs/onboarding-signed-file-check.md`). A late copy that hasn't stopped needs
 nobody: the job goes on trying by itself.
 
 `signedCopyOpens.startAgain` starts a stopped copy again, for the same people. It takes
