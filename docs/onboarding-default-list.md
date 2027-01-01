@@ -14,7 +14,7 @@ Without a role or a list, nothing is given. Somebody whose work type isn't saved
 
 ## What they get
 
-Every task on the list that they **miss**, in the order of the list, after the tasks they have. Each is required and has no due date. A required task they have open, did or had closed isn't given again. Only a video can be optional, and then it depends:
+Every task on the list that they **miss**. New tasks come in the order of the list, after the tasks they have. Each is required and has no due date. A required task they have open, did or had closed isn't given again. Only a video can be optional, and then it depends:
 
 | The optional video is | What the list does                                                                                                                                                                            |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ If they also have or had the same video as required, or finished it before, they
 
 Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
 
-The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the new tasks. A video they had open as optional keeps its place and who gave it, and the audit log says who made it required. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
 
 ## What can't be given now
 
