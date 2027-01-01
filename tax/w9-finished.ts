@@ -1,6 +1,6 @@
 /**
- * The finished W-9 files: the unsigned one to look at, and the two signed
- * copies. They are only made here, not stored or sent.
+ * The finished W-9 files: the unsigned one to look at, and the signed one.
+ * They are only made here, not stored or sent.
  */
 import { ConvexError } from "convex/values";
 import {
@@ -11,7 +11,6 @@ import {
   rgb,
 } from "pdf-lib";
 import { requireTypedName } from "../convex/lib/typedName";
-import { LEGAL_NAME } from "../src/lib/business";
 import { isPageTime, timeText } from "../src/lib/signed-pdf/page-texts";
 import { wrap } from "../src/lib/signed-pdf/signature-page";
 import {
@@ -50,9 +49,8 @@ const CERTIFICATION = [
 ];
 const SIGNING =
   'By typing your name and pressing "Sign and send my W-9", you sign this form and make the certification above under penalties of perjury.';
-const FULL_NOTE =
+const NOTE =
   "To the best of our knowledge, this electronic Form W-9 was submitted by the payee named on it.";
-const HIDDEN_NOTE = `Number hidden. The signed original is kept by ${LEGAL_NAME}`;
 
 // Positions are in points from the bottom left corner. The name and the time
 // stand beside the two printed lines "Signature of" and "U.S. person".
@@ -67,10 +65,11 @@ const SIZE = 10;
 const LEADING = 14;
 const TEST_SIZE = 240;
 
-/** Copies first: nothing a caller changes later can make two files differ. */
+/** Copies first: nothing a caller changes later reaches the file. */
 function copyInput({ blank, answers, taxNumber, test }: W9Input): W9Input {
   return {
-    blank: blank.slice(),
+    // Not `slice`: on a Node Buffer it shares the memory.
+    blank: new Uint8Array(blank),
     answers: checkAnswers(answers),
     taxNumber,
     test,
@@ -107,10 +106,6 @@ async function fillWithNumber({ blank, answers, taxNumber }: W9Input) {
   for (const key of Object.keys(BOX_NAMES) as (keyof W9Answers)[]) {
     refuseNumberIn(taxNumber, BOX_NAMES[key], answers[key]);
   }
-  const { business } = answers;
-  if (business.kind === "other") {
-    refuseNumberIn(taxNumber, BOX_NAMES.business, business.text);
-  }
   return pdf;
 }
 
@@ -119,7 +114,8 @@ function sign(
   pdf: PDFDocument,
   font: PDFFont,
   { crossOutItem2 }: W9Answers,
-  { name, time, note }: { name: string; time: string; note: string },
+  name: string,
+  time: string,
 ) {
   if (font.widthOfTextAtSize(name, NAME_LINE.size) > SIGNATURE_WIDTH) {
     throw new W9Error("Typed name: too long");
@@ -152,7 +148,7 @@ function sign(
   write(SIGNING);
   write(`Typed name: ${name}`);
   write(`Electronically signed: ${time}`);
-  write(note);
+  write(NOTE);
 }
 
 function printTest(pdf: PDFDocument, font: PDFFont) {
@@ -180,13 +176,10 @@ export async function makeUnsignedW9(input: W9Input): Promise<Uint8Array> {
   return saveW9(pdf);
 }
 
-/**
- * Both signed copies. `hidden` starts from the blank form again and never gets
- * the number.
- */
+/** The same form, signed. It is filled in from the blank form again. */
 export async function makeSignedW9(
   input: W9Input & W9Signature,
-): Promise<{ full: Uint8Array; hidden: Uint8Array }> {
+): Promise<Uint8Array> {
   const { typedName, signedAt } = input;
   const form = copyInput(input);
   const name = checkTypedName(typedName);
@@ -196,18 +189,10 @@ export async function makeSignedW9(
   // The second line is the Central time.
   const [, time = ""] = timeText(signedAt).split("\n");
 
-  const withNumber = await fillWithNumber(form);
+  const pdf = await fillWithNumber(form);
   refuseNumberIn(form.taxNumber, "Typed name", name);
-  const withoutNumber = await fillW9(form.blank, form.answers);
-
-  const finish = async (pdf: PDFDocument, note: string) => {
-    const font = await embedFont(pdf);
-    sign(pdf, font, form.answers, { name, time, note });
-    if (form.test) printTest(pdf, font);
-    return saveW9(pdf);
-  };
-  return {
-    full: await finish(withNumber, FULL_NOTE),
-    hidden: await finish(withoutNumber, HIDDEN_NOTE),
-  };
+  const font = await embedFont(pdf);
+  sign(pdf, font, form.answers, name, time);
+  if (form.test) printTest(pdf, font);
+  return saveW9(pdf);
 }

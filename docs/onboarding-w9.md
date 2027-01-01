@@ -20,17 +20,20 @@ The permission `taxforms.read` belongs to the Owner role only: a developer doesn
 signature. It only makes them: nothing calls it yet, and it stores and sends
 nothing.
 
+- **Only individuals:** people who sign for themselves, sole proprietors, and the
+  only owner of an LLC that is taxed as part of their own taxes. Such an owner's
+  name goes on line 1 and the LLC's on line 2. Any other kind on line 3a is
+  refused, and line 3b and the codes on line 4 stay empty. The form page below
+  still asks for them.
 - **`makeUnsignedW9`** gives the filled-in form with an empty signature line, for
   the person to read. The same answers and number always give the same bytes, so
   a later fill can be compared with what the person saw.
-- **`makeSignedW9`** gives two copies, `full` and `hidden`. Both have the typed
-  name, the date and the Central time on the signature line, and one more page
-  with the certification, the name and the time. They differ only in the tax
-  number and in the note at the end of that page. `hidden` is filled in from the
-  blank form again, and the number is never written on it.
-- **The typed name** follows the same rules as every signature on the site
-  (`convex/lib/typedName.ts`). It also has to fit on the line, in letters that
-  the font has. Otherwise it is refused, never cut.
+- **`makeSignedW9`** fills in the blank form again. It adds the typed name, the
+  date and the Central time on the signature line, and one more page with the
+  certification, the name and the time.
+- **The typed name** is checked with `requireTypedName`, as on a paper. It also
+  has to fit on the line, in letters that the font has. Otherwise it is refused,
+  never cut.
 - **A text that contains the tax number** is refused, also when the digits have
   spaces or other characters between them.
 - **Errors** name the box, never what was typed in it.

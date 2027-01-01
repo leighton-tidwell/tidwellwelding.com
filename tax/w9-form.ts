@@ -40,25 +40,10 @@ const oneLine = z.string().superRefine((text, context) => {
 
 const answersSchema = z.strictObject({
   name: oneLine,
+  /** Also where the only owner of an LLC puts its name. */
   businessName: oneLine.optional(),
-  /** Line 3a. */
-  business: z.discriminatedUnion("kind", [
-    z.strictObject({
-      kind: z.enum([
-        "individual",
-        "cCorporation",
-        "sCorporation",
-        "partnership",
-        "trustOrEstate",
-      ]),
-    }),
-    z.strictObject({ kind: z.literal("llc"), code: z.enum(["C", "S", "P"]) }),
-    z.strictObject({ kind: z.literal("other"), text: oneLine }),
-  ]),
-  /** Line 3b: "you have any foreign partners, owners, or beneficiaries". */
-  foreignPartners: z.boolean(),
-  exemptPayeeCode: oneLine.optional(),
-  fatcaCode: oneLine.optional(),
+  /** Line 3a. The other kinds aren't filled in here. */
+  business: z.strictObject({ kind: z.literal("individual") }),
   address: oneLine,
   cityStateZip: oneLine,
   /** "ssn" is for a Social Security number or an ITIN. */
@@ -73,9 +58,6 @@ export const BOX_NAMES: Record<keyof W9Answers, string> = {
   name: "Line 1",
   businessName: "Line 2",
   business: "Line 3a",
-  foreignPartners: "Line 3b",
-  exemptPayeeCode: "Line 4, exempt payee code",
-  fatcaCode: "Line 4, FATCA code",
   address: "Line 5",
   cityStateZip: "Line 6",
   numberKind: "Part I",
@@ -92,15 +74,6 @@ export function checkAnswers(input: W9Answers): W9Answers {
     const why = issue?.code === "custom" ? issue.message : "not a valid answer";
     throw new W9Error(`${box}: ${why}`);
   }
-  // The kinds that the form names on line 3b.
-  const { business } = data;
-  const has3b =
-    business.kind === "partnership" ||
-    business.kind === "trustOrEstate" ||
-    (business.kind === "llc" && business.code === "P");
-  if (data.foreignPartners && !has3b) {
-    throw new W9Error(`${BOX_NAMES.foreignPartners}: not for this line 3a`);
-  }
   return data;
 }
 
@@ -109,24 +82,10 @@ type Box = { x: number; y: number; width: number };
 const TEXT_BOXES = {
   name: { x: 58.6, y: 659.97, width: 517.4 },
   businessName: { x: 58.6, y: 635.97, width: 517.4 },
-  exemptPayeeCode: { x: 543.6, y: 587.97, width: 32.4 },
-  fatcaCode: { x: 500.6, y: 551.97, width: 75.4 },
   address: { x: 58.6, y: 491.97, width: 329.45 },
   cityStateZip: { x: 58.6, y: 467.97, width: 329.45 },
 } satisfies Partial<Record<keyof W9Answers, Box>>;
-const LLC_CODE_BOX = { x: 417.6, y: 588.97, width: 28.8 };
-const OTHER_TEXT_BOX = { x: 162.4, y: 551.97, width: 284 };
-
-const CHECK_BOXES: Record<W9Answers["business"]["kind"], [number, number]> = {
-  individual: [73, 603.72],
-  cCorporation: [180, 603.72],
-  sCorporation: [252, 603.72],
-  partnership: [324, 603.72],
-  trustOrEstate: [388.8, 603.72],
-  llc: [73, 590.47],
-  other: [73, 553.97],
-};
-const FOREIGN_PARTNERS_BOX = [440.6, 520.97] as const;
+const INDIVIDUAL_BOX = [73, 603.72] as const;
 
 // Left end, right end and height of the line through each line of item 2.
 const ITEM_2 = [
@@ -208,15 +167,7 @@ export async function fillW9(
     const text = answers[key];
     if (text !== undefined) write(BOX_NAMES[key], text, TEXT_BOXES[key]);
   }
-  const { business } = answers;
-  check(page, CHECK_BOXES[business.kind]);
-  if (business.kind === "llc") {
-    write(BOX_NAMES.business, business.code, LLC_CODE_BOX);
-  }
-  if (business.kind === "other") {
-    write(BOX_NAMES.business, business.text, OTHER_TEXT_BOX);
-  }
-  if (answers.foreignPartners) check(page, FOREIGN_PARTNERS_BOX);
+  check(page, INDIVIDUAL_BOX);
   if (answers.crossOutItem2) {
     for (const [left, right, y] of ITEM_2)
       drawLine(page, left, y, right - left);

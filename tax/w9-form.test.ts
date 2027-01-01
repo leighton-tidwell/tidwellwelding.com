@@ -43,15 +43,14 @@ const EIN = "00-1234567";
 const person: W9Answers = {
   name: "Robin Sample",
   business: { kind: "individual" },
-  foreignPartners: false,
   address: "Example Street",
   cityStateZip: "Sampletown",
   numberKind: "ssn",
   crossOutItem2: false,
 };
-/** Without its cross on line 3a. */
 const PERSON_BOXES = {
   f1_01: "Robin Sample",
+  "c1_1[0]": "X",
   f1_07: "Example Street",
   f1_08: "Sampletown",
 };
@@ -168,60 +167,20 @@ function described(object: PDFObject | undefined, from: PDFDocument): unknown {
 }
 
 describe("the answers", () => {
-  const LLC = { kind: "llc", code: "S" };
-  it.each([
-    [{ kind: "individual" }, { "c1_1[0]": "X" }],
-    [{ kind: "cCorporation" }, { "c1_1[1]": "X" }],
-    [{ kind: "sCorporation" }, { "c1_1[2]": "X" }],
-    [{ kind: "partnership" }, { "c1_1[3]": "X" }],
-    [{ kind: "trustOrEstate" }, { "c1_1[4]": "X" }],
-    [LLC, { "c1_1[5]": "X", f1_03: "S" }],
-    [
-      { kind: "other", text: "Club" },
-      { "c1_1[6]": "X", f1_04: "Club" },
-    ],
-  ])(
-    "go in their boxes, with both kinds of number: %j",
-    async (business, marks) => {
-      const boxed = { ...PERSON_BOXES, ...marks };
-      expect(await written({ business }, SSN)).toEqual({
-        ...boxed,
-        f1_11: "987",
-        f1_12: "65",
-        f1_13: "4321",
-      });
-      expect(await written({ business, numberKind: "ein" }, EIN)).toEqual({
-        ...boxed,
-        f1_14: "00",
-        f1_15: "1234567",
-      });
-    },
-  );
-
-  it("go in lines 2, 3b and 4 too", async () => {
-    const more = {
-      businessName: "Sample & Co.",
-      foreignPartners: true,
-      exemptPayeeCode: "13",
-      fatcaCode: "M",
-    };
-    for (const [business, marks] of [
-      [{ kind: "partnership" }, { "c1_1[3]": "X" }],
-      [{ kind: "trustOrEstate" }, { "c1_1[4]": "X" }],
-      [
-        { kind: "llc", code: "P" },
-        { "c1_1[5]": "X", f1_03: "P" },
-      ],
-    ] as const) {
-      expect(await written({ ...more, business })).toEqual({
-        ...PERSON_BOXES,
-        ...marks,
-        f1_02: "Sample & Co.",
-        "c1_2[0]": "X",
-        f1_05: "13",
-        f1_06: "M",
-      });
-    }
+  it("go in their boxes, with both kinds of number", async () => {
+    expect(await written({}, SSN)).toEqual({
+      ...PERSON_BOXES,
+      f1_11: "987",
+      f1_12: "65",
+      f1_13: "4321",
+    });
+    const business = { businessName: "Sample & Co.", numberKind: "ein" };
+    expect(await written(business, EIN)).toEqual({
+      ...PERSON_BOXES,
+      f1_02: "Sample & Co.",
+      f1_14: "00",
+      f1_15: "1234567",
+    });
   });
 
   it.each(["Nguyễn Thị Ánh Tuyết Đặng", "Święcisława Żółć-Gęślą"])(
@@ -237,17 +196,6 @@ describe("the answers", () => {
   it.each([
     ["Line 1", "f1_01", (name: string) => ({ name })],
     ["Line 2", "f1_02", (businessName: string) => ({ businessName })],
-    [
-      "Line 3a",
-      "f1_04",
-      (other: string) => ({ business: { kind: "other", text: other } }),
-    ],
-    [
-      "Line 4, exempt payee code",
-      "f1_05",
-      (exemptPayeeCode: string) => ({ exemptPayeeCode }),
-    ],
-    ["Line 4, FATCA code", "f1_06", (fatcaCode: string) => ({ fatcaCode })],
     ["Line 5", "f1_07", (address: string) => ({ address })],
     ["Line 6", "f1_08", (cityStateZip: string) => ({ cityStateZip })],
   ])("print whole on %s or are refused by its name", async (line, box, on) => {
@@ -283,51 +231,30 @@ describe("the answers", () => {
     expect(seen).not.toMatch(/Zed|\u{16D67}/u);
   });
 
+  it.each([
+    { kind: "cCorporation" },
+    { kind: "sCorporation" },
+    { kind: "partnership" },
+    { kind: "trustOrEstate" },
+    { kind: "llc", code: "S" },
+    { kind: "other", text: "Club" },
+  ])("are refused for any other line 3a: %j", async (business) => {
+    expect(await refusal({ business })).toBe(
+      "W9Error: Line 3a: not a valid answer",
+    );
+  });
+
   const NOT_VALID = "not a valid answer";
   it.each([
     ["no kind of business", { business: undefined }, "Line 3a", NOT_VALID],
-    [
-      "two kinds",
-      { business: { kind: ["individual", "partnership"] } },
-      "Line 3a",
-      NOT_VALID,
-    ],
     [
       "a kind with the code of another",
       { business: { kind: "individual", code: "C" } },
       "Line 3a",
       NOT_VALID,
     ],
-    [
-      "an LLC without its code",
-      { business: { kind: "llc" } },
-      "Line 3a",
-      NOT_VALID,
-    ],
-    [
-      "an LLC with another code",
-      { business: { kind: "llc", code: "Zed" } },
-      "Line 3a",
-      NOT_VALID,
-    ],
-    [
-      "other without its text",
-      { business: { kind: "other" } },
-      "Line 3a",
-      NOT_VALID,
-    ],
-    [
-      "3b for an individual",
-      { foreignPartners: true },
-      "Line 3b",
-      "not for this line 3a",
-    ],
-    [
-      "3b for an LLC that is no partnership",
-      { foreignPartners: true, business: LLC },
-      "Line 3b",
-      "not for this line 3a",
-    ],
+    ["line 3b", { foreignPartners: true }, "The answers", NOT_VALID],
+    ["a code on line 4", { fatcaCode: "M" }, "The answers", NOT_VALID],
     ["no address", { address: undefined }, "Line 5", NOT_VALID],
     [
       "an answer for the requester's box",
@@ -360,7 +287,7 @@ describe("the tax number", () => {
 
   it("is nowhere in a form without that step", async () => {
     const without = await readBack(await print());
-    expect(without.written).toEqual({ ...PERSON_BOXES, "c1_1[0]": "X" });
+    expect(without.written).toEqual(PERSON_BOXES);
     expect(without.letters).not.toMatch(/\d/);
     expect((await readBack(await print({}, SSN))).letters).toMatch(/\d/);
   });
