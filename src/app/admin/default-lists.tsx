@@ -301,7 +301,7 @@ function EditList({
   // A withdrawn document still counts as in use on the lists, and can't be given.
   const signs = tasks?.some(({ kind }) => kind === "sign");
   const papers = useQuery(api.paperState.list, signs ? { token } : "skip");
-  const isWithdrawn = (taskId: string) =>
+  const wasWithdrawn = (taskId: string) =>
     papers?.some((one) => one.taskId === taskId && one.withdrawn) ?? false;
   const saveLists = useMutation(api.onboardingLists.saveLists);
   const { busy, doing, error, failed, setError, run } = useWork();
@@ -491,7 +491,7 @@ function EditList({
                     <span className="admin-row__meta">
                       {kindOf(task ?? { kind, seconds: null, edition: null })}
                     </span>
-                    {isWithdrawn(taskId) ? (
+                    {wasWithdrawn(taskId) ? (
                       <>
                         {" "}
                         <span className="admin-row__meta ob-state">
@@ -625,7 +625,7 @@ function EditList({
           tasks={
             signs && !papers
               ? undefined
-              : tasks?.filter(({ taskId }) => !isWithdrawn(taskId))
+              : tasks?.filter(({ taskId }) => !wasWithdrawn(taskId))
           }
           runsSigning={runsSigning}
           busy={busy}
