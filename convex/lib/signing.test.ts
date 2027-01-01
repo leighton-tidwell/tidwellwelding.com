@@ -893,6 +893,7 @@ describe("signRecords and signCorrections", () => {
     // paperState.ts takes only `copyOpenings`, which reads who opened a copy.
     expect(filesNaming("signedCopyOpens")).toEqual([
       "../../src/app/admin/files-attention.tsx",
+      "../../src/app/admin/paper-test-setup.tsx", // For tests only.
       "../_generated/api.d.ts",
       "../paperState.ts",
       "../papers.ts",

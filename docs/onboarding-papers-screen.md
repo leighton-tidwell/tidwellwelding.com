@@ -7,9 +7,12 @@ leads to it under its task. Neither screen has a button that changes a document 
 "Try again" in the list starts a signed copy again, see
 [Files that need attention](#files-that-need-attention).
 
-The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, `paper.tsx`,
-`paper-draft.tsx`, `paper-files.tsx`, `paper-holder.tsx` and `convex/paperState.ts`. What the
-server gives for a paper that waits is in `docs/onboarding-look-at-paper.md`.
+The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
+beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
+`docs/onboarding-look-at-paper.md`. What can be done with a document is in
+`docs/onboarding-publish-paper.md`, `docs/onboarding-give-paper.md`,
+`docs/onboarding-close-task.md` and, for stopping its use and bringing it back,
+`docs/onboarding-tasks-and-documents.md`.
 
 The page of a published document shows its title, edition and date, who published it and
 when, its pages, who can get it, what signing means and the exact statement. A note says

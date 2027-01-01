@@ -8,6 +8,7 @@ import { formatClock, formatDay } from "./figures";
 import { Note } from "./note";
 import { type HrState, OnboardingState } from "./onboarding-state";
 import { canSign, Field, nameIn, type Paper } from "./paper";
+import { NO_OWNER, type PaperProps } from "./paper-common";
 import { Dotted, Email, ScreenBoundary } from "./shell";
 import { useOpenPdf } from "./use-open-pdf";
 
@@ -15,14 +16,11 @@ type Holder = NonNullable<Paper["holder"]>;
 
 const when = (ms: number) => `${formatDay(ms)}, ${formatClock(ms)}`;
 
-const NO_OWNER =
-  "The owner's account isn't set for signing, or it isn't an active Owner account. Ask whoever looks after the site.";
-
 /** Who has the document and how far they are. The server leaves out what an account
  * may not know, so nothing here asks who is looking. */
-export function WhoHasIt({ token, paper }: { token: string; paper: Paper }) {
-  const { holder, active, withdrawnAt, runsSigning } = paper;
-  if (holder) return <HasIt token={token} paper={paper} holder={holder} />;
+export function WhoHasIt(props: PaperProps) {
+  const { holder, active, withdrawnAt, runsSigning } = props.paper;
+  if (holder) return <HasIt {...props} holder={holder} />;
   if (!active || withdrawnAt || runsSigning === "yes") return null;
   return (
     <Card>
@@ -50,15 +48,8 @@ function Card({ children }: { children: React.ReactNode }) {
   );
 }
 
-function HasIt({
-  token,
-  paper,
-  holder,
-}: {
-  token: string;
-  paper: Paper;
-  holder: Holder;
-}) {
+function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
+  const { token, paper } = props;
   const { name, email, message, state, problem, copy } = holder;
   const open = state === "toDo";
   const next = nextWords(paper, holder);
