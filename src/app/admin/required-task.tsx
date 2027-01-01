@@ -4,6 +4,7 @@ import { useQuery } from "convex/react";
 import { type ComponentType, useEffect, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { BackLink } from "./back-link";
+import { inDueOrder } from "./due-words";
 import { cannotFocus, focusScreenHeading } from "./focus";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
@@ -65,7 +66,7 @@ export function RequiredTask({
   if (!task) {
     return <PageHeader title="This task isn't on your list." back={back} />;
   }
-  const next = tasks.find(
+  const next = inDueOrder(tasks).find(
     (one) =>
       one !== task &&
       one.state === "open" &&
@@ -88,7 +89,10 @@ export function RequiredTask({
         <>
           {tookPaper && (
             <TaskNoteInPlace title="You can't sign this here now.">
-              <p>You didn't sign it here, and what you typed wasn't saved.</p>
+              <p>
+                You didn't sign it here, and nothing you filled in for signing
+                was saved.
+              </p>
             </TaskNoteInPlace>
           )}
           <p>{lineOf(task, closesTasks)}</p>

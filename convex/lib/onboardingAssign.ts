@@ -101,13 +101,14 @@ export async function refusedAs(
   }
 }
 
-/** Whose tasks a caller may see and give: their own, and those of the people
- * below them (a developer: anyone's). The one rule for that. It says nothing
- * about the permission, about who may close a task, about a document to sign
+/** Whose tasks a caller with `onboarding.manage` may see and give: their own, and
+ * those of the people below them (a developer: anyone's). The one rule for that.
+ * It says nothing about who may close a task, about a document to sign
  * (`requirePersonToSign`), or about a video, which nobody gives to themselves
  * (`requireMayGiveVideo`). */
 export const maySeeTasksOf = (access: Access, person: Person): boolean =>
-  person._id === access.user._id || outranks(access.role, roleOf(person));
+  access.permissions.has("onboarding.manage") &&
+  (person._id === access.user._id || outranks(access.role, roleOf(person)));
 
 /** The person, or the same refusal for no permission, somebody the caller may
  * not see and nobody at all, so that it tells nothing about who exists. */
@@ -116,7 +117,6 @@ export async function requireTasksOf(
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
-  requirePermission(access, "onboarding.manage");
   const person = await ctx.db.get(personId);
   if (!person || !maySeeTasksOf(access, person)) {
     throw new ConvexError("You do not have access to that.");
@@ -979,7 +979,10 @@ async function nameOf(
 
 /** The version to show: the assignment's own, or for an open video of a resource
  * that isn't started the one a start would take. */
-async function versionOf(ctx: Ctx, assignment: Assignment): Promise<Version> {
+export async function versionOf(
+  ctx: Ctx,
+  assignment: Assignment,
+): Promise<Version> {
   const { _id, taskId, versionId, kind, state } = assignment;
   if (
     kind === "video" &&

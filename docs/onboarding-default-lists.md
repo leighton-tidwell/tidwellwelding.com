@@ -8,8 +8,9 @@ lists and "Give tasks" all light it. The first two kept their addresses.
 
 `/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. The button "Give tasks" opens
 [the page for giving tasks](onboarding-give-tasks.md), and what was given there shows at the
-top until this page is left. Under "Set up" is a row for each
-part that has a page:
+top until this page is left. "Progress" says [who still has tasks to
+do](onboarding-progress.md#the-screen). Beside it, and under it on a narrower window, "Set up"
+has a row for each part that has a page:
 
 - **Default lists**, with how many lists there are.
 - **Documents**, with how many are published, and for the two accounts that run signing also

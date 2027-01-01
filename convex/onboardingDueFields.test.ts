@@ -58,6 +58,7 @@ const WITH_DATE = [
   "onboarding:mine",
   "onboardingGroups:giveToPeople",
   "onboardingGroups:setDueDate",
+  "onboardingProgress:list",
 ];
 
 /** Two people who each have three open tasks. Only the rows of `dated` have the
@@ -104,7 +105,7 @@ async function twoPeople() {
   return { t, owner, dated, plain, datedTasks, plainTasks };
 }
 
-test("only four public functions take or return a due date, and none the starter list or the mark", async () => {
+test("only five public functions take or return a due date, and none the starter list or the mark", async () => {
   expect(functions.length).toBeGreaterThan(50);
   const declared = functions.map(([name, fn]) => ({
     name,

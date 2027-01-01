@@ -8,17 +8,22 @@ import { api } from "../../../convex/_generated/api";
 import type { Given } from "./give-tasks";
 import { ScreenLink, type View } from "./links";
 import { Note } from "./note";
+import { OnboardingProgress } from "./onboarding-progress";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
 /** Where everything about onboarding starts, for who may manage it. */
-export function Onboarding({ given, ...props }: Props & { given?: Given }) {
+export function Onboarding({
+  given,
+  opensPeople,
+  ...props
+}: Props & { given?: Given; opensPeople: boolean }) {
   return (
     <>
       <PageHeader
         title="Onboarding"
-        meta="What new people get."
+        meta="Who still has something to do, and what new people get."
         aside={
           <Button
             iconLeft={<Icon name="plus" size={18} />}
@@ -35,10 +40,15 @@ export function Onboarding({ given, ...props }: Props & { given?: Given }) {
           </Note>
         </div>
       )}
-      <section className="adm-stack">
-        <h2 className="adm-section-title">Set up</h2>
-        <SetUpRows {...props} />
-      </section>
+      <div className="adm-split op-split">
+        <div className="adm-split__main">
+          <OnboardingProgress {...props} opensPeople={opensPeople} />
+        </div>
+        <section className="adm-stack adm-split__side">
+          <h2 className="adm-section-title">Set up</h2>
+          <SetUpRows {...props} />
+        </section>
+      </div>
     </>
   );
 }

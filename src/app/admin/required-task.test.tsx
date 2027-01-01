@@ -172,7 +172,7 @@ test("a paper that stops fitting while it is open says so, and opens fresh", asy
   await userEvent.click(page() as HTMLElement);
   change(misfit);
   expect(document.activeElement).toHaveTextContent(
-    `${CLOSED}You didn't sign it here, and what you typed wasn't saved.`,
+    `${CLOSED}You didn't sign it here, and nothing you filled in for signing was saved.`,
   );
   expect(
     screen.getByText(
@@ -216,6 +216,23 @@ test("next is the first other open task that can be done here", async () => {
   show("b", task("a"), sign("b"));
   expect(page()).toBeVisible();
   expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+});
+
+test("next is the one that is due soonest", async () => {
+  TASK_PAGES.sign = FakePage;
+  const sign = (id: string, dueOn?: string) =>
+    task(id, { kind: "sign", dueOn });
+  show(
+    "a",
+    sign("a"),
+    sign("b"),
+    sign("c", "2027-01-09"),
+    sign("d", "2027-01-08"),
+  );
+  await userEvent.click(page() as HTMLElement);
+  screen.getByRole("button", { name: "Next" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(window.location.search).toBe("?screen=task&id=d");
 });
 
 test("one that isn't on the list says so, and Back leads to the list", async () => {

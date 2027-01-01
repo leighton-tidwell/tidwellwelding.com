@@ -40,6 +40,7 @@ import {
   visibleSections,
 } from "./nav";
 import { Onboarding } from "./onboarding";
+import { OnboardingDoor } from "./onboarding-progress";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
@@ -583,6 +584,12 @@ function Screens({
       {onFirst && (
         <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
       )}
+      {onFirst &&
+        view?.name !== "onboarding" &&
+        can("onboarding.manage") &&
+        // Who has Settings finds the parts of onboarding there. This page is in
+        // their menu.
+        !can("settings.shop") && <OnboardingDoor token={token} onOpen={go} />}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
@@ -678,6 +685,11 @@ function Screens({
               : undefined
           }
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
+          onOpenOnboarding={
+            can("onboarding.manage")
+              ? () => go({ name: "onboarding" })
+              : undefined
+          }
           {...filtered("people")}
         />
       )}
@@ -693,6 +705,7 @@ function Screens({
       {view?.name === "onboarding" && (
         <Onboarding
           token={token}
+          opensPeople={can("users.read")}
           onOpen={go}
           // Back can lead to an older Onboarding, which it isn't about.
           given={done.given?.visit === visit ? done.given : undefined}

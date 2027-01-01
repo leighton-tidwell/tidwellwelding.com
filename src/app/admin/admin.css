@@ -1177,7 +1177,8 @@
 }
 
 /* Says a record can be changed again, where it said that it could not. */
-.admin-note.adm-reopened {
+.admin-note.adm-reopened,
+.admin-note.adm-person-said {
   margin-bottom: var(--adm-space-5);
 }
 
@@ -3175,6 +3176,7 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
+  .ob-card--done div.admin-row:hover,
   .ob-tasks div.admin-row:hover {
     background: none;
   }
@@ -3186,6 +3188,65 @@
   margin-bottom: var(--adm-space-5);
 }
 
+.ob-card__row {
+  position: relative;
+  align-items: flex-start;
+}
+
+.ob-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--adm-space-3);
+}
+
+.adm .ob-card__link {
+  text-decoration: none;
+}
+
+/* The whole card opens the list, and a screen reader hears only the title as
+ * the link. */
+.ob-card__link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.ob-card__tasks {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: var(--adm-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--adm-text-small);
+  overflow-wrap: anywhere;
+}
+
+.ob-card__tasks span {
+  display: block;
+}
+
+@container (min-width: 520px) {
+  .ob-card__tasks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--adm-space-4);
+  }
+}
+
+.ob-due--late,
+.ob-due--today {
+  font-weight: var(--adm-weight-medium);
+}
+
+.admin-row__meta.ob-due--late {
+  color: var(--adm-danger);
+}
+
+.admin-row__meta.ob-due--today {
+  color: var(--adm-ink);
+}
+
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
@@ -3193,6 +3254,10 @@
 
 .admin-card > .ob-progress {
   margin-bottom: var(--adm-space-4);
+}
+
+.ob-optional {
+  margin-top: var(--adm-space-5);
 }
 
 /* One block for each task. The words over it say the same. */
@@ -5876,6 +5941,23 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   overflow-wrap: anywhere;
 }
 
+/* What somebody got, under what was said about the change. */
+.admin-note:has(> .ob-note) {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-note > .ob-note {
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+}
+
+.adm-said > .admin-note,
+.admin-gate__error + .admin-note {
+  margin-top: var(--adm-space-3);
+}
+
 /* A thumb's height, one under the other. */
 @media (max-width: 639.98px) {
   .adm-paper .admin-actions {
@@ -5906,9 +5988,28 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-bottom: 0;
 }
 
+/* Inside the row: the list cuts off what sticks out. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 /* A row with nothing to open. */
+.ob-card--done div.admin-row,
 .ob-tasks div.admin-row {
   cursor: default;
+}
+
+/* On a phone the parts of the Onboarding page stand as far apart as sections
+ * do. */
+@media (max-width: 639.98px) {
+  .op-split.adm-split {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-all {
+  justify-self: start;
 }
 
 /* Clear of the list of documents above it. */
