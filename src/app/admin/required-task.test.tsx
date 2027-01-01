@@ -39,6 +39,7 @@ const task = (id: string, fields: Partial<Task> = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: 97,
   secondsLeft: null,
   askedAgain: null,
@@ -171,7 +172,7 @@ test("a paper that stops fitting while it is open says so, and opens fresh", asy
   await userEvent.click(page() as HTMLElement);
   change(misfit);
   expect(document.activeElement).toHaveTextContent(
-    `${CLOSED}You didn't sign it here, and what you typed wasn't saved.`,
+    `${CLOSED}You didn't sign it here, and nothing you filled in for signing was saved.`,
   );
   expect(
     screen.getByText(

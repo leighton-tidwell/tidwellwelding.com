@@ -11,8 +11,8 @@ skill (github.com/Leonxlnx/taste-skill, `references/system.md`,
 - **Colour.** Warm neutral greys and one accent. For now the accent is the
   business's brand red, held in `--adm-accent` so it can become a
   per-workspace setting. It means something wherever it appears: the primary
-  action, the current section, overdue money and new requests, links and
-  focus.
+  action, the current section, overdue money, late tasks, new requests,
+  links and focus.
 - **Type.** Geist for text, Geist Mono for record numbers and labels, and
   Geist Serif for page titles. All three come from
   Vercel's `geist` package, which loads them through `next/font/local`.
@@ -217,8 +217,8 @@ The structure:
   customer, contact, settings and profile forms, a status picked but not updated, the time
   clock's add, fix and close shift forms, the job page's reason for taking
   someone off, the pay rate, the reason to reopen a week, the customer picked
-  for a new invoice or packing slip, the resource form, and the People screen's invite, name, role, supervisor,
-  work type and override forms ask before the nav, Back, Sign out or closing
+  for a new invoice or packing slip, the resource form, the open default list, and the People
+  screen's invite, name, role, supervisor, work type and override forms ask before the nav, Back, Sign out or closing
   the tab throws away what was typed. A form's own Cancel asks too, about that
   form only. So does approving a week, about a correction to its hours.
   If somebody else approves the week first, an open correction closes and the page
@@ -383,11 +383,13 @@ The structure:
   unless the person had scrolled away from it, or is by then in another box, or
   has changed what is in the one they were in (`useFailureInView`). When the
   first scroll takes the button that was pressed, or the box Enter was pressed
-  in, more than two pixels off the screen, the focus goes to the reason. The
-  reason goes away once nothing is left to save (`useClearedOnceSaved`), except
+  in, more than two pixels off the screen, the focus goes to the reason. It also
+  goes there when that scroll takes more than half of another button, link or
+  slider that has the focus off the screen, if at least half of it showed before.
+  The reason goes away once nothing is left to save (`useClearedOnceSaved`), except
   why a status was refused: that stays while the status picked is not saved. If
   the reason had the focus when it went, and no note about somebody else's
-  change is left, the focus goes back to what was pressed. The page scrolls to
+  change is left, the focus goes back to what had it. The page scrolls to
   that if it is off the screen, unless the person had scrolled away from the
   reason. While a save of a quote, invoice or packing slip runs, the pressed
   button is `ariaBusy` and the others that save are `ariaDisabled`, so a second
@@ -591,8 +593,8 @@ finished](onboarding-progress.md#the-screen).
 ## Rules the styles keep
 
 - The accent (`--adm-accent`) always means something: the primary action,
-  the current section, overdue money, new requests, links and focus. It is
-  never decoration.
+  the current section, overdue money, late tasks, new requests, links and
+  focus. It is never decoration.
 - There are no labels stacked above headings. Context goes in the meta line
   under the title, or in the title block.
 - Money is set by `Money`: a light currency mark, tabular figures and quiet

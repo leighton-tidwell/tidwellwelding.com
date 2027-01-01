@@ -16,11 +16,12 @@ test.describe.configure({ timeout: 90_000 });
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { NAME } from "../../src/lib/business";
 import { ADMIN_URL } from "./admin-url";
-import { convexLocal, convexRun } from "./convex-run";
+import { convexLocal, convexRun, localRows } from "./convex-run";
 import { expectNoFocusZoom } from "./field-sizes";
 import { openSetPassword, setPasswordHtml } from "./set-password";
 
@@ -1620,6 +1621,8 @@ test.describe("jobs", () => {
       secondsLeft: null,
       askedAgain: null,
       sent: [],
+      act: null,
+      required: true,
       dueOn: "2099-01-08",
     };
     await page.routeWebSocket(/\/sync$/, (socket) => {
@@ -3435,4 +3438,157 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   await expect(summary).toContainText("It is in use again.");
   await page.reload();
   await expect(summary).toBeVisible();
+});
+
+// @live: imports a video and a page to read, as the test above does its task.
+test("HR invites somebody and reads what they got", { tag: "@live" }, async ({
+  page,
+  context,
+}) => {
+  const hr = await addStaff(context, "hr");
+  const add = (table: string, row: object) => {
+    const file = test.info().outputPath(`${table}.jsonl`);
+    writeFileSync(file, JSON.stringify(row));
+    expect(
+      convexLocal("import", "--table", table, "--append", file),
+    ).toBeDefined();
+  };
+  const taskNamed = (name: string) =>
+    localRows<Doc<"onboardingTasks">>("onboardingTasks").find(
+      ({ title }) => title === name,
+    )?._id;
+  const made = { createdBy: hr.userId, updatedAt: 1 };
+  const clip = uniqueName("Shop tour");
+  add("resources", {
+    ...{ kind: "video", name: clip, topic: "Other", file: `made-up/${clip}` },
+    ...{ roles: [], people: [], ...made },
+  });
+  convexRun("resourceTasks:makeMissing", {});
+  const video = taskNamed(clip);
+  // Imported rows can't point at each other, so the page borrows the video.
+  const text = uniqueName("House rules");
+  const file = { key: text, sha256: "0".repeat(64), bytes: 1 };
+  add("onboardingVersions", {
+    ...{ taskId: video, number: 2, title: text, bucket: "signing", file },
+    ...{ createdBy: hr.userId, createdAt: 1 },
+  });
+  const version = localRows<Doc<"onboardingVersions">>(
+    "onboardingVersions",
+  ).find(({ title }) => title === text);
+  add("onboardingTasks", {
+    ...{ kind: "acknowledge", title: text, audience: "both", active: true },
+    ...{ currentVersion: version?._id, ...made },
+  });
+
+  await page.goto(ADMIN_URL);
+  await page.getByLabel("Email").fill(hr.email);
+  await page.getByLabel("Password").fill(hr.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "People", exact: true }).click();
+  const token = await page.evaluate(() =>
+    window.sessionStorage.getItem("tsws_admin_session"),
+  );
+  const list = { role: "employee", workType: "employee" };
+  const before = localRows<Doc<"onboardingDefaults">>(
+    "onboardingDefaults",
+  ).find((row) => row.role === list.role && row.workType === list.workType);
+  const entries = [taskNamed(text), video].map((taskId) => ({ taskId }));
+  convexRun("onboardingLists:saveLists", {
+    token,
+    lists: [{ ...list, entries, were: before?.taskIds ?? [] }],
+  });
+
+  const field = (role: "textbox" | "combobox", name: string) =>
+    page.getByRole(role, { name, exact: true });
+  await field("textbox", "Name").fill(uniqueName("Invited"));
+  await field("textbox", "Email").fill(
+    `e2e-invited-${Date.now()}@tidwellwelding.test`,
+  );
+  await field("combobox", "Role").selectOption({ label: "Employee" });
+  await page.getByRole("radio", { name: "On payroll" }).check();
+  await page.getByRole("button", { name: "Send invite" }).click();
+  const said = page
+    .getByRole("status")
+    .filter({ hasText: "Invite sent. They got 1 task." });
+  await expect(said).toContainText(`${clip} couldn't be given yet, because`, {
+    timeout: 15_000,
+  });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await said.getByRole("link", { name: "See it in Onboarding" }).click();
+  await expect(page.locator("h1.admin-title")).toHaveText("Onboarding");
+});
+
+// @live: imports its videos, as the test above does its task.
+test("a default list is changed, saved and read back", {
+  tag: "@live",
+}, async ({ page }) => {
+  const createdBy = convexRun("auth:createAdminUser", {
+    email: `e2e-lists-${Date.now()}@tidwellwelding.test`,
+  });
+  const first = uniqueName("Eye protection");
+  const second = uniqueName("Crane signals");
+  const titles = [first, second];
+  const file = test.info().outputPath("videos.jsonl");
+  const videos = titles.map((name) => ({
+    ...{ kind: "video", name, topic: "Other", file: `made-up/${name}` },
+    ...{ roles: [], people: [], createdBy, updatedAt: 1 },
+  }));
+  writeFileSync(file, videos.map((one) => JSON.stringify(one)).join("\n"));
+  expect(
+    convexLocal("import", "--table", "resources", "--append", file),
+  ).toBeDefined();
+  convexRun("resourceTasks:makeMissing", {});
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  await page.goto("/admin?screen=onboarding-lists&id=manager.employee");
+  const sheet = page.getByRole("dialog", { name: "Add a task" });
+  const fits = async (what: string) => {
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, what).toEqual([]);
+  };
+  for (const title of titles) {
+    await page.getByRole("button", { name: "Add a task" }).click();
+    await sheet.getByRole("radio", { name: title }).check();
+    await sheet.getByText("Manager, contractor").click();
+    await fits("the sheet");
+    await sheet.getByRole("button", { name: "Add to 2 lists" }).click();
+    await expect(sheet).toBeHidden();
+  }
+  await expect(page.getByText("Added to 2 lists.").first()).toBeVisible();
+
+  const mine = page.locator("main ol > li").filter({
+    hasText: new RegExp(titles.join("|")),
+  });
+  await expect(mine).toContainText([first, second]);
+  const up = page.getByRole("button", { name: `Move ${second} up` });
+  await up.click();
+  await expect(up).toBeFocused();
+  const off = page.getByRole("button", { name: `Take ${first} off` });
+  for (const button of [up, off]) {
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await fits("the list");
+  await page.getByRole("button", { name: "Save this list" }).click();
+  await expect(
+    page.getByText("Saved. Used from the next invite.").first(),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(mine).toContainText([second, first]);
+  // The other list got them in the order they were added.
+  await page.goto("/admin?screen=onboarding-lists&id=manager.contractor");
+  await expect(mine).toContainText([first, second]);
 });

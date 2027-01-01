@@ -88,7 +88,8 @@ function ListsCount({ token }: { token: string }) {
 
 function DocumentsCount({ token }: { token: string }) {
   const me = useQuery(api.people.me, { token });
-  // Only the two accounts that run signing have these to look at.
+  // The count is only for the two accounts that run signing. The page shows the
+  // waiting documents to everybody who may open it.
   const looks = me?.runsSigning === true;
   const drafts = useQuery(api.paperLook.loaded, looks ? { token } : "skip");
   const papers = useQuery(api.paperState.list, { token });

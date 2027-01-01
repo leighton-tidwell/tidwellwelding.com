@@ -21,6 +21,11 @@ import {
   needsOwnPassword,
 } from "./lib/accountRules";
 import { writeAudit } from "./lib/audit";
+import {
+  type GivenList,
+  giveDefaultList,
+  notGivenValidator,
+} from "./lib/onboardingGiveList";
 import { action, internalMutation, type MutationCtx } from "./lib/server";
 
 /** What people:sendLink, people:setActive and turnOn share, and turnOn itself.
@@ -105,17 +110,24 @@ const turnOnArgs = {
 
 /** It was on already, so nothing changed and nothing was sent. */
 const alreadyOn = v.object({ on: v.literal("already") });
+/** From their default list, for a caller who may see their tasks: how many they
+ * got now, and what couldn't be given, which is left out when there is nothing. */
+const listed = {
+  given: v.optional(v.number()),
+  notGiven: v.optional(v.array(notGivenValidator)),
+};
 /** It is on, but this person or the sender had too many links today. `retryAt`
  * is when the same sender can send one. */
 const onWithoutLink = v.object({
   on: v.literal("now"),
   email: v.literal("limited"),
   retryAt: v.number(),
+  ...listed,
 });
 const turnOnAnswer = v.union(
   alreadyOn,
   onWithoutLink,
-  v.object({ on: v.literal("now"), email: emailOutcome }),
+  v.object({ on: v.literal("now"), email: emailOutcome, ...listed }),
   wrongPassword,
   passwordLimited,
 );
@@ -126,7 +138,7 @@ export const prepareTurnOn = internalMutation({
     ctx,
     { token, userId, password },
   ): Promise<
-    | { link: Link }
+    | ({ link: Link } & Partial<GivenList>)
     | Infer<typeof alreadyOn | typeof onWithoutLink>
     | PasswordRefused
   > => {
@@ -136,22 +148,25 @@ export const prepareTurnOn = internalMutation({
     const refused = await ownPasswordRefusal(ctx, actor, target, password);
     if (refused) return refused;
     const { user, purpose } = await reopenAccount(ctx, target, actor);
+    const { given, notGiven } = await giveDefaultList(ctx, actor, userId);
+    const got = { given, ...(notGiven.length > 0 && { notGiven }) };
     // No 15 minutes between links here: the account has just lost any it had.
     // Sending one later is subject to them, so `retryAt` is too.
     const sender = actor.user._id;
     const retryAt = await linkWait(ctx, userId, sender);
     const full = await linkWait(ctx, userId, sender, { gap: false });
     if (retryAt !== null && full !== null) {
-      return { on: "now", email: "limited", retryAt };
+      return { on: "now", email: "limited", retryAt, ...got };
     }
-    return { link: await makeLink(ctx, actor, user, purpose) };
+    return { link: await makeLink(ctx, actor, user, purpose), ...got };
   },
 });
 
 /**
  * Turn an account on. Its old password never comes back with it: it always
  * needs a new one, from a link emailed to its own address. When that email
- * can't go out the account is still on, and people:sendLink sends another.
+ * can't go out the account is still on, and people:sendLink sends another. They
+ * also get what is on their default list and they never had.
  */
 export const turnOn = action({
   args: turnOnArgs,
@@ -159,6 +174,7 @@ export const turnOn = action({
   handler: async (ctx, args): Promise<Infer<typeof turnOnAnswer>> => {
     const done = await ctx.runMutation(internal.accounts.prepareTurnOn, args);
     if (!("link" in done)) return done;
-    return { on: "now", email: await sendLinkEmail(ctx, done.link) };
+    const { link, ...got } = done;
+    return { on: "now", email: await sendLinkEmail(ctx, link), ...got };
   },
 });

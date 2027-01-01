@@ -678,6 +678,11 @@ function Screens({
               : undefined
           }
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
+          onOpenOnboarding={
+            can("onboarding.manage")
+              ? () => go({ name: "onboarding" })
+              : undefined
+          }
           {...filtered("people")}
         />
       )}
@@ -698,8 +703,10 @@ function Screens({
           token={token}
           openId={view.id}
           back={toOnboarding}
+          runsSigning={me.runsSigning}
+          visit={visit}
           onOpen={go}
-          onGone={() => settle({ name: "onboarding-lists" })}
+          onSettle={settle}
         />
       )}
       {view?.name === "task-list" && (

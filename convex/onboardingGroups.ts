@@ -9,6 +9,8 @@ import {
   notReadyValidator,
   planTasks,
   requireMayGive,
+  requireNotToSign,
+  requireOnce,
   requireTasksOf,
   savePlans,
   tasksToGive,
@@ -20,14 +22,14 @@ import { mutation } from "./lib/server";
  * has open (docs/onboarding-due-dates.md). */
 
 export const MAX_PEOPLE = 25;
-/** People times tasks. Each one costs about 15 of the 4,096 database calls that
+/** People times tasks. Each one costs 15 to 18 of the 4,096 database calls that
  * Convex lets one mutation make, so this uses less than half. */
 export const MAX_PAIRS = 100;
 
-const NO_ACCESS = "You do not have access to that.";
+const NOT_OWN_DATE = "You can't set your own due date.";
 
-/** Runs one person's checks, and puts their name in front of a refusal, unless it
- * is about the caller. Only for somebody the caller may see. */
+/** Runs one person's checks, and puts their name in front of a refusal. Only for
+ * somebody the caller may see. */
 async function named<Result>(
   person: Doc<"adminUsers">,
   check: () => Promise<Result>,
@@ -36,16 +38,15 @@ async function named<Result>(
     return await check();
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
-    if (error.data === NO_ACCESS) throw error;
     throw new ConvexError(`${shownName(person)}: ${error.data}`);
   }
 }
 
 /** Gives everybody in `userIds` all of the tasks by the rules of
  * `onboarding.assign`, or nobody anything. `dueOn` goes on everything given in
- * this call. What somebody has open stays as it is, date too, and counts in
- * `alreadyHad`. With `notReady`, the videos that can't be required yet, nothing
- * was given and `people` is empty. */
+ * this call, and the caller can't be in the list with one. What somebody has open
+ * stays as it is, date too, and counts in `alreadyHad`. With `notReady`, the
+ * videos that can't be required yet, nothing was given and `people` is empty. */
 export const giveToPeople = mutation({
   args: {
     token: v.string(),
@@ -91,23 +92,35 @@ export const giveToPeople = mutation({
     for (const userId of userIds) {
       people.push(await requireTasksOf(ctx, access, userId));
     }
+    if (day && userIds.includes(access.user._id)) {
+      throw new ConvexError(NOT_OWN_DATE);
+    }
     for (const person of people) {
       await named(person, () => requireMayGive(ctx, access, person._id));
     }
     const asked = await tasksToGive(ctx, access, taskIds, resources);
+    // Also when everybody has it open, which `planTasks` would skip.
+    for (const { task } of asked) await requireNotToSign(ctx, access, task);
+    requireOnce(asked);
+    const undated = day && asked.find(({ required }) => required === false);
+    if (undated) {
+      throw new ConvexError(
+        `${undated.task.title} is optional, so it can't have a due date.`,
+      );
+    }
     const plans = [];
     for (const person of people) {
-      plans.push(
-        await named(person, () =>
-          planTasks(ctx, access, person._id, asked, day),
-        ),
+      const userId = person._id;
+      const plan = await named(person, () =>
+        planTasks(ctx, access, userId, asked, day),
       );
+      plans.push({ userId, ...plan });
     }
     const notReady = await savePlans(ctx, access, plans);
     if (notReady.length > 0) return { people: [], notReady };
     return {
-      people: plans.map(({ fresh, optional }, index) => ({
-        userId: userIds[index] as Doc<"adminUsers">["_id"],
+      people: plans.map(({ userId, fresh, optional }) => ({
+        userId,
         given: fresh.length,
         madeRequired: optional.length,
         alreadyHad: asked.length - fresh.length - optional.length,
@@ -129,11 +142,11 @@ export const setDueDate = mutation({
   handler: async (ctx, { token, assignmentId, dueOn }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     const assignment = await ctx.db.get(assignmentId);
-    if (!assignment) throw new ConvexError(NO_ACCESS);
+    if (!assignment) throw new ConvexError("You do not have access to that.");
     const { userId, taskId, versionId, kind, dueOn: before } = assignment;
     await requireMayGive(ctx, access, userId);
     if (userId === access.user._id) {
-      throw new ConvexError("You can't change your own due date.");
+      throw new ConvexError(NOT_OWN_DATE);
     }
     if (kind === "sign") {
       throw new ConvexError("A document to sign can't have a due date.");
@@ -144,9 +157,11 @@ export const setDueDate = mutation({
     if (!isRequired(assignment)) {
       throw new ConvexError("Only a required task can have a due date.");
     }
-    if (dueOn === (before ?? null)) return null;
-    const after = dueOn === null ? undefined : requireDueDay(dueOn, Date.now());
-    if (after === before) return null;
+    const day = dueOn?.trim();
+    // Before the rule for days: the same one is fine after it has passed.
+    if (day === before) return null;
+    const after =
+      day === undefined ? undefined : requireDueDay(day, Date.now());
     await ctx.db.patch(assignmentId, { dueOn: after });
     await writeAudit(ctx, {
       actorId: access.user._id,

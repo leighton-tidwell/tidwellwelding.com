@@ -51,6 +51,7 @@ const task = (fields: Partial<Task> = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: null,
   secondsLeft: null,
   askedAgain: null,
@@ -124,7 +125,12 @@ describe("the list", () => {
       "Fill in and sign. About 10 minutes, in one go To do",
       { kind: "taxform" },
     ],
+    ["Read and sign To do", { kind: "sign", act: "agreed" }],
     ["Open it, then sign that you received it To do", { kind: "acknowledge" }],
+    [
+      "Open it, then sign that you received it To do",
+      { kind: "sign", act: "received" },
+    ],
   ])("an open one reads: %s", (words, fields) => {
     show([task({ title: "It", ...fields })]);
     expect(rows()).toEqual([`It ${words}`]);
@@ -137,6 +143,14 @@ describe("the list", () => {
       { state: "done", kind: "acknowledge" },
     ],
     ["Read and sign Agreed and signed", { state: "done", kind: "sign" }],
+    [
+      "Read and sign Agreed and signed",
+      { state: "done", kind: "sign", act: "agreed" },
+    ],
+    [
+      "Open it, then sign that you received it Received",
+      { state: "done", kind: "sign", act: "received" },
+    ],
     [
       "Fill in and sign. About 10 minutes, in one go Signed",
       { state: "done", kind: "taxform" },
@@ -288,7 +302,9 @@ describe("the list", () => {
     ["Start video", { seconds: 97 }],
     ["Carry on", { seconds: 97, secondsLeft: 60 }],
     ["Read and sign", { kind: "sign" }],
+    ["Read and sign", { kind: "sign", act: "agreed" }],
     ["Open and sign", { kind: "acknowledge" }],
+    ["Open and sign", { kind: "sign", act: "received" }],
     ["Start", { kind: "taxform" }],
   ])("the next one has the only red button: %s", (words, fields) => {
     const misfit = task({ title: "Misfit", kind: "sign", misfit: "notMarked" });
@@ -339,6 +355,49 @@ describe("the list", () => {
     expect([...buttons()]).toEqual([
       screen.getByRole("link", { name: "Start video: Now" }),
     ]);
+  });
+
+  test("an open optional video has a list of its own, and nothing counts it", () => {
+    const optional = task({ title: "Extra", required: false, secondsLeft: 60 });
+    const seen = task({ required: false, state: "done", closedAt: day(2) });
+    const extras = () =>
+      within(
+        screen.getByRole("list", { name: "Optional videos" }),
+      ).getAllByRole("link");
+    show([
+      optional,
+      seen,
+      task({ title: "Done", state: "done", closedAt: day(2) }),
+      // Its round starts here: an optional one that is open doesn't hold the
+      // old round together.
+      task({ title: "New", givenAt: day(5) }),
+    ]);
+    expect(rows()).toEqual(["New Video To do"]);
+    expect(screen.getByText("0 of 1 done")).toBeVisible();
+    expect(extras()).toHaveLength(1);
+    expect(extras()[0]).toHaveAccessibleName(
+      "Extra Video. 1 minute left Started",
+    );
+    expect(extras()[0]).toHaveAttribute(
+      "href",
+      `/admin?screen=task&id=${optional.assignmentId}`,
+    );
+    expect([...buttons()]).toEqual([
+      screen.getByRole("link", { name: "Start video: New" }),
+    ]);
+    cleanup();
+
+    show([optional, seen]);
+    expect(
+      screen.getByText("You have no required tasks right now."),
+    ).toBeVisible();
+    expect(screen.queryByText(/finish these soon|done$/)).toBeNull();
+    expect(extras()).toHaveLength(1);
+    expect(buttons()).toHaveLength(0);
+    cleanup();
+
+    show([task(), seen]);
+    expect(screen.queryByText("Optional videos")).toBeNull();
   });
 
   test("no red button when none of the open ones fits", () => {
@@ -533,8 +592,23 @@ describe("the card on the first screen", () => {
     show([task({ title: "It", dueOn: "2026-12-30" })], "");
     expect(named()).toEqual(["It Today"]);
     expect(screen.queryByText("Late")).toBeNull();
+    expect(screen.getByText("Today")).toHaveClass("ob-due--today");
     act(() => void vi.advanceTimersByTime(60_000));
     expect(named()).toEqual(["It Was due Dec 30, 2026"]);
+    expect(screen.getByText(/^Was due/)).toHaveClass("ob-due--late");
+    expect(screen.getByText("Late")).toBeVisible();
+    cleanup();
+
+    shopTime("2026-12-30T23:59:30");
+    show([task({ title: "It", dueOn: "2026-12-30" })]);
+    expect(rows()).toEqual(["It Video Today To do"]);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(rows()).toEqual(["It Video Was due Dec 30, 2026 To do"]);
+  });
+
+  test("is late for one that can't be done now too", () => {
+    shopTime("2026-12-31T12:00");
+    show([task({ misfit: "workTypeNotSet", dueOn: "2026-12-30" })], "");
     expect(screen.getByText("Late")).toBeVisible();
   });
 
@@ -548,7 +622,8 @@ describe("the card on the first screen", () => {
     const last = task({ state: "done", closedAt: end });
     show([before, last, waived], "");
     expect(finished()).toHaveTextContent("You finished your required tasks");
-    expect(screen.getByText("All 2 are done.")).toBeVisible();
+    // One of the two was closed for them.
+    expect(screen.getByText("Nothing is left to do.")).toBeVisible();
     expect(finished()?.closest("a")).toBeNull();
     act(() => void vi.advanceTimersByTime(60_000));
     expect(finished()).toBeNull();
@@ -558,6 +633,46 @@ describe("the card on the first screen", () => {
     show([task({ state: "done", closedAt: day(30) })], "");
     expect(finished()).toHaveTextContent(/^You finished your required task$/);
     expect(screen.getByText("It's done.")).toBeVisible();
+  });
+
+  test("says all are done only when they did every one themselves", () => {
+    shopTime("2026-12-30T12:00");
+    const last = task({ state: "done", closedAt: day(30) });
+    show([task({ state: "done", closedAt: day(29) }), last], "");
+    expect(screen.getByText("All 2 are done.")).toBeVisible();
+    cleanup();
+    for (const state of ["waived", "paper", "declined"] as const) {
+      show([closed({ state, closedAt: day(29) }), last], "");
+      expect(finished()).toHaveTextContent("You finished your required tasks");
+      expect(screen.getByText("Nothing is left to do.")).toBeVisible();
+      expect(screen.queryByText(/are done/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("leaves optional videos out, open and finished", () => {
+    shopTime("2026-12-30T13:00");
+    const open = task({ title: "Extra", required: false });
+    const seen = task({ required: false, state: "done", closedAt: day(30) });
+    show([open, task({ title: "Must" }), seen], "");
+    expect(card()).toHaveAccessibleName("You have 1 required task");
+    expect(screen.getByText("Must")).toBeVisible();
+    expect(screen.queryByText("Extra")).toBeNull();
+    cleanup();
+
+    // The last required one was done today, with an optional one still open.
+    show([open, seen, task({ state: "done", closedAt: day(30) })], "");
+    expect(finished()).toHaveTextContent(/^You finished your required task$/);
+    expect(screen.getByText("It's done.")).toBeVisible();
+    cleanup();
+
+    // HR closed the only required one, and they watched an optional one today.
+    for (const tasks of [[closed({ closedAt: day(29) }), seen], [open]]) {
+      show(tasks, "");
+      expect(card()).toBeNull();
+      expect(finished()).toBeNull();
+      cleanup();
+    }
   });
 
   test("says they finished only when they did the last one themselves", () => {

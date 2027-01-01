@@ -1,0 +1,77 @@
+# Giving somebody their default list
+
+Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). A default list, also called usual list, is the tasks for one role and work type, in order (`onboardingDefaults`). `giveDefaultList` (`convex/lib/onboardingGiveList.ts`) gives a person the list of the role and work type they have now. What somebody still misses of it is listed, and can be given [one at a time](#what-is-missing-and-giving-it).
+
+## When
+
+It happens in the same save as the change, after its checks:
+
+- an invite (`people.invite`)
+- another role (`people.setRole`) or another work type (`people.setWorkType`). The one they already had changes nothing and gives nothing.
+- turning an account on (`accounts.turnOn`), but not from the command line
+
+Without a role or a list, nothing is given. Somebody whose work type isn't saved counts as a contractor, except an owner or developer, who then gets nothing. An account that is off gets nothing until it is turned on. Saving a list gives nobody anything by itself.
+
+## What they get
+
+Every task on the list that they **never had**, in the order of the list, after the tasks they have. Each is required and has no due date. A task they have open, did or had closed isn't given again. Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
+
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
+
+## What can't be given now
+
+It is skipped and never stops the change. To a caller who may see the person's tasks, each task comes back in `notGiven`, with `taskId`, `title` and `reason`:
+
+| `reason`      | Why                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `notInUse`    | The task is retired, or its video isn't in Resources                                                 |
+| `withdrawn`   | The document was withdrawn                                                                           |
+| `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                                               |
+| `workType`    | The document isn't for somebody with this work type, or it is one to sign and no work type is saved  |
+| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))                            |
+| `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
+| `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
+
+`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. Nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or [one at a time from the list](#what-is-missing-and-giving-it).
+
+A retired task stays on the list and is given again once it is brought back. Only an account that runs signing can bring back a document to sign. To stop giving it for good, take it off the list.
+
+Any other error stops the whole change, so a failed invite leaves no account and no task behind.
+
+## What the screen says
+
+Each of the four answers also has `given`: how many tasks this change gave, not how many the person has. It is 0 when nothing was given, also when no list is saved for them. It is left out when no list is meant for them: no role, an owner or developer without a work type, or an account that is off. When nothing changed, because they had that role or work type or the account was on already, there is no `given` either.
+
+`given` and `notGiven` follow the same rule as the person's task list (`maySeeTasksOf`), with the role they have after the change. For anybody else `given` is left out and `notGiven` is empty or left out. That includes an account that runs signing, when it sees only the person's documents to sign. The tasks are given all the same, and People says nothing about them.
+
+People (`src/app/admin/given-tasks.tsx`) says it after the change:
+
+- After an invite: "They got 3 tasks.", "They have no tasks yet." when none could be given, or "Their default list is empty, so they have no tasks." If the email didn't go out, or nobody can tell, that comes first.
+- After another role or work type, or turning an account on: "They got 1 more task." When nothing was given and nothing was left out, it says nothing about tasks.
+- Then what couldn't be given and why, or only the titles if there are several. Videos without a `title` are only counted, without a reason: "1 video couldn't be given yet." With it comes a link to Onboarding.
+
+No email says any of this.
+
+## What is missing, and giving it
+
+Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. No screen calls them yet.
+
+`list` returns, by name, each person who misses something: `userId`, `name`, the `role` and `workType` of their list (the work type that counts for them, also when none is saved), and `tasks`. Those are the tasks on that list **today** that they never had, in any state, each with `taskId`, `title` and `reason` as in the table above. It is worked out at each call and not saved, so it also names what was put on the list after they got it. Without a `reason`, nothing about the task or the person stops it from being given now.
+
+`giveNow` gives one person one of those tasks, as the list does: required, without a due date, after the tasks they have. It reads the role, the work type, the list and what they had again.
+
+- Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
+- A task that isn't on the list now, or that they had before, is refused. So when two people press at once, it is given once.
+- A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
+- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever saved the list. So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
+- A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
+
+`list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. With 100 people who each miss 20 tasks it stays under half of that.
+
+## A document to sign
+
+It is only given to somebody whose work type is saved as contractor, with the document approved as [giving one by hand](onboarding-give-paper.md) asks. Two things differ from that, also with `giveNow`: nobody is asked for a password, because the list says who gets it, and an invited account can have it already. Opening and signing it still need an active account.
+
+## What is saved
+
+One row in `onboardingAssignments` and one `onboarding.assigned` row in `auditLog` for each task, made by `saveAssignment` as for every other task. The audit row also has `from: "defaultList"` and the `role` of whoever made the change or pressed, and for a document to sign the person's `email`, `accountCreatedAt` and `invitedBy`. It has no `right`, because none was used.

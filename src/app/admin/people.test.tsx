@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -33,6 +34,8 @@ const h = vi.hoisted(() => ({
   answer: async (): Promise<void> => {},
   /** What it answers instead, for one call by its name. */
   says: {} as Record<string, unknown>,
+  /** Undefined for somebody who can't open Onboarding. */
+  openOnboarding: undefined as (() => void) | undefined,
 }));
 /** The screen, with whose page is open kept the way the console keeps it. */
 function People({ token, me }: { token: string; me: Me }) {
@@ -53,6 +56,7 @@ function People({ token, me }: { token: string; me: Me }) {
       config={configOf("people")}
       onGone={() => setOpen(undefined)}
       onOpenTask={() => {}}
+      onOpenOnboarding={h.openOnboarding}
     />
   );
 }
@@ -99,6 +103,7 @@ beforeEach(() => {
   h.email = "sent";
   h.answer = async () => {};
   h.says = { "people:setActive": null };
+  h.openOnboarding = vi.fn();
   h.people = [
     { ...account, id: "me", email: "me@example.com", role: "owner" },
     { ...account, id: "eli", email: "eli@example.com", role: "employee" },
@@ -1139,7 +1144,7 @@ test.each(["sent", "refused"] as const)(
 test.each(["before", "after"])(
   "what came of turning an account on stays in view when its status arrives %s the answer",
   async (when) => {
-    h.says["accounts:turnOn"] = { on: "now", email: "refused" };
+    h.says["accounts:turnOn"] = { on: "now", email: "refused", given: 1 };
     const { user, change } = await openEli({ status: "deactivated" });
     await press(user, "Reactivate");
     const answer = holdAnswer();
@@ -1194,3 +1199,185 @@ test("an unclear answer is brought into view from the password box, from its sta
   expect(accountPanel().scrollTop).toBeLessThan(300);
   placed.mockRestore();
 });
+
+const W9 = { taskId: "w9", title: "W-9", reason: "w9Off" };
+const because = (reason: string, title?: string) => ({
+  ...{ taskId: reason, reason },
+  ...(title && { title }),
+});
+const LINK = "See it in Onboarding";
+
+test.each<[got: object, title: string, why: string | null]>([
+  [{ given: 4 }, "Invite sent. They got 4 tasks.", null],
+  [{ given: 1 }, "Invite sent. They got 1 task.", null],
+  [
+    { given: 3, notGiven: [W9] },
+    "Invite sent. They got 3 tasks.",
+    "The W-9 couldn't be given yet, because it isn't turned on.",
+  ],
+  ...Object.entries({
+    notReady: "couldn't be given yet, because the video isn't ready.",
+    videosOff: "couldn't be given yet, because videos can't be given yet.",
+    notApproved: "couldn't be given yet, because it has to be approved again.",
+    workType: "wasn't given, because it isn't for their work type.",
+    notInUse: "wasn't given, because it is no longer in use.",
+    withdrawn: "wasn't given, because it was withdrawn.",
+  }).map(([reason, why]): [object, string, string] => [
+    { given: 2, notGiven: [because(reason, "Shop tour")] },
+    "Invite sent. They got 2 tasks.",
+    `Shop tour ${why}`,
+  ]),
+  [
+    { given: 2, notGiven: [W9, because("notInUse", "Shop tour")] },
+    "Invite sent. They got 2 tasks.",
+    "2 tasks couldn't be given: W-9 and Shop tour.",
+  ],
+  [
+    { given: 2, notGiven: [because("notReady")] },
+    "Invite sent. They got 2 tasks.",
+    "1 video couldn't be given yet.",
+  ],
+  [
+    { given: 2, notGiven: [because("notReady"), W9, because("videosOff")] },
+    "Invite sent. They got 2 tasks.",
+    "3 tasks couldn't be given: W-9 and 2 videos.",
+  ],
+  [
+    { given: 0, notGiven: [W9] },
+    "Invite sent. They have no tasks yet.",
+    "The W-9 couldn't be given yet, because it isn't turned on.",
+  ],
+  [
+    { given: 0 },
+    "Invite sent. Their default list is empty, so they have no tasks.",
+    null,
+  ],
+  // An owner or developer without a work type: no list is for them.
+  [{}, "Invite sent.", null],
+])("an invite answered with %o says what they got", async (got, title, why) => {
+  h.says["people:invite"] = { emailed: true, email: "sent", ...got };
+  const { send } = openInvite("owner");
+  await send();
+  const said = (await screen.findByText(title)).closest("[role=status]");
+  expect(said?.textContent).toBe(title + (why ? `${why} ${LINK}` : ""));
+});
+
+test.each([
+  [
+    "refused",
+    "Account added, but the email didn't go out. Open their page to send the invite again.",
+  ],
+  [
+    "unsure",
+    "We can't tell if the email went out. Ask them to check for it before you send another.",
+  ],
+])(
+  "an invite whose email is %s says that first, then what they got",
+  async (email, first) => {
+    h.says["people:invite"] = { emailed: false, email, given: 3 };
+    const { send } = openInvite("owner");
+    await send();
+    expect(await screen.findByText(first)).toHaveTextContent(
+      `${first}They got 3 tasks.`,
+    );
+    expect(screen.queryByText(/Invite sent/)).toBeNull();
+  },
+);
+
+test("the link to what was left out is only for who can open Onboarding", async () => {
+  h.says["people:invite"] = {
+    ...{ emailed: true, email: "sent" },
+    ...{ given: 1, notGiven: [W9] },
+  };
+  const { user, send } = openInvite("owner");
+  await send();
+  await user.click(await screen.findByRole("link", { name: LINK }));
+  expect(h.openOnboarding).toHaveBeenCalledOnce();
+
+  cleanup();
+  h.openOnboarding = undefined;
+  await openInvite("hr").send();
+  expect(await screen.findByText(/^The W-9 couldn't/)).toBeInTheDocument();
+  expect(screen.queryByText(/See it in Onboarding/)).toBeNull();
+});
+
+const MORE = "They got 1 more task.";
+
+test.each([
+  [{ given: 1, notGiven: [W9] }, `${MORE}The W-9 couldn't`],
+  [{ given: 2 }, "They got 2 more tasks."],
+  // Not that they have no tasks: nobody asked.
+  [
+    { given: 0, notGiven: [W9] },
+    "The W-9 couldn't be given yet, because it isn't turned on. See it in Onboarding",
+  ],
+])("a new work type answered with %o says what they got", async (got, says) => {
+  h.says["people:setWorkType"] = got;
+  const { user, save } = await openEli({ workType: "employee" });
+  await user.click(choice(/Contractor/));
+  await save();
+  expect(await screen.findByText(/^Work type saved\./)).toHaveTextContent(
+    `Work type saved.${says}`,
+  );
+});
+
+test("a work type that gave nothing new says nothing about tasks, also right after one that did", async () => {
+  const { user, save } = await openEli({ workType: "employee" });
+  for (const [got, says] of [
+    [{ given: 1, notGiven: [] }, MORE],
+    [{ given: 0, notGiven: [] }, ""],
+    [{ given: 1, notGiven: [] }, MORE],
+    [{ notGiven: [] }, ""],
+    [{ given: 1, notGiven: [] }, MORE],
+    [null, ""],
+  ] as const) {
+    h.says["people:setWorkType"] = got;
+    await user.click(choice(/Contractor/));
+    await save();
+    await waitFor(() =>
+      expect(screen.getByText(/^Work type saved/).textContent).toBe(
+        `Work type saved.${says}`,
+      ),
+    );
+  }
+});
+
+test("a new role says what they got, also once they are out of reach", async () => {
+  h.says["people:setRole"] = { given: 1, notGiven: [] };
+  const manager = { ...ME, role: "manager" } as Me;
+  const user = userEvent.setup();
+  const page = () => <People token="t" me={manager} />;
+  const { rerender } = render(page());
+  await user.click(screen.getByRole("link", { name: /eli@example.com/ }));
+  await user.selectOptions(screen.getByLabelText("Role"), "manager");
+  await user.click(screen.getByRole("button", { name: "Change role" }));
+  const says = `Role changed. They have been signed out.${MORE}`;
+  expect(await screen.findByText(/^Role changed/)).toHaveTextContent(says);
+  h.people = h.people.map((p) => ({ ...p, role: "manager" }));
+  rerender(page());
+  expect(screen.queryByLabelText("Role")).toBeNull();
+  expect(screen.getByText(/^Role changed/)).toHaveTextContent(says);
+});
+
+test.each([
+  [{ email: "sent" }, "Account reactivated. We emailed them a link"],
+  [{ email: "unsure" }, "Account reactivated. We can't tell"],
+  [{ email: "refused" }, "Account reactivated, but they can't sign in yet"],
+  [
+    { email: "limited", retryAt: Date.now() + 3_600_000 },
+    "Account reactivated, but they can't sign in yet. No link was sent",
+  ],
+])(
+  "an account turned on with %o says what they got after that",
+  async (answer, first) => {
+    h.says["accounts:turnOn"] = { on: "now", given: 1, ...answer };
+    const { user } = await openEli({ status: "deactivated" });
+    await press(user, "Reactivate");
+    await press(user, "Reactivate");
+    const said = await screen.findByText(MORE);
+    expect(said.closest("[role=status]")).not.toBeNull();
+    const text = accountPanel().textContent ?? "";
+    expect(text).toContain(first);
+    expect(text.indexOf(first)).toBeLessThan(text.indexOf(MORE));
+  },
+);
