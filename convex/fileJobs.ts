@@ -1,15 +1,10 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import {
-  endLate,
-  endRead,
-  putInLine,
-  startOne,
-  startReads,
-} from "./lib/fileAttempts";
-import { filesAreRead } from "./lib/filesAreRead";
+import type { Doc, Id } from "./_generated/dataModel";
+import { endLate, endRead, putInLine, startReads } from "./lib/fileAttempts";
 import { fileFailure, filePart } from "./lib/onboarding";
 import { taskOfResource } from "./lib/onboardingCatalog";
+import { askToReadFiles, filesStateOf } from "./lib/onboardingFiles";
 import { readFile } from "./lib/readFile";
 import { internalAction, internalMutation } from "./lib/server";
 
@@ -30,7 +25,6 @@ export const lineUp = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, { versionIds, askedBy }): Promise<null> => {
-    if (!filesAreRead()) return null;
     // One start for all that are due at the same moment.
     const due = new Set<number>();
     all: for (const versionId of versionIds) {
@@ -56,7 +50,6 @@ export const startNext = internalMutation({
   args: {},
   returns: v.null(),
   handler: async (ctx): Promise<null> => {
-    if (!filesAreRead()) return null;
     const moments = await endLate(ctx);
     for (const attempt of await startReads(ctx)) {
       await ctx.scheduler.runAfter(0, internal.fileJobs.read, attempt);
@@ -70,31 +63,45 @@ export const startNext = internalMutation({
 });
 
 /**
- * Reads one file of a video while reading is switched off. Run by hand, to see
- * whether a real read works. The switch is the only thing it passes over, and only
- * for this file: nothing else is started, and nothing tries again by itself. Counts
- * for the person who added the video. Says that it started, or why not.
+ * Asks for the files of every video in Resources that aren't read yet, by the same
+ * rules and limits as a save does: the current version of each, if its task is in
+ * use, for the person who added the video. Run by hand, for the videos from before
+ * files were read. Running it again is harmless: it asks only for what still can be
+ * asked for, such as a file the limits had no place for. Says how many videos are
+ * ready, waiting and failed at this moment.
  */
-export const tryOne = internalMutation({
-  args: { resourceId: v.id("resources"), part: filePart },
-  returns: v.string(),
-  handler: async (ctx, { resourceId, part }): Promise<string> => {
-    if (filesAreRead()) return "Not started: reading is switched on.";
-    const resource = await ctx.db.get(resourceId);
-    if (resource?.kind !== "video") return "Not started: that is no video.";
-    const task = await taskOfResource(ctx, resourceId);
-    const version =
-      task?.currentVersion && (await ctx.db.get(task.currentVersion));
-    if (!version) return "Not started: the video has no task.";
-    const one = await startOne(ctx, resource.createdBy, version, part);
-    if (typeof one === "string") return `Not started: ${one}`;
-    await ctx.scheduler.runAfter(0, internal.fileJobs.read, one);
-    return `Started. It ends by ${new Date(one.endsAt).toISOString()}.`;
+export const askForAll = internalMutation({
+  args: {},
+  returns: v.object({
+    ready: v.number(),
+    waiting: v.number(),
+    failed: v.number(),
+  }),
+  handler: async (ctx) => {
+    const counts = { ready: 0, waiting: 0, failed: 0 };
+    const byPerson = new Map<Id<"adminUsers">, Doc<"onboardingVersions">[]>();
+    // There are few, so all are read.
+    for (const resource of await ctx.db.query("resources").collect()) {
+      if (resource.kind !== "video") continue;
+      const task = await taskOfResource(ctx, resource._id);
+      const version =
+        task?.active &&
+        task.currentVersion &&
+        (await ctx.db.get(task.currentVersion));
+      if (!version) continue;
+      counts[await filesStateOf(ctx, version)]++;
+      const { createdBy } = resource;
+      byPerson.set(createdBy, [...(byPerson.get(createdBy) ?? []), version]);
+    }
+    for (const [askedBy, versions] of byPerson) {
+      await askToReadFiles(ctx, versions, askedBy);
+    }
+    return counts;
   },
 });
 
 /** Runs one attempt, and logs the reason when it gives no facts: the file's row has
- * it only after the last try. If this throws, `startNext` ends the attempt at its end
+ * it only once it is `failed`. If this throws, `startNext` ends the attempt at its end
  * time. */
 export const read = internalAction({
   args: { ...attemptFields, endsAt: v.number() },

@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about the task of a video in Resources: which version of the video a person does, when that is fixed, and how long that video is.
 
-**Nobody can start or finish one yet.** The server doesn't read the files of a video so far, so none counts as ready and none has a length that counts. A video can't be given to anybody yet either, and no screen calls `onboarding.start`.
+**Nobody can start or finish one yet.** A video can't be given to anybody yet, and no screen calls `onboarding.start`.
 
 ## Which version a person does
 

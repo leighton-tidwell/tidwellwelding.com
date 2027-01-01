@@ -32,8 +32,6 @@ export type Attempt = Pick<
   Doc<"fileReadTickets">,
   "versionId" | "part" | "run" | "attempt"
 >;
-/** An attempt to run, with its end time. */
-type Started = Attempt & { endsAt: number };
 /** What `readFile` gives. */
 type Result =
   { etag: string; size: number; lengthMs?: number } | { reason: Reason } | null;
@@ -141,41 +139,23 @@ export async function putInLine(
   return inLineSince;
 }
 
-/** Who asked for the reads that are going on, once for each. An attempt holds its
- * place until its end time, unless `endRead` ends it. */
-async function askersNow(ctx: Ctx) {
-  const running = await ctx.db
-    .query("onboardingFiles")
-    .withIndex("by_end", (q) => q.gt("endsAt", Date.now()))
-    .take(MOST_AT_ONCE.all);
-  return running.map((row) => row.askedBy);
-}
-
-/** Starts the next attempt of a file in line. Null when the file may not be read any
- * more: it leaves the line then. The caller checks whether it is due and has a place. */
-async function startRow(ctx: Ctx, row: Row): Promise<Started | null> {
-  const { _id, versionId, part, run } = row;
-  const version = versionId && (await ctx.db.get(versionId));
-  if (!version || !part || !run || !(await mayBeRead(ctx, version, part))) {
-    await ctx.db.patch(_id, { inLineSince: undefined });
-    return null;
-  }
-  const attempt = (row.attempt ?? 0) + 1;
-  const endsAt = Date.now() + ATTEMPT_MS;
-  await ctx.db.patch(_id, { attempt, endsAt, inLineSince: undefined });
-  return { versionId, part, run, attempt, endsAt };
-}
-
 /**
  * Starts the reads that are due, the oldest first, as long as there is a place, and
  * gives the attempts to run, with their end times. A person who has no place left is
  * passed over, so those behind them don't wait. A file that may not be read any more
  * leaves the line.
  */
-export async function startReads(ctx: Ctx): Promise<Started[]> {
+export async function startReads(
+  ctx: Ctx,
+): Promise<(Attempt & { endsAt: number })[]> {
   const now = Date.now();
-  const askers = await askersNow(ctx);
-  const started: Started[] = [];
+  // An attempt holds its place until its end time, unless `endRead` ends it.
+  const running = await ctx.db
+    .query("onboardingFiles")
+    .withIndex("by_end", (q) => q.gt("endsAt", now))
+    .take(MOST_AT_ONCE.all);
+  const askers = running.map((row) => row.askedBy);
+  const started: (Attempt & { endsAt: number })[] = [];
   const line = ctx.db
     .query("onboardingFiles")
     .withIndex("by_line", (q) =>
@@ -184,73 +164,34 @@ export async function startReads(ctx: Ctx): Promise<Started[]> {
   for await (const row of line) {
     if (askers.length >= MOST_AT_ONCE.all) break;
     if (!hasRoom(askers, row.askedBy)) continue;
-    const one = await startRow(ctx, row);
-    if (!one) continue;
+    const { _id, versionId, part, run } = row;
+    const version = versionId && (await ctx.db.get(versionId));
+    if (!version || !part || !run || !(await mayBeRead(ctx, version, part))) {
+      await ctx.db.patch(_id, { inLineSince: undefined });
+      continue;
+    }
+    const attempt = (row.attempt ?? 0) + 1;
+    const endsAt = now + ATTEMPT_MS;
+    await ctx.db.patch(_id, { attempt, endsAt, inLineSince: undefined });
     askers.push(row.askedBy);
-    started.push(one);
+    started.push({ versionId, part, run, attempt, endsAt });
   }
   return started;
 }
 
-/**
- * Starts the read of this one file, by the same rules as `putInLine` and
- * `startReads`, and touches no other file. Only for `fileJobs.tryOne`. Gives the
- * attempt to run, or why there is none. A last attempt that nobody ended is ended
- * first, as of its end time. A file that is in line already keeps who asked for it.
- */
-export async function startOne(
-  ctx: MutationCtx,
-  askedBy: Id<"adminUsers">,
-  version: Version,
-  part: Part,
-): Promise<Started | string> {
-  const key = version[part]?.key;
-  if (!key) return "the video doesn't have that file.";
-  let row = await rowOf(ctx, key);
-  if (row?.state === "ready") return "the file is already read.";
-  if (isAhead(row?.endsAt)) return "the file is being read.";
-  if (!(await mayBeRead(ctx, version, part))) return "it may not be read.";
-  if (row?.endsAt !== undefined) {
-    await endWithout(ctx, row, "noResult", row.endsAt);
-    row = await rowOf(ctx, key);
-  }
-  const isInLine = row?.inLineSince !== undefined;
-  if (!hasRoom(await askersNow(ctx), isInLine ? row?.askedBy : askedBy)) {
-    return "too many files are being read. Run this again in a few minutes.";
-  }
-  if (!isInLine) {
-    const at = await putInLine(ctx, askedBy, version, part);
-    if (at === "full") return "the reading limit is full. Try again later.";
-    if (at === null) {
-      return `it failed (${row?.reason}) and can't be asked for again now.`;
-    }
-    row = await rowOf(ctx, key);
-  }
-  const { inLineSince = 0 } = row ?? {};
-  if (inLineSince > Date.now()) {
-    const from = new Date(inLineSince).toISOString();
-    return `the next try can start from ${from}. Run this again then.`;
-  }
-  return (row && (await startRow(ctx, row))) ?? "it may not be read.";
-}
-
-/** Ends an attempt that has no facts to save, as of `at`. Gives when the file is
- * tried again, or null when it has failed. */
-async function endWithout(
-  ctx: Ctx,
-  file: Row,
-  reason: Reason,
-  at = Date.now(),
-) {
+/** Ends an attempt that has no facts to save. Gives when the file is tried again, or
+ * null when it has failed. */
+async function endWithout(ctx: Ctx, file: Row, reason: Reason) {
+  const now = Date.now();
   const pause = TRIED_AGAIN.includes(reason)
     ? PAUSES_MS[(file.attempt ?? 0) - 1]
     : undefined;
   if (pause === undefined) {
-    const failed = { state: "failed" as const, reason, failedAt: at };
+    const failed = { state: "failed" as const, reason, failedAt: now };
     await ctx.db.patch(file._id, { ...failed, endsAt: undefined });
     return null;
   }
-  const inLineSince = at + pause;
+  const inLineSince = now + pause;
   await ctx.db.patch(file._id, { inLineSince, endsAt: undefined });
   return inLineSince;
 }

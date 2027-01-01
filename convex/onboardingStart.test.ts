@@ -49,7 +49,8 @@ let t: T;
 let hr: Person;
 let worker: Person;
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  // The reads that a save plans stay planned: `readAll` says what was read.
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   t = setup();
   hr = await person(t, "hr");
   worker = await person(t, "employee");
@@ -422,10 +423,11 @@ describe("a start needs every file read", () => {
       const { version } = await newVideo(["file", "captions", "cover"]);
       await readAll(version, rows);
       const assignmentId = await give(version);
+      const { scheduled } = await stored();
       await refused(() => start(assignmentId), message);
       await readAll(version);
       expect(await start(assignmentId)).toEqual({ versionId: version._id });
-      expect((await stored()).scheduled).toEqual([]);
+      expect((await stored()).scheduled).toEqual(scheduled);
     },
   );
 

@@ -5,9 +5,8 @@ private `RESOURCES` bucket. `GET /admin/resources/read` gives the backend one
 exact piece of one of them, for a ticket that works once.
 
 `readFile` in `convex/lib/readFile.ts` asks for the pieces, and `convex/fileJobs.ts`
-runs it. That is switched off: while `filesAreRead` in `convex/lib/filesAreRead.ts`
-says `false`, no file is put in line and no read starts, so every request is refused.
-The one exception is a file that somebody [reads by hand](#reading-one-file-by-hand).
+runs it. A save in Resources asks for it by itself. For the videos that were there
+before, it is [run by hand](#videos-from-before-files-were-read).
 
 ## Reading a file
 
@@ -112,34 +111,30 @@ Nothing changes for the file then, and it can be asked for again later.
   one of the reasons above, or `refused` after `null`. When it throws, nothing is
   saved, and the attempt ends at its end time.
 - `end` calls `endRead` and plans the next `startNext`.
-- `tryOne` is only run by hand, see below.
+- `askForAll` is only run by hand, see below.
 
-## Reading one file by hand
+## Videos from before files were read
 
-`fileJobs:tryOne` reads one file of one video while reading is switched off, to see
-whether a real read works:
+A save asks for the files of the video it saves, so nothing asks for those of a video
+that was there before. `fileJobs:askForAll` asks for the files of every video in
+Resources that aren't read yet:
 
 ```sh
-npx convex run --prod fileJobs:tryOne '{"resourceId":"<id>","part":"file"}'
+npx convex run --prod fileJobs:askForAll
 ```
 
-`part` is `file` (the video), `captions` or `cover`. It takes the current version of the
-video's task, and the read counts for the person who added the video. The switch is the
-only thing it passes over: the checks, limits, attempts and tickets are the same as for
-every read. It starts no other file, also not one in line.
+It takes the current version of each video whose task isn't retired. Each one counts for
+the person who added the video, and the rules and limits above are the same. Running it
+again is harmless: it leaves out files that are read, in line or being read. It picks up
+a file the limits had no place for, one that left the line, and a `failed` one that may
+be asked for again.
 
-It answers `Started`, with the time by which the read ends, or `Not started`, with the
-reason. The result is in the file's row in `onboardingFiles`. The row gets the reason of
-a failed read only after the third try, so look for it in the log of `fileJobs:read`.
-
-Nothing tries again by itself. To try again, run the same command:
-
-- After a failed try, once the pause of 1 or 10 minutes is over. The answer says from
-  when. The run goes on with its next attempt.
-- After a try that never ended, from its end time and the same pause on.
-- Once the file is `failed`, by the rules for asking again above.
-
-With reading switched on, it always refuses.
+The answer says how many of those videos are `ready`, `waiting` and `failed`, going by
+[all their files](onboarding-video-start.md), at the moment it runs. The reads come
+after that, so run it again later to see how they went. A video without a task isn't
+counted: `resourceTasks:makeMissing` makes its task and asks for its files. While a
+failed read can still be tried again in the same run, its reason is only in the log of
+`fileJobs:read`. Once the file is `failed`, its row in `onboardingFiles` has it too.
 
 ## Which site it asks
 

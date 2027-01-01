@@ -2,7 +2,6 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canBeAsked, rowOf } from "./fileAttempts";
-import { filesAreRead } from "./filesAreRead";
 
 /** Reading the files of video tasks' versions is asked for here, and only
  * here. `saveResourceTask` calls it once for each version it makes, in the same
@@ -16,7 +15,6 @@ export async function askToReadFiles(
   versions: Doc<"onboardingVersions">[],
   askedBy: Id<"adminUsers">,
 ): Promise<void> {
-  if (!filesAreRead()) return;
   const versionIds: Id<"onboardingVersions">[] = [];
   for (const { _id, file, captions, cover } of versions) {
     for (const part of [file, captions, cover]) {
