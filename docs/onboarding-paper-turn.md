@@ -1,9 +1,9 @@
 # One paper at a time
 
-Looking at a paper (`docs/onboarding-look-at-paper.md`), publishing it
-(`docs/onboarding-publish-paper.md`) and making a signature's lasting copy
-(`docs/onboarding-papers.md`) all make a big PDF in memory. So they take turns: one run
-at a time, over all papers and people. The code is in `convex/paperTurn.ts`. Invoices,
+Checking an uploaded paper (`docs/onboarding-upload-paper.md`), looking at one
+(`docs/onboarding-look-at-paper.md`), publishing it (`docs/onboarding-publish-paper.md`)
+and making a signature's lasting copy (`docs/onboarding-papers.md`) all make a big PDF in
+memory. So they take turns: one run at a time, over all papers and people. The code is in `convex/paperTurn.ts`. Invoices,
 estimates and packing slips don't take a turn.
 
 `paperTurns` has at most one row: the number of the last turn, and until when it is
@@ -17,18 +17,20 @@ requests at the same moment never both get it.
   somebody may look or publish. The permission and everything else but the password are
   checked first, so only people who may look or publish can take the turn that way.
   Publishing checks the password last, after the turn was given back.
+- **An upload** is answered with `notChecked` by the same rule: nothing is saved and no
+  try is counted.
 - **A signed copy** waits (`waits` in `signCopyJobs`). That is no try. Whoever frees the
   turn starts it.
 
-While a copy waits, a look and publishing are refused too, also when the turn is free.
-So looking again and again can't keep a copy waiting. Among the copies that wait, one
-never tried goes first, then the one whose last try is longest ago. A copy that fails
-each time goes behind the others. While it is due it still goes before a look and
-publishing, so one whose run is cut off every time can keep both refused: for up to 32
-minutes with each try, until it stops after its last one (`MAX_TRIES`, "The lasting copy"
-in `docs/onboarding-papers.md`). A copy that has stopped never waits, and once its last
-turn is over it keeps nobody waiting. The office can start a stopped copy again once a
-day. Then it waits like any other.
+While a copy waits, a look, publishing and an upload are refused too, also when the turn
+is free. So looking again and again can't keep a copy waiting. Among the copies that
+wait, one never tried goes first, then the one whose last try is longest ago. A copy
+that fails each time goes behind the others. While it is due it still goes before a
+look, publishing and an upload, so one whose run is cut off every time can keep them all
+refused: for up to 32 minutes with each try, until it stops after its last one
+(`MAX_TRIES`, "The lasting copy" in `docs/onboarding-papers.md`). A copy that has
+stopped never waits, and once its last turn is over it keeps nobody waiting. The office
+can start a stopped copy again once a day. Then it waits like any other.
 
 ## Giving it back
 

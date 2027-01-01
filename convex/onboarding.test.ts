@@ -639,6 +639,8 @@ describe("a document that took another's place", () => {
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // The words of a paper that is loaded, on its draft.
       "./lib/paperWords.ts audience: v.string()",
+      // Whether the words sent with one can be saved.
+      './lib/paperWords.ts audience: audience === "contractor"',
       './lib/signPapers.ts audience: v.literal("contractor")',
       // What the tests save by hand.
       './lock.setup.ts audience: kind === "video" ? undefined : "contractor"',
@@ -1491,13 +1493,19 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
+  test("only the calls for papers take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
-    // They only say which loaded paper is meant. The server compares it with the
-    // list and works it out again from the file.
+    // They only say which paper is meant. The server works it out again from the
+    // file. `upload` takes the file itself, and no hash or size of it.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
+    ).toEqual([
+      "./paperLook.ts check",
+      "./paperPublishing.ts publish",
+      "./paperUpload.ts upload",
+      "./paperUpload.ts changeWords",
+      "./paperUpload.ts throwAway",
+    ]);
     // An upload of a resource does announce its size.
     expect(
       matching(

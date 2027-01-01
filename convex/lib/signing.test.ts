@@ -260,6 +260,8 @@ describe("signing has no switch, and nothing can turn W-9s on", () => {
       "src/lib/signed-pdf/page-texts",
       "src/lib/signed-pdf/sample-band",
       "src/lib/signed-pdf/signature-page",
+      "src/lib/signed-pdf/upload-problems",
+      "src/lib/signed-pdf/upload-rules",
     ]);
     for (const [code, outside] of [
       ['export { x } from "../../scripts/x"', "scripts/x"],
@@ -356,10 +358,12 @@ describe("signVersions and signOpens", () => {
     // third in paperGiving.test.ts. onboardingCatalog.ts adds one with the
     // document it belongs to. paperState.ts reads the edition's words to show
     // them, and writes nothing (see below). onboardingAssign.ts reads one for
-    // the lists, and what it writes is held below too.
+    // the lists, and paperUpload.ts an edition's name. What both write is held
+    // below too.
     expect(filesNaming("signVersions")).toEqual([
       "../lock.setup.ts", // For tests only.
       "../paperState.ts",
+      "../paperUpload.ts",
       "../schema.ts",
       "../signedCopies.ts",
       "../starterTasks.ts",
@@ -373,10 +377,19 @@ describe("signVersions and signOpens", () => {
     expect(catalog.match(/.*signVersions.*/g)).toEqual([
       '  await ctx.db.insert("signVersions", {',
     ]);
-    const opening = ["../papers.ts", ...allowed];
-    expect(filesNaming("signOpens")).toEqual(opening);
     // Also one without a dot in front, such as `const { patch } = ctx.db`.
     const write = /\b(insert|patch|replace|delete)\b.*/g;
+    // An upload writes only drafts and its own row.
+    expect(sources["../paperUpload.ts"]?.match(write)).toEqual([
+      "patch(row._id, { ...cleared, ...one });",
+      'insert("signUploads", one);',
+      "delete(_id);",
+      "delete(storageId);",
+      'insert("signDrafts", {',
+      "patch(old._id, {",
+    ]);
+    const opening = ["../papers.ts", ...allowed];
+    expect(filesNaming("signOpens")).toEqual(opening);
     expect(sources["../papers.ts"]?.match(write)).toEqual([
       'insert("signOpens", {',
     ]);
@@ -437,11 +450,16 @@ describe("signVersions and signOpens", () => {
     ]);
     expect(sources["../uploads.ts"]).not.toMatch(/\b(insert|patch|replace)\b/);
     // The file itself: only the two cleanups there remove one or list them all,
-    // and the job that loads a paper removes the one it just stored.
+    // the job that loads a paper removes the one it just stored, and a draft
+    // that is thrown away takes its file along if nothing else has it.
     // Others add, read and link to files, and say that an ID is a file's.
     const other =
       /\bstorage\b(?!\s*\.\s*(get|getUrl|store|generateUploadUrl)\()(?!["'`])|\[\s*["'`]storage["'`]/;
-    const removers = ["../paperLoading.ts", "../uploads.ts"];
+    const removers = [
+      "../paperLoading.ts",
+      "../paperUpload.ts",
+      "../uploads.ts",
+    ];
     expect(backendWith(other)).toEqual(removers);
     // The rest of the site's code too, and with nothing taken out as a comment.
     const removes =
@@ -571,7 +589,7 @@ describe("signVersions and signOpens", () => {
     expect(sources["../signing.ts"]?.match(/queueCopy\(/g)).toHaveLength(1);
   });
 
-  test("the turn writes only its own row, starts only a copy that waits, and only the three that make a file use it", () => {
+  test("the turn writes only its own row, starts only a copy that waits, and only the four that make a file use it", () => {
     const own = "../paperTurn.ts";
     expect(filesNaming("paperTurns")).toEqual([own, "../schema.ts"]);
     let rest = sources[own] ?? "";
@@ -609,11 +627,21 @@ describe("signVersions and signOpens", () => {
         .map(([name]) => name);
     expect(having("isPublic")).toEqual([]);
     expect(having("isInternal").sort()).toEqual(["begin", "end", "expire"]);
-    // A person takes it only in the two that check who asks.
-    const people = ["../paperLook.ts", "../paperPublishing.ts", own];
+    // A person takes it only in the three that check who asks.
+    const people = [
+      "../paperLook.ts",
+      "../paperPublishing.ts",
+      own,
+      "../paperUpload.ts",
+    ];
     expect(filesNaming("takeTurnNow")).toEqual(people);
     expect(filesNaming("takeTurn(")).toEqual([own, "../signedCopies.ts"]);
-    const working = ["../paperSample.ts", own, "../signedCopyPdf.ts"];
+    const working = [
+      "../paperCleaning.ts",
+      "../paperSample.ts",
+      own,
+      "../signedCopyPdf.ts",
+    ];
     expect(filesNaming("duringTurn")).toEqual(working);
     expect(filesNaming("internal.paperTurn")).toEqual([own]);
   });

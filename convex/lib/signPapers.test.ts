@@ -171,9 +171,10 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
   const job = sources["../paperLoading.ts"] ?? "";
 
   // That ../paperWithdrawing.ts writes none is in the next block.
-  test("only the job writes drafts, one helper reads them to show, and the cleanup only sees whether there is one", () => {
+  test("only the job and uploading write drafts, one helper reads them to show, and the cleanup only sees whether there is one", () => {
     expect(filesNaming("signDrafts")).toEqual([
       "../paperLoading.ts",
+      "../paperUpload.ts",
       "../paperWithdrawing.ts",
       "../schema.ts",
       "../uploads.ts",
@@ -226,14 +227,22 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
   });
 
   test("only the sample gets the band that says it is one, after the copy is made", () => {
-    // Cleaning a file by hand makes one too, and throws it away.
+    // Cleaning a file makes one too, and throws it away. The rules for uploads
+    // only read drawing code in the same way.
     expect(filesNaming("sample-band")).toEqual([
       "../../src/lib/signed-pdf/clean-original.ts",
+      "../../src/lib/signed-pdf/upload-rules.ts",
       "../paperSample.ts",
     ]);
-    // No function can clean one: only a comment about the limits names it.
+    // Only the rules for uploads clean one. A comment about the limits names it.
     expect(filesNaming("clean-original")).toEqual([
       "../../src/lib/signed-pdf/limits.ts",
+      "../../src/lib/signed-pdf/upload-rules.ts",
+    ]);
+    // A comment in the schema names it.
+    expect(filesNaming("upload-rules")).toEqual([
+      "../paperCleaning.ts",
+      "../schema.ts",
     ]);
     expect(
       sources["../paperSample.ts"]?.match(/await (finish|add)\w+/g),
@@ -326,6 +335,7 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
       "../onboarding.ts",
       "../paperLoading.ts",
       "../paperPublishing.ts",
+      "../paperUpload.ts",
       "../paperWithdrawing.ts",
       "../starterTasks.ts",
       "./fileAttempts.ts",

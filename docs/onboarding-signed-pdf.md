@@ -1,6 +1,6 @@
 # The signed PDF
 
-How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)), and so does the sample of a loaded paper ([looking at a paper](onboarding-look-at-paper.md)). Nothing outside the folder calls `cleanOriginal` yet. Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
+How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`. The job that makes the lasting copy of a signature calls `finishSignedPdf` ([how it works](onboarding-papers.md#the-lasting-copy)), and so does the sample of a loaded paper ([looking at a paper](onboarding-look-at-paper.md)). An uploaded paper goes through `cleanUpload` (`upload-rules.ts`), which calls `cleanOriginal` and then refuses more ([uploading a paper](onboarding-upload-paper.md)). Filling in a W-9 (`tax/w9-form.ts`) uses the font and the check for printable text from the same folder.
 
 1. `cleanOriginal` (`clean-original.ts`) makes a new PDF with the original's pages.
 2. The owner reads and approves that cleaned file. Once it is loaded, whoever publishes it looks at it again, with a sample of the signed copy ([publishing](onboarding-publish-paper.md)).
@@ -17,7 +17,7 @@ How a paper becomes the PDF somebody signs. The code is in `src/lib/signed-pdf/`
 
 ## What it doesn't check
 
-`cleanOriginal` doesn't judge what a page draws. Only fixed files that were checked beforehand may be used. Open the cleaned file in Chrome, Firefox and Preview before approving it. Compare every page with the original paper in all three. Compare every amount and date digit by digit in all three.
+`cleanOriginal` doesn't judge what a page draws. So a paper for the list is only a fixed file that was checked beforehand, and an uploaded one has to pass more rules ([uploading a paper](onboarding-upload-paper.md)). Open the cleaned file in Chrome, Firefox and Preview before approving it. Compare every page with the original paper in all three. Compare every amount and date digit by digit in all three.
 
 ## What is refused
 
