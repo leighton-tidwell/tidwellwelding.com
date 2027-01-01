@@ -98,7 +98,8 @@ export function ReadAndSign({
               {wasOpen && (
                 <TaskNoteInPlace title="This task was closed while you had it open.">
                   <p>
-                    You didn't sign it here, and what you typed wasn't saved.
+                    You didn't sign it here, and nothing you filled in for
+                    signing was saved.
                   </p>
                 </TaskNoteInPlace>
               )}

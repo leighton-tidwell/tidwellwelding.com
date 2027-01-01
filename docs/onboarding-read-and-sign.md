@@ -137,9 +137,9 @@ The same page shows right after signing and whenever the person comes back to it
 
 What the person ticked and typed is held by the open steps only, never in the
 browser's storage. When someone else closes the task, the steps go. The page then says
-"This task was closed while you had it open. You didn't sign it here, and what you
-typed wasn't saved.", how the task ended, and the way back to the list. Someone who
-comes later sees only the last two.
+"This task was closed while you had it open. You didn't sign it here, and nothing
+you filled in for signing was saved.", how the task ended, and the way back to the list.
+Someone who comes later sees only the last two.
 
 When the paper no longer fits the person's work type, `required-task.tsx` takes the whole
 page away and says so. A password check that is still running then ends without a call to

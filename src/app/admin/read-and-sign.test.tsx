@@ -348,7 +348,7 @@ test("closed by someone else: says so, and offers only the way back", async () =
   await userEvent.click(consentTick());
   rerender(page(closed));
   const words =
-    "This task was closed while you had it open.You didn't sign it here, and what you typed wasn't saved.";
+    "This task was closed while you had it open.You didn't sign it here, and nothing you filled in for signing was saved.";
   expectFocusOn(words);
   expect(screen.queryByRole("button")).toBeNull();
   expect(document.body).toHaveTextContent(/Closed by Robin/);
@@ -1151,7 +1151,8 @@ test("nothing typed goes into the browser's storage", async () => {
 });
 
 const CLOSED = "You can't sign this here now.";
-const NOT_HERE = "You didn't sign it here, and what you typed wasn't saved.";
+const NOT_HERE =
+  "You didn't sign it here, and nothing you filled in for signing was saved.";
 const CLOSED_WORDS = `${CLOSED}${NOT_HERE}`;
 
 /** The page inside the screen that takes it away when the paper stops fitting. */
@@ -1399,7 +1400,7 @@ test("tells the office with the keyboard only, and can still be signed", async (
   rerender(page(TOLD));
   expectFocusOn(KNOWS);
   expect(document.activeElement).toHaveTextContent(
-    "on Dec 2, 2026 at 12:14 PM, Central time",
+    "on Dec 2, 2026 at 12:14 PM, Central time. This task stays open until you sign it or the office decides.",
   );
   expect(screen.queryByRole("button", { name: WONT })).toBeNull();
   await userEvent.click(consentTick());

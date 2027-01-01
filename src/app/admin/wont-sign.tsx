@@ -41,7 +41,7 @@ export function WontSign({
       <Note title="The office knows you don't want to sign.">
         <p>
           You told us {dayAndTime(said.at)}, Central time. This task stays open
-          until the office decides. You can still sign it here.
+          until you sign it or the office decides.
         </p>
       </Note>
     );

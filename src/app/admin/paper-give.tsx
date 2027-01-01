@@ -211,9 +211,8 @@ function Giving({
                   }}
                 />
                 <p className="admin-note">
-                  Tell them first. If they prefer paper, their page tells them
-                  to tell the office. If they don't want to sign, they can say
-                  so there.
+                  Tell them first. Their page says to tell the office if they
+                  prefer paper, and lets them say that they don't want to sign.
                 </p>
                 <div className="admin-actions admin-actions--flush">
                   <Button ariaBusy={looking} onClick={press}>
