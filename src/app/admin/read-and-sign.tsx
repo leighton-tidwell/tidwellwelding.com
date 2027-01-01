@@ -8,12 +8,12 @@ import { Button, Checkbox, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { BackLink } from "./back-link";
 import { CheckStep, type Tries } from "./check-step";
-import { formatClock, formatDay } from "./figures";
+import { dayAndTime } from "./figures";
 import { ScreenLink } from "./links";
 import { NameStep, TickMissing } from "./name-step";
 import { PdfButtons } from "./pdf-buttons";
 import type { TaskPageProps } from "./required-task";
-import { OfflineLine, State } from "./required-tasks";
+import { OfflineLine, readsAs, State } from "./required-tasks";
 import { countOf, LoadingState } from "./shell";
 import { NOT_OPENED, type Refusal, tidyName } from "./sign-paper";
 import { SignedCopy } from "./signed-copy";
@@ -21,6 +21,7 @@ import { signedNow } from "./signed-now";
 import { TaskNote, TaskNoteInPlace } from "./task-note";
 import { type PdfFault, usePdf } from "./use-pdf";
 import { buttonState, useWork } from "./use-work";
+import { WontSign } from "./wont-sign";
 
 /** The paper as the server sent it. */
 export type Sent = Omit<FunctionReturnType<typeof api.papers.open>, "file">;
@@ -49,8 +50,6 @@ export function ReadAndSign({
   if (open && !wasOpen) setWasOpen(true);
   /** The server's answer to the signature. The task itself can say so later. */
   const [signedAt, setSignedAt] = useState<number | null>(null);
-  /** The task doesn't say what a signature on its paper means, the paper does. */
-  const [act, setAct] = useState<Sent["act"] | null>(null);
   const signed = signedAt !== null || task.state === "done";
   return (
     <>
@@ -61,7 +60,6 @@ export function ReadAndSign({
           task={task}
           back={back}
           onOpen={onOpen}
-          onSent={setAct}
           onSigned={setSignedAt}
         />
       ) : (
@@ -69,7 +67,9 @@ export function ReadAndSign({
           {signed ? (
             <>
               <Signed
-                heading={act === "received" ? "Received" : "Signed"}
+                heading={
+                  readsAs(task) === "acknowledge" ? "Received" : "Signed"
+                }
                 at={signedAt ?? task.closedAt}
                 focus={wasOpen}
               />
@@ -97,7 +97,8 @@ export function ReadAndSign({
               {wasOpen && (
                 <TaskNoteInPlace title="This task was closed while you had it open.">
                   <p>
-                    You didn't sign it here, and what you typed wasn't saved.
+                    You didn't sign it here, and nothing you filled in for
+                    signing was saved.
                   </p>
                 </TaskNoteInPlace>
               )}
@@ -144,10 +145,8 @@ function Steps({
   task,
   back,
   onOpen,
-  onSent,
   onSigned,
 }: Pick<TaskPageProps, "token" | "task" | "back" | "onOpen"> & {
-  onSent: (act: Sent["act"]) => void;
   onSigned: (at: number) => void;
 }) {
   const consent = useQuery(api.signing.currentConsent, { token });
@@ -173,6 +172,8 @@ function Steps({
     unclear: false,
   });
   const work = useWork();
+  const [wontSign, setWontSign] = useState<string | null>(null);
+  const telling = useWork();
   const tick = useRef<HTMLDivElement>(null);
   const paperCard = useRef<HTMLDivElement>(null);
   const pdf = usePdf(
@@ -196,7 +197,6 @@ function Steps({
       title: task.title,
       onSent: ({ file: _, ...paper }) => {
         setSent(paper);
-        onSent(paper.act);
         setNote(null);
       },
     },
@@ -257,6 +257,19 @@ function Steps({
       />
     </div>
   );
+  const orElse = (
+    <>
+      <p className="ob-prefer-paper">Prefer paper? Ask the office.</p>
+      <WontSign
+        token={token}
+        task={task}
+        draft={wontSign}
+        onDraft={setWontSign}
+        work={telling}
+        wait={work.busy}
+      />
+    </>
+  );
   if (step === 1) {
     return (
       <div className="adm-split ob-first">
@@ -297,7 +310,7 @@ function Steps({
               </div>
             </>
           )}
-          <PreferPaper />
+          {orElse}
         </div>
       </div>
     );
@@ -362,19 +375,12 @@ function Steps({
               }}
             />
           )}
-          <PreferPaper />
+          {orElse}
         </div>
       </div>
     </>
   );
 }
-
-/** Text only: it sends nothing. */
-const PreferPaper = () => (
-  <p className="ob-prefer-paper">
-    Prefer paper or don't want to sign? Ask the owner.
-  </p>
-);
 
 function StepHead({
   step,
@@ -416,9 +422,6 @@ function StepName({
     </h2>
   );
 }
-
-const dayAndTime = (at: number) =>
-  `${formatDay(at) === formatDay(Date.now()) ? "today" : `on ${formatDay(at)}`} at ${formatClock(at)}`;
 
 /** The paper itself. The site only knows that it sent it, not that anybody
  * read it. */

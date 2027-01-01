@@ -9,6 +9,7 @@ import {
   dayToInstant,
   repeatedTime,
   requireDate,
+  requireDueDay,
   sameDay,
 } from "./dates";
 
@@ -230,5 +231,42 @@ describe("calendar days", () => {
     const ad = dayToInstant(dayOf(bc2050)) as number;
     expect(dayOf(ad)).toBe(dayOf(bc2050));
     expect(sameDay(bc2050, ad)).toBe(false);
+  });
+});
+
+describe("requireDueDay", () => {
+  const PAST = "Choose today or a later day.";
+  const FAR = "Choose a day within one year.";
+  const noon = Date.UTC(2027, 2, 10, 18);
+
+  it("takes today to the same date next year", () => {
+    expect(requireDueDay("2027-03-10", noon)).toBe("2027-03-10");
+    expect(requireDueDay(" 2028-03-10 ", noon)).toBe("2028-03-10");
+    expect(refusal(() => requireDueDay("2027-03-09", noon))).toBe(PAST);
+    expect(refusal(() => requireDueDay("2028-03-11", noon))).toBe(FAR);
+  });
+
+  it("takes only a day that exists", () => {
+    for (const day of ["2027-04-31", "2027-02-29", "03/14/2027", ""]) {
+      expect(refusal(() => requireDueDay(day, noon))).toBe(
+        "Enter a full date, like 03/14/2027.",
+      );
+    }
+  });
+
+  it.each([
+    // Granbury is 6 hours behind UTC in winter and 5 in summer.
+    ["winter", "2027-01-14", "2027-01-15", Date.UTC(2027, 0, 15, 6)],
+    ["summer", "2027-07-14", "2027-07-15", Date.UTC(2027, 6, 15, 5)],
+  ])("starts a new day at midnight in Granbury, in %s", (_, day, next, at) => {
+    expect(requireDueDay(day, at - 1)).toBe(day);
+    expect(refusal(() => requireDueDay(day, at))).toBe(PAST);
+    expect(requireDueDay(next, at)).toBe(next);
+  });
+
+  it("ends on February 28 when next year has no 29th", () => {
+    const leapDay = Date.UTC(2028, 1, 29, 18);
+    expect(requireDueDay("2029-02-28", leapDay)).toBe("2029-02-28");
+    expect(refusal(() => requireDueDay("2029-03-01", leapDay))).toBe(FAR);
   });
 });

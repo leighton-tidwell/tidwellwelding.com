@@ -14,6 +14,7 @@ const server = vi.hoisted(() => ({
   tasks: undefined as unknown[] | undefined,
   failure: null as Error | null,
   me: {} as unknown,
+  start: vi.fn(),
 }));
 
 vi.mock("convex/react", () => ({
@@ -25,7 +26,10 @@ vi.mock("convex/react", () => ({
     return server.tasks && { clockedIn: false, tasks: server.tasks };
   },
   useAction: () => async () => null,
-  useMutation: () => async () => null,
+  useMutation: (fn: FunctionReference<"mutation">) =>
+    getFunctionName(fn) === "onboarding:start"
+      ? server.start
+      : async () => null,
   useConvexConnectionState: () => ({ inflightMutations: 0 }),
 }));
 
@@ -39,6 +43,7 @@ const task = (id: string, fields: Partial<Task> = {}): Task => ({
   closedAt: null,
   closedBy: null,
   misfit: null,
+  act: null,
   seconds: 97,
   secondsLeft: null,
   askedAgain: null,
@@ -51,6 +56,8 @@ const show = (id: string, ...tasks: Task[]) => {
   window.history.replaceState(null, "", `/admin?screen=task&id=${id}`);
   return render(<AdminConsole />);
 };
+/** The real ones, which are taken away before each test. */
+const REAL_PAGES = { ...TASK_PAGES };
 const title = () => screen.getByRole("heading", { level: 1 });
 const NO_PAGE =
   "This task can't be opened here yet. Need help? Ask the office.";
@@ -117,6 +124,23 @@ test("the page of a kind gets its own task, and stays when that is done", async 
   expect(window.location.search).toBe("?screen=tasks");
 });
 
+test("a video opens its own page, where Start video starts that task", async () => {
+  TASK_PAGES.video = REAL_PAGES.video;
+  server.start.mockRejectedValueOnce(new Error("down"));
+  show("b", task("a"), task("b"));
+  expect(title()).toHaveTextContent("Task b");
+  expect(server.start).not.toHaveBeenCalled();
+
+  // On the picture, and under it.
+  const [button] = screen.getAllByRole("button", { name: "Start video" });
+  await userEvent.click(button as HTMLElement);
+  expect(server.start).toHaveBeenCalledExactlyOnceWith({
+    token: "the-token",
+    assignmentId: "b",
+  });
+  expect(screen.getByText(/The video didn't start\./)).toBeVisible();
+});
+
 test("a kind without a page says so, open or ended", () => {
   TASK_PAGES.sign = FakePage;
   show("a", task("a"));
@@ -171,7 +195,7 @@ test("a paper that stops fitting while it is open says so, and opens fresh", asy
   await userEvent.click(page() as HTMLElement);
   change(misfit);
   expect(document.activeElement).toHaveTextContent(
-    `${CLOSED}You didn't sign it here, and what you typed wasn't saved.`,
+    `${CLOSED}You didn't sign it here, and nothing you filled in for signing was saved.`,
   );
   expect(
     screen.getByText(

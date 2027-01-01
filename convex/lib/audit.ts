@@ -10,11 +10,12 @@ import type { Reason } from "./reason";
  * making an invoice, changing the price, milestones or terms of a quote or
  * proposal that has been sent, adding, changing or deleting a resource,
  * making, renaming, retiring, bringing back, replacing, starting, finishing or
- * closing an onboarding task, giving it a new version or giving it to a person,
- * setting or clearing the task behind a starter key, sending or handling a
- * message about a task or removing its text, opening a signed copy or starting a
- * stopped one again, withdrawing a paper, and changing what new proposals start
- * with (docs/admin-rbac-jobs.md).
+ * closing an onboarding task, giving it a new version, giving it to a person or
+ * changing its due date, setting or clearing the task behind a starter key,
+ * sending or handling a message about a task or removing its text, opening a
+ * signed copy or starting a stopped one again, withdrawing a paper, changing a
+ * usual list, and changing what new proposals start with
+ * (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.
  */

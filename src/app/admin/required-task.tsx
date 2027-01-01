@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { type ComponentType, useEffect, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { BackLink } from "./back-link";
@@ -8,6 +8,7 @@ import { cannotFocus, focusScreenHeading } from "./focus";
 import type { View } from "./links";
 import { ReadAndSign } from "./read-and-sign";
 import { lineOf, State, type Task } from "./required-tasks";
+import { RequiredVideoTask } from "./required-video-task";
 import { type Back, LoadingState, PageHeader } from "./shell";
 import { TaskNoteInPlace } from "./task-note";
 
@@ -22,12 +23,18 @@ export type TaskPageProps = {
   onOpen: (view: View) => void;
 };
 
+function VideoPage({ token, task }: TaskPageProps) {
+  const start = useMutation(api.onboarding.start);
+  return <RequiredVideoTask token={token} task={task} start={start} />;
+}
+
 /** What a kind of task opens, under its title. It stays on screen when its task
  * gets done, so it shows its own end. */
 export const TASK_PAGES: Partial<
   Record<Task["kind"], ComponentType<TaskPageProps>>
 > = {
   sign: ReadAndSign,
+  video: VideoPage,
 };
 
 const isPaper = ({ kind }: Task) => kind === "sign" || kind === "acknowledge";
@@ -88,7 +95,10 @@ export function RequiredTask({
         <>
           {tookPaper && (
             <TaskNoteInPlace title="You can't sign this here now.">
-              <p>You didn't sign it here, and what you typed wasn't saved.</p>
+              <p>
+                You didn't sign it here, and nothing you filled in for signing
+                was saved.
+              </p>
             </TaskNoteInPlace>
           )}
           <p>{lineOf(task, closesTasks)}</p>

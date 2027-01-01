@@ -9,7 +9,7 @@ import { filesAreRead } from "./filesAreRead";
  * mutation, once the row is saved. Giving videos calls it once, with the current
  * version of each, also of one the person has open and didn't start: that is how
  * to ask again. It only plans `lineUp`, one job of its own for all versions with a
- * file that can be put in line, so the save or the give doesn't wait for a place.
+ * file that `canBeAsked` allows, so the save or the give doesn't wait for a place.
  * Without such a version it plans nothing. */
 export async function askToReadFiles(
   ctx: MutationCtx,

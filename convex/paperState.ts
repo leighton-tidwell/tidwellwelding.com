@@ -301,14 +301,16 @@ async function eachOf(
   };
 }
 
-/** Whether it can be stopped or brought back. `retireTask` refuses a starter task. */
+/** Whether this account can stop it or bring it back. `retireTask` refuses a starter
+ * task, and `unretireTask` an account that doesn't run signing. */
 async function changeOf(
   ctx: QueryCtx,
   { _id, active, replacedBy }: Doc<"onboardingTasks">,
   withdrawn: boolean,
+  runs: boolean,
 ) {
   if (withdrawn || replacedBy) return null;
-  if (!active) return "bringBack";
+  if (!active) return runs ? "bringBack" : null;
   return (await isStarter(ctx, _id)) ? null : "stop";
 }
 
@@ -385,6 +387,7 @@ export const document = query({
     const withdrawn = await withdrawnAt(ctx, file);
     const everybody = lastOfEach(await allGiven(ctx), task);
     const given = everybody.at(0);
+    const runs = await runsSigning(ctx, access);
     return {
       ...{ taskId: task._id, title: task.title },
       ...{ editionLabel, editionDate, pages, act, statement },
@@ -394,8 +397,8 @@ export const document = query({
       active: task.active,
       stopped: await stoppedOf(ctx, task),
       withdrawnAt: withdrawn,
-      runsSigning: await runsSigning(ctx, access),
-      change: await changeOf(ctx, task, withdrawn !== null),
+      runsSigning: runs,
+      change: await changeOf(ctx, task, withdrawn !== null, runs === "yes"),
       mayGive: await mayGivePaper(ctx, access, task, given?.userId),
       mayGiveAnyone: await mayGivePaper(ctx, access, task),
       holders: await Promise.all(

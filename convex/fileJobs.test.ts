@@ -17,9 +17,14 @@ import {
   store,
   t,
 } from "./lib/readFile.setup";
+import { limitFileRead } from "./rateLimits";
 import { person } from "./testing.setup";
 
 vi.mock("./lib/filesAreRead", () => ({ filesAreRead: vi.fn() }));
+vi.mock(import("./rateLimits"), async (original) => {
+  const real = await original();
+  return { ...real, limitFileRead: vi.fn(real.limitFileRead) };
+});
 
 setUpSite();
 beforeEach(() => {
@@ -179,6 +184,24 @@ describe("several videos that are asked for together", () => {
     await ask(gone.version, kept.version);
     expect(await rowOf(gone.file)).toBeNull();
     expect(await rowOf(kept.cover)).toHaveProperty("inLineSince");
+  });
+
+  test("the job goes on after a file that is read, and stops when the limit is full", async () => {
+    const [half, next, last] = [await video(), await video(), await video()];
+    await t.run(async (ctx) => {
+      const read = { state: "ready" as const, etag: "etag", size: 9 };
+      await ctx.db.insert("onboardingFiles", { key: half.file, ...read });
+      // One person has 150 places. Two are left.
+      for (let i = 0; i < 148; i++) await limitFileRead(ctx, owner);
+    });
+    vi.mocked(limitFileRead).mockClear();
+    await ask(half.version, next.version, last.version);
+    for (const key of [half.captions, half.cover]) {
+      expect(await rowOf(key)).toHaveProperty("inLineSince");
+    }
+    expect(await rowOf(next.file)).toBeNull();
+    expect(limitFileRead).toHaveBeenCalledTimes(3);
+    expect(await planned("startNext")).not.toEqual([]);
   });
 
   test("the job gets each one with a file to put in line once, whichever file it is", async () => {

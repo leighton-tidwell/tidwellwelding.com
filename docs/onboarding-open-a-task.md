@@ -13,13 +13,31 @@ in and are in no section.
   gets "This task isn't on your list.", whether it is somebody else's or made up.
   The page draws the title (`h1`) and the way back.
 
+## Received or agreed
+
+A paper of the kind `sign` can ask for one of two things: that the person agrees to it,
+or only that they received it. `onboarding.mine` and `onboarding.forPerson` say which
+for each task, in `act`:
+
+- `agreed`: "Read and sign", then "Agreed and signed".
+- `received`: "Open it, then sign that you received it", then "Received". These are the
+  words of the kind `acknowledge`.
+- `null`: the version has no such record, or the task isn't a paper. The words of its
+  kind stay.
+
+`act` belongs to the version the person got, so a later edition doesn't change it. For a
+person's task, pick words with `readsAs` in `required-tasks.tsx`, never from `kind` alone.
+
 ## Adding the page for a kind
 
 Add one line to `TASK_PAGES` in `required-task.tsx`:
 
 ```ts
-video: RequiredVideoTask,
+video: VideoPage,
 ```
+
+A page that takes a prop that isn't in `TaskPageProps` gets a small wrapper there:
+`VideoPage` gives `RequiredVideoTask` its `start`.
 
 - The page gets `TaskPageProps`, from `required-task.tsx`. `Task` is one row of
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
@@ -35,8 +53,8 @@ video: RequiredVideoTask,
 - It never opens for a task with a `misfit`. That shows the list's line and state.
 - When an open paper gets a `misfit` while its page is on screen, the page goes, with
   all that was typed in it. Above the line it then says "You can't sign this here now.
-  You didn't sign it here, and what you typed wasn't saved." When the task fits again,
-  the page opens fresh.
+  You didn't sign it here, and nothing you filled in for signing was saved." When the
+  task fits again, the page opens fresh.
 - A paper without its page has a button to the list under its state.
 - A kind without a line shows the task's line, its state and "This task can't be
   opened here yet. Need help? Ask the office."

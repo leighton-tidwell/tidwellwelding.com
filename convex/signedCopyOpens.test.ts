@@ -942,11 +942,58 @@ describe("the openings, run by hand", () => {
   });
 });
 
-test("only the list of copies that need a look and starting one again are public", () => {
+describe("the copies that the daily check found wrong", () => {
+  test("are only for who may open everybody's signed copies and isn't locked", async () => {
+    const s = await start();
+    const ask = (token: string) =>
+      s.t.query(api.signedCopyOpens.foundWrong, { token });
+    const no = { data: "You do not have access to that." };
+    const manager = await person(s.t, "manager");
+    for (const token of [manager.token, s.token]) {
+      await expect(ask(token)).rejects.toMatchObject(no);
+    }
+    await s.setPermission(s.userId, "onboarding.manage", "grant");
+    await expect(ask(s.token)).rejects.toMatchObject(no);
+    await s.setPermission(s.userId, "signedpapers.read", "grant");
+    expect(await ask(s.token)).toBeNull();
+    fake.locked = true;
+    await expect(ask(s.token)).rejects.toThrow("Locked.");
+  });
+
+  test("come without a file's ID or its SHA-256", async () => {
+    const s = await start();
+    const { token } = await person(s.t, "hr");
+    await s.t.run(async (ctx) => {
+      const copy = await ctx.db.query("signFiles").first();
+      if (!copy) throw new Error("no copy");
+      const none = { checked: 1, missing: 0, changed: 0 };
+      await ctx.db.insert("signedFileChecks", {
+        ...{ startedAt: START, finishedAt: START, lateCopies: 0 },
+        ...{
+          documents: none,
+          signatures: none,
+          copies: { ...none, changed: 1 },
+        },
+        wrongCopies: [{ copyId: copy._id, state: "changed" }],
+      });
+    });
+    const found = await s.t.query(api.signedCopyOpens.foundWrong, { token });
+    expect(found?.rows).toHaveLength(1);
+    const text = JSON.stringify(found);
+    expect(text).not.toContain(await s.storageId());
+    expect(text).not.toMatch(/[0-9a-f]{64}/);
+  });
+});
+
+test("only the two lists of copies and starting one again are public", () => {
   const open = Object.entries(made).filter(
     ([, fn]) => "isPublic" in Object(fn),
   );
-  expect(open.map(([name]) => name).toSorted()).toEqual(["list", "startAgain"]);
+  expect(open.map(([name]) => name).toSorted()).toEqual([
+    "foundWrong",
+    "list",
+    "startAgain",
+  ]);
 });
 
 test.each([

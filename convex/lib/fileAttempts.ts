@@ -91,8 +91,9 @@ export const hasRoom = (
 export const isPlanned = (row: Row | null): boolean =>
   row?.inLineSince !== undefined || row?.endsAt !== undefined;
 
-/** Whether a file may be put in line. Not for a file that is read, in line or
- * being read, whoever asked for that, and for a failed one only if it can help. */
+/** Whether a file may be asked for, going by its row alone: `putInLine` checks the
+ * rest. Not for a file that is read, in line or being read, whoever asked for that,
+ * and for a failed one only if it can help. */
 export function canBeAsked(row: Row | null) {
   if (!row) return true;
   if (isPlanned(row)) return false;
@@ -109,21 +110,21 @@ export function canBeAsked(row: Row | null) {
 /**
  * Puts one file of a version in line to be read, and gives from when. That is a new
  * run, unless its last one left the line before its first try.
- * Null, with nothing changed, when it may not be read or asked for, or when the
- * limits have no place left. `askedBy` is the person whose places it counts for.
+ * Null when it may not be read or asked for, and "full" when the limits have no place
+ * left, both with nothing changed. `askedBy` is the person whose places it counts for.
  */
 export async function putInLine(
   ctx: MutationCtx,
   askedBy: Id<"adminUsers">,
   version: Version,
   part: Part,
-): Promise<number | null> {
+): Promise<number | null | "full"> {
   const key = version[part]?.key;
   if (!key || !(await mayBeRead(ctx, version, part))) return null;
   const row = await rowOf(ctx, key);
   if (!canBeAsked(row)) return null;
   const wait = await limitFileRead(ctx, askedBy);
-  if (wait === null) return null;
+  if (wait === null) return "full";
   const inLineSince = Date.now() + wait;
   const { run = 0, attempt } = row ?? {};
   const asked = {

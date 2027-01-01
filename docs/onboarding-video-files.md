@@ -55,8 +55,8 @@ read. A file without a row counts as `waiting`.
   [no video can be given yet](onboarding-giving-videos.md). Whoever saves or gives the
   video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
   the person who added the video. The call only plans the job `lineUp`, one for all
-  videos that are given together. When none of their files can be put in line, it
-  plans nothing.
+  videos that are given together. When each of their files is read, in line, being
+  read, or `failed` and can't be asked for again now, it plans nothing.
 - **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
   the file can be read. A run that left the line before its first try goes on instead.
   `putInLine` does nothing for a file that is read, in line or being read, whoever
@@ -122,7 +122,8 @@ itself, so it can be there while the captions or cover wait, or when one of them
 `convex/fileJobs.ts` has four internal functions:
 
 - `lineUp` calls `putInLine` for each file of the versions it gets, and plans a
-  `startNext` for each time from which one can be read.
+  `startNext` for each time from which one can be read. It stops at the first file the
+  limits have no place for.
 - `startNext` calls `endLate` and `startReads`, and plans a `read` for each attempt. It
   is planned for each time a read can start: when a file is due, when a read ended, and
   at the end time of each attempt. It also runs every hour (`convex/crons.ts`). With
