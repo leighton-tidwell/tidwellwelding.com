@@ -28,10 +28,9 @@ test.each([
   ["The statement has changed. Read it again.", "paper"],
   ["That isn't the document you have to sign. Open it again.", "paper"],
   ["The consent wording has changed. Read it again.", "consent"],
-  ["Signing here is off. Ask the office for paper.", "paused"],
   [
     "The wording to agree to before signing is still a draft. Ask the office for paper.",
-    "paused",
+    "here",
   ],
   ["Type your name.", "name"],
   [
@@ -55,20 +54,19 @@ test.each([
 
 test("after an unclear answer nothing says that no signature was saved", () => {
   const nothing = "Not signed. No signature was saved.";
-  const off = "Signing here is off. Ask the office for paper.";
+  const draft =
+    "The wording to agree to before signing is still a draft. Ask the office for paper.";
   const file = "The document's file has changed. Tell the office.";
   expect(serverWords).toContain(JSON.stringify(file));
-  expect(refusalFor(off, READ).help).toBe(nothing);
+  expect(refusalFor(draft, READ)).toEqual({
+    ...{ at: "here", title: nothing, help: draft },
+  });
   expect(refusalFor(file, READ).title).toBe(nothing);
   // A name to put right says only what is wrong with it.
   const long = "Keep the name to 100 characters or fewer.";
   expect(refusalFor(long, READ)).toEqual({ at: "name", title: long });
   for (const unsure of [STILL_RUNNING, NOT_READ]) {
-    expect(refusalFor(off, unsure)).toMatchObject({
-      at: "paused",
-      title: "Signing here is paused.",
-      help: undefined,
-    });
+    expect(refusalFor(draft, unsure)).toEqual({ at: "here", title: draft });
     expect(refusalFor(file, unsure)).toEqual({
       at: "here",
       title: "Something is wrong with this document. Please tell the office.",

@@ -7,7 +7,6 @@ import { isSavedContractor } from "./onboarding";
 import { mayDecideRefusal, refusalOf } from "./onboardingClose";
 import { outranks } from "./permissions";
 import type { signInvitedBy } from "./signPapers";
-import { signingIsOn } from "./signSwitches";
 
 /**
  * What giving a document to sign asks on top of any other task: for now one
@@ -87,16 +86,13 @@ type TrialPaper = {
 const cantBeGiven = ({ title }: Doc<"onboardingTasks">) =>
   new ConvexError(`${title} can't be given right now.`);
 
-/** Refuses unless signing is on, this is the one document that can be given, and
- * it was approved with the current consent wording. The part of `requireTrial`
- * that needs no person. */
+/** Refuses unless this is the one document that can be given, and it was approved
+ * with the current consent wording. The part of `requireTrial` that needs no
+ * person. */
 export async function requireTrialPaper(
   ctx: Ctx,
   { task, versionId }: TrialPaper,
 ): Promise<void> {
-  if (!(await signingIsOn(ctx))) {
-    throw new ConvexError("Signing is off, so nothing was given.");
-  }
   // Two rows would mean that one of the limits didn't hold: nothing is given.
   const papers = await ctx.db.query("signTrialPapers").take(2);
   if (papers.length !== 1 || papers[0]?.taskId !== task._id)

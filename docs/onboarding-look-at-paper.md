@@ -7,7 +7,7 @@ onboarding: the paper's file, its words, and a sample of the copy a signer gets.
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
 by default. No other setting or account matters, and neither does whose account the
 paper was loaded for. Without the permission the answer is the same for a paper that
-is there and one that isn't. Both calls work while signing is off.
+is there and one that isn't.
 
 ## The calls
 

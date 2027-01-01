@@ -16,7 +16,7 @@ import {
   type TaskFiles,
 } from "./lib/onboardingCatalog";
 import { ARGS_REFUSED } from "./lib/server";
-import { w9CanBeSigned, w9IsOn } from "./lib/signSwitches";
+import { w9CanBeSigned } from "./lib/signSwitches";
 import {
   person,
   saveDocument,
@@ -27,7 +27,7 @@ import {
 import { make as make9 } from "./w9Task";
 
 type TaskId = Id<"onboardingTasks">;
-type Switches = { signingOn: boolean; w9On?: boolean };
+type Switches = { w9On?: boolean };
 
 const BLANK = {
   key: "made-up/blank-w9",
@@ -44,14 +44,12 @@ const NOT_GIVEN =
 /** Every way in which a W-9 can't be signed. */
 const OFF: [string, Switches | null][] = [
   ["no row", null],
-  ["both off", { signingOn: false, w9On: false }],
-  ["only W-9s on", { signingOn: false, w9On: true }],
-  ["only signing on", { signingOn: true, w9On: false }],
-  ["signing on, W-9s never set", { signingOn: true }],
+  ["W-9s off", { w9On: false }],
+  ["W-9s never set", {}],
 ];
-const ON: Switches = { signingOn: true, w9On: true };
-/** For what is the same whatever the switches say. */
-const EVERY: typeof OFF = [...OFF, ["both on", ON]];
+const ON: Switches = { w9On: true };
+/** For what is the same whatever the switch says. */
+const EVERY: typeof OFF = [...OFF, ["W-9s on", ON]];
 
 let t: T;
 let owner: { id: Id<"adminUsers">; token: string };
@@ -77,8 +75,8 @@ const turn = (to: Switches | null) =>
 
 const make = (file = BLANK, createdBy = owner.id) =>
   t.mutation(internal.w9Task.make, { createdBy, file });
-/** The W-9 task, with both switches on. */
-async function withBothOn(): Promise<TaskId> {
+/** The W-9 task, with W-9s on. */
+async function withW9sOn(): Promise<TaskId> {
   const { taskId } = await make();
   await turn(ON);
   return taskId;
@@ -144,31 +142,16 @@ async function refused(call: () => Promise<unknown>, message: string) {
 }
 
 describe("the switches", () => {
-  const read = () =>
-    t.run(async (ctx) => [await w9IsOn(ctx), await w9CanBeSigned(ctx)]);
+  const read = () => t.run((ctx) => w9CanBeSigned(ctx));
 
   test.each(OFF)("%s: no W-9 can be signed", async (_, switches) => {
     await turn(switches);
-    expect((await read())[1]).toBe(false);
+    expect(await read()).toBe(false);
   });
 
-  test("the W-9 switch is off unless it says true, whatever signing says", async () => {
-    const shown: boolean[] = [];
-    for (const switches of [
-      null,
-      { signingOn: true },
-      { signingOn: true, w9On: false },
-      { signingOn: false, w9On: true },
-    ]) {
-      await turn(switches);
-      shown.push((await read())[0] as boolean);
-    }
-    expect(shown).toEqual([false, false, false, true]);
-  });
-
-  test("both on: a W-9 can be signed", async () => {
+  test("W-9s on: a W-9 can be signed", async () => {
     await turn(ON);
-    expect(await read()).toEqual([true, true]);
+    expect(await read()).toBe(true);
   });
 });
 
@@ -211,7 +194,7 @@ describe("making the W-9 task", () => {
   );
 
   test.each(EVERY)("a second run changes nothing with %s", async (_, to) => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await turn(to);
     const before = await stored();
     const other = { ...BLANK, key: "made-up/other" };
@@ -241,7 +224,7 @@ describe("making the W-9 task", () => {
 test.each(EVERY)(
   "the owner can't make or change one with %s",
   async (_, to) => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await turn(to);
     const page = await makePage();
     await retire(page);
@@ -311,7 +294,7 @@ describe("giving it", () => {
   test.each(OFF)(
     "refused with %s, and nothing else in the call is given",
     async (_, switches) => {
-      const taskId = await withBothOn();
+      const taskId = await withW9sOn();
       const page = await makePage();
       await turn(switches);
       await refused(() => assign(page, taskId), NOT_GIVEN);
@@ -340,7 +323,7 @@ describe("giving it", () => {
   );
 
   test.each(EVERY)("only a contractor can get it, with %s", async (_, to) => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await turn(to);
     await setWorker({ workType: "employee" });
     const employee =
@@ -355,7 +338,7 @@ describe("giving it", () => {
   test.each(["owner", "developer"] as const)(
     "the %s can't get it without a work type",
     async (role) => {
-      const taskId = await withBothOn();
+      const taskId = await withW9sOn();
       // A developer may give tasks to anyone, so only the work type is in the way.
       const developer = await person(t, "developer");
       const userId = (role === "owner" ? owner : developer).id;
@@ -371,8 +354,8 @@ describe("giving it", () => {
     },
   );
 
-  test("given to a contractor with both on", async () => {
-    const taskId = await withBothOn();
+  test("given to a contractor with W-9s on", async () => {
+    const taskId = await withW9sOn();
     expect(await assign(taskId)).toEqual({ given: 1 });
     expect(await onlyAssignment()).toMatchObject({
       userId: worker.id,
@@ -383,7 +366,7 @@ describe("giving it", () => {
   });
 
   test.each(EVERY)("one that is open is skipped, with %s", async (_, to) => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await assign(taskId);
     const before = await stored();
     await turn(to);
@@ -392,7 +375,7 @@ describe("giving it", () => {
   });
 
   test.each(EVERY)("refused once they signed one, with %s", async (_, to) => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await assign(taskId);
     await finish((await onlyAssignment())._id);
     await turn(to);
@@ -403,7 +386,7 @@ describe("giving it", () => {
   });
 
   test("given again after it was closed by hand", async () => {
-    const taskId = await withBothOn();
+    const taskId = await withW9sOn();
     await assign(taskId);
     const { _id } = await onlyAssignment();
     await t.mutation(api.onboarding.closeTask, {
@@ -420,7 +403,7 @@ describe("ending it", () => {
   test.each(OFF)(
     "can't be finished with %s, and stays open",
     async (_, switches) => {
-      await assign(await withBothOn());
+      await assign(await withW9sOn());
       const { _id } = await onlyAssignment();
       await turn(switches);
       await refused(() => finish(_id), NOT_NOW);
@@ -428,8 +411,8 @@ describe("ending it", () => {
     },
   );
 
-  test("our own code finishes it with both on, once", async () => {
-    await assign(await withBothOn());
+  test("our own code finishes it with W-9s on, once", async () => {
+    await assign(await withW9sOn());
     const { _id } = await onlyAssignment();
     await finish(_id);
     expect(await onlyAssignment()).toMatchObject({
@@ -444,7 +427,7 @@ describe("ending it", () => {
   });
 
   test("never on paper and never by refusing to sign", async () => {
-    await assign(await withBothOn());
+    await assign(await withW9sOn());
     const assignment = await onlyAssignment();
     const version = (await stored()).versions[0] as Doc<"onboardingVersions">;
     const by = owner.id;

@@ -40,15 +40,14 @@ First what every task needs (`requireGivable` in `convex/lib/onboardingAssign.ts
 person doesn't have it open, it is in use, it isn't withdrawn, and it is for
 contractors. Then the rules in `convex/lib/paperTrial.ts`, in this order:
 
-1. Signing is on.
-2. The document is the one in `signTrialPapers`, and its current version has one row in
+1. The document is the one in `signTrialPapers`, and its current version has one row in
    `signVersions`, approved with the current consent wording
    (`docs/onboarding-papers.md`). Publishing adds both
    (`docs/onboarding-publish-paper.md`).
-3. Nobody else was ever given a document to sign.
-4. If this person had it before, every earlier one was closed. A signed or declined one
+2. Nobody else was ever given a document to sign.
+3. If this person had it before, every earlier one was closed. A signed or declined one
    can't be given again.
-5. If they refused it or said that they don't want to sign, also earlier or already
+4. If they refused it or said that they don't want to sign, also earlier or already
    handled, only the account in `ADMIN_OWNER_ID` gives it again.
 
 The password comes last. A refusal neither compares it nor uses up a try.
@@ -97,8 +96,8 @@ password. The rule is `mayClose` in `convex/lib/onboardingClose.ts`:
 - After a recorded refusal or "I don't want to sign", also an earlier or handled one,
   only the account in `ADMIN_OWNER_ID` can.
 
-It works for every open one: also with signing off, once the document is withdrawn or no
-longer in use, and after the person's account, role or work type changed.
+It works for every open one: also once the document is withdrawn or no longer in use, and
+after the person's account, role or work type changed.
 `onboarding.waived` in `auditLog` also gets the caller's `role` and `right`.
 
 While somebody has one open, `people.setRole` doesn't make them an Owner or a Developer.

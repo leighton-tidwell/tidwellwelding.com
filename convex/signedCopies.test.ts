@@ -84,7 +84,7 @@ async function makeOriginal() {
 }
 
 /** One saved signature with its document in storage and its job, as
- * `recordSignature` leaves them. Signing is off: there is no switch at all. */
+ * `recordSignature` leaves them. There is no row for a switch. */
 async function signed(change: Partial<Doc<"signRecords">> = {}) {
   const t = setup();
   const add = <N extends TableNames>(
@@ -323,7 +323,7 @@ describe("the lasting copy", () => {
     expect(text).not.toMatch(/New Name|new@|Other/);
   });
 
-  test("is made for a locked or deactivated person, a withdrawn paper, and with signing off", async () => {
+  test("is made for a locked or deactivated person, a withdrawn paper, and with W-9s off", async () => {
     const s = await signed();
     await s.set(s.userId, { status: "deactivated" });
     await s.set(s.taskId, { active: false });
@@ -336,7 +336,7 @@ describe("the lasting copy", () => {
     )[0] as Doc<"onboardingAssignments">;
     await s.add("onboardingAssignments", { ...open, state: "open" });
     await s.add("signSettings", {
-      ...{ signingOn: false, updatedBy: s.userId, updatedAt: SIGNED },
+      ...{ w9On: false, updatedBy: s.userId, updatedAt: SIGNED },
     });
     await s.start();
     await s.copy();

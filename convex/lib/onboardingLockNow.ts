@@ -28,7 +28,7 @@ export async function isLockedNow(
   return (await closes(ctx, person, switchesNow(ctx))).when === "now";
 }
 
-/** The same for now or any later time, whatever the switches say today and also
+/** The same for now or any later time, whatever the switch says today and also
  * for an account that is off: whether this person has a required task to do. */
 export async function isLockedNowOrLater(
   ctx: Ctx,
@@ -55,7 +55,7 @@ async function closes(
   ]);
   const behind = await behindOf(ctx, rows);
   // A key can be missing with no task behind it, so its kinds come from the key.
-  // Those of one key all wait on the same switches.
+  // Those of one key all wait on the same thing.
   const neverGiven = missingWith(person, behind, assignments, switches).flatMap(
     (key) => STARTER_KINDS[key],
   );

@@ -173,7 +173,6 @@ const STAYS_OPEN = [
   "people.signedIn",
   "signing.confirmPassword",
   "signing.currentConsent",
-  "signing.isOn",
   "timeClock.addPunchLocation",
   "timeClock.clockIn",
   "timeClock.clockOut",
@@ -269,7 +268,7 @@ async function isLocked(t: T, token: string): Promise<boolean> {
   return me?.locked ?? false;
 }
 
-/** A new hire with the lock on, and the two switches as given. */
+/** A new hire with the lock on, and the switch for W-9s as given. */
 async function start(
   open: StarterKey[],
   on: Parameters<typeof setSwitches>[2] = null,
@@ -281,37 +280,30 @@ async function start(
   await setLock(t, true);
   return { t, me };
 }
-const BOTH = { signingOn: true, w9On: true };
+const W9S = { w9On: true };
 
-describe("the switches for signing", () => {
-  test("hold back what can't be done here, and count again in the same session", async () => {
-    const { t, me } = await start(["w9"], BOTH);
+describe("the switch for W-9s", () => {
+  test("holds back a W-9 that can't be signed here, which counts again in the same session", async () => {
+    const { t, me } = await start(["w9"], W9S);
     expect(await isLocked(t, me.token)).toBe(true);
-    for (const on of [
-      { signingOn: true, w9On: false },
-      { signingOn: false, w9On: true },
-      { signingOn: false, w9On: false },
-      null,
-    ]) {
+    for (const on of [{ w9On: false }, null]) {
       await setSwitches(t, me.by, on);
       expect(await isLocked(t, me.token)).toBe(false);
-      await setSwitches(t, me.by, BOTH);
+      await setSwitches(t, me.by, W9S);
       expect(await isLocked(t, me.token)).toBe(true);
     }
   });
 
-  test("a document counts while signing is on, without the W-9", async () => {
-    const { t, me } = await start(["safety"], { signingOn: true, w9On: false });
-    expect(await isLocked(t, me.token)).toBe(true);
-    await setSwitches(t, me.by, { signingOn: false, w9On: true });
-    expect(await isLocked(t, me.token)).toBe(false);
+  test("doesn't hold back a document", async () => {
+    const { t, me } = await start(["safety"]);
+    for (const on of [null, { w9On: false }, W9S]) {
+      await setSwitches(t, me.by, on);
+      expect(await isLocked(t, me.token)).toBe(true);
+    }
   });
 
-  test("with W-9s off a video is all that counts, and the W-9 stays open", async () => {
-    const { t, me } = await start(["w9", "6A"], {
-      signingOn: true,
-      w9On: false,
-    });
+  test("with W-9s off the video is all that counts, and the W-9 stays open", async () => {
+    const { t, me } = await start(["w9", "6A"], { w9On: false });
     expect(await isLocked(t, me.token)).toBe(true);
     await me.finish("6A");
     expect(await isLocked(t, me.token)).toBe(false);
@@ -324,18 +316,18 @@ describe("the switches for signing", () => {
     }));
     expect(now).toEqual({ w9: "open", onboardedAt: undefined, shifts: 1 });
 
-    await setSwitches(t, me.by, BOTH);
+    await setSwitches(t, me.by, W9S);
     expect(await isLocked(t, me.token)).toBe(true);
     await t.mutation(api.timeClock.clockOut, { token: me.token });
   });
 
-  test("two rows for them refuse a new hire, who can still clock out and sign out, and not an owner", async () => {
+  test("two rows for it refuse a new hire, who can still clock out and sign out, and not an owner", async () => {
     const { t, me } = await start(["6A"]);
     const { token } = me;
     await setLock(t, false);
     await t.mutation(api.timeClock.clockIn, { token });
     await setLock(t, true);
-    const row = { ...BOTH, updatedBy: me.by, updatedAt: 1 };
+    const row = { ...W9S, updatedBy: me.by, updatedAt: 1 };
     await t.run((ctx) => ctx.db.insert("signSettings", row));
     await t.run((ctx) => ctx.db.insert("signSettings", row));
     const list = () => t.query(api.resources.list, { token });
@@ -412,12 +404,11 @@ describe("a locked person", () => {
   });
 
   test("signs their last document, is let in, and can open it while locked again", async () => {
-    const { t, me } = await start(["safety"], BOTH);
+    const { t, me } = await start(["safety"]);
     const { token } = me;
     const sent = await readyPaper(t, me.taskOf("safety"));
     const { assignmentId } = sent;
     expect(await isLocked(t, token)).toBe(true);
-    await t.query(api.signing.isOn, { token, assignmentId });
     const consent = await t.query(api.signing.currentConsent, { token });
     expect(consent).not.toBeNull();
     await t.action(api.papers.open, { token, assignmentId });
@@ -442,7 +433,7 @@ describe("a locked person", () => {
   });
 
   test("tells HR about their task in each way, and stays locked", async () => {
-    const { t, me } = await start(["6A", "safety"], BOTH);
+    const { t, me } = await start(["6A", "safety"], W9S);
     await readyVideo(t, me.taskOf("6A"));
     await readyPaper(t, me.taskOf("safety"));
     for (const [key, kind] of [

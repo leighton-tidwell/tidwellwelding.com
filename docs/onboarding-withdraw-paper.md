@@ -17,8 +17,8 @@ site checks and saves is in `docs/onboarding-papers.md`.
   `onboardingVersions`. A paper that was never published has none.
 - You have a production deploy key made for this one time, in the Convex dashboard.
 
-If it isn't clear yet whether a paper is wrong, signing can be switched off instead
-while you find out. That stops every document, W-9s too.
+This is also the emergency stop: withdraw the paper, then have its open tasks closed
+(step 3 under "After it was accepted"). Signing can't be paused instead.
 
 ## Run it
 
@@ -65,5 +65,5 @@ After two tries without a clear answer: stop, delete the key, and look at
 - After the database is restored, withdraw every paper in the private record again
   before anybody signs. If the version in the record is gone, leave the version empty.
   If the paper isn't known then, put it back on its list first.
-- Once a paper is published, code from before withdrawing goes live only with signing
-  switched off.
+- Once a paper is published, code from before withdrawing was built must not go live
+  again: it doesn't check whether a paper was withdrawn.
