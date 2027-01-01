@@ -1,5 +1,13 @@
 import { makeFunctionReference } from "convex/server";
-import { beforeAll, beforeEach, describe, expect, test } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import { parseAst } from "vitest/node";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -59,6 +67,7 @@ beforeEach(async () => {
   t = setup();
   hr = await person(t, "hr");
 });
+afterEach(() => vi.unstubAllEnvs());
 
 /** The backend's own function, for every kind. It refuses a document. */
 const tryMakeFor = (
@@ -118,8 +127,16 @@ const rename = (taskId: Id<"onboardingTasks">, title: string) =>
   t.mutation(api.onboarding.renameTask, { token: hr.token, taskId, title });
 const retire = (taskId: Id<"onboardingTasks">) =>
   t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
-const unretire = (taskId: Id<"onboardingTasks">) =>
-  t.mutation(api.onboarding.unretireTask, { token: hr.token, taskId });
+const unretire = (taskId: Id<"onboardingTasks">, { token } = hr) =>
+  t.mutation(api.onboarding.unretireTask, { token, taskId });
+/** Who can bring this kind back: HR, and for one to sign the owner that runs
+ * signing. */
+async function whoBringsBack(kind: TaskKind) {
+  if (kind !== "sign") return hr;
+  const owner = await person(t, "owner");
+  vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+  return owner;
+}
 
 const replace = (
   oldId: Id<"onboardingTasks">,
@@ -349,7 +366,7 @@ describe("who a document is for", () => {
       const taskId = await makeFor(audience, kind);
       await expect(rename(taskId, "Other")).rejects.toThrow("new version");
       await retire(taskId);
-      await unretire(taskId);
+      await unretire(taskId, await whoBringsBack(kind));
       expect((await stored()).tasks).toMatchObject([
         { title: "Welcome", active: true, audience },
       ]);
@@ -529,7 +546,7 @@ describe("a document that took another's place", () => {
   test("the new one can still be retired and brought back", async () => {
     const { oldId, newId } = await replaced();
     await retire(newId);
-    await unretire(newId);
+    await unretire(newId, await whoBringsBack("sign"));
     expect((await stored()).tasks).toMatchObject([
       { _id: oldId, active: false, replacedBy: newId },
       { _id: newId, active: true },
@@ -1080,11 +1097,12 @@ test.each(KINDS)(
 
 /** Retires a new task and brings it back, twice: only the first one counts. */
 async function broughtBack(kind: (typeof KINDS)[number]) {
+  const by = await whoBringsBack(kind);
   const taskId = await make(kind);
   await assignTwice(taskId);
   await retire(taskId);
   const before = await stored();
-  expect(await unretire(taskId)).toBeNull();
+  expect(await unretire(taskId, by)).toBeNull();
   const after = await stored();
   expect(after.tasks).toEqual([
     {
@@ -1097,7 +1115,7 @@ async function broughtBack(kind: (typeof KINDS)[number]) {
   expect(after.assignments).toEqual(before.assignments);
   expect(after.audit.slice(2)).toMatchObject([
     {
-      actorId: hr.id,
+      actorId: by.id,
       action: "onboarding.task.updated",
       recordId: taskId,
       before: { active: false },
@@ -1105,7 +1123,7 @@ async function broughtBack(kind: (typeof KINDS)[number]) {
     },
   ]);
 
-  await unretire(taskId);
+  await unretire(taskId, by);
   expect(await stored()).toEqual(after);
   return taskId;
 }
@@ -1157,7 +1175,8 @@ test("a refusal still counts once its document was retired, brought back and giv
   await expect(tryPublish(taskId, "New", document("new"))).rejects.toThrow(
     "That task is retired",
   );
-  await unretire(taskId);
+  vi.stubEnv("ADMIN_OWNER_ID", witness.id);
+  await unretire(taskId, witness);
   const versionId = await publish(taskId, "New", document("new"));
 
   const { tasks, versions } = await stored();
@@ -1419,7 +1438,7 @@ test("no audit row says where a file is kept, or its hash", async () => {
     await publish(taskId, "Second", filesFor(kind, "secret/two"));
     if (kind === "video") await rename(taskId, "Third");
     await retire(taskId);
-    await unretire(taskId);
+    await unretire(taskId, await whoBringsBack(kind));
   }
   const { audit } = await stored();
   expect(audit).toHaveLength(13);
@@ -1429,7 +1448,7 @@ test("no audit row says where a file is kept, or its hash", async () => {
 test.each([
   ["renaming", true, (id: Id<"onboardingTasks">) => rename(id, "New")],
   ["retiring", true, retire],
-  ["bringing back", false, unretire],
+  ["bringing back", false, (id: Id<"onboardingTasks">) => unretire(id)],
 ] as const)("%s notes when the task changed", async (_, active, change) => {
   const taskId = await make("video", "Old");
   await t.run((ctx) => ctx.db.patch(taskId, { active, updatedAt: 1 }));
