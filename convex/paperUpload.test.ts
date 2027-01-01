@@ -545,6 +545,9 @@ describe("a draft that somebody else changed meanwhile", () => {
     const sent = { changes: sha256, words: otherWords, wordsSha256: from };
     expect(await changeWords(sha256, otherWords, token, from)).toEqual(CHANGED);
     expect(await upload(TWO, sent)).toEqual(CHANGED);
+    // It wasn't checked: only the first upload counts for the hour.
+    const uploads = await t.run((ctx) => ctx.db.query("signUploads").collect());
+    expect(uploads.flatMap(({ checks }) => checks)).toHaveLength(1);
     expect(await throwAway(sha256, token, from)).toEqual(CHANGED);
     await expectNewest();
   });

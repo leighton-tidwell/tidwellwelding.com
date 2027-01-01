@@ -6,7 +6,8 @@ wrong with it. Then it can be looked at (`docs/onboarding-look-at-paper.md`) and
 published (`docs/onboarding-publish-paper.md`).
 
 The page for it is "Add a document" (`docs/onboarding-papers-screen.md#adding-a-document`).
-No page calls `changeWords`, `throwAway` or an upload with `changes` yet. Only the two
+`changeWords`, `throwAway` and an upload with `changes` are for
+[a document that waits](onboarding-papers-screen.md#changing-and-throwing-away). Only the two
 accounts that run signing may use any of these calls (`requireRunsSigning`). For an upload
 that is asked at the start and again when the draft is saved.
 

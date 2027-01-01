@@ -44,6 +44,18 @@ export function News(props: NoteProps) {
   );
 }
 
+/** Whether this screen is still open, for when an answer comes late. */
+export function useHere() {
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
+}
+
 /** The button that was pressed is gone, so this is read instead. */
 export function Refused({ children }: { children: ReactNode }) {
   return (

@@ -345,7 +345,7 @@ still has tries or whose file went wrong, it changes nothing and answers
 `{ started: false }`. Such a call doesn't count, and neither does reading the list. If the
 turn is taken, the copy waits and is made later without another click. It adds one line to
 the audit log, `onboarding.signedCopyStartedAgain`: who did it, whose signature it is and
-the ID of its record. The list and its button are on the page "Documents for signing"
+the ID of its record. The list and its button are on the page "Documents"
 (`docs/onboarding-papers-screen.md`).
 
 ## Who opened a copy

@@ -26,6 +26,7 @@ import {
   run,
   SHA,
   server,
+  signs,
   waiting,
   words,
 } from "./paper-test-setup";
@@ -174,7 +175,7 @@ describe("publishing", () => {
     // It is news once.
     server.reads["paperLook:loaded"] = [];
     server.reads["paperState:list"] = [row()];
-    await enter(link("Documents for signing"));
+    await enter(link("Documents"));
     await enter(link(/^Example paper/));
     expect(notes()).toEqual([]);
     expect(main()).toContain("Who has it");
@@ -228,7 +229,7 @@ describe("publishing", () => {
     ],
     [
       "lookAgain",
-      "Not publishedYou opened the files more than 30 minutes ago. Open both again, then tick both boxes again.",
+      "Not publishedYou looked at it more than 30 minutes ago. Look at both files again.",
     ],
   ])(
     "%s: both files are fetched again and nothing counts as looked at",
@@ -264,7 +265,7 @@ describe("publishing", () => {
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
     expect(main()).not.toContain("Not published yet");
     await press(/^Look at the list/);
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
   });
 
   test.each([
@@ -333,9 +334,10 @@ describe("publishing", () => {
   describe("when they go back while it is on its way", () => {
     const leave = async (answer: () => unknown) => {
       let done = () => {};
+      signs(true);
       server.reads["paperState:list"] = [];
       waiting(draft());
-      await enter(link("Documents for signing"));
+      await enter(link("Documents"));
       await enter(link(/^Example paper/));
       await lookAndTick();
       await press(/^Publish$/);
@@ -347,7 +349,7 @@ describe("publishing", () => {
       });
       await send();
       await goBack();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
       await act(async () => done());
     };
 
@@ -366,14 +368,14 @@ describe("publishing", () => {
       );
       await enter(screen.getByRole("button", { name: "OK" }));
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
     });
 
     test("they stay where they went once it is published", async () => {
       await leave(() => ({ result: "published", taskId: "paper-1" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
     });
   });
 

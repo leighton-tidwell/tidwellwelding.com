@@ -3,9 +3,9 @@
 Every day at 10:00 UTC, an hour after the cleanup of uploads, `start` in
 `convex/signedFileCheck.ts` checks that every file signing depends on is still in
 storage and is still the one its row means. It counts, and keeps which signed copies are
-wrong. It changes, moves and removes no file, and no row but its own. The page "Documents
-for signing" names those copies, see [Which copies](#which-copies). The other numbers are
-on no screen yet, and nothing waits for the check.
+wrong. It changes, moves and removes no file, and no row but its own. The page "Documents"
+names those copies, see [Which copies](#which-copies). The other numbers are on no screen
+yet, and nothing waits for the check.
 
 ## What it compares
 

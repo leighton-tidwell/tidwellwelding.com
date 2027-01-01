@@ -371,7 +371,7 @@ describe("giving", () => {
       answer = done;
     });
     await press(/^Give to someone$/);
-    await enter(link("Documents for signing"));
+    await enter(link("Documents"));
     await act(async () =>
       answer({ name: "Sam Example", email: "a@b.example" }),
     );
@@ -409,7 +409,7 @@ describe("giving", () => {
         );
         await enter(within(notice).getByRole("button", { name: "OK" }));
       }
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
     },
   );
 

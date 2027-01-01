@@ -64,7 +64,7 @@ describe("who gets there", () => {
     ]);
     for (const [name, title] of [
       [/^Default lists/, "Default lists"],
-      [/^Documents/, "Documents for signing"],
+      [/^Documents/, "Documents"],
       [/^Videos/, "Videos"],
     ] as const) {
       await enter(link(name));

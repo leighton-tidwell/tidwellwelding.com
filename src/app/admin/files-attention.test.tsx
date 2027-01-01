@@ -340,7 +340,7 @@ describe("where the focus goes", () => {
     act(() => buttonOf("Di").focus());
     await push();
     expect(section()).toBeNull();
-    expect(words(document.activeElement)).toBe("Documents for signing");
+    expect(words(document.activeElement)).toBe("Documents");
     expect(document.activeElement?.tagName).toBe("H1");
   });
 
@@ -348,7 +348,7 @@ describe("where the focus goes", () => {
     show(late("Cy"));
     act(() => section()?.focus());
     await push();
-    expect(words(document.activeElement)).toBe("Documents for signing");
+    expect(words(document.activeElement)).toBe("Documents");
   });
 
   test("nowhere when it was somewhere else", async () => {

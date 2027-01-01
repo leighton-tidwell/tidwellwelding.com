@@ -115,6 +115,12 @@ export function refusalsOf(answer: Checked, limits: Limits): Refusal[] {
         },
       ];
     case "gone":
+      return [
+        {
+          at: "form",
+          text: "This document can't be changed any more. It was published or thrown away. Nothing was saved.",
+        },
+      ];
     case "notChecked":
       return [{ at: "form", text: NOT_CHECKED }];
   }

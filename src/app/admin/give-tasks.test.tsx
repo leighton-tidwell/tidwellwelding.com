@@ -544,7 +544,7 @@ describe("who and what can be chosen", () => {
       "Documents people sign are given one at a time, with your own password.",
     );
     await enter(link("Open Documents"));
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
   });
 
   test("people chosen on the way here show by name, and can be changed", async () => {

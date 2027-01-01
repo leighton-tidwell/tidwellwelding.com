@@ -22,7 +22,7 @@ A number that is zero is left out. When the numbers don't load, the rows still o
 pages. Under "Progress" is [who should have a task and didn't get
 it](onboarding-default-list.md#the-screen). Settings has the same rows in its section
 "Onboarding", under a row "Progress" that leads to this page, for who also has
-`settings.shop`, so HR doesn't see that one. "Default lists", "Documents for signing" and
+`settings.shop`, so HR doesn't see that one. "Default lists", "Documents" and
 the Videos page have a link back to Onboarding, also when they were opened from Settings.
 "Give tasks" has one too.
 

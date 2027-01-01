@@ -774,13 +774,27 @@ function Screens({
       )}
       {view?.name === "paper-add" && (
         <PaperAdd
+          key={view.id ?? "new"}
           token={token}
           back={{
             label: "Documents",
             to: { name: "papers" },
             onOpen: openPapers,
           }}
-          onAdded={(id) => go({ name: "paper", id })}
+          changes={view.id}
+          onCancel={() =>
+            go(view.id ? { name: "paper", id: view.id } : { name: "papers" })
+          }
+          onSaved={(id) => {
+            if (view.id) {
+              setDone({
+                text: "You changed it. Look at both files again.",
+                on: "paper",
+                quiet: false,
+              });
+            }
+            go({ name: "paper", id });
+          }}
         />
       )}
       {view?.name === "paper" && (
@@ -788,7 +802,7 @@ function Screens({
           token={token}
           id={view.id}
           back={{
-            label: "Documents for signing",
+            label: "Documents",
             to: { name: "papers" },
             onOpen: openPapers,
           }}
@@ -796,7 +810,18 @@ function Screens({
             can("users.read") ? () => go({ name: "people" }) : undefined
           }
           fresh={published?.id === view.id && published.visit === visit}
+          onChange={
+            me.runsSigning
+              ? () => go({ name: "paper-add", id: view.id })
+              : undefined
+          }
+          onGone={(text) => {
+            setDone({ text, on: "papers", quiet: false });
+            // In place of its page, which Back would open to show nothing.
+            settle({ name: "papers" });
+          }}
           onPublished={(id) => {
+            setDone({ text: "", on: "", quiet: false });
             setPublished({ id, visit });
             // In place of the loaded one, which is gone from its list.
             settle({ name: "paper", id });

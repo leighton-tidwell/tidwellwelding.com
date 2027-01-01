@@ -23,8 +23,8 @@ button to give one: that is on [Give tasks](onboarding-give-tasks.md).
   `onboarding.manage` themselves.
 - **Groups.** "Ready to give", "Not ready yet", "Documents", and "No longer in
   use", which starts closed. Only Documents is always there: its first row leads
-  to the documents to sign, the ones that wait to be published and the published
-  ones with who has each
+  to the documents to sign: the published ones with who has each and, for the
+  two accounts that run signing, the ones that wait to be published
   ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Ready or not** is the `state` the server gives with each video
   ([Files of a video task](onboarding-video-files.md)). A video that isn't ready
