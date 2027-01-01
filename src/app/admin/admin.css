@@ -5576,14 +5576,27 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   max-width: 920px;
 }
 
+/* As far as between two groups. */
+.ob-task-groups > .adm-empty + section {
+  margin-top: var(--adm-space-4);
+}
+
 .ob-task-groups summary {
   cursor: pointer;
   list-style: none;
 }
 
-.ob-papers-door {
-  margin-bottom: var(--adm-space-5);
-  max-width: 920px;
+.vi-lists {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vi-lists__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--adm-target);
 }
 
 /* The default lists beside the one that is open. */

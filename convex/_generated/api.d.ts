@@ -98,7 +98,6 @@ import type * as lib_starterTasks from "../lib/starterTasks.js";
 import type * as lib_storedFile from "../lib/storedFile.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
 import type * as lib_videoLength from "../lib/videoLength.js";
-import type * as lib_videosCanBeGiven from "../lib/videosCanBeGiven.js";
 import type * as market from "../market.js";
 import type * as noteLines from "../noteLines.js";
 import type * as onboarding from "../onboarding.js";
@@ -247,7 +246,6 @@ declare const fullApi: ApiFromModules<{
   "lib/storedFile": typeof lib_storedFile;
   "lib/timesheet": typeof lib_timesheet;
   "lib/videoLength": typeof lib_videoLength;
-  "lib/videosCanBeGiven": typeof lib_videosCanBeGiven;
   market: typeof market;
   noteLines: typeof noteLines;
   onboarding: typeof onboarding;

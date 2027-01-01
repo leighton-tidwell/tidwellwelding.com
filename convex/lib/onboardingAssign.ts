@@ -20,6 +20,7 @@ import {
 } from "./onboarding";
 import {
   isInUse,
+  isVideoGone,
   NO_TASK,
   requirePermission,
   requireTask,
@@ -36,11 +37,10 @@ import {
   requireTrialPerson,
 } from "./paperTrial";
 import { outranks } from "./permissions";
-import { seenResource } from "./resourceAccess";
+import { mayGiveVideos, seenResource } from "./resourceAccess";
 import type { signInvitedBy } from "./signPapers";
 import { requireRunsSigning, type SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
-import { requireVideosCanBeGiven } from "./videosCanBeGiven";
 
 /**
  * Giving a person onboarding tasks, starting a video, what the two lists of
@@ -68,7 +68,7 @@ export const cantGiveReason = v.union(
   v.literal("w9Off"),
   /** It isn't for somebody with this work type. */
   v.literal("workType"),
-  /** No video can be given now. */
+  /** Nothing gives this any more. An older answer can still have it. */
   v.literal("videosOff"),
   /** The server hasn't read all the video's files. */
   v.literal("notReady"),
@@ -201,13 +201,17 @@ export async function isFileStarted(ctx: Ctx, key: string): Promise<boolean> {
       .withIndex("by_cover", (q) => q.eq("cover.key", key))
       .collect(),
   ]);
-  for (const { _id, taskId } of versions.flat()) {
+  // A task can have many versions with the same file, so it is read once for all.
+  const withFile = new Set(versions.flat().map(({ _id }) => _id));
+  for (const taskId of new Set(versions.flat().map((found) => found.taskId))) {
     const rows = ctx.db
       .query("onboardingAssignments")
-      .withIndex("by_task_version", (q) =>
-        q.eq("taskId", taskId).eq("versionId", _id),
-      );
-    for await (const row of rows) if (await isStarted(ctx, row)) return true;
+      .withIndex("by_task_version", (q) => q.eq("taskId", taskId));
+    for await (const row of rows) {
+      if (withFile.has(row.versionId) && (await isStarted(ctx, row))) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -264,21 +268,22 @@ export function requireInResources({
  * resources or is an owner, and never to themselves. It passes any other task.
  * Everything that gives one by hand asks this, also when the person has it open,
  * and after `requireSeenTask` or `requireSeenVideo`, because it names the video.
- * A default list doesn't: see `giveDefaultList`. */
+ * A default list doesn't: saving one asks `mayGiveVideos` when a video is put on
+ * it, see `giveDefaultList`. */
 export function requireMayGiveVideo(
-  { user, role, permissions }: Access,
+  access: Access,
   personId: Id<"adminUsers">,
   task: Doc<"onboardingTasks">,
 ): void {
   const { kind, title } = task;
   if (kind !== "video") return;
   requireInResources(task);
-  if (role !== "owner" && !permissions.has("resources.manage")) {
+  if (!mayGiveVideos(access)) {
     throw new ConvexError(
       `${title} can only be given by somebody who manages Resources. Untick it.`,
     );
   }
-  if (personId === user._id) {
+  if (personId === access.user._id) {
     throw new ConvexError(`You can't give ${title} to yourself. Untick it.`);
   }
 }
@@ -386,9 +391,6 @@ export async function requireGivableNow(
   }
   const fit = await documentFits(ctx, versionId, workTypeOf(person));
   if (!fit.fits) throw new CantGive("workType", misfitMessage(task, fit.cause));
-  if (task.kind === "video") {
-    await refusedAs("videosOff", requireVideosCanBeGiven);
-  }
   return versionId;
 }
 
@@ -450,9 +452,7 @@ export async function requireMadeRequired(
   open: Assignment,
 ): Promise<Id<"onboardingVersions">> {
   const kept = (await isStarted(ctx, open)) ? open.versionId : undefined;
-  const versionId = await requireInUse(ctx, task, " Untick it.", kept);
-  await refusedAs("videosOff", requireVideosCanBeGiven);
-  return versionId;
+  return requireInUse(ctx, task, " Untick it.", kept);
 }
 
 /** Makes an open optional video required from now on, with this due date or none.
@@ -587,8 +587,8 @@ export async function requireReady(
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
  * with nothing checked. Only a video can be optional, and anything given is
- * required unless `required` is false. Refuses every video for now, and a
- * document to sign: `assignPaper` gives that. A video that isn't ready to be
+ * required unless `required` is false. Refuses a document to sign:
+ * `assignPaper` gives that. A video that isn't ready to be
  * required is an error here, so its files aren't asked for: `assignTasks` asks. */
 export async function assignVersion(
   ctx: MutationCtx,
@@ -889,8 +889,9 @@ export async function savePlans(
 
 /** Starts the caller's own open task of a video in Resources, and returns the
  * version they do. Their first start fixes it: the task's current one, once the
- * server has read all its files. A later start changes and checks nothing. It
- * never asks for the files to be read. */
+ * server has read all its files. A later start changes and checks nothing, also
+ * once the video is deleted in Resources. It never asks for the files to be
+ * read. */
 export async function startVideo(
   ctx: MutationCtx,
   token: string,
@@ -903,9 +904,10 @@ export async function startVideo(
     "video",
   );
   const { taskId } = assignment;
-  const { resourceId } = await requireTask(ctx, taskId);
-  if (!resourceId) throw new ConvexError(NOT_OPEN);
+  const task = await requireTask(ctx, taskId);
+  if (!task.resourceId) throw new ConvexError(NOT_OPEN);
   if (await isStarted(ctx, assignment)) return assignment.versionId;
+  if (await isVideoGone(ctx, task)) throw new ConvexError(NOT_OPEN);
 
   const version = await currentVersionOf(ctx, taskId);
   const files = await filesStateOf(ctx, version);

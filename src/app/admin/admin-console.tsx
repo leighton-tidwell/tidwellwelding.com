@@ -397,7 +397,7 @@ function mayOpen(
     return can("resources.manage");
   }
   // The way there, and the way back, is People.
-  if (view.name === "task-list" || view.name === "person-task") {
+  if (view.name === "person-task") {
     return can("onboarding.manage") && can("users.read");
   }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
@@ -685,11 +685,6 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
-          onOpenTasks={
-            can("onboarding.manage")
-              ? () => go({ name: "task-list" })
-              : undefined
-          }
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           onOpenOnboarding={
             can("onboarding.manage")
@@ -759,8 +754,9 @@ function Screens({
       {view?.name === "task-list" && (
         <TaskList
           token={token}
-          back={{ ...back("people"), label: "People" }}
-          onOpenPapers={openPapers}
+          back={toOnboarding}
+          onOpen={go}
+          seesResources={sections.some(({ id }) => id === "resources")}
         />
       )}
       {view?.name === "papers" && (

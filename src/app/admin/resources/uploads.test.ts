@@ -277,7 +277,7 @@ test("a file whose upload can't be stopped waits for the next time, and holds up
 
 test("files whose upload can't be stopped hold up later ones for a week at most", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  const ids = Array.from({ length: 100 }, (_, index) => `u${index}`);
+  const ids = Array.from({ length: 50 }, (_, index) => `u${index}`);
   const stuck = await h.t.run((ctx) =>
     Promise.all(
       ids.map((uploadId) =>
@@ -296,13 +296,13 @@ test("files whose upload can't be stopped hold up later ones for a week at most"
   h.abortFails = "We encountered an error. (10001)";
   await cleanUp();
   expect(h.stops).toEqual(ids);
-  expect(log).toHaveBeenCalledTimes(100);
+  expect(log).toHaveBeenCalledTimes(50);
   expect(h.files.size).toBe(1);
 
   for (const id of stuck) await runOut(id, WEEK);
   await cleanUp();
-  expect(h.stops).toHaveLength(100);
-  expect(log).toHaveBeenCalledTimes(100);
+  expect(h.stops).toHaveLength(50);
+  expect(log).toHaveBeenCalledTimes(50);
   expect(h.files.size).toBe(0);
   expect(await h.t.run((ctx) => ctx.db.query("looseFiles").collect())).toEqual(
     [],

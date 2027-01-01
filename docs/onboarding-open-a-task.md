@@ -34,8 +34,11 @@ person's task, pick words with `readsAs` in `required-tasks.tsx`, never from `ki
 Add one line to `TASK_PAGES` in `required-task.tsx`:
 
 ```ts
-video: RequiredVideoTask,
+video: VideoPage,
 ```
+
+A page that takes a prop that isn't in `TaskPageProps` gets a small wrapper there:
+`VideoPage` gives `RequiredVideoTask` its `start`.
 
 - The page gets `TaskPageProps`, from `required-task.tsx`. `Task` is one row of
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the

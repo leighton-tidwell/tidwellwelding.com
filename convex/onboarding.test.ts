@@ -713,7 +713,7 @@ describe("a document that took another's place", () => {
     }
   });
 
-  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+  test("only giving saves an assignment, nothing refuses every video, and only saving a resource links a task to it", () => {
     const giving = "./lib/onboardingAssign.ts";
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
@@ -728,12 +728,8 @@ describe("a document that took another's place", () => {
           "./testing.setup.ts",
         ],
       ],
-      // Its import, then `requireGivable` and `requireMadeRequired`, then where
-      // it is made.
-      [
-        /\brequireVideosCanBeGiven\b/g,
-        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
-      ],
+      // Only accepted, for answers from before.
+      [/\bvideosOff\b/g, [giving]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
@@ -745,6 +741,8 @@ describe("a document that took another's place", () => {
       written(source, file, ["resourceId"]).map((code) => `${file} ${code}`),
     );
     expect(links).toEqual([
+      // What `tryOne` takes.
+      './fileJobs.ts resourceId: v.id("resources")',
       // What `assign` takes.
       `${giving} resourceId: v.id("resources")`,
       // The files of a version that are checked, on their way to its row.
@@ -1388,6 +1386,29 @@ describe("reading the tasks", () => {
     });
     expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
     expect(await list()).toMatchObject([{ title: "A video", seconds: 90 }]);
+  });
+
+  test("only a video deleted in Resources says so, also when it was stopped", async () => {
+    const fromResources = async (title: string) => {
+      const resourceId = await resource();
+      const taskId = await make("video", title, { ...video(), resourceId });
+      await t.run((ctx) => ctx.db.patch(taskId, { resourceId }));
+      return { resourceId, taskId };
+    };
+    await fromResources("A");
+    await retire((await fromResources("B")).taskId);
+    const gone = await fromResources("C");
+    const said = async () =>
+      (await list()).map((task) => [task.active, task.video?.deleted]);
+    const kept = [
+      [true, undefined],
+      [false, undefined],
+    ];
+    expect(await said()).toEqual([...kept, [true, undefined]]);
+    await t.run((ctx) => ctx.db.delete(gone.resourceId));
+    expect(await said()).toEqual([...kept, [false, true]]);
+    await t.run((ctx) => ctx.db.patch(gone.taskId, { active: false }));
+    expect(await said()).toEqual([...kept, [false, true]]);
   });
 
   test("a document that doesn't say who it is for isn't shown as for both", async () => {

@@ -24,6 +24,9 @@ const lit = () =>
   menu()
     .filter((at) => at.ariaCurrent === "page")
     .map(words);
+const video = (state?: string, active = true) => ({
+  ...{ kind: "video", active, video: state && { state, lengthMs: null } },
+});
 const setUp = () => [...document.querySelectorAll("main a.admin-row")];
 /** The account menu is where Settings is. */
 const openAccount = () =>
@@ -38,6 +41,10 @@ beforeEach(() => {
     row({ taskId: "paper-2" as never }),
   ];
   server.reads["paperLook:loaded"] = [draft()];
+  server.reads["onboarding:tasks"] = [
+    ...[video("ready"), video("ready"), video("checking"), video("failed")],
+    ...[video(), video("ready", false), { ...video("ready"), kind: "sign" }],
+  ];
 });
 
 describe("who gets there", () => {
@@ -50,10 +57,15 @@ describe("who gets there", () => {
     expect(heading()).toBe("Onboarding");
     expect(lit()).toEqual(["Onboarding"]);
     expect(menu().map(words).join()).toContain("People,Onboarding,Time");
-    expect(setUp().map(words)).toEqual(["Default lists 2 lists", documents]);
+    expect(setUp().map(words)).toEqual([
+      "Default lists 2 lists",
+      documents,
+      "Videos 5 videos, 3 not ready yet",
+    ]);
     for (const [name, title] of [
       [/^Default lists/, "Default lists"],
       [/^Documents/, "Documents for signing"],
+      [/^Videos/, "Videos"],
     ] as const) {
       await enter(link(name));
       expect(heading()).toBe(title);
@@ -121,16 +133,28 @@ describe("the numbers", () => {
     expect(words(setUp()[1])).toBe("Documents 1 to look at");
     nowIs(view, { "paperState:list": [row()], "paperLook:loaded": [] });
     expect(words(setUp()[1])).toBe("Documents 1 published");
+    nowIs(view, { "onboarding:tasks": [video("ready")] });
+    expect(words(setUp()[2])).toBe("Videos 1 video");
     nowIs(view, { "paperState:list": [], "onboarding:usualLists": [] });
-    expect(setUp().map(words)).toEqual(["Default lists", "Documents"]);
+    nowIs(view, { "onboarding:tasks": [] });
+    expect(setUp().map(words)).toEqual([
+      "Default lists",
+      "Documents",
+      "Videos",
+    ]);
   });
 
   test("the rows are there without them, and open their page", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     server.reads["onboarding:usualLists"] = undefined;
     server.reads["paperState:list"] = new Error("No connection");
+    server.reads["onboarding:tasks"] = new Error("No connection");
     show("?screen=onboarding");
-    expect(setUp().map(words)).toEqual(["Default lists", "Documents"]);
+    expect(setUp().map(words)).toEqual([
+      "Default lists",
+      "Documents",
+      "Videos",
+    ]);
     await enter(link("Default lists"));
     expect(heading()).toBe("Default lists");
   });
@@ -153,6 +177,7 @@ describe("Settings", () => {
       "Progress 1 person isn't finished",
       "Default lists 2 lists",
       "Documents 1 to look at, 2 published",
+      "Videos 5 videos, 3 not ready yet",
     ]);
     openAccount();
     expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();

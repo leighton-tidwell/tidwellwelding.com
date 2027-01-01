@@ -16,15 +16,6 @@ import {
   type T,
 } from "./testing.setup";
 
-/** What the tests change in the mocks below. */
-const fake = vi.hoisted(() => ({ videos: false }));
-vi.mock("./lib/videosCanBeGiven", async (original) => {
-  const real = await original<typeof import("./lib/videosCanBeGiven")>();
-  return {
-    requireVideosCanBeGiven: () =>
-      fake.videos ? undefined : real.requireVideosCanBeGiven(),
-  };
-});
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),
   askToReadFiles: vi.fn(),
@@ -53,7 +44,6 @@ let developer: Signed;
 /** An employee without a work type, who was given nothing yet. */
 let worker: Signed;
 beforeEach(async () => {
-  Object.assign(fake, { videos: false });
   vi.mocked(askToReadFiles).mockReset();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   t = setup();
@@ -222,7 +212,6 @@ describe("the four places", () => {
   });
 
   test("HR invites an HR, and a video on the list comes too", async () => {
-    fake.videos = true;
     const [page, video] = [await make("Page"), await makeVideo("Clip")];
     await read(video);
     await list("hr", "employee", [page, video]);
@@ -318,16 +307,15 @@ describe("what can't be given now", () => {
         { taskId: retired, title: "Retired", reason: "notInUse" },
         { taskId: paper, title: "Not approved", reason: "notApproved" },
         { taskId: w9, title: "W-9", reason: "w9Off" },
-        { taskId: video, title: "Clip", reason: "videosOff" },
+        { taskId: video, title: "Clip", reason: "notReady" },
         { taskId: payroll, title: "Payroll page", reason: "workType" },
       ],
     });
     expect(await tasksOf(await invited())).toMatchObject([
       { taskId: page, order: 1 },
     ]);
-    // No file is asked for while videos are refused.
     expect(vi.mocked(askToReadFiles).mock.calls.map(([, v]) => v)).toEqual([
-      [],
+      [await versionOf(video)],
     ]);
   });
 
@@ -342,7 +330,6 @@ describe("what can't be given now", () => {
   });
 
   test("a video waits until its file was read, and only who sees it gets its name", async () => {
-    fake.videos = true;
     const [ready, waiting] = [
       await makeVideo("Ready"),
       await makeVideo("Clip"),
@@ -400,9 +387,6 @@ describe("what can't be given now", () => {
 });
 
 describe("a video they have only as optional", () => {
-  beforeEach(() => {
-    fake.videos = true;
-  });
   const have = (
     taskId: TaskId,
     fields: Partial<Doc<"onboardingAssignments">>,
@@ -508,7 +492,7 @@ describe("a video they have only as optional", () => {
   test("stays optional and is named when it can't be required now", async () => {
     const [retired, clip, page] = [
       await ready("Retired"),
-      await ready("Clip"),
+      await makeVideo("Clip"),
       await make("Page"),
     ];
     await t.run((ctx) => ctx.db.patch(retired, { active: false }));
@@ -516,12 +500,11 @@ describe("a video they have only as optional", () => {
     await have(clip, {});
     const before = await tasksOf(worker.id);
     await list("employee", "contractor", [retired, clip, page]);
-    fake.videos = false;
     expect(await setType("contractor")).toEqual({
       given: 1,
       notGiven: [
         { taskId: retired, title: "Retired", reason: "notInUse" },
-        { taskId: clip, title: "Clip", reason: "videosOff" },
+        { taskId: clip, title: "Clip", reason: "notReady" },
       ],
     });
     const after = await tasksOf(worker.id);

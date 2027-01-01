@@ -26,7 +26,7 @@ If they also have or had the same video as required, or finished it before, they
 
 Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
 
-The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the new tasks. A video they had open as optional keeps its place and who gave it, and the audit log says who made it required. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the new tasks. A video they had open as optional keeps its place and who gave it, and the audit log says who made it required. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list, and only an owner or somebody who manages Resources can put a video on one. So HR can invite another HR, who then gets the list for HR.
 
 ## What can't be given now
 
@@ -38,7 +38,7 @@ It is skipped and never stops the change. To a caller who may see the person's t
 | `withdrawn`   | The document was withdrawn                                                                           |
 | `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                                               |
 | `workType`    | The document isn't for somebody with this work type, or it is one to sign and no work type is saved  |
-| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))                            |
+| `videosOff`   | Only in answers from before videos could be given. Nothing gives it any more                         |
 | `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
 | `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 
@@ -73,7 +73,7 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 - Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
 - A task that isn't on the list now, or that they don't miss any more, is refused. So when two people press at once, it is given once.
 - A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
-- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever saved the list. So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
+- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever [put it on the list](onboarding-save-lists.md#who-can-save-a-list). So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. A video somebody has open as optional costs one more read, to see whether they started it. With 100 people who each miss 20 tasks, half of them such videos, it stays under half of that.
