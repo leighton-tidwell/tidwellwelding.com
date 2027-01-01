@@ -97,8 +97,12 @@ may only have this:
 Ordinary PDFs printed from Word on a Mac and made by Google Docs have such fonts. Not
 tried yet: Word's own "Save as PDF" in its default font, and Word on Windows. One from
 Pages has them too, unless its font is in the CFF format: then choose another font. Design
-programs and LaTeX often write other formats. The programs inside a font that fit its
-letters to a small screen aren't judged.
+programs and LaTeX often write other formats.
+
+A TrueType font can hold programs that fit its letters to a small screen. The cleaning
+writes zeros over them (the tables `fpgm`, `prep` and `cvt`, and the program of each letter),
+so a letter is drawn from its lines alone. No size, width or place changes. A letter's
+program has to end inside that letter. Documents that are already published keep their bytes.
 
 That is checked on the cleaned file, the one people read and sign. Only when the cleaning
 itself refuses a file does it look at the file as it was sent, to name the reasons it can

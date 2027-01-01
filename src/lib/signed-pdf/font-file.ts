@@ -29,6 +29,8 @@ const MOST_PLACE = 32_767;
 const MOST_LEVELS = 8;
 /** Tables that give letters their drawings. Real fonts have up to about ten. */
 const MOST_LETTER_TABLES = 32;
+/** Tables with programs that fit letters to a screen, and the numbers for them. */
+const PROGRAMS = ["fpgm", "prep", "cvt "];
 /** For reading the directory entry, letter or group of letters. */
 const COST = 20;
 
@@ -89,10 +91,32 @@ export class FontFile {
     const lines = this.signed(at);
     const from = at + 10;
     const last =
-      lines < 0 ? this.parts(from, level) : this.points(from, lines, end);
+      lines < 0 ? this.parts(from, end, level) : this.points(from, lines, end);
     must(last <= end);
     this.fine.add(glyph);
     return false;
+  }
+
+  /** Where the font's programs are: in tables of their own, and after the lines or
+   * parts of each letter, with their length first. */
+  *programs(): Generator<{ at: number; end: number }> {
+    for (const name of PROGRAMS) {
+      const table = this.tables.get(name);
+      if (table) yield table;
+    }
+    for (let i = 0; i < this.glyphs; i++) {
+      const { at, end } = this.place(i);
+      if (at === end) continue;
+      const lines = this.signed(at);
+      const made = lines < 0 ? this.partsIn(at + 10, end) : undefined;
+      const from = made?.end ?? at + 10 + 2 * lines;
+      // A letter made of others has a program only if one of its parts says so.
+      const has = made ? made.parts.some(({ how }) => how & 256) : from < end;
+      if (!has) continue;
+      const last = from + 2 + this.two(from);
+      must(last <= end, "font");
+      yield { at: from + 2, end: last };
+    }
   }
 
   /** All tables that give a letter its drawing. */
@@ -191,17 +215,27 @@ export class FontFile {
   }
 
   /** A letter made of other letters: gives where the list of those ends. */
-  private parts(from: number, level: number): number {
-    for (let at = from; ; ) {
-      const how = this.two(at);
+  private parts(from: number, end: number, level: number): number {
+    const made = this.partsIn(from, end);
+    for (const { how, glyph } of made.parts) {
       // Only moved by numbers, which no size changes.
       must(how & 2 && !(how & 0x800));
-      this.isBlank(this.two(at + 2), level + 1);
+      this.isBlank(glyph, level + 1);
+    }
+    return made.end;
+  }
+
+  private partsIn(from: number, end: number) {
+    const parts: { how: number; glyph: number }[] = [];
+    for (let at = from; ; ) {
+      must(at < end);
+      const how = this.two(at);
+      parts.push({ how, glyph: this.two(at + 2) });
       at += how & 1 ? 8 : 6;
       if (how & 8) at += 2;
       else if (how & 64) at += 4;
       else if (how & 128) at += 8;
-      if (!(how & 32)) return at;
+      if (!(how & 32)) return { parts, end: at };
     }
   }
 
@@ -258,4 +292,22 @@ export class FontFile {
       return away && own === 0 ? 0 : (own + more) % 65_536;
     };
   }
+}
+
+/** The same font with zeros in place of its programs, so that each letter is drawn
+ * from its lines alone. Nothing moves and no size changes. */
+export function withoutPrograms(
+  data: string,
+  spend: (cost: number) => void,
+): string {
+  const emptied = (font: string) => {
+    const bytes = Buffer.from(font, "latin1");
+    for (const { at, end } of new FontFile(font, spend).programs()) {
+      bytes.fill(0, at, end);
+    }
+    return bytes.toString("latin1");
+  };
+  const plain = emptied(data);
+  must(emptied(plain) === plain, "font"); // The programs were in no other one's way.
+  return plain;
 }

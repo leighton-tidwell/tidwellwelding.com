@@ -1,8 +1,10 @@
+import { deflateSync } from "node:zlib";
 import { PDFArray, PDFDocument, PDFRawStream } from "pdf-lib";
 import { currentWording } from "../../../convex/lib/consent";
 import { isDrawnOneWay } from "./drawn-values";
 import { finishSignedPdf, sha256Hex } from "./finish-signed-pdf";
 import { FitsTogether } from "./fits-together";
+import { withoutPrograms } from "./font-file";
 import { MAX_ORIGINAL_BYTES } from "./limits";
 import {
   EDITION_MAX,
@@ -29,6 +31,10 @@ import { SignedPdfError } from "./signature-page";
 
 const LIMITS = { bytes: MAX_ORIGINAL_BYTES, pages: 150 };
 type Limits = { bytes: number; pages: number; work?: number };
+type Options = Limits & {
+  /** Empties the programs in TrueType fonts. */
+  emptyFontPrograms?: boolean;
+};
 const MAX_TREE_DEPTH = 50;
 /** How long all texts in pairs of digits may be together. */
 const MAX_DIGITS = 64 * 1024;
@@ -64,7 +70,14 @@ const NAMED_BY_PAPER = keys("CharProcs Colorants Solidities DotGain");
 /** Resources and lists have keys that the paper chose, or lists inside. Notes
  * say something about a piece of the page: nothing is drawn with them. */
 type Role =
-  "" | "resources" | "dictionaries" | "colors" | "list" | "notes" | "note";
+  | ""
+  | "resources"
+  | "dictionaries"
+  | "colors"
+  | "list"
+  | "notes"
+  | "note"
+  | "font file";
 /** These run, load or show something that isn't always on the page. */
 const REFUSED_KEYS = keys("AA JS OC OPI Alternates Usage OCGs VE EF");
 const REFUSED_TYPES = keys(
@@ -156,7 +169,7 @@ class Copy {
 
   constructor(
     file: string,
-    private readonly limits: Limits,
+    private readonly limits: Options,
   ) {
     this.pdf = new PdfReader(file, limits.work);
     this.fits = new FitsTogether(this.pdf);
@@ -393,9 +406,11 @@ class Copy {
   }
 
   private object(value: Value, role: Role): string {
+    const isFont = role === "font file";
+    must(!isFont || value instanceof Stream);
     if (!(value instanceof Stream)) return this.text(value, role);
-    must(!role);
-    const { dict, data } = value;
+    must(!role || isFont);
+    const { dict, data } = isFont ? this.emptied(value) : value;
     must(!REFUSED_STREAM_KEYS.some((key) => dict.has(key)));
     must(dict.get("/Subtype") !== "/PS");
     must(dict.get("/Subtype") !== "/Image"); // A paper has no pictures.
@@ -409,6 +424,16 @@ class Copy {
     }
     const kept = new Map(dict).set("/Length", String(data.length));
     return `${this.text(kept, "", true)}\nstream\n${data}\nendstream`;
+  }
+
+  /** The file of a font, without its programs. */
+  private emptied(file: Stream): Stream {
+    const { pdf } = this;
+    const plain = withoutPrograms(pdf.unpack(file), (cost) => pdf.spend(cost));
+    const packed = deflateSync(Buffer.from(plain, "latin1"));
+    const dict = new Map(file.dict).set("/Filter", "/FlateDecode");
+    dict.delete("/DecodeParms");
+    return new Stream(dict, packed.toString("latin1"));
   }
 
   /** A value in the way that the list of kinds spells it. */
@@ -466,6 +491,9 @@ class Copy {
     if (role === "notes") return "note";
     if (role && role !== "note") return "";
     if (key === "/Resources") return "resources";
+    if (key === "/FontFile2" && this.limits.emptyFontPrograms) {
+      return "font file";
+    }
     return NAMED_BY_PAPER.includes(key) ? "list" : "";
   }
 
@@ -619,7 +647,7 @@ async function readBack(bytes: Uint8Array, sha256: string, contents: string[]) {
  */
 export async function cleanOriginal(
   original: Uint8Array,
-  limits: Limits = LIMITS,
+  limits: Options = LIMITS,
 ): Promise<{
   bytes: Uint8Array<ArrayBuffer>;
   sha256: string;
