@@ -59,6 +59,48 @@ type Version = Doc<"onboardingVersions">;
 
 const MAX_AT_ONCE = 50;
 
+/** Why a task can't be given now, whoever gives it. */
+export const cantGiveReason = v.union(
+  /** Retired, or its video isn't in Resources. */
+  v.literal("notInUse"),
+  v.literal("withdrawn"),
+  /** W-9s can't be signed now. */
+  v.literal("w9Off"),
+  /** It isn't for somebody with this work type. */
+  v.literal("workType"),
+  /** No video can be given now. */
+  v.literal("videosOff"),
+  /** The server hasn't read all the video's files. */
+  v.literal("notReady"),
+  /** A document to sign that has to be approved again first. */
+  v.literal("notApproved"),
+);
+type CantGiveReason = Infer<typeof cantGiveReason>;
+
+/** An expected refusal of a task, with its reason next to the message. */
+export class CantGive extends ConvexError<string> {
+  constructor(
+    readonly reason: CantGiveReason,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Runs a check from another file, and gives its refusal this reason. Any other
+ * error goes on as it is. */
+export async function refusedAs(
+  reason: CantGiveReason,
+  check: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    throw new CantGive(reason, error.data);
+  }
+}
+
 /** Whose tasks a caller may see and give: their own, and those of the people
  * below them (a developer: anyone's). The one rule for that. It says nothing
  * about the permission, about who may close a task, about a document to sign
@@ -115,7 +157,7 @@ export async function requireMayGive(
 }
 
 /** All of them, ended ones too, in the order they were given. */
-async function assignmentsOf(
+export async function assignmentsOf(
   ctx: Ctx,
   personId: Id<"adminUsers">,
 ): Promise<Assignment[]> {
@@ -184,6 +226,17 @@ export async function countOpen(
   return new Set(open.map((row) => row.userId)).size;
 }
 
+/** Whether the caller may know of the task: any but a video in Resources they
+ * can't see. */
+export const seesTask = async (
+  ctx: Ctx,
+  access: Access,
+  { kind, resourceId }: Doc<"onboardingTasks">,
+): Promise<boolean> =>
+  kind !== "video" ||
+  !resourceId ||
+  (await seenResource(ctx, access, resourceId)) !== null;
+
 /** The task. For a video the caller can't see, the same refusal as for a task
  * that isn't there, so ask this before anything else about it. One that isn't in
  * Resources has nobody to hide it from: `requireMayGiveVideo` refuses it. */
@@ -193,26 +246,33 @@ async function requireSeenTask(
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await requireTask(ctx, taskId);
-  if (task.kind !== "video" || !task.resourceId) return task;
-  if (!(await seenResource(ctx, access, task.resourceId))) {
-    throw new ConvexError(NO_TASK);
-  }
+  if (!(await seesTask(ctx, access, task))) throw new ConvexError(NO_TASK);
   return task;
+}
+
+export function requireInResources({
+  kind,
+  title,
+  resourceId,
+}: Doc<"onboardingTasks">): void {
+  if (kind === "video" && !resourceId) {
+    throw new CantGive("notInUse", `${title} isn't in Resources. Untick it.`);
+  }
 }
 
 /** The one rule for who gives a video, required or optional: whoever manages
  * resources or is an owner, and never to themselves. It passes any other task.
- * Everything that gives one asks this, also when the person has it open, and
- * after `requireSeenTask` or `requireSeenVideo`, because it names the video. */
+ * Everything that gives one by hand asks this, also when the person has it open,
+ * and after `requireSeenTask` or `requireSeenVideo`, because it names the video.
+ * A default list doesn't: see `giveDefaultList`. */
 export function requireMayGiveVideo(
   { user, role, permissions }: Access,
   personId: Id<"adminUsers">,
-  { kind, title, resourceId }: Doc<"onboardingTasks">,
+  task: Doc<"onboardingTasks">,
 ): void {
+  const { kind, title } = task;
   if (kind !== "video") return;
-  if (!resourceId) {
-    throw new ConvexError(`${title} isn't in Resources. Untick it.`);
-  }
+  requireInResources(task);
   if (role !== "owner" && !permissions.has("resources.manage")) {
     throw new ConvexError(
       `${title} can only be given by somebody who manages Resources. Untick it.`,
@@ -293,12 +353,41 @@ async function requireInUse(
   versionId = task.currentVersion,
 ): Promise<Id<"onboardingVersions">> {
   if (!(await isInUse(ctx, task))) {
-    throw new ConvexError(`${task.title} is no longer in use.${untick}`);
+    throw new CantGive(
+      "notInUse",
+      `${task.title} is no longer in use.${untick}`,
+    );
   }
   const version = versionId && (await ctx.db.get(versionId));
   if (!version) throw new Error(`No current version for task ${task._id}`);
   if (await isWithdrawn(ctx, version.file)) {
-    throw new ConvexError(`${task.title} was withdrawn.${untick}`);
+    throw new CantGive("withdrawn", `${task.title} was withdrawn.${untick}`);
+  }
+  return versionId;
+}
+
+/** The version to give, or the first reason why this person can't be given the
+ * task now, whoever gives it. It asks nothing about the caller, about what the
+ * person had before or about their account. */
+export async function requireGivableNow(
+  ctx: Ctx,
+  person: Person,
+  task: Doc<"onboardingTasks">,
+  untick = "",
+): Promise<Id<"onboardingVersions">> {
+  const versionId = await requireInUse(ctx, task, untick);
+  if (task.kind === "taxform") {
+    await refusedAs("w9Off", () =>
+      requireW9CanBeSigned(
+        ctx,
+        "Nothing was added. The W-9 can't be given right now. Untick it to add the rest, or tell the owner.",
+      ),
+    );
+  }
+  const fit = await documentFits(ctx, versionId, workTypeOf(person));
+  if (!fit.fits) throw new CantGive("workType", misfitMessage(task, fit.cause));
+  if (task.kind === "video") {
+    await refusedAs("videosOff", requireVideosCanBeGiven);
   }
   return versionId;
 }
@@ -339,22 +428,15 @@ async function requireGivable(
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
   const untick = how === "alone" ? " Untick it." : "";
-  const isW9 = task.kind === "taxform";
-  if (isW9 && (await findOne(ctx, personId, taskId, "done"))) {
+  if (
+    task.kind === "taxform" &&
+    (await findOne(ctx, personId, taskId, "done"))
+  ) {
     throw new ConvexError(
       `${shownName(person)} already signed a W-9. They can use Update my W-9.`,
     );
   }
-  const versionId = await requireInUse(ctx, task, untick);
-  if (isW9) {
-    await requireW9CanBeSigned(
-      ctx,
-      "Nothing was added. The W-9 can't be given right now. Untick it to add the rest, or tell the owner.",
-    );
-  }
-  const fit = await documentFits(ctx, versionId, workTypeOf(person));
-  if (!fit.fits) throw new ConvexError(misfitMessage(task, fit.cause));
-  if (task.kind === "video") requireVideosCanBeGiven();
+  const versionId = await requireGivableNow(ctx, person, task, untick);
   return { person, task, versionId };
 }
 
@@ -390,24 +472,34 @@ async function saveRequired(
   });
 }
 
-/** What the audit row of giving a document to sign keeps on top: who gave it, and
- * whose account got it, as the giver was shown it. */
-type PaperAudit = {
-  role: string | null;
-  right: SigningRight;
+/** Whose account got a document to sign, as it was then. */
+export type PaperAccount = {
   email: string;
   accountCreatedAt: number;
   invitedBy: typeof signInvitedBy.type;
 };
 
-/** The one place that makes an assignment. */
-async function saveAssignment(
+/** What the audit row keeps on top: the giver's role, and for a document to sign
+ * whose account got it. `right` is the giver's right to give that document by
+ * hand. What came from a default list says so instead, and names no right. */
+type GivenAudit = { role: string | null } & (
+  | ({ right: SigningRight } & PaperAccount)
+  | ({ from: "defaultList" } & Partial<PaperAccount>)
+);
+
+/** The place in the person's list after everything they were ever given. */
+export const nextOrder = (given: Assignment[]): number =>
+  (given.at(-1)?.order ?? 0) + 1;
+
+/** The one place that makes an assignment. It checks nothing. `order` is for a
+ * caller that gives several and knows the next place. */
+export async function saveAssignment(
   ctx: MutationCtx,
   { user }: Access,
   { person, task, versionId, required, dueOn }: Givable,
-  audited?: PaperAudit,
+  audited?: GivenAudit,
+  order?: number,
 ): Promise<Assignment> {
-  const last = (await assignmentsOf(ctx, person._id)).at(-1);
   const assignmentId = await ctx.db.insert("onboardingAssignments", {
     userId: person._id,
     taskId: task._id,
@@ -415,7 +507,7 @@ async function saveAssignment(
     kind: task.kind,
     required,
     dueOn,
-    order: (last?.order ?? 0) + 1,
+    order: order ?? nextOrder(await assignmentsOf(ctx, person._id)),
     assignedBy: user._id,
     assignedAt: Date.now(),
     state: "open",
@@ -470,6 +562,17 @@ async function notReadyOf(
   return state === "ready" ? null : { taskId, title, state };
 }
 
+/** Refuses to give a video as required before the server has read its files. */
+export async function requireReady(
+  ctx: Ctx,
+  task: Doc<"onboardingTasks">,
+  version: Version,
+): Promise<void> {
+  if (await notReadyOf(ctx, task, version)) {
+    throw new CantGive("notReady", `${task.title} isn't ready yet. Untick it.`);
+  }
+}
+
 /** Gives one person the current version of one task, and returns the new
  * assignment. It checks everything itself, so other server code can call it
  * with nothing checked. Only a video can be optional, and anything given is
@@ -489,9 +592,7 @@ export async function assignVersion(
     throw new ConvexError(`${givable.task.title} can't be optional.`);
   }
   const version = isVideo ? await currentVersionOf(ctx, taskId) : null;
-  if (version && required && (await notReadyOf(ctx, givable.task, version))) {
-    throw new ConvexError(`${givable.task.title} isn't ready yet. Untick it.`);
-  }
+  if (version && required) await requireReady(ctx, givable.task, version);
   const assignment = await saveAssignment(
     ctx,
     access,
@@ -754,8 +855,13 @@ export async function savePlans(
       for (const { open, version, dueOn } of optional) {
         await saveRequired(ctx, access, open, version._id, dueOn);
       }
+      const [first] = fresh;
+      if (!first) continue;
+      // Their whole list is read once, not again for each task.
+      let order = nextOrder(await assignmentsOf(ctx, first.person._id));
       for (const given of fresh) {
-        await saveAssignment(ctx, access, given);
+        await saveAssignment(ctx, access, given, undefined, order);
+        order += 1;
         if (given.task.kind === "video") toRead.push(given.version);
       }
     }
