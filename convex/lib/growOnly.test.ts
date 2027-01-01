@@ -21,6 +21,7 @@ const GROWING: readonly string[] = [
   "signOpens",
   "signRecords",
   "signVersions",
+  "signWithdrawals",
   "timeEdits",
   "timesheetApprovals",
 ];

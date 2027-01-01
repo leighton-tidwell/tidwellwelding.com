@@ -287,6 +287,7 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     expect(filesNaming("signWithdrawals")).toEqual([
       "../paperWithdrawing.ts",
       "../schema.ts",
+      "./growOnly.ts",
       "./paperJobs.ts",
     ]);
     expect(sources["./paperJobs.ts"]).not.toMatch(
