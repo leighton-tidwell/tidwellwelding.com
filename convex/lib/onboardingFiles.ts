@@ -4,13 +4,13 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canBeAsked, isPlanned, rowOf } from "./fileAttempts";
 import { filesAreRead } from "./filesAreRead";
 
-/** Reading the files of video tasks' versions is asked for here, and only
- * here. `saveResourceTask` calls it once for each version it makes, in the same
- * mutation, once the row is saved. Giving videos calls it once, with the current
- * version of each, also of one the person has open and didn't start: that is how
- * to ask again. It only plans `lineUp`, one job of its own for all versions with a
- * file that `canBeAsked` allows, so the save or the give doesn't wait for a place.
- * Without such a version it plans nothing. */
+/** Reading the files of video tasks' versions is asked for here, and only here, except
+ * by hand with `fileJobs.tryOne`. `saveResourceTask` calls it once for each version it
+ * makes, in the same mutation, once the row is saved. Giving videos calls it once,
+ * with the current version of each, also of one the person has open and didn't start:
+ * that is how to ask again. It only plans `lineUp`, one job of its own for all
+ * versions with a file that `canBeAsked` allows, so the save or the give doesn't wait
+ * for a place. Without such a version it plans nothing. */
 export async function askToReadFiles(
   ctx: MutationCtx,
   versions: Doc<"onboardingVersions">[],
