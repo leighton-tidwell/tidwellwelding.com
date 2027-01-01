@@ -1,36 +1,46 @@
-# Tasks and documents
+# The Videos page
 
-The page where the people who run onboarding see every video and document for
-it, stop using one, and bring it back. It is in `src/app/admin/task-list.tsx`.
-What the server does is in
+The page where the people who run onboarding see every video in Resources that
+can be given, whether it is ready, and which default lists it is on. They stop
+using one here and bring it back. Documents can be stopped and brought back
+here too, and nowhere else. It is in `src/app/admin/task-list.tsx`. What the
+server does is in
 [Roles, permissions and jobs](admin-rbac-jobs.md#required-onboarding).
 
 Saving a video in Resources puts it here. Videos from before that get here
 through a job that is
 [run once by hand](admin-rbac-jobs.md#required-onboarding). A video can't be
-given to anyone yet.
+given to anyone yet, so the page has no button for it.
 
-- **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`, and
-  so does the link to it on People. Its way back leads there, so it also needs
-  `users.read`. In the menu it is part of Onboarding. Anyone else gets their
-  opening screen. The console only decides what to show: `onboarding.tasks`,
-  `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
-- **Documents for signing.** A row at the top leads to the documents to sign: the ones
-  that wait to be published, and the published ones with who has each
+- **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`. The
+  way there is the row "Videos" under "Set up", on Onboarding and in Settings
+  ([The Onboarding page](onboarding-default-lists.md)), and the way back leads
+  to Onboarding. Anyone else gets their opening screen. The console only decides
+  what to show: `onboarding.tasks`, `retireTask` and `unretireTask` each check
+  `onboarding.manage` themselves.
+- **Groups.** "Ready to give", "Not ready yet", "Documents", and "No longer in
+  use", which starts closed. Only Documents is always there: its first row leads
+  to the documents to sign, the ones that wait to be published and the published
+  ones with who has each
   ([The pages for documents to sign](onboarding-papers-screen.md)).
-- **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
-  group with nothing in it isn't drawn.
-- **What a row says.** The title; "Video" with its length, or what someone does
-  with the document, with its edition; and who a document is for. A document to
-  agree to says "Read and sign", one to receive "Open it, then sign that you
-  received it", and the W-9 "Fill in and sign".
-  What the server doesn't know is left out,
-  except who a document is for: then the row says that we can't tell. A video
-  whose length is missing says, once opened, that it can't be finished. This is
-  the length a browser gave (`onboardingVersions.seconds`), not the measured one
-  that finishing needs, so a row with a length doesn't prove that the video can
-  be finished. The server gives no edition yet, so no row has one. A video in
-  use says, once opened, that its name and files are changed in Resources.
+- **Ready or not** is the `state` the server gives with each video
+  ([Files of a video task](onboarding-video-files.md)). A video that isn't ready
+  says why: the file hasn't been checked yet, it is being checked, or we
+  couldn't read it. While reading is switched off, every video hasn't been
+  checked yet.
+- **What a video's row says.** Its title, its length, and on how many default
+  lists it is. The length is the one the server read. Until there is one it is
+  what a browser gave (`onboardingVersions.seconds`), and a file we couldn't read
+  shows none.
+- **Default lists.** Counted are the lists `onboarding.usualLists` gives this
+  person. Opened, the row has a link to each. Somebody who gets no list at all
+  isn't told how many there are. Names and files are changed in Resources.
+- **What a document's row says.** The title, what someone does with it, and who
+  it is for. The words come from the task's kind: `sign` says "Read and sign",
+  `acknowledge` "Open it, then sign that you received it", and the W-9 "Fill in
+  and sign". A paper of the kind `sign` that is only received says "Read and
+  sign" here too. When the server doesn't know who it is for, the row says that
+  we can't tell. The server gives no edition yet, so no row has one.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself. Both ask first, and the
   question goes away with its row.
@@ -45,12 +55,12 @@ given to anyone yet.
   its place. A document whose file was withdrawn can't be brought back either
   (`docs/onboarding-withdraw-paper.md`).
 - **A video deleted in Resources** is under "No longer in use" and can't be
-  brought back either. Its row still has "Bring it back"; the server refuses and
-  says why ([The files of a video that is a task](onboarding-task-files.md)).
+  brought back either. The server marks it with `deleted`, and its row says so
+  instead of having a button
+  ([The files of a video that is a task](onboarding-task-files.md)).
 - **After a change** the row moves to its other group. The focus goes with it: to
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
 Not here: publishing a document, which is done on its own page
-(`docs/onboarding-publish-page.md`). Not here yet: which usual lists hold a task. A video in
-Resources is renamed there.
+(`docs/onboarding-publish-page.md`).

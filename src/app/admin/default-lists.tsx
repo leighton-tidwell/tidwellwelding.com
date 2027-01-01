@@ -26,10 +26,10 @@ const GROUPS = [
   { workType: "contractor", title: "Contractors" },
 ] as const;
 
-const idOf = ({ role, workType }: List) => `${role}.${workType}`;
+export const idOf = ({ role, workType }: List) => `${role}.${workType}`;
 
 /** "HR, on payroll". Only the work type is in lower case. */
-const nameOf = ({ role, workType }: List) =>
+export const nameOf = ({ role, workType }: List) =>
   `${ROLE_LABELS[role]}, ${WORK_TYPE_LABELS[workType].toLowerCase()}`;
 
 /** Room for the lists and the open one side by side, as in admin.css. */

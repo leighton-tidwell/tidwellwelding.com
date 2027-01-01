@@ -7,6 +7,7 @@ import type { IconName } from "@/components/ds/icon";
 import { api } from "../../../convex/_generated/api";
 import { ScreenLink, type View } from "./links";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
+import { isReady } from "./task-list";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
@@ -26,7 +27,7 @@ export function Onboarding(props: Props) {
 /** The pages where onboarding is set up. Settings has the same rows. */
 export function SetUpRows({ token, onOpen }: Props) {
   const row = (
-    name: "onboarding-lists" | "papers",
+    name: "onboarding-lists" | "papers" | "task-list",
     icon: IconName,
     title: string,
     meta: ReactNode,
@@ -61,6 +62,7 @@ export function SetUpRows({ token, onOpen }: Props) {
         "Documents",
         <DocumentsCount token={token} />,
       )}
+      {row("task-list", "video", "Videos", <VideosCount token={token} />)}
     </div>
   );
 }
@@ -84,6 +86,19 @@ function DocumentsCount({ token }: { token: string }) {
   return [
     drafts && drafts.length > 0 && `${drafts.length} to look at`,
     papers.length > 0 && `${papers.length} published`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function VideosCount({ token }: { token: string }) {
+  const tasks = useQuery(api.onboarding.tasks, { token });
+  if (!tasks) return LOADING;
+  const videos = tasks.filter((t) => t.kind === "video" && t.active);
+  const waiting = videos.filter((t) => !isReady(t));
+  return [
+    videos.length > 0 && countOf(videos.length, "video"),
+    waiting.length > 0 && `${waiting.length} not ready yet`,
   ]
     .filter(Boolean)
     .join(", ");
