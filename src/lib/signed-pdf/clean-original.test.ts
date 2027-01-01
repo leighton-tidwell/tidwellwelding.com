@@ -2616,7 +2616,9 @@ describe("cleanOriginal", () => {
         objects: {
           2: pages("3 0 R", 1),
           3: page(5).replace("/F 7 0 R", `/F 7 0 R ${names("T", fonts, 100)}`),
-          8: stream("9 0 d0"),
+          8: stream(
+            `9 0 d0 ${Array.from({ length: 14 }, (_, i) => `/P${i} scn`).join(" ")}`,
+          ),
           ...numbered(14, 10, pattern),
           ...numbered(fonts, 100, one),
         },
