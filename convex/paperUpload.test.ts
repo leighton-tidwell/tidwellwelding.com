@@ -69,6 +69,7 @@ type Sent = {
   attempt?: string;
   words?: Record<keyof typeof words, string>;
   changes?: string;
+  wordsSha256?: string;
 };
 const upload = (file = ONE, sent: Sent = {}) =>
   t.action(api.paperUpload.upload, {
@@ -83,12 +84,17 @@ async function saved(file = ONE, sent: Sent = {}) {
 }
 const cancel = (attempt: string, token = owner.token) =>
   t.mutation(api.paperUpload.cancel, { token, attempt });
-const changeWords = (sha256: string, to: Sent["words"], token = owner.token) =>
+const changeWords = (
+  sha256: string,
+  to: Sent["words"],
+  token = owner.token,
+  from?: string,
+) =>
   t.mutation(api.paperUpload.changeWords, {
-    ...{ token, sha256, words: to ?? words },
+    ...{ token, sha256, words: to ?? words, wordsSha256: from },
   });
-const throwAway = (sha256: string, token = owner.token) =>
-  t.mutation(api.paperUpload.throwAway, { token, sha256 });
+const throwAway = (sha256: string, token = owner.token, from?: string) =>
+  t.mutation(api.paperUpload.throwAway, { token, sha256, wordsSha256: from });
 const drafts = () => t.run((ctx) => ctx.db.query("signDrafts").collect());
 const files = () => t.run((ctx) => ctx.db.system.query("_storage").collect());
 const turns = () => t.run((ctx) => ctx.db.query("paperTurns").collect());
@@ -512,6 +518,61 @@ describe("a draft", () => {
     });
     expect(await throwAway(sha256)).toEqual({ result: "gone" });
     expect(await drafts()).toHaveLength(1);
+  });
+});
+
+describe("a draft that somebody else changed meanwhile", () => {
+  const CHANGED = { result: "changed" };
+  const newest = testWords("newest");
+  let sha256: string;
+  /** Over the words that the page started from. */
+  let from: string;
+  beforeEach(async () => {
+    sha256 = await saved();
+    from = await wordsSha256(words);
+  });
+  const change = () => changeWords(sha256, newest);
+  const expectNewest = async () => {
+    const rows = await drafts();
+    expect(rows).toMatchObject([{ sha256, pages: 2, words: newest }]);
+    expect((await files()).map(({ _id }) => _id)).toEqual([rows[0]?.storageId]);
+    expect(await thrownAway()).toEqual([]);
+  };
+
+  test("keeps its new words, and isn't thrown away", async () => {
+    await change();
+    const { token } = owner;
+    const sent = { changes: sha256, words: otherWords, wordsSha256: from };
+    expect(await changeWords(sha256, otherWords, token, from)).toEqual(CHANGED);
+    expect(await upload(TWO, sent)).toEqual(CHANGED);
+    expect(await throwAway(sha256, token, from)).toEqual(CHANGED);
+    await expectNewest();
+  });
+
+  test.each([
+    ["another file", TWO],
+    ["the same file", ONE],
+  ])("keeps them when that was while %s is checked", async (_what, file) => {
+    fake.meanwhile = change;
+    const sent = { changes: sha256, words: otherWords, wordsSha256: from };
+    expect(await upload(file, sent)).toEqual(CHANGED);
+    await expectNewest();
+    expect((await turns()).every((one) => !one.takenUntil)).toBe(true);
+  });
+
+  test("can be changed and thrown away from its newest words", async () => {
+    await change();
+    const { token } = owner;
+    const now = await wordsSha256(newest);
+    const again = await changeWords(sha256, words, token, now);
+    expect(again).toEqual({ result: "saved", sha256 });
+    const sent = { changes: sha256, words: otherWords, wordsSha256: from };
+    const other = await saved(TWO, sent);
+    const last = await wordsSha256(otherWords);
+    expect(await throwAway(other, token, last)).toEqual({
+      result: "thrownAway",
+    });
+    expect(await drafts()).toEqual([]);
   });
 });
 
