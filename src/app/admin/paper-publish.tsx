@@ -87,8 +87,9 @@ export function PublishIt(props: PublishProps) {
 }
 
 function Publishing(props: PublishProps) {
-  const { token, look, back } = props;
-  const now = useQuery(api.paperPublishing.canPublish, { token });
+  const { token, draft, look, back } = props;
+  const { sha256 } = draft;
+  const now = useQuery(api.paperPublishing.canPublish, { token, sha256 });
   /** What the server said last, until it says something else by itself. */
   const [said, setSaid] = useState<{ state: string; at?: Now } | null>(null);
   /** Publishing changes `now` too, often before the answer is here. */
@@ -147,11 +148,8 @@ function Publishing(props: PublishProps) {
           </div>
         </section>
       ) : state === "already" ? (
-        <Note icon="info" title="Another document is published already">
-          <p>
-            Only one document can be published for now. You can still look at
-            this one.
-          </p>
+        <Note icon="info" title="This document is published already">
+          <p>It can't be published again. You can still look at both files.</p>
         </Note>
       ) : (
         <Note icon="info" title="Nothing can be published yet">

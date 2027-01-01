@@ -1,30 +1,32 @@
-# Looking at a loaded paper
+# Looking at a draft
 
-A paper that was loaded (`docs/onboarding-load-paper.md`) can't be given to anybody
-before it is published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows it to the people who set up
-onboarding: the paper's file, its words, and a sample of the copy a signer gets.
+A draft (`docs/onboarding-upload-paper.md`) can't be given to anybody before it is
+published (`docs/onboarding-publish-paper.md`). `convex/paperLook.ts` shows the paper's
+file, its words, and a sample of the copy a signer gets.
 The screen for it is in `docs/onboarding-papers-screen.md`.
 
 Both calls need the permission `onboarding.manage`. HR, owners and developers have it
-by default. No other setting or account matters, and neither does whose account the
-paper was loaded for. Without the permission the answer is the same for a paper that
-is there and one that isn't.
+by default. A draft is only for the two accounts that run signing (`mayRunSigning`). Who
+has the permission may also look at a document that is published. The answer is the same
+for a draft that isn't there and for one that isn't theirs to see.
 
 ## The calls
 
-`paperLook.loaded({ token })` lists the papers that can be looked at and aren't
-published, the one loaded last first. Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words
-(`wordsSha256`), the pages, the words and when it was loaded.
+`paperLook.loaded({ token })` lists the drafts that can be looked at and aren't
+published, the one saved last first. For an account that doesn't run signing it is empty.
+Each has the SHA-256 of its file (`sha256`), one SHA-256 over its words (`wordsSha256`),
+the pages, the words and when it was saved.
 
 `paperLook.check({ token, sha256 })` gives the same about one paper, plus both files
 and the sample's SHA-256: `file`, `sample` and `sampleSha256`. There is never a link
 to a file or a storage ID. It also shows a paper that is published.
 
-A paper is only there as long as it matches the list for the site
-(`convex/lib/signPapers.ts`): the same file, size, pages and words. It needs the day
-of a yes, and it must not be withdrawn. Anything else gets "This document can't be
-shown." If the stored file is gone or isn't the file that was loaded, the answer says
-to tell whoever looks after the site.
+A draft is only there when the server cleaned and checked its file itself, and its words
+are still the ones it was saved with (`convex/lib/paperDrafts.ts`). It must not be
+withdrawn. On a local backend a test paper counts too (`docs/onboarding-load-paper.md`).
+So does a document that was published before there were uploads. Anything else gets "This
+document can't be shown." If the stored file is gone or isn't the file that was saved, the
+answer says to tell whoever looks after the site.
 
 ## The sample
 
@@ -102,8 +104,8 @@ document.", and to tell whoever looks after the site. What exactly is wrong with
 is said and saved nowhere. A sample that needs too much time or memory has no sentence of
 ours.
 Save the original again with another program, one that packs the pages in the plain way
-and exports in plain RGB, without layers, form fields or notes. Then clean and load it
-as a new paper.
+and exports in plain RGB, without layers, form fields or notes. Then upload it again
+(`docs/onboarding-upload-paper.md`).
 
 The times in it are fixed, so the same paper gives the same sample every time. It
 changes only when the code, the layout, the band or the wording to agree to changes. It is made

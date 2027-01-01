@@ -1589,6 +1589,7 @@ describe("every public function Convex deploys", () => {
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
     ).toEqual([
       "./paperLook.ts check",
+      "./paperPublishing.ts canPublish",
       "./paperPublishing.ts publish",
       "./paperUpload.ts upload",
       "./paperUpload.ts changeWords",

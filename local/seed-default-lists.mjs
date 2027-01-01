@@ -72,8 +72,11 @@ async function addAgreement(convex, token, id) {
     );
     return;
   }
-  // Loading needs an active designated owner. Publishing needs the caller's
-  // own permission, look and password, not that particular account.
+  // The local owner must run signing to look at the draft and publish it.
+  if (ownerId && ownerId !== id) {
+    console.log("seed: another account runs signing; no demo agreement added.");
+    return;
+  }
   const file = await demoAgreement();
   const sha256 = createHash("sha256").update(file).digest("hex");
   const result = await convex.mutation(fn("paperLoading:loadPaper"), {

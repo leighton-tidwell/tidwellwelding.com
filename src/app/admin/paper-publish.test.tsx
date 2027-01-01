@@ -309,7 +309,7 @@ describe("publishing", () => {
     ],
     [
       NO_SAMPLE,
-      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The site can't use this PDF. Print the document to PDF, then choose the new file.",
     ],
   ])(
     "%s: trying again can't help, so nothing leads to it",
@@ -411,7 +411,7 @@ describe("publishing", () => {
   const CANNOT = [
     [
       "already",
-      "Another document is published alreadyOnly one document can be published for now. You can still look at this one.",
+      "This document is published alreadyIt can't be published again. You can still look at both files.",
     ],
     [
       "draftWording",
@@ -424,6 +424,10 @@ describe("publishing", () => {
       now(state);
       waiting(draft());
       await button(/^Open the document/);
+      expect(server.asked).toContainEqual([
+        "paperPublishing:canPublish",
+        { token: "the-token", sha256: SHA },
+      ]);
       expect(notes()).toEqual([text]);
       expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
       cleanup();
@@ -448,13 +452,13 @@ describe("publishing", () => {
     }
   });
 
-  test("the question goes away when another document is published meanwhile", async () => {
+  test("the question goes away when somebody else publishes it meanwhile", async () => {
     const view = await ask();
     nowIs(view, {
       "paperPublishing:canPublish": { state: "already" },
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(notes().join()).toContain("Another document is published already");
+    expect(notes().join()).toContain("This document is published already");
     expect(published()).toEqual([]);
   });
 

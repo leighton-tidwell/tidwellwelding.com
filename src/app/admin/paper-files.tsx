@@ -26,11 +26,11 @@ const FINAL: Record<string, { title: string; next: string }> = {
   },
   [NO_SAMPLE]: {
     title: "We can't make the sample of this document",
-    next: "The document has to be saved in another way and loaded again.",
+    next: "The site can't use this PDF. Print the document to PDF, then choose the new file.",
   },
 };
 
-/** Whether trying again can't help, so the file has to be loaded again. */
+/** Whether trying again can't help, so the file has to be uploaded again. */
 export const isFinal = (problem: string) => problem in FINAL;
 
 const PARTS: { part: Part; title: string; open: string; about: string }[] = [

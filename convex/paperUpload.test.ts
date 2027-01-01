@@ -5,6 +5,7 @@ import { RULES_VERSION } from "../src/lib/signed-pdf/upload-rules";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_PAPER } from "./lib/paperAnswers";
 import { wordsSha256 } from "./lib/paperWords";
 import { ROLES } from "./lib/permissions";
 // Loaded here because its first load never ends once the clock below is fake.
@@ -112,7 +113,7 @@ const publish = (sha256: string, title: string) =>
   });
 
 describe("uploading a document", () => {
-  test("saves the cleaned file as a draft that can't be looked at yet", async () => {
+  test("saves the cleaned file as a draft that can be looked at", async () => {
     const sha256 = await saved();
     const [draft, ...others] = await drafts();
     expect(others).toEqual([]);
@@ -131,10 +132,11 @@ describe("uploading a document", () => {
       [draft?.storageId, draft?.bytes],
     ]);
     const { token } = owner;
-    expect(await t.query(api.paperLook.loaded, { token })).toEqual([]);
-    await expect(
-      t.action(api.paperLook.check, { token, sha256 }),
-    ).rejects.toThrow();
+    expect(await t.query(api.paperLook.loaded, { token })).toMatchObject([
+      { sha256, words, pages: 2 },
+    ]);
+    const look = await t.action(api.paperLook.check, { token, sha256 });
+    expect(await sha256Hex(look.file)).toBe(sha256);
   });
 
   test.each([...ROLES, "no session"] as const)(
@@ -150,21 +152,52 @@ describe("uploading a document", () => {
           ctx.db.patch(signing.id, { email: `signing-${role}@example.com` }),
         );
       }
-      const token =
-        role === "no session" ? "nobody" : (await person(t, role)).token;
+      let token = "nobody";
+      if (role !== "no session") {
+        const account = await person(t, role);
+        token = account.token;
+        await t.run((ctx) =>
+          ctx.db.insert("permissionOverrides", {
+            ...{
+              userId: account.id,
+              permission: "onboarding.manage",
+              effect: "grant",
+            },
+            ...{ grantedBy: owner.id, reason: "Made up", createdAt: NOW },
+          }),
+        );
+      }
       const refusal =
         role === "no session" ? { data: "Not signed in." } : NO_ACCESS;
+      const state = async () => ({
+        drafts: await drafts(),
+        files: await files(),
+        turns: await turns(),
+        looks: await t.run((ctx) => ctx.db.query("signLooks").collect()),
+      });
+      const before = await state();
+      const list = t.query(api.paperLook.loaded, { token });
+      if (role === "no session")
+        await expect(list).rejects.toMatchObject(refusal);
+      else expect(await list).toEqual([]);
+      await expect(
+        t.action(api.paperLook.check, { token, sha256 }),
+      ).rejects.toMatchObject(
+        role === "no session" ? refusal : { data: NO_PAPER },
+      );
+      const fresh = testPaper("third", 1);
       const calls = {
-        upload: () => upload(ONE, { token }),
+        upload: () => upload(fresh, { token, words: testWords("third") }),
+        replace: () => upload(fresh, { token, changes: sha256 }),
         limits: () => t.query(api.paperUpload.limits, { token }),
         cancel: () => cancel("attempt-0", token),
-        changeWords: () => changeWords(sha256, otherWords, token),
+        changeWords: () => changeWords(sha256, testWords("third"), token),
         throwAway: () => throwAway(sha256, token),
       };
       for (const [name, call] of Object.entries(calls)) {
         await expect(call(), name).rejects.toMatchObject(refusal);
       }
-      expect(await drafts()).toHaveLength(2);
+      expect(await state()).toEqual(before);
     },
   );
 
@@ -226,6 +259,45 @@ describe("uploading a document", () => {
     );
     expect(await upload()).toEqual({ result: "withdrawn" });
     expect(await drafts()).toEqual([]);
+  });
+
+  describe("a file that was cleaned into another one under other rules", () => {
+    const EARLIER = "e".repeat(64);
+    beforeEach(async () => {
+      await saved();
+      const [draft] = await drafts();
+      if (!draft) throw new Error("No draft");
+      await t.run((ctx) => ctx.db.patch(draft._id, { sha256: EARLIER }));
+    });
+
+    test("is refused while it is a draft, but can take the place of that one", async () => {
+      const { title, editionLabel } = words;
+      const again = { result: "sameFile", title, editionLabel };
+      expect(await upload(ONE, { words: otherWords })).toEqual(again);
+      const sha256 = await saved(ONE, { changes: EARLIER });
+      expect(sha256).not.toBe(EARLIER);
+      expect(await drafts()).toMatchObject([{ sha256 }]);
+    });
+
+    test("is refused once it is published", async () => {
+      await publish(EARLIER, "Made up rules");
+      expect(await upload(ONE, { words: otherWords })).toMatchObject({
+        ...{ result: "sameFile", title: "Made up rules" },
+      });
+      expect(await drafts()).toHaveLength(1);
+      expect(await files()).toHaveLength(1);
+      // Another file still gets in.
+      await saved(TWO, { words: otherWords });
+    });
+
+    test("is refused once it was withdrawn", async () => {
+      await publish(EARLIER, "Made up rules");
+      const withdrawal = { sha256: EARLIER, at: NOW };
+      await t.run((ctx) => ctx.db.insert("signWithdrawals", withdrawal));
+      const again = await upload(ONE, { words: otherWords });
+      expect(again).toEqual({ result: "withdrawn" });
+      expect(await drafts()).toHaveLength(1);
+    });
   });
 
   test("checks at most 5 files in any 60 minutes for the whole site", async () => {

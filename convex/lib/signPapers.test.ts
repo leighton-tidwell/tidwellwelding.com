@@ -4,120 +4,9 @@ import { demoAgreement, words } from "../../local/demo-agreement.mjs";
 import { sha256Hex } from "../auth";
 import { BIGGEST, testPaper, testWords } from "../testPaper.setup";
 import { wordsSha256 } from "./paperWords";
-import {
-  areSoundLists,
-  isSha256,
-  MAX_PAPER_BYTES,
-  MAX_PAPER_PAGES,
-  MAX_REAL_PAPER_BYTES,
-  MAX_REAL_PAPER_PAGES,
-  REAL_PAPERS,
-  type SignPaper,
-  TEST_PAPERS,
-} from "./signPapers";
-
-const print = (digit: string) => digit.repeat(64);
-/** A made-up entry. */
-const paper = (change: Partial<SignPaper> = {}): SignPaper => ({
-  original: print("a"),
-  cleaned: print("b"),
-  bytes: 1,
-  pages: 1,
-  words: print("e"),
-  ...change,
-});
-const other = paper({
-  original: print("c"),
-  cleaned: print("d"),
-  words: print("f"),
-});
-
-describe("a list of papers", () => {
-  test("is sound when empty, with one paper and with two", () => {
-    expect(areSoundLists([], [])).toBe(true);
-    expect(areSoundLists([paper()], [])).toBe(true);
-    expect(areSoundLists([], [paper()])).toBe(true);
-    expect(areSoundLists([paper(), other], [])).toBe(true);
-    expect(areSoundLists([paper()], [other])).toBe(true);
-  });
-
-  test.each([
-    ["empty", ""],
-    ["one character short", "a".repeat(63)],
-    ["one character long", "a".repeat(65)],
-    ["in capitals", "A".repeat(64)],
-    ["not hex", "g".repeat(64)],
-    ["with a space before it", ` ${"a".repeat(63)}`],
-    ["with a line break after it", `${"a".repeat(64)}\n`],
-    ["base64, as storage may give it", `${"a".repeat(43)}=`],
-  ])("a SHA-256 that is %s is refused in all three places", (_, bad) => {
-    expect(isSha256(bad)).toBe(false);
-    for (const place of ["original", "cleaned", "words"]) {
-      const entry = paper({ [place]: bad });
-      expect(areSoundLists([entry], [])).toBe(false);
-      expect(areSoundLists([], [entry])).toBe(false);
-    }
-  });
-
-  test.each<[string, SignPaper]>([
-    ["the same paper", paper()],
-    ["the same original", { ...other, original: paper().original }],
-    ["the same cleaned file", { ...other, cleaned: paper().cleaned }],
-    ["an original that is a cleaned file", { ...other, original: print("b") }],
-    ["a cleaned file that is an original", { ...other, cleaned: print("a") }],
-    ["the same words", { ...other, words: paper().words }],
-  ])(
-    "no two entries may share a SHA-256, of a file or of words: %s",
-    (_, second) => {
-      expect(areSoundLists([paper(), second], [])).toBe(false);
-      expect(areSoundLists([], [paper(), second])).toBe(false);
-      // Nor one entry in each list.
-      expect(areSoundLists([paper()], [second])).toBe(false);
-    },
-  );
-
-  test("a cleaned file is never its own original", () => {
-    const same = paper({ original: print("b") });
-    expect(areSoundLists([same], [])).toBe(false);
-    expect(areSoundLists([], [same])).toBe(false);
-  });
-
-  const oneReal = (entry: SignPaper) => areSoundLists([entry], []);
-  const oneTest = (entry: SignPaper) => areSoundLists([], [entry]);
-  test.each<[string, number, number, typeof oneReal]>([
-    ["bytes", 4_194_304, MAX_PAPER_BYTES, oneTest],
-    ["pages", 150, MAX_PAPER_PAGES, oneTest],
-    ["bytes of a real paper", 131_072, MAX_REAL_PAPER_BYTES, oneReal],
-    ["pages of a real paper", 10, MAX_REAL_PAPER_PAGES, oneReal],
-  ])("%s: up to %i, a whole number above 0", (name, most, named, isSound) => {
-    const field = name.startsWith("bytes") ? "bytes" : "pages";
-    const sound = (value: number) => isSound(paper({ [field]: value }));
-    expect(sound(most)).toBe(true);
-    expect(sound(most + 1)).toBe(false);
-    for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(sound(bad), String(bad)).toBe(false);
-    }
-    expect(named).toBe(most);
-  });
-
-  test("one real paper over a limit makes both lists useless", () => {
-    const big = { bytes: 4_194_304, pages: 150 };
-    expect(areSoundLists([other], [paper(big)])).toBe(true);
-    for (const change of [{ bytes: 131_073 }, { pages: 11 }]) {
-      const over = { ...other, ...change };
-      expect(areSoundLists([over], [paper()])).toBe(false);
-      expect(areSoundLists([paper(), over], [])).toBe(false);
-    }
-  });
-});
+import { TEST_PAPERS } from "./signPapers";
 
 describe("the lists as they are", () => {
-  test("can be used, also with the real one emptied or one paper longer", () => {
-    expect(areSoundLists(REAL_PAPERS, TEST_PAPERS)).toBe(true);
-    expect(areSoundLists([], TEST_PAPERS)).toBe(true);
-    expect(areSoundLists([...REAL_PAPERS, paper()], TEST_PAPERS)).toBe(true);
-  });
-
   test("each test paper matches its file and words", async () => {
     const made = [
       ["one", 2],
@@ -202,15 +91,17 @@ describe("only the job in paperLoading.ts loads a paper, and only paperLook.ts g
     expect(uploads).not.toMatch(/\b(insert|patch|replace)\b/);
   });
 
-  test("only the job adds a record of a try, and only the jobs and one helper read the lists", () => {
+  test("only the job adds a record of a try, and only it and one helper read the list of test papers", () => {
     expect(filesNaming("signLoads")).toEqual([
       "../paperLoading.ts",
       "../schema.ts",
     ]);
-    const lists = ["../paperLoading.ts", "./paperJobs.ts", "./signPapers.ts"];
-    expect(filesNaming("REAL_PAPERS")).toEqual(lists);
-    expect(filesNaming("TEST_PAPERS")).toEqual(lists);
-    expect(filesNaming("listedPaper(")).toEqual([
+    expect(filesNaming("TEST_PAPERS")).toEqual([
+      "./paperJobs.ts",
+      "./signPapers.ts",
+    ]);
+    expect(filesNaming("testPapersHere(")).toEqual([
+      "../paperLoading.ts",
       "./paperDrafts.ts",
       "./paperJobs.ts",
     ]);
@@ -345,7 +236,6 @@ describe("only the job in paperWithdrawing.ts withdraws a paper, and nothing und
     expect(filesNaming("isWithdrawn(")).toEqual([
       "../onboarding.ts",
       "../paperLoading.ts",
-      "../paperPublishing.ts",
       "../paperUpload.ts",
       "../paperWithdrawing.ts",
       "../starterTasks.ts",

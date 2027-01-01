@@ -349,13 +349,13 @@ export async function makeW9Task(
 }
 
 /**
- * The document to sign, made from a loaded paper: the task and its version 1, and
+ * The document to sign, made from a draft: the task and its version 1, and
  * what signing it means with the consent wording in the approved sample. Needs
  * `onboarding.manage`.
  *
  * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
- * mutation: that the caller looked at both files, that there is no document to
- * sign yet, that storage still has the file, and the password.
+ * mutation: that the caller runs signing and looked at both files, that no document
+ * has this file yet, that storage still has it, and the password.
  */
 export async function makePaperTask(
   ctx: MutationCtx,

@@ -882,7 +882,7 @@ describe("looking at both files", () => {
     [
       "one whose sample can't be made",
       NO_SAMPLE,
-      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The site can't use this PDF. Print the document to PDF, then choose the new file.",
     ],
   ])("%s can't be opened or tried again", async (_, answer, shown) => {
     server.run = async () => {
@@ -958,7 +958,7 @@ describe("looking at both files", () => {
     page({ sha256: SHA });
     await press(/^Open the document/);
     expect(words(await screen.findByRole("alert"))).toBe(
-      "We can't make the sample of this documentIt can't be opened. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+      "We can't make the sample of this documentIt can't be opened. Tell whoever looks after the site. The site can't use this PDF. Print the document to PDF, then choose the new file.",
     );
     expect(
       screen.queryByRole("button", { name: /^(Open|Try|Download)/ }),

@@ -6,21 +6,15 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
 import { wordsSha256 } from "./lib/paperWords";
-import { LIVE_URL, MAX_PAPER_BYTES, type SignPaper } from "./lib/signPapers";
+import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 import * as paperLoading from "./paperLoading";
 import { argsOf, saveDocument, setup, type T } from "./testing.setup";
 import { testPaper, testWords } from "./testPaper.setup";
 
-/** The lists the job sees. */
-const lists = vi.hoisted(() => ({
-  real: [] as SignPaper[],
-  test: [] as SignPaper[],
-}));
+/** The list the job sees. */
+const lists = vi.hoisted(() => ({ test: [] as SignPaper[] }));
 vi.mock("./lib/signPapers", async (original) => ({
   ...(await original<typeof import("./lib/signPapers")>()),
-  get REAL_PAPERS() {
-    return lists.real;
-  },
   get TEST_PAPERS() {
     return lists.test;
   },
@@ -68,7 +62,6 @@ beforeEach(async () => {
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level);
   }
-  lists.real = [];
   lists.test = [await entry(one, "a", 2), await entry(two, "b", 3)];
   t = setup();
   ownerId = await account("owner");
@@ -259,23 +252,6 @@ describe("a paper that may be loaded", () => {
     expect((await kept()).files).toEqual(drafts.map((d) => d.storageId));
     expect(await bytesAt(drafts[1]?.storageId as Id<"_storage">)).toEqual(two);
   });
-
-  test("may be 4 MiB, and not one byte more", async () => {
-    const short = testPaper("", 1).byteLength;
-    let name = "x".repeat(MAX_PAPER_BYTES - short);
-    // The longer name also makes a number in the file longer.
-    name = name.slice(testPaper(name, 1).byteLength - MAX_PAPER_BYTES);
-    const biggest = testPaper(name, 1);
-    expect(biggest.byteLength).toBe(4_194_304);
-    const tooBig = testPaper(`${name}x`, 1);
-    lists.test = [await entry(biggest, "a", 1)];
-    const sha256 = lists.test[0]?.cleaned;
-    await refuses("wrong size", tooBig, { sha256 });
-    await refuses("not on the list", tooBig);
-    await accepts("stored", biggest);
-    lists.test = [await entry(tooBig, "a", 1)];
-    await refuses("bad list", tooBig);
-  });
 });
 
 describe("the wrong file", () => {
@@ -303,12 +279,17 @@ describe("the wrong file", () => {
   });
 
   test.each([
-    ["empty", ""],
-    ["short", "a".repeat(63)],
-    ["in capitals", "A".repeat(64)],
-    ["with a line break", `${"a".repeat(64)}\n`],
-  ])("a SHA-256 that is %s isn't kept", async (_, sha256) => {
-    await refuses("bad SHA-256", one, { sha256 }, "sha256");
+    ["empty", [""]],
+    // Also filled up with a space, and in base64, as storage may give it.
+    ["short", ["a".repeat(63), ` ${"a".repeat(63)}`, `${"a".repeat(43)}=`]],
+    // Nor with another letter than a to f.
+    ["in capitals", ["A".repeat(64), "g".repeat(64)]],
+    // Nor one character long in another way.
+    ["with a line break", [`${"a".repeat(64)}\n`, "a".repeat(65)]],
+  ])("a SHA-256 that is %s isn't kept", async (_, all) => {
+    for (const sha256 of all) {
+      await refuses("bad SHA-256", one, { sha256 }, "sha256");
+    }
   });
 
   test("the PDF reader only gets a file from the list", async () => {
@@ -336,14 +317,6 @@ describe("the wrong file", () => {
     lists.test = [await entry(noPdf, "a", 1), await entry(broken, "b", 2)];
     await refuses("not readable", noPdf);
     await refuses("not readable", broken);
-  });
-
-  test("a list with a mistake loads nothing, whichever list it is in", async () => {
-    const paper = await entry(two, "a", 3);
-    lists.real = [paper];
-    await refuses("bad list");
-    lists.real = [{ ...paper, original: "short" }];
-    await refuses("bad list");
   });
 });
 
@@ -428,13 +401,9 @@ describe("the words and the day of the yes", () => {
 });
 
 describe("the site", () => {
-  test("the live one takes only the real papers, a local one only test papers", async () => {
-    lists.real = [await entry(two, "b", 3)];
-    lists.test = [await entry(one, "a", 2)];
-    await refuses("not on the list", two);
+  test("the live one takes no paper at all, a local one takes a test paper", async () => {
     vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL);
-    await refuses("not on the list", one);
-    await accepts("stored", two);
+    await refuses("unknown site", one);
     vi.stubEnv("CONVEX_CLOUD_URL", "http://localhost:3999");
     await accepts("stored", one);
   });
@@ -455,8 +424,6 @@ describe("the site", () => {
     "http://localhost.example.com:3210",
     "http://127.0.0.2:3210",
   ])("any other address takes none: %j", async (url) => {
-    lists.real = [await entry(two, "b", 3)];
-    lists.test = [await entry(one, "a", 2)];
     vi.stubEnv("CONVEX_CLOUD_URL", url);
     await refuses("unknown site", one);
     await refuses("unknown site", two);

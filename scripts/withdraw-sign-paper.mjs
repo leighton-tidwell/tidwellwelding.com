@@ -2,8 +2,8 @@
 // Withdraws one paper on the live site: node scripts/withdraw-sign-paper.mjs
 // It asks for everything it needs. How and when: docs/onboarding-withdraw-paper.md
 import { isKeyFor, LIVE_URL } from "./lib/load-sign-paper.mjs";
+import { start } from "./lib/terminal.mjs";
 import { withdrawSignPaper } from "./lib/withdraw-sign-paper.mjs";
-import { start } from "./load-sign-paper.mjs";
 
 const WARNING =
   "This blocks the file for good, in every version that has it. Nothing undoes it. To use the paper again it needs a visible change, such as a new edition, also when only the statement or the audience was wrong.";

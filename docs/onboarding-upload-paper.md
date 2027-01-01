@@ -2,9 +2,10 @@
 
 `paperUpload.upload` (`convex/paperUpload.ts`) takes a PDF and its words from a browser.
 The server cleans and checks the file itself and saves it as a draft, or says what is
-wrong with it. No page calls it yet, and an uploaded draft can't be looked at or
-published yet. Only the two accounts that run signing may use anything on this page
-(`requireRunsSigning`). That is asked at the start and again when the draft is saved.
+wrong with it. Then it can be looked at (`docs/onboarding-look-at-paper.md`) and
+published (`docs/onboarding-publish-paper.md`). No page calls it yet. Only the two
+accounts that run signing may use anything on this page (`requireRunsSigning`). That is
+asked at the start and again when the draft is saved.
 
 | Call          | What it does                                                               |
 | ------------- | -------------------------------------------------------------------------- |
@@ -27,8 +28,9 @@ number. The server sends no sentences for it.
    and compares its size and SHA-256.
 3. `save` checks the account, the turn, the words and the title again. It refuses a file
    that was withdrawn, or that a draft or a document has already, also an archived one.
-   Then it saves the draft. If it doesn't, the cleaned file is deleted again. After a
-   crash the daily cleanup does that.
+   It compares the cleaned file, and also the file as it was sent: after a change of the
+   rules the same file can be cleaned into another one. Then it saves the draft. If it
+   doesn't, the cleaned file is deleted again. After a crash the daily cleanup does that.
 
 The file as it was sent is never stored. The draft keeps its SHA-256, and also who
 uploaded it, who changed its words last, when, the version of the rules (`RULES_VERSION`)
@@ -92,9 +94,10 @@ may only have this:
 - **Plain paint**: nothing see-through, no groups, no soft mask, no way of mixing colors
   other than the normal one, and no overprint.
 
-Ordinary PDFs from Word and Google Docs have such fonts. One from Pages does too, unless
-its font is in the CFF format: then choose another font. Design programs and LaTeX often
-write other formats.
+Ordinary PDFs printed from Word on a Mac and made by Google Docs have such fonts. Not
+tried yet: Word's own "Save as PDF" in its default font, and Word on Windows. One from
+Pages has them too, unless its font is in the CFF format: then choose another font. Design
+programs and LaTeX often write other formats.
 
 A TrueType font can hold programs that fit its letters to a small screen. The cleaning
 writes zeros over them (the tables `fpgm`, `prep` and `cvt`, and the program of each letter),
@@ -123,7 +126,7 @@ taken, a turn that is taken, a file that is too big or no PDF.
 
 An upload, and other words for a draft, can't have the title of another document to sign,
 whatever the capitals. Archived and withdrawn ones count, and so do other drafts. Loading
-a paper at the command line doesn't check this.
+a test paper at the command line doesn't check this.
 
 ## Changing a draft and throwing it away
 
@@ -133,15 +136,16 @@ same transaction that saves the new one. If the new one is refused, the old one 
 Throwing one away deletes its file too, unless something else uses it (`filesInUse` in
 `convex/uploads.ts`), and adds a `paper.thrownAway` line with its SHA-256 to the audit
 log. An old file that is replaced gets that line too, unless the new one cleans to the
-same file. A draft that is published, or that was loaded at the command line, can't be
-changed or thrown away.
+same file. A draft that is published, or that wasn't uploaded, can't be changed or thrown
+away.
 
 `signUploads` has one row for each account: the number of its last upload, whether it is
 being checked, canceled or saved, and when its checks of the last hour began.
 
 ## Going back to older code
 
-Code from before there were uploads needs an `ownerId` in each row of `signDrafts` and
-doesn't know `upload`. Convex refuses to deploy it while there is an uploaded draft. Throw
-those drafts away first, or fix the problem with a new change. "Stopping, and going back"
-in [Loading a paper](onboarding-load-paper.md) holds too.
+Once there is a draft, the live site never goes back to code from before drafts were
+kept: that code's daily cleanup would delete the file. Nobody deploys older code by hand.
+Convex can refuse older code too, when a stored row has a field that code doesn't know, or
+lacks one it needs. The code that is live then stays up. Fix the problem with a new change
+instead.
