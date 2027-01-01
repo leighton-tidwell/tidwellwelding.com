@@ -19,7 +19,7 @@ import { AccountMenu, type Person } from "./account-menu";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
-import { keepFocusInView } from "./focus";
+import { focusScreenHeading, keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
@@ -591,11 +591,19 @@ export type Back = { label: string; to: View; onOpen: () => void };
 export function RecordGone({
   noun,
   back,
+  wasHere = false,
 }: {
   /** "packing slip" */
   noun: string;
   back: Back;
+  /** It was on this screen until now. What had the focus may be gone with it. */
+  wasHere?: boolean;
 }) {
+  useEffect(() => {
+    if (wasHere && document.activeElement === document.body) {
+      focusScreenHeading();
+    }
+  }, [wasHere]);
   return (
     <>
       <PageHeader title={`This ${noun} can't be shown`} back={back} />

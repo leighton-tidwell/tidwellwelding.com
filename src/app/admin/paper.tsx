@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { useAsking, useKept } from "./ask-again";
 import { formatDay, formatEditionDay } from "./figures";
@@ -16,6 +16,7 @@ import {
 import { PaperDraft } from "./paper-draft";
 import { PaperFiles, useLook } from "./paper-files";
 import { WhoHasIt } from "./paper-holder";
+import { justPublished } from "./paper-publish";
 import {
   type Back,
   Dotted,
@@ -32,15 +33,31 @@ export type Paper = NonNullable<
 type PageProps = { token: string; id: string; back: Back };
 type Doors = Pick<PaperProps, "onOpenPeople">;
 type Last = Did & { time: number };
+type Publish = {
+  /** They published it a moment ago, on this same visit. */
+  fresh: boolean;
+  /** Puts the address of the published document in the place of the loaded one. */
+  onPublished: (taskId: Paper["taskId"]) => void;
+};
 
 /** One document to sign. Before it is published it has no task, so its address holds
  * the SHA-256 of its file. */
-export function PaperPage({ token, id, back, ...doors }: PageProps & Doors) {
-  const [last, setLast] = useState<Last>();
+export function PaperPage({
+  token,
+  id,
+  back,
+  fresh,
+  onPublished,
+  ...doors
+}: PageProps & Doors & Publish) {
+  // The console starts this page again for the new address.
+  const [last, setLast] = useState<Last | undefined>(() =>
+    fresh ? { ...justPublished(id as Paper["taskId"]), time: 0 } : undefined,
+  );
   const onDid = (did: Did) =>
     setLast((before) => ({ ...did, time: (before?.time ?? 0) + 1 }));
   return /^[0-9a-f]{64}$/.test(id) ? (
-    <PaperDraft key={id} token={token} id={id} back={back} />
+    <PaperDraft key={id} {...{ token, id, back }} onPublished={onPublished} />
   ) : (
     <PublishedPaper {...{ token, id, back, last, onDid }} {...doors} />
   );
@@ -59,8 +76,12 @@ function PublishedPaper({
   const paper = useKept(
     useQuery(api.paperState.document, asking ? { token, taskId: id } : "skip"),
   );
+  const wasHere = useRef(false);
   if (paper === undefined) return <LoadingState rows={5} />;
-  if (paper === null) return <RecordGone noun="document" back={back} />;
+  if (paper === null) {
+    return <RecordGone noun="document" back={back} wasHere={wasHere.current} />;
+  }
+  wasHere.current = true;
   const { title, editionLabel, editionDate, published } = paper;
   const { holder, active, withdrawnAt } = paper;
   const props = { ...rest, paper };
@@ -91,7 +112,9 @@ function PublishedPaper({
           <Note key={note.title} {...note} />
         ))}
 
-        <WhoHasIt {...props} />
+        {news?.title === PUBLISHED && paper.runsSigning === "no" ? null : (
+          <WhoHasIt {...props} />
+        )}
 
         {files}
 
@@ -127,7 +150,8 @@ export function noticesOf(paper: Paper): NoteProps[] {
       children: <p>{withdrawnWords(holder)}</p>,
     });
   }
-  if (!active) notices.push(notInUse(paper));
+  // Withdrawing is final, so whether it is in use says nothing more then.
+  else if (!active) notices.push(notInUse(paper));
   return notices;
 }
 

@@ -8,7 +8,13 @@ import { makePaperTask } from "./lib/onboardingCatalog";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { readyDraft } from "./lib/paperDrafts";
 import { isWithdrawn } from "./lib/paperJobs";
-import { action, internalMutation, type MutationCtx } from "./lib/server";
+import {
+  action,
+  internalMutation,
+  type MutationCtx,
+  type QueryCtx,
+  query,
+} from "./lib/server";
 import { signPaperWords } from "./lib/signPapers";
 import { storedState } from "./lib/storedFile";
 import { takeTurnNow } from "./paperTurn";
@@ -53,7 +59,7 @@ const answer = v.union(
 
 /** Whether there is a document to sign with a file that isn't withdrawn, in any
  * version. One that was archived counts too: it can be brought back. */
-async function hasPublished(ctx: MutationCtx): Promise<boolean> {
+async function hasPublished(ctx: QueryCtx): Promise<boolean> {
   const tasks = await ctx.db.query("onboardingTasks").collect();
   for (const { _id, kind } of tasks) {
     if (kind !== "sign") continue;
@@ -78,6 +84,33 @@ async function wordingToUse() {
   }
 }
 
+/** Why nothing can be published now, whichever paper it is, or the wording to
+ * publish with. */
+async function whetherOpen(ctx: QueryCtx) {
+  if (await hasPublished(ctx)) return { result: "already" as const };
+  const wording = await wordingToUse();
+  return wording
+    ? { result: "open" as const, wording }
+    : { result: "draftWording" as const };
+}
+
+/** Whether a paper can be published now, for the page to say it before anybody
+ * types a password. `publish` checks it again. */
+export const canPublish = query({
+  args: { token: v.string() },
+  returns: v.object({
+    state: v.union(
+      v.literal("open"),
+      v.literal("already"),
+      v.literal("draftWording"),
+    ),
+  }),
+  handler: async (ctx, { token }) => {
+    await requireAccess(ctx, token, "onboarding.manage");
+    return { state: (await whetherOpen(ctx)).result };
+  },
+});
+
 /** Everything that publishing asks, apart from the password and the files. */
 async function review(ctx: MutationCtx, asked: Asked) {
   const { token, sha256, sampleSha256, wordsSha256 } = asked;
@@ -85,9 +118,8 @@ async function review(ctx: MutationCtx, asked: Asked) {
   const refuse = (result: Infer<typeof refusal>["result"]) => ({ result });
   const draft = await readyDraft(ctx, sha256);
   if (!draft) throw new ConvexError(NO_PAPER);
-  if (await hasPublished(ctx)) return refuse("already");
-  const wording = await wordingToUse();
-  if (!wording) return refuse("draftWording");
+  const now = await whetherOpen(ctx);
+  if (now.result !== "open") return now;
   if (draft.wordsSha256 !== wordsSha256) return refuse("changed");
 
   const looks = await ctx.db
@@ -106,7 +138,7 @@ async function review(ctx: MutationCtx, asked: Asked) {
       look.sampleSha256 === sampleSha256 && look.wordsSha256 === wordsSha256,
   );
   return isSame
-    ? { result: "ready" as const, access, draft, wording }
+    ? { result: "ready" as const, access, draft, wording: now.wording }
     : refuse("changed");
 }
 

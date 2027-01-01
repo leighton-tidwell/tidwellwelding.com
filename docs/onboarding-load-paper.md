@@ -110,7 +110,9 @@ file again?".
 - Once a paper is loaded, the live site never goes back to code older than what was
   live at the first load. That code has everything that keeps the paper's file. Nobody
   deploys older code by hand.
-- When publishing papers goes live, that becomes the oldest code to go back to.
+- Convex can refuse newer code than that too: when a stored row has a field that code
+  doesn't know, or lacks one it needs. The code that is live then stays up. Fix the
+  problem with a new change instead.
 - If older code is needed all the same, take the daily cleanup of files out of
   `convex/crons.ts` in that same change. Never run `uploads:deleteAbandoned` by hand on
   older code, least of all with `after: 0`. This way out counts only once it has been

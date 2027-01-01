@@ -5551,6 +5551,24 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   }
 }
 
+.ob-confirm {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+.ob-missing > strong {
+  font-size: var(--adm-text-lead);
+  font-weight: var(--adm-weight-medium);
+  color: var(--adm-ink);
+}
+
+.ob-missing > ul {
+  display: grid;
+  gap: var(--adm-space-2);
+  margin: var(--adm-space-2) 0 0;
+  padding-left: var(--adm-space-5);
+}
+
 .ob-state--done svg {
   color: var(--adm-ok);
 }

@@ -203,12 +203,23 @@ export const tab = {
   close: vi.fn(),
 };
 export const blobs: Blob[] = [];
+/** Its words have another print than in `draft`, to see which one is sent. */
 export const files = () => ({
-  ...{ ...draft(), sampleSha256: "d".repeat(64) },
+  ...draft({ wordsSha256: "e".repeat(64) }),
+  sampleSha256: "d".repeat(64),
   ...{ file: new ArrayBuffer(4), sample: new ArrayBuffer(9) },
 });
 export const button = (name: RegExp) => screen.findByRole("button", { name });
 export const press = async (name: RegExp) => enter(await button(name));
+/** The browser's Back, which also works while a question is open. */
+export const goBack = () =>
+  act(async () => {
+    const moved = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true }),
+    );
+    window.history.back();
+    await moved;
+  });
 export const looked = ["paperLook:check", { token: "the-token", sha256: SHA }];
 export const box = () => screen.getByRole("dialog");
 export const field = () =>
@@ -232,6 +243,7 @@ beforeEach(() => {
     "onboarding:tasks": [],
     "signedCopyOpens:list": { rows: [], more: false },
     "paperLook:loaded": [],
+    "paperPublishing:canPublish": { state: "open" },
     "settings:getProposalDefaults": {
       daysToPay: 30,
       terms: {

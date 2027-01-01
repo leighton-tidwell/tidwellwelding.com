@@ -386,8 +386,10 @@ test.each<[string, string | undefined, () => Promise<unknown>]>([
     async () => {
       const [entry] = fake.test;
       if (!entry) throw new Error("no entry");
-      fake.test[0] = { ...entry, words: await wordsSha256(testWords(TWO)) };
-      await patchDraft({ words: testWords(TWO) });
+      // Not the other paper's: a list with the same words twice gives nothing.
+      const words = testWords("f".repeat(64));
+      fake.test[0] = { ...entry, words: await wordsSha256(words) };
+      await patchDraft({ words });
     },
   ],
 ])(
