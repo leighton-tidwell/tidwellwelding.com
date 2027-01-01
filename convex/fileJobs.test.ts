@@ -182,9 +182,13 @@ describe("several videos that are asked for together", () => {
   });
 
   test("one is gone when the job runs: the others are put in line", async () => {
-    const [gone, kept] = [await video(), await video()];
+    const [gone, alone, kept] = [
+      await video(),
+      await video(true),
+      await video(),
+    ];
     await t.run((ctx) => ctx.db.delete(gone.version._id));
-    await ask(gone.version, kept.version);
+    await ask(gone.version, alone.version, kept.version);
     expect(await rowOf(gone.file)).toBeNull();
     expect(await rowOf(kept.cover)).toHaveProperty("inLineSince");
   });
@@ -204,7 +208,7 @@ describe("several videos that are asked for together", () => {
     }
     expect(await rowOf(next.file)).toBeNull();
     expect(limitFileRead).toHaveBeenCalledTimes(3);
-    expect(await planned("startNext")).not.toEqual([]);
+    expect(await planned("startNext")).toHaveLength(2);
   });
 
   test("the job gets each one with a file to put in line once, whichever file it is", async () => {
@@ -504,6 +508,53 @@ describe("one file read by hand, while reading is switched off", () => {
       ...{ state: "ready", run: 1, attempt: 2 },
     });
     expect(await rowOf(other.file)).toEqual(left);
+  });
+
+  test("after a last try that never ended is a new run, an hour after its end", async () => {
+    const one = await video();
+    const endsAt = NOW + 5 * MINUTE;
+    await setRow(one.file, {
+      ...{ part: "file", versionId: one.version._id, run: 1, attempt: 3 },
+      endsAt,
+    });
+    vi.setSystemTime(endsAt + 30 * MINUTE);
+    await tryOne(one);
+    expect(await rowOf(one.file)).toMatchObject({
+      ...{ state: "failed", reason: "noResult", failedAt: endsAt },
+    });
+    vi.setSystemTime(endsAt + HOUR);
+    expect(await tryOne(one)).toMatch(/^Started/);
+    expect(await rowOf(one.file)).toMatchObject({ run: 2, attempt: 1 });
+  });
+
+  test("and refused on the way is logged, and a new run once it may be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const one = await video();
+    const setActive = (active: boolean) =>
+      t.run((ctx) => ctx.db.patch(one.version.taskId, { active }));
+    await tryOne(one);
+    await setActive(false);
+    await settle();
+    expect(warn.mock.calls).toEqual([["A file wasn't read: refused"]]);
+    warn.mockRestore();
+    expect(await rowOf(one.file)).not.toHaveProperty("inLineSince");
+    await setActive(true);
+    expect(await tryOne(one)).toMatch(/^Started/);
+    await settle();
+    expect(await rowOf(one.file)).toMatchObject({ state: "ready", run: 2 });
+  });
+
+  test("and in line for somebody else uses that person's places", async () => {
+    const other = (await person(t, "developer")).id;
+    const one = await video();
+    await setRow(one.file, {
+      ...{ part: "file", versionId: one.version._id, run: 1 },
+      ...{ askedBy: other, inLineSince: NOW },
+    });
+    await tryOne(await video());
+    await tryOne(await video());
+    expect(await tryOne(one)).toMatch(/^Started/);
+    expect(await rowOf(one.file)).toMatchObject({ attempt: 1, askedBy: other });
   });
 });
 

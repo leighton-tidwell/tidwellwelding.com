@@ -94,8 +94,8 @@ export const tryOne = internalMutation({
 });
 
 /** Runs one attempt, and logs the reason when it gives no facts: the file's row has
- * it only after the last try. If this throws, `startNext` ends the attempt at its end
- * time. */
+ * it only after the last try. If this throws, the attempt ends at its end time:
+ * `startNext` saves that, or the next `tryOne` while reading is switched off. */
 export const read = internalAction({
   args: { ...attemptFields, endsAt: v.number() },
   returns: v.null(),

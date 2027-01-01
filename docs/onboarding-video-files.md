@@ -39,8 +39,8 @@ five times in a row, `readFile` throws too.
 | `badAnswer`           | No answer, or its status, headers or bytes aren't right                      |
 | `noResult`            | The attempt reached its end time without a result                            |
 
-`readFile` never gives `noResult`: `endLate` saves it. Like `timeout`, it says nothing
-about the file.
+`readFile` never gives `noResult`: `endLate` saves it, or `startOne` for a file read by
+hand. Like `timeout`, it says nothing about the file.
 
 A video can also get one of the reasons on the page about its length.
 
@@ -123,21 +123,28 @@ whether a real read works:
 npx convex run --prod fileJobs:tryOne '{"resourceId":"<id>","part":"file"}'
 ```
 
-`part` is `file` (the video), `captions` or `cover`. It takes the current version of the
-video's task, and the read counts for the person who added the video. The switch is the
-only thing it passes over: the checks, limits, attempts and tickets are the same as for
-every read. It starts no other file, also not one in line.
+`<id>` is the video's `_id` in `resources`, not the one of its task. `part` is `file`
+(the video), `captions` or `cover`. It takes the current version of the video's task.
+The read counts for the person who added the video, or for whoever asked for it when the
+file is already in line. The switch is the only thing it passes over: the checks, limits,
+attempts and tickets are the same as for every read. It starts no other file, also not
+one in line.
 
 It answers `Started`, with the time by which the read ends, or `Not started`, with the
-reason. The result is in the file's row in `onboardingFiles`. The row gets the reason of
-a failed read only after the third try, so look for it in the log of `fileJobs:read`.
+reason. The result is in the file's row in `onboardingFiles`, whose `key` is the one the
+video has for that part in `resources`. While a failed read can still be tried again in
+the same run, the row doesn't say why it failed. The log of `fileJobs:read` always does,
+unless the read threw or never ended.
 
 Nothing tries again by itself. To try again, run the same command:
 
-- After a failed try, once the pause of 1 or 10 minutes is over. The answer says from
-  when. The run goes on with its next attempt.
+- After a failed try that can be tried again, once the pause of 1 or 10 minutes is over.
+  The answer says from when. The run goes on with its next attempt.
 - After a try that never ended, from its end time and the same pause on.
-- Once the file is `failed`, by the rules for asking again above.
+- After `refused`, at once, if the file may be read. That is a new run.
+- When the limits gave a later time, from then on. The file stays in line until then.
+- Once the file is `failed`, by the rules for asking again above. For most reasons about
+  the file itself, that is never.
 
 With reading switched on, it always refuses.
 
