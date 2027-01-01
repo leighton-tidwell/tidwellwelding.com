@@ -134,14 +134,18 @@ function startOf(task: Task): string {
 function lastRound(tasks: Task[]): Task[] {
   let round: Task[] = [];
   let lastEnd = 0;
-  for (const task of tasks) {
-    if (!task.required) continue;
+  // Not in the order of the list: an optional video that becomes required keeps
+  // its place there, above tasks that were given before it did.
+  const byTime = tasks
+    .filter((task) => task.required)
+    .sort((a, b) => a.givenAt - b.givenAt);
+  for (const task of byTime) {
     if (task.givenAt > lastEnd) round = [];
     round.push(task);
     const end = isOpen(task) ? Infinity : (task.closedAt ?? task.givenAt);
     lastEnd = Math.max(lastEnd, end);
   }
-  return inDueOrder(round);
+  return inDueOrder(tasks.filter((task) => round.includes(task)));
 }
 
 /** The optional videos they can still watch. */

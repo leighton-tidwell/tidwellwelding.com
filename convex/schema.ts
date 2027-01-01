@@ -521,6 +521,9 @@ export default defineSchema({
     /** Missing means required. Read only by `isRequired`
      * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
+    /** Server time at which an open optional video became required. Missing on
+     * every other row. Only `mine` tells it, as `givenAt`. */
+    requiredSince: v.optional(v.number()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
      * means no date. Saved by lib/onboardingAssign.ts and onboardingGroups.ts
      * (docs/onboarding-due-dates.md). */
