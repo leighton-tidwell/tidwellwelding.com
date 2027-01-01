@@ -6,6 +6,7 @@ import {
   as,
   blobs,
   button,
+  type Draft,
   day,
   draft,
   enter,
@@ -18,6 +19,7 @@ import {
   looked,
   main,
   notes,
+  nowIs,
   openTabs,
   type Paper,
   page,
@@ -248,6 +250,13 @@ describe("one document", () => {
     page(fields);
     // What is wrong with the document or its person is said last, or alone.
     expect(notes().at(-1)?.slice(-note.length)).toBe(note);
+  });
+
+  test("withdrawn and no longer in use: only the note that it was withdrawn", () => {
+    page({ ...stop, withdrawnAt: now, holder: signed() });
+    expect(notes()).toEqual([
+      `Withdrawn on Jan 8, 2027${gone} The signed copy stays.`,
+    ]);
   });
 });
 
@@ -626,6 +635,36 @@ describe("documents that wait to be published", () => {
   });
 });
 
+describe("a document that goes away while its page is open", () => {
+  const GONE = "This document can't be shown";
+  beforeEach(openTabs);
+
+  test.each([
+    [
+      "one that waits",
+      () => waiting(draft()),
+      { "paperLook:loaded": [] as Draft[] },
+    ],
+    [
+      "a published one",
+      () => page({ sha256: SHA }),
+      { "paperState:document": null },
+    ],
+  ])("%s: the focus goes to what the page says now", async (_, open, gone) => {
+    // Not when it never was there: the focus stays where the browser put it.
+    const never = page(null);
+    expect(heading()).toBe(GONE);
+    expect(document.activeElement).toBe(document.body);
+    never.unmount();
+
+    const view = open();
+    const opener = await button(/^Open the document/);
+    act(() => opener.focus());
+    nowIs(view, gone);
+    expect(words(document.activeElement)).toBe(GONE);
+  });
+});
+
 describe("looking at both files", () => {
   beforeEach(openTabs);
 
@@ -709,6 +748,61 @@ describe("looking at both files", () => {
     await press(/^Download the document/);
     await waitFor(() => expect(saved).toEqual(["Example paper.pdf blob:1"]));
     expect(main()).toContain("Downloaded");
+  });
+
+  test("the button that was pressed is the busy one", async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    server.run = () => new Promise(() => {});
+    page({ sha256: SHA });
+    await press(/^Open the sample/);
+    await press(/^Download the sample/);
+    const busy = document.querySelectorAll('button[aria-busy="true"]');
+    expect([...busy].map(words)).toEqual(["Download the sample"]);
+  });
+
+  test("the files being there, and a download, are read out", async () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    let send = (_: unknown) => {};
+    server.run = () => new Promise((resolve) => (send = resolve));
+    waiting(draft());
+    const said = () => {
+      const region = screen
+        .getByRole("heading", { name: "Look at both files" })
+        .parentElement?.querySelector('[role="status"]');
+      return [...(region?.querySelectorAll("li") ?? [])].map(words);
+    };
+    expect(said()).toEqual([]);
+    await act(async () => send(files()));
+    expect(said()).toEqual([
+      "The document: Not opened yet",
+      "A sample of the signed copy: Not opened yet",
+    ]);
+    await press(/^Open the document/);
+    await press(/^Download the document/);
+    await waitFor(() =>
+      expect(said()).toEqual([
+        "The document: Downloaded",
+        "A sample of the signed copy: Not opened yet",
+      ]),
+    );
+    expect(words(document.activeElement)).toBe("Download the document");
+  });
+
+  test("a published one whose sample can't be made has nothing left to press", async () => {
+    server.run = async () => {
+      throw new ConvexError(NO_SAMPLE);
+    };
+    page({ sha256: SHA });
+    await press(/^Open the document/);
+    expect(words(await screen.findByRole("alert"))).toBe(
+      "We can't make the sample of this documentIt can't be opened. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+    );
+    expect(
+      screen.queryByRole("button", { name: /^(Open|Try|Download)/ }),
+    ).toBeNull();
+    expect(tab.close).toHaveBeenCalled();
+    expect(words(document.activeElement)).toBe("Look at both files");
   });
 
   test("a published one gives its files at the first press only", async () => {

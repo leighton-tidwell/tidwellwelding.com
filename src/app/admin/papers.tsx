@@ -36,7 +36,7 @@ export function PapersDoor({
         <span className="admin-row__main">
           <span className="admin-row__title">Documents for signing</span>
           <span className="admin-row__meta">
-            See which documents are published and who has them.
+            Look at a document, publish it, and see who has it.
           </span>
         </span>
         <Icon name="chevron-right" className="admin-row__chev" />

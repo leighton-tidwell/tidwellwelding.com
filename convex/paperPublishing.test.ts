@@ -372,6 +372,35 @@ describe("what is published", () => {
   });
 });
 
+describe("whether anything can be published now", () => {
+  const now = (token = hr.token) =>
+    t.query(api.paperPublishing.canPublish, { token });
+  const state = async () => (await now()).state;
+
+  test("it says what publishing itself would answer", async () => {
+    expect(await state()).toBe("open");
+    fake.isDraft = true;
+    expect(await state()).toBe("draftWording");
+    fake.isDraft = false;
+    const taskId = await published(await look());
+    expect(await state()).toBe("already");
+    await t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
+    expect(await state()).toBe("already");
+    const [version] = await rows("onboardingVersions");
+    await withdraw(version?._id);
+    expect(await state()).toBe("open");
+  });
+
+  test("it needs the permission to publish", async () => {
+    const { id, token } = await person(t, "manager");
+    await setPermission(id, "signedpapers.read", "grant");
+    await expect(now(token)).rejects.toMatchObject({ data: NO_ACCESS });
+    await expect(now("made up")).rejects.toMatchObject({ data: NOT_SIGNED_IN });
+    await setPermission(id, "onboarding.manage", "grant");
+    expect(await now(token)).toEqual({ state: "open" });
+  });
+});
+
 describe("only one document", () => {
   test("not the same one again, nor another, also not after the first was archived", async () => {
     await load(two, TWO);
@@ -560,6 +589,10 @@ describe("what was looked at", () => {
     const seen = await look();
     fake.extra = 1;
     await expectAnswer(seen, "changed");
+    // Nor with the new one's SHA-256, known from somebody else's look.
+    const { sampleSha256 } = await look(owner.token);
+    expect(sampleSha256).not.toBe(seen.sampleSha256);
+    await expectAnswer({ ...seen, sampleSha256 }, "changed");
     expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
@@ -775,10 +808,19 @@ test.each<
 
 test("a permission that ends while the sample is made saves nothing", async () => {
   const { id, token } = await person(t, "employee");
-  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
+  const granted = await setPermission(
+    ...([id, "onboarding.manage", "grant", NOW + MINUTE] as const),
+  );
   const seen = await look(token);
+  // Taken away again, then over by itself.
+  fake.meanwhile = () => t.run((ctx) => ctx.db.delete(granted));
+  // Refused before the password, so a wrong one isn't told from the right one.
+  await expectError({ ...seen, password: "wrong" }, NO_ACCESS);
+  await setPermission(id, "onboarding.manage", "grant", NOW + MINUTE);
   fake.meanwhile = async () => vi.setSystemTime(NOW + MINUTE);
   await expectError(seen, NO_ACCESS);
+  expect(await counts()).toEqual(NONE);
+  expect(await triesLeft(id)).toEqual(ALL_TRIES);
 });
 
 describe("the password", () => {

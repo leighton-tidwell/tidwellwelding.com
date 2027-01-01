@@ -2,26 +2,26 @@
 
 Two screens of the console show documents to sign: the list, at `/admin?screen=papers`,
 and one document, at `/admin?screen=paper&id=<its task>`. One that waits to be published
-has no task, so its address holds the SHA-256 of its file. When it is published, the list
-leads to it under its task. Neither screen has a button that changes a document or a task.
-"Try again" in the list starts a signed copy again, see
-[Files that need attention](#files-that-need-attention).
+has no task, so its address holds the SHA-256 of its file. Once it is published from there,
+the page goes on under the address of its task. "Try again" in the list starts a signed copy
+again, see [Files that need attention](#files-that-need-attention).
 
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
 beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
 `docs/onboarding-look-at-paper.md`. What can be done with a document is in
-`docs/onboarding-publish-paper.md`, `docs/onboarding-give-paper.md`,
-`docs/onboarding-close-task.md` and, for stopping its use and bringing it back,
-`docs/onboarding-tasks-and-documents.md`.
+`docs/onboarding-publish-page.md`, `docs/onboarding-publish-paper.md`,
+`docs/onboarding-give-paper.md`, `docs/onboarding-close-task.md` and, for stopping its use
+and bringing it back, `docs/onboarding-tasks-and-documents.md`.
 
 The page of a published document shows its title, edition and date, who published it and
 when, its pages, who can get it, what signing means and the exact statement. A note says
-when it was withdrawn or is no longer in use.
+when it was withdrawn, and only otherwise that it is no longer in use.
 
 "Who has it" names the person and says how far they are, and when they signed or said no. It
 also has what they wrote, the signed copy, and who opened that copy. Each of these shows only
 as far as the server tells it to this account. While nobody has a document that is in use and
-not withdrawn, the two accounts that run signing read that in a note on top instead.
+not withdrawn, the two accounts that run signing read that in a note on top instead. Another
+account reads such a note only right after publishing it, with who can give it.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
@@ -33,8 +33,7 @@ For published documents the server has three calls in `paperState`: `list`, `doc
 `paperLook`. All five need `onboarding.manage`.
 In `paperState`, who asks decides what else is in an answer. What an account may not know
 is left out of its answer, without a field that is empty. Only `copy` says `no`. A button
-that is added later shows only for what the answer says this account may do, and its own
-call checks it again.
+shows only for what the server says this account may do, and its own call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
 `ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
@@ -135,19 +134,26 @@ changed since the document was approved, and with other words it can't be opened
 
 ## Looking at both files
 
-The page of a paper that waits calls `paperLook.check` once, when it opens. The server
-saves every such call as a look and counts it, so the page keeps both files for as long as
-it is open and never asks at each press. After an error "Try again" asks again. There is no
-such button when the file isn't the one that was loaded, or when its sample can't be made.
+The page of a paper that waits calls `paperLook.check` when it opens. The server counts such
+a call, and saves a look just before it returns both files. So the page keeps them and never
+asks at each press. It asks again only when "Try again" is pressed after an error, and by
+itself when publishing answers `changed` or `lookAgain` (`docs/onboarding-publish-page.md`).
+There is no "Try again" when the file isn't the one that was loaded, or when its sample can't
+be made.
 
 Each file opens from the page's memory in a new tab, and the page then says "Opened". When
 the browser blocks the tab, the file can be downloaded instead, and the page then says
 "Downloaded". Both marks are only on the page: the server doesn't know them, and they are
-gone when the page is left.
+gone when the page is left. The files being there, and each mark, are also in a status
+region, so a screen reader says them.
 
 A published one shows the same two buttons, without the marks, for as long as it is in use,
 not withdrawn and nobody was given it. There the first press gets the files. When they come
-after the person left the page, nothing is opened or saved.
+after the person left the page, nothing is opened or saved. After an answer that no other try
+can change the buttons go away, because every press would count as another look.
+
+When a document goes away while its page is open, the focus goes to the heading that says it
+can't be shown.
 
 ## Who opened the signed copy
 
