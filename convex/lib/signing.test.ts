@@ -370,9 +370,13 @@ describe("signVersions and signOpens", () => {
       "./growOnly.ts",
       "./onboardingAssign.ts",
       "./onboardingCatalog.ts",
+      "./onboardingUsualLists.ts",
       "./paperTrial.ts",
       "./signing.ts",
     ]);
+    expect(
+      sources["./onboardingUsualLists.ts"]?.match(/.*signVersions.*/g),
+    ).toEqual(['      .query("signVersions")']);
     const catalog = sources["./onboardingCatalog.ts"] ?? "";
     expect(catalog.match(/.*signVersions.*/g)).toEqual([
       '  await ctx.db.insert("signVersions", {',
