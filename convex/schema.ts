@@ -522,8 +522,8 @@ export default defineSchema({
      * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
-     * means no date. Nothing writes it yet, and only `closesFor`
-     * (lib/onboardingLock.ts) reads it (docs/onboarding-due-dates.md). */
+     * means no date. Nothing writes it yet. `closesFor` (lib/onboardingLock.ts)
+     * and onboardingProgress.ts read it (docs/onboarding-due-dates.md). */
     dueOn: v.optional(v.string()),
     state: assignmentStateValidator,
     /** Server time, only with "done". */

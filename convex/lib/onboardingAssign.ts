@@ -792,7 +792,10 @@ async function nameOf(
 
 /** The version to show: the assignment's own, or for an open video of a resource
  * that isn't started the one a start would take. */
-async function versionOf(ctx: Ctx, assignment: Assignment): Promise<Version> {
+export async function versionOf(
+  ctx: Ctx,
+  assignment: Assignment,
+): Promise<Version> {
   const { _id, taskId, versionId, kind, state } = assignment;
   if (
     kind === "video" &&

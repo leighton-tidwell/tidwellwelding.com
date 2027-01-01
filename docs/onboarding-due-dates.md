@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. Nothing sets a due date yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. No page or list shows any of the three. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither has an effect.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. Nothing sets a due date yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. No page shows any of the three. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither has an effect.
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -10,7 +10,7 @@ Three optional fields in the database: the due date of a task, when a person was
 
 Tasks and accounts saved before the fields existed have none of them. They work as before, and no stored row is changed for this.
 
-No public function takes any of the three fields or gives it back. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
+Only [the list of who still has tasks open](onboarding-progress.md) gives a due date back, and no public function takes one. None takes or gives back the other two fields. `convex/onboardingDueFields.test.ts` checks what every public function takes. It checks what comes back where a function declares it, and in the real answers of queries that need only a person, a task or a week. For the others, read the code.
 
 ## When somebody is marked as finished
 
