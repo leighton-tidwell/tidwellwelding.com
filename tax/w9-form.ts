@@ -26,7 +26,7 @@ export class W9Error extends Error {
 const MAX_LENGTH = 500;
 
 /** Every box for text on this form has one line. */
-function whyNotOneLine(text: string): string | undefined {
+export function whyNotOneLine(text: string): string | undefined {
   if (text.length > MAX_LENGTH) return "too long";
   if (/[\n\v\f\r\u0085\u2028\u2029]/.test(text)) return "has a line break";
   if (/\s{2}/.test(text)) return "has two spaces in a row";
@@ -69,7 +69,7 @@ const answersSchema = z.strictObject({
 /** Everything but the tax number, which has its own step. */
 export type W9Answers = z.infer<typeof answersSchema>;
 
-const BOX_NAMES: Record<keyof W9Answers, string> = {
+export const BOX_NAMES: Record<keyof W9Answers, string> = {
   name: "Line 1",
   businessName: "Line 2",
   business: "Line 3a",
@@ -82,7 +82,8 @@ const BOX_NAMES: Record<keyof W9Answers, string> = {
   crossOutItem2: "Part II, item 2",
 };
 
-function checkAnswers(input: W9Answers): W9Answers {
+/** A copy of the answers: a later change to `input` doesn't reach it. */
+export function checkAnswers(input: W9Answers): W9Answers {
   const { data, error } = answersSchema.safeParse(input);
   if (!data) {
     const issue = error.issues[0];
@@ -144,7 +145,7 @@ const DIGIT_WIDTH = 14.4;
 const SIZE = 9;
 const DIGIT_SIZE = 12;
 
-function embedFont(pdf: PDFDocument): Promise<PDFFont> {
+export function embedFont(pdf: PDFDocument): Promise<PDFFont> {
   pdf.registerFontkit(fontkit);
   return pdf.embedFont(NOTO_SANS_BASE64, { subset: true });
 }

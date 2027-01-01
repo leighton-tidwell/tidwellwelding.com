@@ -14,6 +14,28 @@ Being built. One required task, of kind `taxform`, asks a contractor to fill in 
 
 The permission `taxforms.read` belongs to the Owner role only: a developer doesn't have it, no override can grant it to anyone, and nothing uses it yet.
 
+## The finished PDFs
+
+`tax/w9-finished.ts` makes the files from the answers, the tax number and the
+signature. It only makes them: nothing calls it yet, and it stores and sends
+nothing.
+
+- **`makeUnsignedW9`** gives the filled-in form with an empty signature line, for
+  the person to read. The same answers and number always give the same bytes, so
+  a later fill can be compared with what the person saw.
+- **`makeSignedW9`** gives two copies, `full` and `hidden`. Both have the typed
+  name, the date and the Central time on the signature line, and one more page
+  with the certification, the name and the time. They differ only in the tax
+  number and in the note at the end of that page. `hidden` is filled in from the
+  blank form again, and the number is never written on it.
+- **The typed name** follows the same rules as every signature on the site
+  (`convex/lib/typedName.ts`). It also has to fit on the line, in letters that
+  the font has. Otherwise it is refused, never cut.
+- **A text that contains the tax number** is refused, also when the digits have
+  spaces or other characters between them.
+- **Errors** name the box, never what was typed in it.
+- **`test: true`** prints TEST across every page. Only production leaves it out.
+
 ## The form page
 
 `/admin/w9` asks the questions on the official form, has the server fill in the

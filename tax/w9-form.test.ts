@@ -2,14 +2,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fontkit from "@pdf-lib/fontkit";
 import {
-  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFDocument,
   PDFHexString,
   PDFName,
   type PDFObject,
-  type PDFPage,
   PDFRawStream,
   type PDFRef,
   PDFString,
@@ -18,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NOTO_SANS_BASE64 } from "../src/lib/signed-pdf/noto-sans";
 import { readPdf } from "../src/lib/signed-pdf/read-back";
 import { whyNotPrintable } from "../src/lib/signed-pdf/signature-page";
+import { contents, lettersOf, text } from "./read-back";
 import {
   drawTaxNumber,
   fillW9,
@@ -68,17 +67,6 @@ const refusal = (change: object, number?: string) =>
     (error) => String(error),
   );
 
-const text = (object: PDFObject | undefined) => {
-  if (!(object instanceof PDFRawStream)) throw new Error("not a stream");
-  return Buffer.from(decodePDFRawStream(object).decode()).toString("latin1");
-};
-/** The page's code, part by part. */
-function contents(page: PDFPage) {
-  const parts = page.node.Contents();
-  const list = parts instanceof PDFArray ? parts.asArray() : [parts];
-  return list.map((part) => text(page.doc.context.lookup(part)));
-}
-
 /** The official form's own fields say where each box is. */
 const boxes = (official.getPage(0).node.Annots()?.asArray() ?? []).map(
   (ref) => {
@@ -107,21 +95,6 @@ const boxOf = (mark: Mark) =>
       mark.bottom >= box.bottom &&
       mark.top <= box.top,
   )?.name ?? "outside the boxes";
-
-/** The letters that a font of the page can print, as a PDF reader finds them. */
-function lettersOf(page: PDFPage, font: string) {
-  const fonts = page.node.Resources()?.lookup(PDFName.of("Font"), PDFDict);
-  const map = fonts?.lookup(PDFName.of(font), PDFDict);
-  const pairs = text(map?.lookup(PDFName.of("ToUnicode"))).matchAll(
-    /^<(\w{4})> <(\w+)>$/gm,
-  );
-  return new Map(
-    Array.from(pairs, ([, glyph = "", hex = ""]) => [
-      glyph,
-      Buffer.from(hex, "hex").swap16().toString("utf16le"),
-    ]),
-  );
-}
 
 /** All that page 1 has more than the official one: the text in each box, "X"
  * for a cross in one, the flat lines, and the letters of the added fonts. */

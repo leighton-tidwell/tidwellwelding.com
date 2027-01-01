@@ -67,7 +67,7 @@ export function whyNotPrintable(text: string): NotPrintable | undefined {
 }
 
 /** Every character ends up on exactly one line, spaces included. */
-function wrap(text: string, font: PDFFont, width: number, size = SIZE) {
+export function wrap(text: string, font: PDFFont, width: number, size = SIZE) {
   const fits = (s: string) => font.widthOfTextAtSize(s, size) <= width;
   return text.split("\n").flatMap((paragraph) => {
     const lines: string[] = [];
