@@ -749,6 +749,9 @@ describe("the list of who can have it", () => {
         await t.query(api.paperGiving.person, { token, userId });
       }
     }
+    // Also not once they have it themselves.
+    await give({ token: developer.token, userId: owner.id });
+    expect((await list()).map(({ userId }) => userId)).not.toContain(owner.id);
   });
 
   test("it leaves out whoever `person` refuses", async () => {
@@ -771,6 +774,8 @@ describe("the list of who can have it", () => {
     expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
     await waive();
     expect(await list()).toEqual([{ ...pat(), had: "closed" }]);
+    await give();
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
   });
 
   test("everybody in it can be given it, one after the other", async () => {
@@ -810,7 +815,11 @@ describe("the list of who can have it", () => {
     async (role) => {
       const { id, token } = await person(t, "hr");
       await change(id, { role });
-      await expect(list(token)).rejects.toMatchObject({ data: NO_ACCESS });
+      for (const asked of [paper, "nonsense"]) {
+        await expect(list(token, asked)).rejects.toMatchObject({
+          data: NO_ACCESS,
+        });
+      }
     },
   );
 

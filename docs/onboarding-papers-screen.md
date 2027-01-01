@@ -22,8 +22,9 @@ when it was withdrawn, and only otherwise that it is no longer in use.
 it last first. It says how far they are, and when they signed or said no, what they wrote, the
 signed copy, and who opened that copy. Each of these shows only as far as the server tells it
 to this account. While nobody has a document that is in use and not withdrawn, the two
-accounts that run signing read that in a note on top instead. Another account reads such a
-note only right after publishing it, with who can give it.
+accounts that run signing read that in a note on top instead, and so do owners and
+developers while `runsSigning` is `nobody`. Another account reads such a note only right
+after publishing it, with who can give it.
 
 The way in is a row in "Tasks and documents" and one in Settings, for who has
 `onboarding.manage`. Settings itself needs `settings.shop`, so HR has only the first. The
@@ -102,7 +103,7 @@ for any other ID. Otherwise:
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
-| `mayGive`                                                           | Whether this account may give it, see below. After the first time, to the one who had it last   |
+| `mayGive`                                                           | Whether this account may give it, see below. Later, to who had it last. The page doesn't use it |
 | `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
 | `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |

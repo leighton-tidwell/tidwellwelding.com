@@ -14,6 +14,8 @@ signed in.
 
 The page has no rule of its own for who can get it. `mayGiveAnyone` of
 `paperState.document` says whether there is a list, and `paperGiving.people` who is in it.
+Without a list the same place says that it can't be given right now. Owners and developers
+read there that nobody can give it while `runsSigning` is `nobody`.
 
 Under "Who has it", each person whose task was closed can be given it again, when
 `mayGive` of their entry says so. After a refusal the account that can't decide about it
@@ -21,6 +23,6 @@ reads who can. Nobody is offered that for their own document.
 
 A question goes away as soon as its answer can't be yes any more, because the list and the
 document change by themselves. When no answer comes, the page can't know whether they got
-it. It then shows no button to give it until "Look again" was pressed. Whoever went back
-before the answer reads a notice where they are now when it wasn't given, or when no answer
-came.
+it. The part that asked then shows no button to give it until "Look again" was pressed.
+Whoever went back before the answer reads a notice where they are now when it wasn't given,
+or when no answer came.

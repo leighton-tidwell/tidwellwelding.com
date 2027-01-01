@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { recheckQuestions, useAskHere } from "./ask";
 import { failureText } from "./failure-text";
-import { formatAgo, formatDay } from "./figures";
+import { daysAgo, formatAgo, formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import { Note } from "./note";
 import type { Paper } from "./paper";
@@ -29,34 +29,42 @@ type Person = FunctionReturnType<typeof api.paperGiving.person>;
 type UserId = Id<"adminUsers">;
 type Holder = Paper["holders"][number];
 
-/** Why it wasn't given, or that nobody can tell. */
+/** Why it wasn't given, or that nobody can tell. After `details` they can try again. */
 type Failure = {
   kind: "person" | "details" | "refused" | "unanswered";
   text: string;
 };
 
 /** Until then an account is new, and may not be who they think. */
-const NEW_FOR_MS = 14 * 24 * 60 * 60 * 1000;
+const NEW_FOR_DAYS = 14;
 
 const PERSON = "ob-give-person";
 
 const LOST =
   "This person can't get it now. Their account or work type has changed. Pick again.";
 
-/** They gave it a moment ago, for as long as that person has it open. */
-const given = (taskId: Paper["taskId"], userId: UserId): Did => ({
-  taskId,
-  says: ({ holders }) => {
-    const holder = holders.find((each) => each.userId === userId);
-    return holder?.state === "toDo"
-      ? {
-          icon: "circle-check",
-          title: `${holder.name} has it now.`,
-          children: <p>It shows under their tasks.</p>,
-        }
-      : null;
-  },
-});
+/** The last press on a button that gives. An older one is asked about no more: its
+ * question could take the place of the newer one, for somebody of the same name. */
+let newest: symbol | undefined;
+
+/** They gave it a moment ago, for as long as that person has this same task open. */
+function given(taskId: Paper["taskId"], userId: UserId): Did {
+  let task: Holder["assignmentId"] | undefined;
+  return {
+    taskId,
+    says: ({ holders, withdrawnAt }) => {
+      const holder = holders.find((each) => each.userId === userId);
+      if (holder?.state !== "toDo" || withdrawnAt) return null;
+      task ??= holder.assignmentId;
+      if (holder.assignmentId !== task) return null;
+      return {
+        icon: "circle-check",
+        title: `${holder.name} has it now.`,
+        children: <p>It shows under their tasks.</p>,
+      };
+    },
+  };
+}
 
 /** The files of the document and, under them, giving it to somebody, also while others
  * have it. */
@@ -142,9 +150,13 @@ function Giving({
       ...(had === "closed"
         ? againWords(title)
         : { text: (name) => `Give it to ${name}?`, yes: "Give it" }),
+      // The list can be on its way again, such as right after Back and Forward.
       holds: (paper) =>
         paper.mayGiveAnyone &&
-        latest.current?.find((person) => person.userId === userId)?.had === had,
+        (!latest.current ||
+          latest.current.some(
+            (person) => person.userId === userId && person.had === had,
+          )),
     });
   };
   return (
@@ -328,6 +340,9 @@ function useGiving({ token, paper, onDid }: PaperProps, seen: unknown = null) {
       holds: (paper: Paper) => boolean;
     },
   ) => {
+    const press = Symbol();
+    newest = press;
+    const { taskId } = paper;
     setFailure(null);
     setLooking(true);
     let person: Person;
@@ -344,8 +359,9 @@ function useGiving({ token, paper, onDid }: PaperProps, seen: unknown = null) {
     } finally {
       setLooking(false);
     }
+    if (newest !== press) return;
     const send = async (password: string): Promise<string | Answered> => {
-      const { taskId } = latest.current.paper;
+      const before = latest.current;
       try {
         const said = await give({ token, userId, taskId, password });
         return (
@@ -355,7 +371,10 @@ function useGiving({ token, paper, onDid }: PaperProps, seen: unknown = null) {
         );
       } catch (err) {
         const text = failureText(err);
-        const kind = err instanceof ConvexError ? "refused" : "unanswered";
+        const { paper, seen } = latest.current;
+        const same = paper === before.paper && seen === before.seen;
+        const refused = same ? "refused" : "details";
+        const kind = err instanceof ConvexError ? refused : "unanswered";
         return { show: () => setFailure({ kind, text }), failure: text };
       }
     };
@@ -397,7 +416,7 @@ function WhoItIs({
         Invited by:{" "}
         {typeof invitedBy === "string" ? "Not known" : invitedBy.name}
       </p>
-      {Date.now() - createdAt < NEW_FOR_MS ? (
+      {daysAgo(createdAt) < NEW_FOR_DAYS ? (
         <Note icon="triangle-alert" title="This account is new">
           <p>
             It was made less than 14 days ago. Make sure it belongs to the right

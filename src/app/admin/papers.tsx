@@ -174,7 +174,8 @@ function endOf({ active, withdrawn }: Row): [icon?: IconName, words?: string] {
   return active ? [] : ["info", "No longer in use"];
 }
 
-/** The only person by name, several as a number. A closed task doesn't count there. */
+/** The only person by name, several as a number. A closed task doesn't count there. When
+ * all are closed, the one who got it last by name. */
 function whoHasIt(
   holders: Row["holders"],
   act: Row["act"],

@@ -113,12 +113,14 @@ describe("giving", () => {
   });
 
   test.each([
-    [13, "notKnown", true],
-    [14, "commandLine", false],
+    [13, 0, "notKnown", true],
+    // Late that evening, so not yet 14 times 24 hours.
+    [14, 10, "commandLine", false],
   ])(
-    "an account of %s days, inviter %s: warned about it is %s",
-    async (days, invitedBy, warned) => {
-      account({ createdAt: day(6 - days), invitedBy });
+    "an account of %s days, made %s hours later in the day, inviter %s: warned about it is %s",
+    async (days, hours, invitedBy, warned) => {
+      const createdAt = day(6 - days) + hours * 60 * 60 * 1000;
+      account({ createdAt, invitedBy });
       await ask();
       expect(words(box())).toContain(`${days} days agoInvited by: Not known`);
       expect(words(box())?.includes("This account is new")).toBe(warned);
@@ -163,6 +165,17 @@ describe("giving", () => {
     expect(main()).not.toContain("Look at both files");
     expect(main()).toContain("You can give it to someone else too.");
     expect(select().value).toBe("");
+    const says = () => main()?.includes("Sam Example has it now.");
+    nowIs(view, {
+      "paperState:document": { ...nowHas(), withdrawnAt: day(7) },
+    });
+    expect(says()).toBe(false);
+    nowIs(view, { "paperState:document": nowHas() });
+    expect(says()).toBe(true);
+    // Closed since then, and given by the other account.
+    const assignmentId = "assignment-2" as Holder["assignmentId"];
+    nowIs(view, { "paperState:document": nowHas({ assignmentId }) });
+    expect(says()).toBe(false);
   });
 
   test("a wrong password is asked for again, and Go back keeps the pick", async () => {
@@ -212,6 +225,33 @@ describe("giving", () => {
     nowIs(view, { "paperState:document": paper({ sha256: SHA }) });
     expect(alerts()).toEqual([]);
     expect(select().value).toBe("sam.two@example.com");
+    await press(/^Give to someone$/);
+    await screen.findByRole("dialog");
+    await send();
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    const { "paperGiving:people": people } = server.reads;
+    nowIs(view, { "paperGiving:people": [...(people as unknown[])] });
+    expect(alerts()).toEqual([]);
+  });
+
+  test("a refusal that comes after the change it is about leaves the list there", async () => {
+    const view = await ask();
+    const said = "Example paper is already open for this person.";
+    server.run = async () => {
+      nowIs(view, {
+        "paperState:document": nowHas(),
+        "paperGiving:people": [
+          person("Alex Example", "alex@example.com"),
+          person("Sam Example", "sam.two@example.com", "hasIt"),
+        ],
+      });
+      throw new ConvexError(said);
+    };
+    await send();
+    await waitFor(() => expect(alerts()).toEqual([said]));
+    expect(select().value).toBe("");
+    await pick("alex@example.com");
+    expect(alerts()).toEqual([]);
   });
 
   const LOST =
@@ -231,6 +271,17 @@ describe("giving", () => {
     await screen.findByRole("dialog");
   });
 
+  test("the question goes away when they had it and it was closed by now", async () => {
+    const view = await ask();
+    nowIs(view, {
+      "paperGiving:people": [
+        person("Sam Example", "sam.two@example.com", "closed"),
+      ],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(given()).toEqual([]);
+  });
+
   test("the question goes away when they can't get it any more", async () => {
     const view = await ask();
     nowIs(view, {
@@ -240,6 +291,24 @@ describe("giving", () => {
     expect(alerts()).toEqual([LOST]);
     expect(select().value).toBe("");
     expect(given()).toEqual([]);
+  });
+
+  test("the question comes and stays while the list of people is fetched again", async () => {
+    const { "paperGiving:people": people, "paperGiving:person": known } =
+      server.reads;
+    let answer = () => {};
+    server.reads["paperGiving:person"] = new Promise((done) => {
+      answer = () => done(known);
+    });
+    const view = open();
+    await pick();
+    await press(/^Give to someone$/);
+    nowIs(view, { "paperGiving:people": undefined });
+    await act(async () => answer());
+    expect(words(box())).toContain("Give it to Sam Example?");
+    nowIs(view, { "paperGiving:people": [...(people as unknown[])] });
+    expect(words(box())).toContain("Give it to Sam Example?");
+    expect(select().value).toBe("sam.two@example.com");
   });
 
   test("the details can't be had: the pick stays, to try again", async () => {
@@ -550,6 +619,45 @@ describe("giving", () => {
         screen.queryByRole("button", { name: "Give to someone" }),
       ).toBeNull();
     });
+
+    test.each([
+      [0, 1],
+      [1, 0],
+    ])(
+      "two of the same name pressed one after the other: asks about the second, when answer %s comes first",
+      async (...order) => {
+        const two = ["one", "two"].map((id) =>
+          each(
+            {
+              ...sam,
+              assignmentId: id as Holder["assignmentId"],
+              userId: id as Holder["userId"],
+            },
+            { mayGive: true },
+          ),
+        );
+        open({ holders: two });
+        const answers: (() => void)[] = [];
+        for (const [at, again] of screen
+          .getAllByRole("button", { name: "Give again" })
+          .entries()) {
+          server.reads["paperGiving:person"] = new Promise((done) => {
+            answers[at] = () =>
+              done({
+                ...{ name: "Sam Sample", email: `${at}@example.com` },
+                ...{ createdAt: day(1), invitedBy: "notKnown" },
+              });
+          });
+          await enter(again);
+        }
+        for (const at of order) await act(async () => answers[at]?.());
+        expect(words(box())).toContain("1@example.com");
+        await send("Give again");
+        expect(given()).toEqual([
+          ["paperGiving:give", expect.objectContaining({ userId: "two" })],
+        ]);
+      },
+    );
 
     test("only the one whose task was closed gets it again", async () => {
       account({ name: "Sam Sample" });

@@ -51,7 +51,6 @@ export const people = query({
     const access = await requireAccess(ctx, asked.token, "onboarding.manage");
     const id = ctx.db.normalizeId("onboardingTasks", asked.taskId);
     const task = id && (await ctx.db.get(id));
-    if (task?.kind !== "sign") return [];
     const found = await paperPeople(ctx, access, task);
     return found
       .map(({ person, had }) => ({

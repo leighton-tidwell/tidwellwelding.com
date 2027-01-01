@@ -505,14 +505,16 @@ export async function requirePaperPerson(
   return { person, invitedBy: await inviterOf(ctx, personId) };
 }
 
-/** Everybody else `assignPaper` would give the document to now, and who can have one
- * but got this already: `had` is how the last time they were given it stands. */
+/** Everybody else `assignPaper` would give the document to now, and who can have one and
+ * has this already. `had` is how the last time they were given it stands. Nobody without
+ * a document, but an account that doesn't run signing is refused first. */
 export async function paperPeople(
   ctx: Ctx,
   access: Access,
-  task: Doc<"onboardingTasks">,
+  task: Doc<"onboardingTasks"> | null,
 ): Promise<{ person: Person; had: "hasIt" | "closed" | null }[]> {
   await requireRunsSigning(ctx, access);
+  if (task?.kind !== "sign") return [];
   const found = [];
   for (const person of await ctx.db.query("adminUsers").collect()) {
     if (person._id === access.user._id || !canHavePaper(person)) continue;

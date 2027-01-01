@@ -89,11 +89,15 @@ export function formatDay(ms: number): string {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** "today", "12 days ago", "2 months ago": how old something is, roughly, by the
- * shop's calendar. */
-export function formatAgo(ms: number): string {
+/** How many days ago that was, by the shop's calendar. */
+export function daysAgo(ms: number): number {
   const day = (at: number) => Date.parse(toDateInputValue(at)) / DAY_MS;
-  const days = day(Date.now()) - day(ms);
+  return day(Date.now()) - day(ms);
+}
+
+/** "today", "12 days ago", "2 months ago": how old something is, roughly. */
+export function formatAgo(ms: number): string {
+  const days = daysAgo(ms);
   if (days < 1) return "today";
   const [count, unit] =
     days < 31
