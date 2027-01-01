@@ -233,6 +233,31 @@ describe("an uploaded PDF", () => {
     expect(found.map(({ code }) => code)).toEqual(["seeThrough"]);
   });
 
+  const painted = (way: number) => ({ code: `${way} Tr ${WORDS}` });
+  test.each<[string, Parts]>([
+    ["fills its letters", painted(0)],
+    ["draws its letters as lines", painted(1)],
+    ["fills its letters and draws their lines", painted(2)],
+    ["sets another way, but not for letters", { code: `q 3 Tr Q ${WORDS}` }],
+    ["says that the whole page is shown", { page: "/CropBox[0 0 612 792.0]" }],
+    ["says that more than the page is", { page: "/CropBox[-9 0 700 800]" }],
+  ])("that %s is cleaned", async (_, parts) => {
+    expect(await problemsOf(paper(parts))).toEqual([]);
+  });
+
+  test.each<[string, Parts]>([
+    ["has letters that aren't painted", painted(3)],
+    [
+      "shows a part of a page, from the left",
+      { page: "/CropBox[9 0 612 792]" },
+    ],
+    ["shows a part of a page, from the top", { page: "/CropBox[0 0 612 700]" }],
+  ])("that %s is refused", async (_, parts) => {
+    expect(await problemsOf(paper(parts))).toEqual([
+      { code: "hidden", page: 2 },
+    ]);
+  });
+
   test("with a form is refused", async () => {
     const box = "<</Type/Annot/Subtype/Widget/FT/Tx/Rect[0 0 9 9]>>";
     const parts = {

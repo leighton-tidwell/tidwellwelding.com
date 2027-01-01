@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexError, type Infer } from "convex/values";
+import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -702,6 +703,9 @@ test("with no row for a switch it is published, given, opened and signed", async
   const bytes = new Uint8Array(copy.file);
   expect(bytes.slice(0, one.length)).toEqual(one);
   expect(bytes.length).toBeGreaterThan(one.length);
+  // The paper's own two pages, with the signature after them.
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBeGreaterThan(2);
 });
 
 test("one to agree to is given, opened, signed and copied, and both lists say agreed", async () => {
@@ -960,7 +964,10 @@ test("a published document that was withdrawn can't be brought back, and its fil
   const taskId = await published(seen);
   const sent = { token: dev.token, taskId };
   await t.mutation(api.onboarding.retireTask, sent);
-  await t.mutation(api.onboarding.unretireTask, sent);
+  await t.mutation(api.onboarding.unretireTask, {
+    ...sent,
+    token: owner.token,
+  });
   const [version] = await rows("onboardingVersions");
   expect(await withdraw(version?._id)).toMatchObject({ result: "accepted" });
   const marks = await rows("signWithdrawals");

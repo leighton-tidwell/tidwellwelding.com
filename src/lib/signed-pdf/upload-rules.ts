@@ -101,7 +101,7 @@ type Color = {
 /** What drawing code has set. */
 type State = {
   font?: Value;
-  /** How letters are written: 0 fills them. */
+  /** How letters are written: 0 fills them, 1 draws their lines, 2 does both. */
   letters: string;
   fill: Color;
   line: Color;
@@ -209,6 +209,7 @@ function* problemsIn(
       }
       if (name === "Tf") now = { ...now, font: listed("/Font", first) };
       if (SHOWS_TEXT.includes(name)) {
+        must(now.letters !== "3", "hidden"); // 3 paints nothing.
         const texts = values.filter((one) => /^[(<]/.test(one));
         show(now.font, texts.map(lettersIn).join(""), isPlain);
       }
@@ -232,6 +233,19 @@ function* problemsIn(
       at = dictOf(pdf.resolve(at.get("/Parent")) ?? new Map());
     }
     return dictOf(pdf.resolve(at.get("/Resources")) ?? new Map());
+  };
+
+  /** Whether all of a page is shown, not only a part of it. */
+  const showsAll = (page: Dict): boolean => {
+    const [all = [], crop = []] = ["/MediaBox", "/CropBox"].map((key) =>
+      [pdf.resolve(page.get(key)) ?? []]
+        .flat()
+        .map((one) => Number(pdf.resolve(one))),
+    );
+    return !crop.some((side, i) => {
+      const edge = all[i] ?? side;
+      return i < 2 ? side > edge : side < edge;
+    });
   };
 
   const scaleOf = (part: Dict): Scale => {
@@ -269,6 +283,7 @@ function* problemsIn(
     // A pattern without colors of its own takes those of the code around it.
     if (at("/PaintType") === "2") yield "unreadable";
     if (at("/Type") === "/Page") {
+      if (!showsAll(part)) yield "hidden";
       const contents = at("/Contents");
       const parts = Array.isArray(contents) ? contents : [contents];
       yield* trying(() => draw(parts, listsOf(part), { colors: 1 }));
