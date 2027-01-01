@@ -116,6 +116,7 @@ export const paper = (fields: Partial<Paper> = {}): Paper => ({
       ? "bringBack"
       : "stop",
   mayGive: !fields.holder && !fields.holders,
+  mayGiveAnyone: true,
   holder: fields.holders?.[0] ?? null,
   holders: fields.holder ? [each(fields.holder, fields)] : [],
   ...fields,
@@ -166,6 +167,14 @@ export const refused = (
 ) => ({
   refused: { said, earlier, at: day(7) },
 });
+
+type Person = FunctionReturnType<typeof api.paperGiving.people>[number];
+/** Somebody who can get it, or has it already. */
+export const person = (
+  name: string,
+  email: string,
+  had: Person["had"] = null,
+): Person => ({ userId: email as Person["userId"], name, email, had });
 
 export const as = (...permissions: string[]) => {
   server.reads["people:me"] = {
@@ -251,6 +260,11 @@ export const openTabs = () => {
 
 beforeEach(() => {
   server.reads = {
+    "paperGiving:people": [
+      person("Alex Example", "alex@example.com"),
+      person("Sam Example", "sam.one@example.com"),
+      person("Sam Example", "sam.two@example.com"),
+    ],
     "people:list": [],
     "onboarding:tasks": [],
     "signedCopyOpens:list": { rows: [], more: false },

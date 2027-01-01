@@ -200,8 +200,9 @@ describe("one document", () => {
       "Nobody has it yet. Only the accounts that run signing can give it to someone.",
     );
     cleanup();
-    page({ runsSigning: "nobody" });
+    page({ runsSigning: "nobody", mayGive: false, mayGiveAnyone: false });
     expect(notes()).toEqual([
+      "Published. Nobody has it yet.",
       expect.stringMatching(/^Nobody can give this right now.*looks after/),
     ]);
   });
@@ -298,6 +299,7 @@ describe("who has it", () => {
     );
   const given = "Given Jan 6, 2027, 12:00 PM";
   const email = "PersonPat Examplepat@example.com ";
+  const second = { mayClose: false, otherDecides: true } as const;
   const refusedState = { copy: null, ...refused(false, "refused") };
   test.each<[string, Partial<Paper>, string]>([
     [
@@ -331,12 +333,12 @@ describe("who has it", () => {
     ],
     [
       "said no, for the second account",
-      { holder: run({ ...refused(false), mayClose: false }) },
+      { holder: run({ ...refused(false), ...second }) },
       `${email}Said they don't want to sign${given} · Told us Jan 7, 2027, 12:00 PMPat Example said they don't want to sign it, so the other account that runs signing decides what happens next.`,
     ],
     [
       "refused, for the second account",
-      { holder: run({ ...refusedState, mayClose: false }) },
+      { holder: run({ ...refusedState, ...second }) },
       `${email}Refused to sign${given}Pat Example refused to sign it, so the other account that runs signing decides what happens next.`,
     ],
     [
@@ -348,7 +350,7 @@ describe("who has it", () => {
       "closed after a no, for the second account",
       {
         holder: run({
-          ...{ state: "closed", mayClose: false, reason: "Not needed." },
+          ...{ state: "closed", reason: "Not needed.", ...second },
           closed: { by: "Robin Example", at: day(8) },
           ...refused(false),
         }),
@@ -359,7 +361,7 @@ describe("who has it", () => {
       "closed after a refusal, for the second account",
       {
         holder: run({
-          ...{ ...refusedState, state: "closed", mayClose: false },
+          ...{ ...refusedState, state: "closed", ...second },
           ...{ closed: { by: "Robin Example", at: day(8) }, reason: "Wrong." },
         }),
       },

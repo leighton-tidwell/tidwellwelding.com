@@ -542,6 +542,24 @@
   color: var(--adm-ink-2);
 }
 
+/* Whose account it is, in a question about giving them something. */
+.ob-person {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin-top: var(--adm-space-3);
+}
+
+.ob-person__who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--adm-space-3);
+  align-items: baseline;
+}
+
+.ob-person__who > * {
+  min-width: 0;
+}
+
 /* On a phone the answers stack and fill the width, for a gloved thumb. */
 @media (max-width: 479.98px) {
   .adm-ask {

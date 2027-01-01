@@ -87,6 +87,8 @@ const holderFields = {
   ),
 
   // From here on only for the accounts that run signing.
+  /** To give it to the same person again, so never for one's own document. */
+  userId: v.optional(v.id("adminUsers")),
   email: v.optional(v.string()),
   /** Why it was closed. */
   reason: v.optional(v.string()),
@@ -99,6 +101,8 @@ const holderFields = {
     }),
   ),
   mayClose: v.optional(v.boolean()),
+  /** They said no, and only the other one of the two accounts can go on. */
+  otherDecides: v.optional(v.literal(true)),
 
   /** Only for the account that decides about their "no" (`mayDecideAbout`). */
   message: v.optional(messageValidator),
@@ -134,9 +138,12 @@ const documentValidator = v.object({
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
   /** What this account may do to the document itself. */
   change: v.union(v.literal("stop"), v.literal("bringBack"), v.null()),
-  /** Whether this account may give it now: to somebody who can have it while nobody
-   * had it, after that to `holder` again. */
+  /** Whether this account may give it now: to somebody while nobody had it, after
+   * that to the one who got it last. For a page that shows only one. */
   mayGive: v.boolean(),
+  /** Whether this account may give it now to somebody who never had it. Who that can
+   * be is in `paperGiving.people`. */
+  mayGiveAnyone: v.boolean(),
   /** Everybody who has it or had it, whoever got it last first. */
   holders: v.array(eachValidator),
   /** The first of them, for a page that shows only one. */
@@ -214,9 +221,11 @@ async function forSigning(
   if (!(await mayRunSigning(ctx, access.user))) return {};
   const refusal = await refusalOf(ctx, assignment);
   const open = assignment.state === "open";
+  const decides = await mayDecideAbout(ctx, access, assignment);
   // Nobody is told why their own document was closed, only by whom and when.
   const own = assignment.userId === access.user._id;
   return {
+    ...(person && !own && { userId: person._id }),
     ...(person && { email: person.email }),
     ...(assignment.ended && !own && { reason: assignment.ended.reason }),
     ...(refusal && {
@@ -225,10 +234,10 @@ async function forSigning(
         earlier: refusal.why.endsWith("Earlier"),
         at: refusal.at,
       },
+      ...(!decides && { otherDecides: true as const }),
     }),
     mayClose: open && (await mayClose(ctx, access, assignment)).may,
-    ...((await mayDecideAbout(ctx, access, assignment)) &&
-      (await messageOf(ctx, assignment))),
+    ...(decides && (await messageOf(ctx, assignment))),
   };
 }
 
@@ -388,6 +397,7 @@ export const document = query({
       runsSigning: await runsSigning(ctx, access),
       change: await changeOf(ctx, task, withdrawn !== null),
       mayGive: await mayGivePaper(ctx, access, task, given?.userId),
+      mayGiveAnyone: await mayGivePaper(ctx, access, task),
       holders: await Promise.all(
         everybody.map((each) => eachOf(ctx, access, task, each)),
       ),

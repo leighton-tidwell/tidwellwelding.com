@@ -9,8 +9,9 @@ again, see [Files that need attention](#files-that-need-attention).
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, the `paper*.tsx` files
 beside them and `convex/paperState.ts`. What the server gives for a paper that waits is in
 `docs/onboarding-look-at-paper.md`. What can be done with a document is in
-`docs/onboarding-publish-paper.md`, `docs/onboarding-give-paper.md`,
-`docs/onboarding-close-task.md` and, for stopping its use and bringing it back,
+`docs/onboarding-publish-paper.md`, `docs/onboarding-give-page.md`,
+`docs/onboarding-give-paper.md`, `docs/onboarding-close-task.md` and, for stopping its use and
+bringing it back,
 `docs/onboarding-tasks-and-documents.md`.
 
 The page of a published document shows its title, edition and date, who published it and
@@ -100,6 +101,7 @@ for any other ID. Otherwise:
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | `stop`, `bringBack`, or `null` for one that was withdrawn or replaced, or a starter task in use |
 | `mayGive`                                                           | Whether this account may give it, see below. After the first time, to the one who had it last   |
+| `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
 | `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |
 | `mayReadOpenings`                                                   | The same field for `holder` alone. The page doesn't use it                                      |
@@ -110,8 +112,8 @@ for any other ID. Otherwise:
 `convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
 that need no person, so `give` can still refuse the one who is picked. After that it runs all of
 them for the person who had it last. The one in an entry of `holders` runs all of them for
-that person. `paperGiving.give` itself can also give it to somebody who never had it
-(`docs/onboarding-give-paper.md`). The page doesn't show that yet.
+that person. `mayGiveAnyone` always runs only the checks that need no person, and
+`paperGiving.people` all of them for each person.
 
 ### Who has it
 
@@ -125,8 +127,10 @@ An entry of `holders`, the newest task first:
 | `closed`              | Everybody who may ask         | By whom and when                                                                                                               |
 | `problem`             | Everybody who may ask         | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. Else `null` |
 | `copy`                | Everybody who may ask         | The signed copy, see below. `null` until it is signed                                                                          |
-| `email`, `reason`     | The two accounts              | The account's email, and why the task was closed (not told about their own document)                                           |
+| `userId`, `email`     | The two accounts              | Whose account it is. No `userId` for their own document, because nobody gives it to themselves                                 |
+| `reason`              | The two accounts              | Why the task was closed (not told about their own document)                                                                    |
 | `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                     |
+| `otherDecides`        | The two accounts              | `true` after a refusal, for the one that doesn't decide about it                                                               |
 | `mayClose`            | The two accounts              | Whether this account can close the task                                                                                        |
 | `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                               |
 | `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                     |
@@ -143,8 +147,8 @@ Which account decides about a "no" is in `docs/onboarding-give-paper.md`, "After
 Rank doesn't decide which rows an account gets, unlike on a person's page: they are the same
 for every holder. It doesn't count for `mayGive` and `mayClose` either.
 
-Without a valid `ADMIN_OWNER_ID` nobody gets `email`, `reason`, `refused`, `mayClose` or
-`message`.
+Without a valid `ADMIN_OWNER_ID` nobody gets `userId`, `email`, `reason`, `refused`,
+`otherDecides`, `mayClose` or `message`.
 
 `approveAgain` is for a task that is still open. The words for signing electronically have
 changed since the document was approved, and with other words it can't be opened or signed.

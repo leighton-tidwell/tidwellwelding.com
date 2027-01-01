@@ -29,6 +29,7 @@ import { mayClose, mayCloseValidator } from "./onboardingClose";
 import { askToReadFiles, filesStateOf, lengthOf } from "./onboardingFiles";
 import { isWithdrawn } from "./paperJobs";
 import {
+  canHavePaper,
   inviterOf,
   requireTrial,
   requireTrialPaper,
@@ -489,6 +490,31 @@ export async function requirePaperPerson(
 ) {
   const person = await requirePersonToSign(ctx, access, personId);
   return { person, invitedBy: await inviterOf(ctx, personId) };
+}
+
+/** Everybody else `assignPaper` would give the document to now, and who can have one
+ * but got this already: `had` is how the last time they were given it stands. */
+export async function paperPeople(
+  ctx: Ctx,
+  access: Access,
+  task: Doc<"onboardingTasks">,
+): Promise<{ person: Person; had: "hasIt" | "closed" | null }[]> {
+  await requireRunsSigning(ctx, access);
+  const found = [];
+  for (const person of await ctx.db.query("adminUsers").collect()) {
+    if (person._id === access.user._id || !canHavePaper(person)) continue;
+    const last = await ctx.db
+      .query("onboardingAssignments")
+      .withIndex("by_user_task", (q) =>
+        q.eq("userId", person._id).eq("taskId", task._id),
+      )
+      .order("desc")
+      .first();
+    const had = !last ? null : last.state === "waived" ? "closed" : "hasIt";
+    if (had === "hasIt" || (await mayGivePaper(ctx, access, task, person._id)))
+      found.push({ person, had } as const);
+  }
+  return found;
 }
 
 /** Whether `assignPaper` would give the document to this person, or without one,

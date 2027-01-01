@@ -15,6 +15,7 @@ import {
 } from "./paper-common";
 import { PaperDraft } from "./paper-draft";
 import { PaperFiles, useLook } from "./paper-files";
+import { GiveIt } from "./paper-give";
 import { WhoHasIt } from "./paper-holder";
 import { justPublished } from "./paper-publish";
 import {
@@ -116,7 +117,7 @@ function PublishedPaper({
           <WhoHasIt {...props} />
         )}
 
-        {files}
+        <GiveIt {...props} files={files} />
 
         <About paper={paper} />
       </div>
@@ -141,7 +142,7 @@ export function noticesOf(paper: Paper): NoteProps[] {
   const { active, holders, withdrawnAt, runsSigning } = paper;
   const notices: NoteProps[] = [];
   const nobody = holders.length === 0;
-  if (nobody && active && !withdrawnAt && runsSigning === "yes") {
+  if (nobody && active && !withdrawnAt && runsSigning !== "no") {
     notices.push({ icon: "circle-check", title: PUBLISHED });
   }
   if (withdrawnAt) {

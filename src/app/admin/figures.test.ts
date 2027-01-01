@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fromDateInputValue } from "@/lib/invoice-dates";
-import { formatDay, formatEditionDay, percentsOf, splitMoney } from "./figures";
+import {
+  formatAgo,
+  formatDay,
+  formatEditionDay,
+  percentsOf,
+  splitMoney,
+} from "./figures";
 
 const day = (value: string) => fromDateInputValue(value) as number;
 
@@ -33,6 +39,32 @@ describe("formatEditionDay", () => {
     const start = Date.UTC(2027, 0, 2);
     expect(formatEditionDay(start)).toBe("Jan 2, 2027");
     expect(formatDay(start)).toBe("Jan 1, 2027");
+  });
+});
+
+describe("formatAgo", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    [0, "today"],
+    [1, "1 day ago"],
+    [30, "30 days ago"],
+    [31, "1 month ago"],
+    [61, "2 months ago"],
+    [364, "11 months ago"],
+    [365, "1 year ago"],
+    [800, "2 years ago"],
+  ])("%s days: %s", (days, text) => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 6, 18) });
+    expect(formatAgo(Date.UTC(2027, 0, 6 - days, 18))).toBe(text);
+  });
+
+  it("goes by the shop's calendar, not by 24 hours", () => {
+    vi.useFakeTimers({ now: Date.UTC(2027, 0, 6, 15) });
+    expect(formatAgo(Date.UTC(2027, 0, 6, 2))).toBe("1 day ago");
+    expect(formatAgo(Date.UTC(2027, 0, 6, 7))).toBe("today");
   });
 });
 

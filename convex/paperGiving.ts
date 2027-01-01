@@ -2,7 +2,11 @@ import { v } from "convex/values";
 import type { QueryCtx } from "./_generated/server";
 import { requireAccess } from "./lib/access";
 import { shownName } from "./lib/names";
-import { assignPaper, requirePaperPerson } from "./lib/onboardingAssign";
+import {
+  assignPaper,
+  paperPeople,
+  requirePaperPerson,
+} from "./lib/onboardingAssign";
 import { mutation, query } from "./lib/server";
 import type { signInvitedBy } from "./lib/signPapers";
 
@@ -29,6 +33,36 @@ async function shownInviter(
   const inviter = await ctx.db.get(invitedBy.userId);
   return inviter ? { name: shownName(inviter) } : ("notKnown" as const);
 }
+
+/** Everybody this account can give the document to, and who has it already, by name.
+ * Never the caller. Only for the two accounts that run signing. */
+export const people = query({
+  args: { token: v.string(), taskId: v.string() },
+  returns: v.array(
+    v.object({
+      userId: v.id("adminUsers"),
+      name: v.string(),
+      email: v.string(),
+      /** They have it open or signed it, or their last one was closed. */
+      had: v.union(v.literal("hasIt"), v.literal("closed"), v.null()),
+    }),
+  ),
+  handler: async (ctx, asked) => {
+    const access = await requireAccess(ctx, asked.token, "onboarding.manage");
+    const id = ctx.db.normalizeId("onboardingTasks", asked.taskId);
+    const task = id && (await ctx.db.get(id));
+    if (task?.kind !== "sign") return [];
+    const found = await paperPeople(ctx, access, task);
+    return found
+      .map(({ person, had }) => ({
+        userId: person._id,
+        name: shownName(person),
+        email: person.email,
+        had,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
 
 /** Whose account would get the document, to check before giving it. Only for
  * the two accounts that run signing, and only about somebody who can have one. */

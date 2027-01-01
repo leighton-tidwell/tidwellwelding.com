@@ -192,7 +192,7 @@ const document = () => ({
   published: { by: "hr", at: NEARLY_NOW },
   ...{ sha256: SHA, active: true, stopped: null, withdrawnAt: null },
   ...{ runsSigning: "no", change: "stop" },
-  ...{ mayGive: false, holder: null, holders: [] },
+  ...{ mayGive: false, mayGiveAnyone: false, holder: null, holders: [] },
 });
 /** What everybody is told about who has it. */
 const shown = (assignmentId: string) => ({
@@ -202,7 +202,10 @@ const shown = (assignmentId: string) => ({
 
 describe("one published document", () => {
   test("nobody has it: all may look and stop it, the two accounts may give it", async () => {
-    const run = { ...document(), runsSigning: "yes", mayGive: true };
+    const run = {
+      ...{ ...document(), runsSigning: "yes" },
+      ...{ mayGive: true, mayGiveAnyone: true },
+    };
     expect(await read(owner)).toEqual(run);
     expect(await read(developer)).toEqual(run);
     for (const by of Object.values(others())) {
@@ -213,10 +216,15 @@ describe("one published document", () => {
   test("somebody has it: only the two accounts get the email and may close it", async () => {
     const id = await given();
     const had = { ...document(), sha256: null };
-    const run = { ...shown(id), email: "pat@example.com", mayClose: true };
+    const run = {
+      ...shown(id),
+      userId: worker,
+      email: "pat@example.com",
+      mayClose: true,
+    };
     for (const by of [owner, developer]) {
       expect(await read(by)).toEqual({
-        ...{ ...had, runsSigning: "yes", holder: run },
+        ...{ ...had, runsSigning: "yes", mayGiveAnyone: true, holder: run },
         holders: [{ ...run, mayGive: false }],
       });
     }
@@ -232,7 +240,7 @@ describe("one published document", () => {
     const id = await given();
     const messageId = await refuse(id);
     const run = {
-      ...{ ...shown(id), email: "pat@example.com" },
+      ...{ ...shown(id), userId: worker, email: "pat@example.com" },
       refused: { said: "wontSign", earlier: false, at: LATER },
     };
     const message = {
@@ -240,7 +248,11 @@ describe("one published document", () => {
       ...{ at: LATER, handled: null },
     };
     expect(await holder(owner)).toEqual({ ...run, mayClose: true, message });
-    expect(await holder(developer)).toEqual({ ...run, mayClose: false });
+    expect(await holder(developer)).toEqual({
+      ...run,
+      mayClose: false,
+      otherDecides: true,
+    });
     for (const by of Object.values(others())) {
       expect(await holder(by)).toEqual(shown(id));
     }
@@ -338,7 +350,10 @@ describe("one published document", () => {
     const { text } = (await holder(owner))?.message ?? {};
     expect(text).toBe(TEXT);
     expect(await holder(owner)).toMatchObject({ refused, mayClose: true });
-    expect(await holder(developer)).toMatchObject({ refused, mayClose: false });
+    expect(await holder(owner)).not.toHaveProperty("otherDecides");
+    expect(await holder(developer)).toMatchObject({
+      ...{ refused, mayClose: false, otherDecides: true },
+    });
     for (const by of Object.values(others())) {
       expect(await holder(by)).toEqual({ ...shown(id), givenAt: LATER });
     }
@@ -367,7 +382,12 @@ describe("one published document", () => {
       ...{ ...shown(id), state: "closed" },
       closed: { by: "developer", at: LATER },
     };
-    const run = { ...told, email: "pat@example.com", reason: REASON };
+    const run = {
+      ...told,
+      userId: worker,
+      email: "pat@example.com",
+      reason: REASON,
+    };
     for (const by of [owner, developer]) {
       expect(await read(by)).toMatchObject({ mayGive: true });
       expect(await holder(by)).toEqual({ ...run, mayClose: false });
@@ -388,7 +408,10 @@ describe("one published document", () => {
       const mine = await holder(me);
       expect(mine).toMatchObject({ state: "closed", closed: { at: LATER } });
       expect(mine).not.toHaveProperty("reason");
-      expect(await holder(other)).toMatchObject({ reason: REASON });
+      expect(mine).not.toHaveProperty("userId");
+      expect(await holder(other)).toMatchObject({
+        ...{ reason: REASON, userId: me.id },
+      });
     },
   );
 

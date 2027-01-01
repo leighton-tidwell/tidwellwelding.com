@@ -9,6 +9,7 @@ import { Note } from "./note";
 import { type HrState, OnboardingState } from "./onboarding-state";
 import { canSign, Field, nameIn, type Paper } from "./paper";
 import { NO_OWNER, type PaperProps } from "./paper-common";
+import { GiveAgain } from "./paper-give";
 import { Dotted, Email, ScreenBoundary } from "./shell";
 import { useOpenPdf } from "./use-open-pdf";
 
@@ -33,20 +34,13 @@ export function WhoHasIt(props: PaperProps) {
       </Card>
     );
   }
-  if (!active || withdrawnAt || runsSigning === "yes") return null;
+  if (!active || withdrawnAt || runsSigning !== "no") return null;
   return (
     <Card>
       <p>
-        Nobody has it yet.
-        {runsSigning === "no"
-          ? " Only the accounts that run signing can give it to someone."
-          : null}
+        Nobody has it yet. Only the accounts that run signing can give it to
+        someone.
       </p>
-      {runsSigning === "nobody" ? (
-        <Note icon="triangle-alert" title="Nobody can give this right now">
-          <p>{NO_OWNER}</p>
-        </Note>
-      ) : null}
     </Card>
   );
 }
@@ -113,6 +107,7 @@ function HasIt({ holder, ...props }: PaperProps & { holder: Holder }) {
         </div>
       ) : null}
       {next ? <p className="admin-note">{next}</p> : null}
+      <GiveAgain {...props} holder={holder} />
       {copy ? (
         <SignedCopy
           token={token}
@@ -195,7 +190,7 @@ function timesOf({ state, givenAt, signedAt, refused }: Holder) {
 
 /** What can happen next, in one or two sentences, or null when the state says it all. */
 function nextWords(paper: Paper, holder: Holder): string | null {
-  const { name, state, refused, mayClose, mayGive, message } = holder;
+  const { name, state, refused, mayClose, otherDecides } = holder;
   if (state === "toDo" && mayClose) {
     if (!refused) {
       return paper.active && canSign(paper, holder)
@@ -205,9 +200,8 @@ function nextWords(paper: Paper, holder: Holder): string | null {
     const still = refused.earlier ? "can" : "can still";
     return `${canSign(paper, holder) ? `${name} ${still} sign it here. ` : ""}Only you can close this task or give it again.`;
   }
-  const ended =
-    state === "closed" && !message && !mayGive && !paper.withdrawnAt;
-  if (!refused || !(state === "toDo" || ended)) return null;
+  const ended = state === "closed" && !paper.withdrawnAt;
+  if (!refused || !otherDecides || !(state === "toDo" || ended)) return null;
   const before = refused.earlier || ended;
   const no =
     refused.said === "refused"

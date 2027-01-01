@@ -11,7 +11,14 @@ import {
 import Icon from "@/components/ds/icon";
 import { ReadOnlyField, ReadOnlyFields } from "./read-only";
 
-export type SelectOption = { value: string; label: string } | string;
+export type SelectOption =
+  | {
+      value: string;
+      label: string;
+      /** Shown, but can't be picked. */
+      disabled?: boolean;
+    }
+  | string;
 
 export type SelectProps = {
   label?: ReactNode;
@@ -127,7 +134,11 @@ export default function Select({
             </option>
           ) : null}
           {normalized.map((option) => (
-            <option key={option.value} value={option.value}>
+            <option
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+            >
               {option.label}
             </option>
           ))}
