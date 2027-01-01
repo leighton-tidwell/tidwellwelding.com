@@ -42,6 +42,7 @@ import { Onboarding } from "./onboarding";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
+import { PaperAdd } from "./paper-add";
 import { PaperList } from "./papers";
 import People from "./people";
 import { PersonTask } from "./person-task";
@@ -468,7 +469,10 @@ function Screens({
 
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
-  const refused = picked !== null && !mayOpen(picked, sections, can);
+  const refused =
+    picked !== null &&
+    (!mayOpen(picked, sections, can) ||
+      (picked.name === "paper-add" && !me.runsSigning));
   const first = opening && HOME_OF[opening];
   const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
@@ -709,6 +713,18 @@ function Screens({
           opensCopies={can(OTHERS_COPIES)}
           back={toOnboarding}
           onOpen={(id) => go({ name: "paper", id })}
+          onAdd={me.runsSigning ? () => go({ name: "paper-add" }) : undefined}
+        />
+      )}
+      {view?.name === "paper-add" && (
+        <PaperAdd
+          token={token}
+          back={{
+            label: "Documents",
+            to: { name: "papers" },
+            onOpen: openPapers,
+          }}
+          onAdded={(id) => go({ name: "paper", id })}
         />
       )}
       {view?.name === "paper" && (

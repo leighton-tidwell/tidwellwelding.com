@@ -1658,7 +1658,8 @@
 .adm-split__main > .admin-card,
 .adm-split__side > .admin-card,
 .adm-paper > .admin-card,
-.adm-split .adm-forms > .admin-card {
+.adm-split .adm-forms > .admin-card,
+.adm-paper .adm-forms > .admin-card {
   margin-bottom: 0;
 }
 
@@ -1704,7 +1705,9 @@
 }
 
 /* A titled list sits closer to its own heading and button than to the next. */
-.adm-stack > section.adm-stack + section.adm-stack {
+:is(.adm-stack, .adm-paper > .adm-forms)
+  > section.adm-stack
+  + section.adm-stack {
   margin-top: var(--adm-space-4);
 }
 
@@ -5465,7 +5468,13 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   margin-top: var(--adm-space-5);
 }
 
-.adm-upload progress {
+/* A document that is checked, which doesn't say how far it is. */
+.up-busy {
+  display: grid;
+  gap: var(--adm-space-2);
+}
+
+:is(.adm-upload, .up-busy) progress {
   width: 100%;
   border: revert;
   accent-color: var(--adm-accent);
@@ -5654,6 +5663,11 @@ a.adm-cols__item:focus-visible .adm-cols__name {
 /* The parts of a card, one under the other. */
 .adm-paper .admin-card > * + :not(:empty) {
   margin-top: var(--adm-space-4);
+}
+
+/* One choice can say more than the other. */
+.adm-paper .adm-choice__cards {
+  align-items: start;
 }
 
 .ob-opened {

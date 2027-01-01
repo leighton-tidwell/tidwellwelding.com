@@ -55,6 +55,7 @@ export type View =
     }
   | { name: "papers" }
   | { name: "paper"; id: string }
+  | { name: "paper-add" }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -93,6 +94,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   "task-list": "onboarding",
   papers: "onboarding",
   paper: "onboarding",
+  "paper-add": "onboarding",
   time: "time",
   settings: "settings",
   profile: "profile",

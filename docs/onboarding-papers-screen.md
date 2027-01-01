@@ -1,10 +1,11 @@
 # The pages for documents to sign
 
-Two screens of the console show documents to sign: the list, at `/admin?screen=papers`,
-and one document, at `/admin?screen=paper&id=<its task>`. One that waits to be published
-has no task, so its address holds the SHA-256 of its file. Once it is published from there,
-the page goes on under the address of its task. "Try again" in the list starts a signed copy
-again, see [Files that need attention](#files-that-need-attention).
+Three screens of the console are about documents to sign: the list, at
+`/admin?screen=papers`, one document, at `/admin?screen=paper&id=<its task>`, and the page
+that [adds one](#adding-a-document), at `/admin?screen=paper-add`. A document that waits to be
+published has no task, so its address holds the SHA-256 of its file. Once it is published from
+there, the page goes on under the address of its task. "Try again" in the list starts a signed
+copy again, see [Files that need attention](#files-that-need-attention).
 
 The code is in `src/app/admin/papers.tsx`, `files-attention.tsx`, `wrong-copies.tsx`, the
 `paper*.tsx` files beside them and `convex/paperState.ts`. What the server gives for a
@@ -60,6 +61,39 @@ says nothing about people.
 
 Before that, a row says "Withdrawn", or "No longer in use" for one that was stopped and not
 withdrawn.
+
+## Adding a document
+
+The button "Add a document" on the list is only there for the two accounts that run signing.
+On the page they choose a PDF and what signing it means, and type the title, the edition, its
+date and the statement. Anybody else who opens the page's address gets another screen instead.
+Everything is required. The statement starts empty. Who can get it is always contractors.
+
+`paperUpload.limits` gives the size and the number of pages that a file can have, for each
+choice of what signing means. Until one is chosen, the page shows those for "They agree to
+it". A file that is too big is refused in the browser and not sent. What else a file may be,
+how many are checked in an hour and which titles are taken is in
+`docs/onboarding-upload-paper.md`.
+
+"Add and check" sends the file and the words with `paperUpload.upload`. Nothing is saved
+before the server has checked the file and the words. Then the page of the new document opens,
+where the document and a sample of the signed copy can be looked at. While the check runs, the
+boxes are locked. "Cancel" then stops it with `paperUpload.cancel` and what was typed stays. If
+the document was saved just before, it opens. When "Cancel" itself fails, the page says so and the
+check goes on.
+
+Going to another page of the console stops the check too, after a question. Closing or
+reloading the tab asks as well, but doesn't stop the check. A document that is saved after
+that, or was just before they left, is under "Ready to look at".
+
+When the connection is lost during the check, the page cancels it and learns from that answer
+whether the document was saved. When no answer comes to that either, it says that it doesn't
+know, and to look at the list first.
+
+A refusal stands at the box it is about and the focus goes there: at the file, the title, the
+edition or the statement. Too many uploads and a check that didn't work stand above the
+buttons. Of several problems with a file only the first is shown. The texts are in
+`src/app/admin/paper-refusals.ts`.
 
 ## Files that need attention
 

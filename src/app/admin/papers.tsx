@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Icon, type IconName } from "@/components/ds";
+import { Button, Icon, type IconName } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { editionDayOf, formatDay, formatEditionDay } from "./figures";
 import { FilesThatNeedAttention } from "./files-attention";
@@ -53,6 +53,7 @@ export function PaperList({
   opensCopies,
   back,
   onOpen,
+  onAdd,
 }: {
   token: string;
   /** Whether they may open everybody's signed copies. */
@@ -60,12 +61,28 @@ export function PaperList({
   /** Nothing when no screen that leads here is open to them. */
   back?: Back;
   onOpen: Open;
+  /** Only for the accounts that run signing. */
+  onAdd?: () => void;
 }) {
   const papers = useQuery(api.paperState.list, { token });
   const drafts = useQuery(api.paperLook.loaded, { token });
   return (
     <>
-      <PageHeader title="Documents for signing" back={back} />
+      <PageHeader
+        title="Documents for signing"
+        back={back}
+        aside={
+          onAdd ? (
+            <Button
+              onClick={onAdd}
+              iconLeft={<Icon name="upload" size={16} />}
+              harmless
+            >
+              Add a document
+            </Button>
+          ) : null
+        }
+      />
       {papers === undefined || drafts === undefined ? (
         <LoadingState rows={5} />
       ) : (

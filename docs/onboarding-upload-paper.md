@@ -3,9 +3,12 @@
 `paperUpload.upload` (`convex/paperUpload.ts`) takes a PDF and its words from a browser.
 The server cleans and checks the file itself and saves it as a draft, or says what is
 wrong with it. Then it can be looked at (`docs/onboarding-look-at-paper.md`) and
-published (`docs/onboarding-publish-paper.md`). No page calls it yet. Only the two
-accounts that run signing may use anything on this page (`requireRunsSigning`). That is
-asked at the start and again when the draft is saved.
+published (`docs/onboarding-publish-paper.md`).
+
+The page for it is "Add a document" (`docs/onboarding-papers-screen.md#adding-a-document`).
+No page calls `changeWords`, `throwAway` or an upload with `changes` yet. Only the two
+accounts that run signing may use any of these calls (`requireRunsSigning`). For an upload
+that is asked at the start and again when the draft is saved.
 
 | Call          | What it does                                                               |
 | ------------- | -------------------------------------------------------------------------- |
