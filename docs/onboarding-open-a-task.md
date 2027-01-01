@@ -5,7 +5,7 @@ Each row of Your required tasks (`/admin?screen=tasks`,
 `/admin?screen=task&id=<assignmentId>`. Both screens open for everybody signed
 in and are in no section.
 
-- **The next one** is the first open task without a `misfit`, in the order of the
+- **The next one** is the first open required task without a `misfit`, in the order of the
   list: the soonest due date first. It keeps its place there and has the page's
   only red button. With no such task there is no
   red button. The button only opens the task: nothing starts on the list.

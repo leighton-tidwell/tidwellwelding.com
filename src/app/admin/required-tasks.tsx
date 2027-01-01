@@ -112,12 +112,14 @@ function startOf(task: Task): string {
   return starts[task.kind];
 }
 
-/** The tasks given since the person last had none open, the soonest due first.
- * With nothing open, the ones they had last. */
+/** The required tasks given since the person last had none open, the soonest due
+ * first. With nothing open, the ones they had last. Everything that is counted
+ * comes from here, so an optional video never is. */
 function lastRound(tasks: Task[]): Task[] {
   let round: Task[] = [];
   let lastEnd = 0;
   for (const task of tasks) {
+    if (!task.required) continue;
     if (task.givenAt > lastEnd) round = [];
     round.push(task);
     const end = isOpen(task) ? Infinity : (task.closedAt ?? task.givenAt);
@@ -244,6 +246,20 @@ export function RequiredTasks({
   const left = round.filter(isOpen).length;
   const ended = round.length - left;
   const next = round.find((task) => isOpen(task) && !task.misfit);
+  // No other screen leads to these.
+  const optional = (tasks ?? []).filter((t) => !t.required && isOpen(t));
+  const rowsOf = (some: Task[]) =>
+    some.map((task) => (
+      <li key={task.assignmentId}>
+        <Row
+          task={task}
+          today={today}
+          next={task === next}
+          closesTasks={closesTasks}
+          onOpen={() => onOpen(task.assignmentId)}
+        />
+      </li>
+    ));
 
   return (
     <>
@@ -283,21 +299,30 @@ export function RequiredTasks({
               </div>
             </div>
             <ol role="list" className="admin-list" aria-label="Required tasks">
-              {round.map((task) => (
-                <li key={task.assignmentId}>
-                  <Row
-                    task={task}
-                    today={today}
-                    next={task === next}
-                    closesTasks={closesTasks}
-                    onOpen={() => onOpen(task.assignmentId)}
-                  />
-                </li>
-              ))}
+              {rowsOf(round)}
             </ol>
             <p>Need help? Ask the office.</p>
           </div>
         </div>
+      )}
+      {optional.length > 0 && (
+        <section
+          className="adm-split ob-optional"
+          aria-labelledby="optional-videos"
+        >
+          <div className="adm-split__main">
+            <h2 className="adm-section-title" id="optional-videos">
+              Optional videos
+            </h2>
+            <ul
+              role="list"
+              className="admin-list"
+              aria-labelledby="optional-videos"
+            >
+              {rowsOf(optional)}
+            </ul>
+          </div>
+        </section>
       )}
     </>
   );
@@ -352,6 +377,7 @@ function DoneCard({ round, today }: { round: Task[]; today: string }) {
   const last = round.find((task) => task.closedAt === end);
   if (last?.state !== "done" || dayOf(end) !== today) return null;
   const one = round.length === 1;
+  const all = one ? "It's done." : `All ${round.length} are done.`;
   return (
     <div className="admin-list ob-card ob-card--done">
       <div className="admin-row">
@@ -361,7 +387,7 @@ function DoneCard({ round, today }: { round: Task[]; today: string }) {
           </span>
           <span className="admin-row__meta ob-state ob-state--done">
             <Icon name="circle-check" size={18} />
-            {one ? "It's done." : `All ${round.length} are done.`}
+            {round.some(isClosed) ? "Nothing is left to do." : all}
           </span>
         </div>
       </div>

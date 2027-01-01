@@ -3255,6 +3255,10 @@
   margin-bottom: var(--adm-space-4);
 }
 
+.ob-optional {
+  margin-top: var(--adm-space-5);
+}
+
 /* One block for each task. The words over it say the same. */
 .ob-steps {
   display: flex;

@@ -60,5 +60,6 @@ Giving a video doesn't share it: the person can't open it in Resources because o
 
 ## What an optional one changes
 
-- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else. No screen shows it yet.
+- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else.
+- The card over the person's first screen doesn't name or count an optional video. On Your required tasks an open one is in a list of its own, "Optional videos", below the required ones and outside their count. Once it has ended it isn't shown. No other screen leads to it, and the card isn't there for somebody who only has optional videos open, so they get to that list only by its address.
 - An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.
