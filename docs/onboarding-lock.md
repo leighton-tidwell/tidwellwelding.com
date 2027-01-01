@@ -64,7 +64,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 | `requireSession`, `requireAccess`, `requireWidest`    | Is refused with `LOCKED_MESSAGE` (`convex/lib/onboardingLock.ts`), before any permission is checked |
 | `requireSessionEvenLocked`, `requireAccessEvenLocked` | Is let in                                                                                           |
 
-`requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that.
+`requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that. `liveSession` isn't a gate: it only finds the session and its active account, and asks neither for a role nor about the lock. `convex/taxForms.ts` uses it, because it returns its refusals instead of throwing them, and checks the role itself before anything can be signed.
 
 ## What works for a locked person
 
@@ -83,6 +83,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 | `papers.open`                                                               | Getting the document of their own open task to sign                              |
 | `papers.sign`                                                               | Signing the document of their own open task                                      |
 | `papers.openSigned`                                                         | Getting the finished copy of what they signed themselves                         |
+| `taxForms.state`, `taxForms.start`, `taxForms.status`                       | Signing their own W-9. Each needs our server's key too, and none signs one yet   |
 | `timeClock.myDay`                                                           | What is running on their clock, and their hours today and this week (`time.own`) |
 | `timeClock.switchTo`                                                        | Leaving a job for shop time (`time.own`). The rest is refused, see below         |
 | `timeClock.clockOut`, `timeClock.addPunchLocation`                          | Clocking out, and adding where they made their own punch (`time.own`)            |
@@ -109,7 +110,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 
 `convex/lockGate.test.ts` calls every public function that takes a session as a locked person, and expects `LOCKED_MESSAGE` from all of them except the ones it names. `people.myProfile` and `resources.openFile` answer `null` for a locked person, as they do without a session. A new function is in that walk by itself. `convex/timeClockLock.test.ts` covers the time clock, `src/app/admin/resources/lock.test.ts` the file routes, and `convex/workTypeLock.test.ts` who may set On payroll.
 
-`convex/lib/access.test.ts` finds the functions in the table above, and `timeClock.clockIn`, in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
+`convex/lib/access.test.ts` finds the functions in the table above, and `timeClock.clockIn`, in the code, and the helpers they go through. It fails as soon as another function uses an "even locked" gate, `liveSession` or `findSession`, itself or through a helper, until somebody adds that function to the test's list. The same goes for another file that reads the `adminSessions` table, takes in all of `lib/access.ts`, or calls a function without writing out which one. The test can't check this page, so add a new call here too. It doesn't find:
 
 - a function called by its name as plain text, for example through `makeFunctionReference` or `anyApi`
 - a call through a value typed `any`

@@ -588,7 +588,7 @@ const LINK_LIMITED =
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 /** Length-independent equality so a wrong hash cannot be found byte by byte. */
-function constantTimeEquals(a: string, b: string): boolean {
+export function constantTimeEquals(a: string, b: string): boolean {
   const ab = new TextEncoder().encode(a);
   const bb = new TextEncoder().encode(b);
   let diff = ab.length ^ bb.length;

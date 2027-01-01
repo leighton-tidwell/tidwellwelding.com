@@ -22,6 +22,7 @@ const GROWING: readonly string[] = [
   "signRecords",
   "signVersions",
   "signWithdrawals",
+  "taxForms",
   "timeEdits",
   "timesheetApprovals",
 ];
@@ -99,6 +100,9 @@ async function least(t: T, validator: GenericValidator): Promise<unknown> {
       return 1;
     case "boolean":
       return true;
+    case "bytes":
+      // How Convex writes bytes in JSON, which `run` sends.
+      return { $bytes: "AA==" };
     case "null":
       return null;
     case "array":

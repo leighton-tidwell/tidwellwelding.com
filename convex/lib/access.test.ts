@@ -169,6 +169,7 @@ describe("what works for a locked person", () => {
   test("only these functions", () => {
     expect(callers.open).toEqual([
       "auth.logout",
+      "lib/access.liveSession",
       "lib/access.requireAccessEvenLocked",
       "lib/access.requireSessionEvenLocked",
       "lib/onboarding.ownOpenAssignment",
@@ -201,6 +202,9 @@ describe("what works for a locked person", () => {
       "signing.confirmPassword",
       "signing.currentConsent",
       "signing.recordSignature",
+      "taxForms.start",
+      "taxForms.state",
+      "taxForms.status",
       "timeClock.addPunchLocation",
       "timeClock.clockIn",
       "timeClock.clockOut",

@@ -103,6 +103,8 @@ describe("refuseDraft", () => {
       "../paperTurn.test.ts",
       "../papersSign.test.ts",
       "../signing.ts",
+      "../taxForms.test.ts",
+      "../taxForms.ts",
       "../testing.setup.ts",
       "./paperTrial.ts",
       "./readyToSign.test.ts",
@@ -130,6 +132,15 @@ describe("refuseDraft", () => {
     );
     expect(publishing.match(/checkedWording\(.*/g)).toEqual([
       "checkedWording();",
+    ]);
+    // A W-9 too.
+    const taxForms = sources["../taxForms.ts"] ?? "";
+    expect(taxForms.match(path)).toHaveLength(1);
+    expect(taxForms).toContain(
+      'import { checkedWording } from "./lib/consent";',
+    );
+    expect(taxForms.match(/checkedWording\(.*/g)).toEqual([
+      "checkedWording().catch(() => null);",
     ]);
   });
 });
