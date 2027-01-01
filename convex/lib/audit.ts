@@ -13,8 +13,8 @@ import type { Reason } from "./reason";
  * closing an onboarding task, giving it a new version or giving it to a person,
  * setting or clearing the task behind a starter key, sending or handling a
  * message about a task or removing its text, opening a signed copy or starting a
- * stopped one again, withdrawing a paper, and changing what new proposals start
- * with (docs/admin-rbac-jobs.md).
+ * stopped one again, withdrawing a paper, changing a usual list, and changing
+ * what new proposals start with (docs/admin-rbac-jobs.md).
  * actorId is left out for changes made by a migration or the CLI, where nobody
  * is signed in.
  */
