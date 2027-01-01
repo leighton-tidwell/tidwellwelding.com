@@ -93,8 +93,9 @@ own meaning of plain gray, RGB and CMYK is left out of that copy. The block stil
 A file can have at most 32 separate drawings: parts of a page, forms, patterns and drawn
 letters. One that is used many times counts once.
 
-The cleaning refuses all of these already, because it makes such a sample too
-(`docs/onboarding-signed-pdf.md`, "What is refused").
+The cleaning lets none of these through, because it makes such a sample too
+(`docs/onboarding-signed-pdf.md`, "What is refused"). Colors with a profile it writes as
+plain ones.
 
 A refused paper can't be published. The answer is then "We can't make a sample of this
 document.", and to tell whoever looks after the site. What exactly is wrong with the file

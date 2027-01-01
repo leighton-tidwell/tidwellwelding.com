@@ -135,10 +135,10 @@ browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by the SHA
 the file and one over the words: one list for the live site, and one of test papers for
 a local backend.
 
-`paperLoading.loadPaper` is the only code that adds to `signLoads`, and only it and
-`paperUpload.save` add to `signDrafts`. It is an internal mutation: the command line can run it, a browser can't, and nothing in the
-code calls it. `docs/onboarding-load-paper.md` says how to run it. It takes the
-cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
+`paperLoading.loadPaper` is the only code that adds to `signLoads`. Only it and
+`paperUpload.save` add to `signDrafts`. `loadPaper` is an internal mutation: the command
+line can run it, a browser can't, and nothing in the code calls it.
+`docs/onboarding-load-paper.md` says how to run it. It takes the cleaned file, its SHA-256, the words, the day of the yes, the name of who is at the
 command line and, for a lost file only, `storeLostFileAgain`.
 
 - It checks the site, the form of the name (not who it is), the owner account in
