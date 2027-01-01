@@ -5,10 +5,14 @@ import { flushSync } from "react-dom";
 
 /** For something that opens in place, such as a form's heading: it takes the
  * focus, so a keyboard or screen reader starts there and not at the button
- * that is gone. The element needs tabIndex -1. */
-export function useFocusOnOpen<T extends HTMLElement>() {
+ * that is gone. The element needs tabIndex -1. With `onlyIfLost` it leaves the
+ * focus where the person has gone on, such as a box they are typing in. */
+export function useFocusOnOpen<T extends HTMLElement>(onlyIfLost = false) {
   const opened = useRef<T>(null);
-  useEffect(() => opened.current?.focus(), []);
+  useEffect(() => {
+    if (onlyIfLost && !cannotFocus(document.activeElement)) return;
+    opened.current?.focus();
+  }, [onlyIfLost]);
   return opened;
 }
 

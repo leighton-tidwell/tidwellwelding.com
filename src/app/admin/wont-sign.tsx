@@ -35,16 +35,19 @@ export function WontSign({
   const [saidBefore] = useState(said !== undefined);
 
   if (said) {
-    // In place of the form they sent it with, it takes the focus.
-    const Note = saidBefore || draft === null ? TaskNote : TaskNoteInPlace;
-    return (
-      <Note title="The office knows you don't want to sign.">
+    const note = {
+      title: "The office knows you don't want to sign.",
+      children: (
         <p>
           You told us {dayAndTime(said.at)}, Central time. This task stays open
           until you sign it or the office decides.
         </p>
-      </Note>
-    );
+      ),
+    };
+    if (saidBefore || draft === null) return <TaskNote {...note} />;
+    // In place of the form they sent it with, it takes the focus, unless they
+    // have gone on, such as to their password.
+    return <TaskNoteInPlace onlyIfLost {...note} />;
   }
 
   const submit = () => {

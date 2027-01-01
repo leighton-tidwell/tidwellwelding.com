@@ -1459,3 +1459,62 @@ test("what they typed for the office stays after a refusal and on another step",
   expect(server.tell).toHaveBeenCalledTimes(3);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+/** An answer of the server that comes when the test says so. */
+const late = () => {
+  let answer = (_: unknown) => {};
+  const call = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  return { call, answer: (value: unknown) => act(async () => answer(value)) };
+};
+
+test("the office's answer leaves the focus in the name they are typing by then", async () => {
+  const telling = late();
+  server.tell = telling.call;
+  const { rerender } = render(page());
+  await press(WONT);
+  await userEvent.click(button(TELL));
+  await userEvent.click(consentTick());
+  await press("Continue");
+  await press("Download");
+  await userEvent.click(statementTick());
+  await userEvent.type(nameBox(), "Sam");
+  rerender(page(TOLD));
+  await telling.answer(null);
+  expect(screen.getByText(KNOWS)).toBeVisible();
+  expect(nameBox()).toHaveFocus();
+});
+
+test("tells the office nothing while their signature is on its way", async () => {
+  const signing = late();
+  server.sign = signing.call;
+  render(page());
+  await fillIn();
+  await press(WONT);
+  await userEvent.type(anythingElse(), "Wait");
+  await userEvent.click(button(SIGN));
+  await vi.waitFor(() => expect(signing.call).toHaveBeenCalled());
+  await userEvent.click(button(TELL));
+  expect(button(TELL)).toHaveAttribute("aria-disabled", "true");
+  expect(server.tell).not.toHaveBeenCalled();
+  await signing.answer({ signedAt: SIGNED_AT });
+  await drawn();
+  expect(document.body).toHaveTextContent("Your signature is saved.");
+});
+
+test("can sign while what they told the office is still on its way", async () => {
+  const telling = late();
+  server.tell = telling.call;
+  render(page());
+  await press(WONT);
+  await userEvent.click(button(TELL));
+  await fillIn();
+  await pressSign();
+  expect(server.sign).toHaveBeenCalledTimes(1);
+  expect(document.body).toHaveTextContent("Your signature is saved.");
+  await telling.answer(null);
+});

@@ -39,9 +39,13 @@ export const TaskNote = (props: Props) => (
   </div>
 );
 
-/** One that takes the place of what the person was doing, and so the focus. */
-export function TaskNoteInPlace(props: Props) {
-  const box = useFocusOnOpen<HTMLDivElement>();
+/** One that takes the place of what the person was doing, and so the focus. With
+ * `onlyIfLost` it doesn't when they have gone on to something else. */
+export function TaskNoteInPlace({
+  onlyIfLost,
+  ...props
+}: Props & { onlyIfLost?: boolean }) {
+  const box = useFocusOnOpen<HTMLDivElement>(onlyIfLost);
   return (
     <div
       className={`ob-message ob-message--${props.tone ?? "plain"}`}
