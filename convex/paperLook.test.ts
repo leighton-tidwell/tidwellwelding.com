@@ -17,7 +17,7 @@ import { LIVE_URL, type SignPaper } from "./lib/signPapers";
 import "./paperSample";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { person, setup, type T } from "./testing.setup";
-import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
+import { BIGGEST, drawnPaper, testPaper, testWords } from "./testPaper.setup";
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
@@ -287,6 +287,16 @@ test("a paper that can't have the sample's band says so, without a row", async (
   fake.test.push(await listed(file, sha256, 1, "d"));
   await load(file, sha256);
   await expectNone(NO_SAMPLE, hr.token, sha256);
+});
+
+test("a paper with more than 32 drawings says so too, without a row", async () => {
+  const file = await drawnPaper(33);
+  const sha256 = await sha256Hex(file.buffer);
+  fake.test.push(await listed(file, sha256, 33, "d"));
+  await load(file, sha256);
+  await expectNone(NO_SAMPLE, hr.token, sha256);
+  // The turn is free again.
+  expect(await check()).toMatchObject({ sha256: ONE });
 });
 
 describe("which papers can be looked at", () => {

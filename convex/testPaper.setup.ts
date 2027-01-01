@@ -1,3 +1,5 @@
+import { PDFDocument, PDFName } from "pdf-lib";
+
 /** A made-up PDF with this many empty pages, each with these entries. The same
  * bytes every time, so its SHA-256 can be on the list of test papers. Convex does
  * not deploy this file: its name has two dots. */
@@ -25,6 +27,16 @@ export function testPaper(name: string, pages: number, entries = "") {
 
 /** The name that makes a test paper with one page exactly 4 MiB. */
 export const BIGGEST = "x".repeat(4_193_975);
+
+/** A made-up paper with this many pages that each have a drawing of their own. */
+export async function drawnPaper(pages: number) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  for (let i = 0; i < pages; i++) {
+    const drawing = pdf.context.register(pdf.context.stream("n "));
+    pdf.addPage().node.set(PDFName.of("Contents"), drawing);
+  }
+  return new Uint8Array(await pdf.save());
+}
 
 /** The made-up words of a test paper. Their SHA-256 is on the same list. */
 export const testWords = (name: string) => ({

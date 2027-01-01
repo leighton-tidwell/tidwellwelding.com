@@ -8,7 +8,8 @@ Nobody can sign a draft, and only the people who set up onboarding can look at i
 ## Before you start
 
 - The paper is on the list for the live site in `convex/lib/signPapers.ts`, and that
-  list is live.
+  list is live. A paper on it has at most 128 KiB and 10 pages. With a bigger one on
+  it, no paper can be loaded.
 - You have the SHA-256 the owner said yes to, in writing, and the day of that yes.
   Don't work the SHA-256 out from the file.
 - The file is named after that SHA-256, with `.pdf`, in a folder on your own computer.
@@ -120,7 +121,7 @@ file again?".
 ## Trying it locally
 
 `tests/e2e/load-sign-paper.spec.ts` loads made-up papers on the local stack, one of
-them exactly 4 MiB. The browser tests' setup first gives a local backend without
-`ADMIN_OWNER_ID` an owner account and puts its ID there.
+them exactly 4 MiB. Only a test paper may be that big. The browser tests' setup first
+gives a local backend without `ADMIN_OWNER_ID` an owner account and puts its ID there.
 `scripts/lib/load-sign-paper.mjs` does the sending and takes only the live site or a
 local one, each with its own key.

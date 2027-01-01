@@ -53,8 +53,9 @@ these:
 - the byte 128 or 255 outside a text or comment
 - an inline picture, one written into the drawing code itself (`BI`)
 
-This goes for the pages and for the forms, patterns and drawn letters in the file. A
-picture stored as its own part of the file is fine.
+This goes for the pages and for the forms, patterns and drawn letters in the file. The
+sample has nothing against a picture stored as its own part of the file, but the cleaning
+takes no paper with one.
 
 A paper is also refused when its parts are nested too deep: more than 28 `q` open at the
 same time in one part, or more than 20 parts inside each other below the page. Forms,
@@ -66,9 +67,9 @@ different name in a part's drawing code counts with all its letters and its slas
 So does each entry and part. One that is used in several places can count more than once. A
 file that needs more isn't taken.
 
-A file can have at most 10,000,000 bytes of drawing code, unpacked. A part counts each time
-it is read, as one byte more than it has. So a form can count twice, and a drawn letter
-counts again for each font that has it.
+A file can have at most 256,000 bytes of drawing code, unpacked. That includes the code of
+the signature pages. A part counts each time it is read, as one byte more than it has. So
+a form can count twice, and a drawn letter counts again for each font that has it.
 
 A paper is also refused when a page mixes its colors in any way but plain gray, RGB or
 CMYK (the `/CS` of the page's own `/Group`).
@@ -88,6 +89,12 @@ with the page's own fonts, colors and pictures. It draws nothing outside the pag
 box. The page itself draws only the band and then that block. The page keeps its links
 and a copy of the paper's lists (fonts, colors, pictures and the rest). Only the paper's
 own meaning of plain gray, RGB and CMYK is left out of that copy. The block still has it.
+
+A file can have at most 32 separate drawings: parts of a page, forms, patterns and drawn
+letters. One that is used many times counts once.
+
+The cleaning refuses all of these already, because it makes such a sample too
+(`docs/onboarding-signed-pdf.md`, "What is refused").
 
 A refused paper can't be published. The answer is then "We can't make a sample of this
 document.", and to tell whoever looks after the site. What exactly is wrong with the file

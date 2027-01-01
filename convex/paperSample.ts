@@ -10,6 +10,7 @@ import {
   type SignatureFacts,
 } from "../src/lib/signed-pdf/page-texts";
 import { addSampleBand, SAMPLE_TEXT } from "../src/lib/signed-pdf/sample-band";
+import { SignedPdfError } from "../src/lib/signed-pdf/signature-page";
 import { currentWording } from "./lib/consent";
 import { dayAt } from "./lib/paperWords";
 import { type ActionCtx, internalAction } from "./lib/server";
@@ -40,7 +41,7 @@ const made = v.union(
     consent: v.object({ version: v.string(), sha256: v.string() }),
   }),
   v.literal("changed"),
-  /** The band can't go on this paper, now or later. */
+  /** The signature pages or the band can't go on this paper, now or later. */
   v.literal("noSample"),
 );
 
@@ -74,8 +75,11 @@ async function makeSample(
     new Uint8Array(file),
     LAYOUT_VERSION,
     facts,
-  );
-  const sample = await addSampleBand(copy).catch(() => null);
+  ).catch((error) => {
+    if (error instanceof SignedPdfError) return null;
+    throw error;
+  });
+  const sample = copy && (await addSampleBand(copy).catch(() => null));
   if (!sample) return "noSample";
   return {
     ...{ file, sample: sample.buffer },

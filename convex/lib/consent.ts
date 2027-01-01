@@ -20,7 +20,9 @@ type Mark = {
 /** Never change the wording of a version: new wording gets a new version. "1" was
  * a draft that nothing was signed with, and is never used again. Once a
  * document is published, change neither: nothing can approve it again with other
- * wording yet, and it can be given, opened and signed only with this one. */
+ * wording yet, and it can be given, opened and signed only with this one. Before a
+ * longer wording goes live, clean every paper on the list again, to see that it
+ * still fits. */
 const CURRENT: Text = {
   version: "2",
   wording:
