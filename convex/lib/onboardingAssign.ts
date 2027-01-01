@@ -303,6 +303,19 @@ async function requireInUse(
   return versionId;
 }
 
+/** Refuses a document to sign, and names it only to an account that runs signing. */
+export async function requireNotToSign(
+  ctx: Ctx,
+  access: Access,
+  { kind, title }: Doc<"onboardingTasks">,
+): Promise<void> {
+  if (kind !== "sign") return;
+  await requireRunsSigning(ctx, access);
+  throw new ConvexError(
+    `${title} is given on its own, with your password. Untick it.`,
+  );
+}
+
 /** What giving this task needs, or the first reason why it can't be given. A
  * document to sign needs more: `requireTrial`. */
 async function requireGivable(
@@ -321,12 +334,7 @@ async function requireGivable(
     throw new ConvexError("Only a document to sign is given this way.");
   }
   requireMayGiveVideo(access, personId, task);
-  if (how === "alone" && task.kind === "sign") {
-    await requireRunsSigning(ctx, access);
-    throw new ConvexError(
-      `${task.title} is given on its own, with your password. Untick it.`,
-    );
-  }
+  if (how === "alone") await requireNotToSign(ctx, access, task);
   if (await findOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
@@ -664,6 +672,13 @@ export async function tasksToGive(
   return asked;
 }
 
+/** Each task once, whether it was asked for as a task or as a video. */
+export function requireOnce(asked: Asked[]): void {
+  if (new Set(asked.map(({ task }) => task._id)).size < asked.length) {
+    throw new ConvexError("A task is in the list twice.");
+  }
+}
+
 /** What giving the tasks to one person comes down to. What they have open and
  * keep as it is, is in neither `fresh` nor `optional`. */
 type Plan = {
@@ -675,7 +690,7 @@ type Plan = {
 
 /** Checks everything about giving one person what `tasksToGive` found, and
  * saves nothing: `savePlans` does, in the same mutation. `dueOn` comes from
- * `requireDueDay`. */
+ * `requireDueDay`, and never with an optional video in `asked`. */
 export async function planTasks(
   ctx: Ctx,
   access: Access,
@@ -684,15 +699,7 @@ export async function planTasks(
   dueOn?: string,
 ): Promise<Plan> {
   for (const { task } of asked) requireMayGiveVideo(access, personId, task);
-  if (new Set(asked.map(({ task }) => task._id)).size < asked.length) {
-    throw new ConvexError("A task is in the list twice.");
-  }
-  const dated = dueOn && asked.find(({ required }) => required === false);
-  if (dated) {
-    throw new ConvexError(
-      `${dated.task.title} is optional, so it can't have a due date.`,
-    );
-  }
+  requireOnce(asked);
   const plan: Plan = { fresh: [], optional: [], notReady: [], toRead: [] };
   for (const { task, required = true } of asked) {
     const isVideo = task.kind === "video";
@@ -756,7 +763,11 @@ export async function savePlans(
   // Asked for once, for all of them together: each call plans a job of its own.
   const versions = new Map(toRead.map((version) => [version._id, version]));
   await askToReadFiles(ctx, [...versions.values()], access.user._id);
-  return [...new Map(notReady.map((video) => [video.taskId, video])).values()];
+  // Each video once. People can do different versions of it: one that failed
+  // needs somebody to act, so it counts over one that is still waiting.
+  const failed = notReady.filter(({ state }) => state === "failed");
+  const videos = [...notReady, ...failed];
+  return [...new Map(videos.map((video) => [video.taskId, video])).values()];
 }
 
 /** Starts the caller's own open task of a video in Resources, and returns the

@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen does yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen sets or shows one yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -14,7 +14,7 @@ Only `onboardingGroups.giveToPeople` and `onboardingGroups.setDueDate` take a du
 
 ## Setting a due date
 
-Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `YYYY-MM-DD`, from today to the same day next year, and today is the day in Central time (`requireDueDay` in `convex/lib/dates.ts`). Only a required task can have one, and never a document to sign.
+Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `YYYY-MM-DD`, from today to the same day next year, and today is the day in Central time (`requireDueDay` in `convex/lib/dates.ts`). Only a required task can have one, and never a document to sign. Nobody sets their own.
 
 ### Giving tasks to several people
 
@@ -23,15 +23,17 @@ Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `Y
 - Everybody gets everything, or nobody gets anything.
 - `dueOn` goes on everything given in the call. Left out, nothing gets a date. With an optional video in the list, a date is refused.
 - What somebody has open already stays as it is, with the date it had or none. An open optional video that is asked for as required becomes required, and takes the date if there is one.
-- One call takes up to 25 people, each once, and up to 100 tasks for everybody together: people times tasks, so 10 people can get 10 tasks each. One person still gets at most 50. 100 uses less than half of what Convex lets one call read and write, and `convex/onboardingGroups.test.ts` measures that.
+- One call takes up to 25 people, each once, and up to 100 tasks for everybody together: people times tasks, so 10 people can get 10 tasks each. One person still gets at most 50. `convex/onboardingGroups.test.ts` measures the largest call for people with 40 ended tasks each: it uses less than half of what Convex lets one call read and write. Longer lists use more, because each new task reads the person's whole list.
 
-The answer has `people`, in the order that was sent, each with `userId`, `given`, `madeRequired` (open optional videos that are required now) and `alreadyHad`. When a video to be required isn't ready, `people` is empty and `notReady` lists the videos, as for one person.
+The answer has `people`, in the order that was sent, each with `userId`, `given`, `madeRequired` (open optional videos that are required now) and `alreadyHad`. When a video to be required isn't ready, `people` is empty and `notReady` lists the videos, each once, as for one person. People can do different versions of a video: when one of those has failed, it says `failed`.
 
-A refusal about somebody starts with their name: "Sam: Invoices is for contractors only. Untick it, or change the work type." First the call looks at everybody in the list. With one person in it that the caller may not see, or an account that doesn't exist, the answer is only "You do not have access to that."
+A refusal about somebody starts with their name: "Sam: Invoices is for contractors only. Untick it, or change the work type." One that is the same for everybody has no name: how many people or tasks there are, somebody or a task that is in the list twice, a day that can't be used, a date with an optional video, or a task or video that isn't there. Before it names anybody, the call looks at everybody in the list. With one person in it that the caller may not see, or an account that doesn't exist, the answer is only "You do not have access to that."
+
+A document to sign in the list is refused too, also when everybody has it open. Somebody who doesn't run signing gets that same answer for it, also when they may see everybody. The two accounts that run signing are told "Agreement is given on its own, with your password. Untick it."
 
 ### Changing it later
 
-`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to, but not on the caller's own. The same date again saves nothing, also when that day has passed.
+`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to. The same date again saves nothing, also when that day has passed.
 
 ### What the audit log keeps
 
