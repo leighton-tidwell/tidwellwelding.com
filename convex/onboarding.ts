@@ -279,8 +279,9 @@ export const assign = mutation({
   },
 });
 
-/** Takes a task of any kind off the list of somebody below the caller, for good.
- * That person sees who closed it and when, never the reason. */
+/** Takes a task of any kind off somebody's list, for good: of somebody below the
+ * caller, and a document to sign by the rule in `mayClose`. That person sees who
+ * closed it and when, never the reason. */
 export const closeTask = mutation({
   args: {
     token: v.string(),

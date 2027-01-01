@@ -193,9 +193,11 @@ async function forSigning(
   if (!(await mayRunSigning(ctx, access.user))) return {};
   const refusal = await refusalOf(ctx, assignment);
   const open = assignment.state === "open";
+  // Nobody is told why their own document was closed, only by whom and when.
+  const own = assignment.userId === access.user._id;
   return {
     ...(person && { email: person.email }),
-    ...(assignment.ended && { reason: assignment.ended.reason }),
+    ...(assignment.ended && !own && { reason: assignment.ended.reason }),
     ...(refusal && {
       refused: {
         said: refusal.why.startsWith("refused") ? "refused" : "wontSign",
