@@ -28,7 +28,9 @@ function add<T extends TableNames>(
 ) {
   const file = test.info().outputPath(`${table}.jsonl`);
   writeFileSync(file, JSON.stringify(row));
-  if (convexLocal("import", "--table", table, "--append", file) === undefined) {
+  // Without --yes it fails while another spec's import is still running.
+  const args = ["import", "--table", table, "--append", "--yes", file];
+  if (convexLocal(...args) === undefined) {
     throw new Error(`convex import ${table} failed`);
   }
 }

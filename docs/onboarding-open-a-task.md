@@ -21,8 +21,8 @@ Add one line to `TASK_PAGES` in `required-task.tsx`:
 video: VideoPage,
 ```
 
-A page that needs more than `TaskPageProps` gets a small wrapper there, as `VideoPage` gives
-`RequiredVideoTask` its `start`.
+A page that takes a prop that isn't in `TaskPageProps` gets a small wrapper there:
+`VideoPage` gives `RequiredVideoTask` its `start`.
 
 - The page gets `TaskPageProps`, from `required-task.tsx`. `Task` is one row of
   `onboarding.mine` and is exported from `required-tasks.tsx`. Anything more the
