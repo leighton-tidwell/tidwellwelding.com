@@ -46,6 +46,7 @@ describe("a link to a screen", () => {
     },
     { name: "people", role: ["no_role"], status: ["invited"], sort: "role" },
     { name: "onboarding" },
+    { name: "onboarding-give" },
     { name: "onboarding-lists" },
     { name: "onboarding-lists", id: "hr.employee" },
     { name: "resource", id: "r1" as Id<"resources"> },

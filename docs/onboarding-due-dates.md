@@ -1,6 +1,6 @@
 # Due dates and finished onboarding
 
-Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The backend can [set a due date](#setting-a-due-date), but no screen sets or shows one yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
+Three optional fields in the database: the due date of a task, when a person was given their starter tasks, and when they finished their onboarding. The page [Give tasks](onboarding-give-tasks.md) [sets a due date](#setting-a-due-date), but no screen shows one on a task yet. Nothing records the starter tasks yet, so nobody is marked as finished yet either. The rule in `convex/lib/onboardingLock.ts` goes by the date and the mark, but only while the lock setting is on, and it is off ([the onboarding lock](onboarding-lock.md)). So neither closes anything.
 
 | Field                         | What it holds                                                                                                            | Missing means             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------- |

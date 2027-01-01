@@ -66,7 +66,13 @@ describe("who gets there", () => {
   test.each<Role>(["employee", "manager"])(
     "%s neither has it in the menu nor gets there by address, as HR does",
     (role) => {
-      const ways = ["onboarding", "onboarding-lists", "papers", "task-list"];
+      const ways = [
+        "onboarding",
+        "onboarding-give",
+        "onboarding-lists",
+        "papers",
+        "task-list",
+      ];
       for (const way of ways) {
         signIn("hr");
         show(`?screen=${way}`);
@@ -80,7 +86,7 @@ describe("who gets there", () => {
         expect(menu().map(words)).not.toContain("Onboarding");
         expect(heading()).not.toBe(title);
         expect(JSON.stringify(server.asked)).not.toMatch(
-          /onboarding:usualLists|onboarding:tasks|paperState:|paperLook:/,
+          /onboarding:usualLists|onboarding:tasks|onboardingChoices:|paperState:|paperLook:/,
         );
         cleanup();
       }

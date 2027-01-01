@@ -1,6 +1,6 @@
 # What the page for giving tasks can offer
 
-`choices` in `convex/onboardingChoices.ts` is a read-only query for somebody with `onboarding.manage`. It takes only `token` and gives back the people and tasks for [giving tasks to several people](onboarding-due-dates.md#giving-tasks-to-several-people). No screen calls it yet.
+`choices` in `convex/onboardingChoices.ts` is a read-only query for somebody with `onboarding.manage`. It takes only `token` and gives back the people and tasks for [giving tasks to several people](onboarding-due-dates.md#giving-tasks-to-several-people). The page [Give tasks](onboarding-give-tasks.md) calls it.
 
 It has no rules of its own: it asks the checks that `giveToPeople` runs. It is a picture of one moment, so `giveToPeople` still checks everything again.
 

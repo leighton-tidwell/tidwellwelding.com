@@ -2,19 +2,39 @@
 
 import { useQuery } from "convex/react";
 import type { ReactNode } from "react";
-import { Icon } from "@/components/ds";
+import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import { api } from "../../../convex/_generated/api";
+import type { Given } from "./give-tasks";
 import { ScreenLink, type View } from "./links";
+import { Note } from "./note";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
 
 type Props = { token: string; onOpen: (to: View) => void };
 
 /** Where everything about onboarding starts, for who may manage it. */
-export function Onboarding(props: Props) {
+export function Onboarding({ given, ...props }: Props & { given?: Given }) {
   return (
     <>
-      <PageHeader title="Onboarding" meta="What new people get." />
+      <PageHeader
+        title="Onboarding"
+        meta="What new people get."
+        aside={
+          <Button
+            iconLeft={<Icon name="plus" size={18} />}
+            onClick={() => props.onOpen({ name: "onboarding-give" })}
+          >
+            Give tasks
+          </Button>
+        }
+      />
+      {given && (
+        <div className="gv-given">
+          <Note icon="circle-check" title={given.title}>
+            {given.more && <p>{given.more}</p>}
+          </Note>
+        </div>
+      )}
       <section className="adm-stack">
         <h2 className="adm-section-title">Set up</h2>
         <SetUpRows {...props} />

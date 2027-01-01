@@ -5642,6 +5642,124 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   }
 }
 
+/* Giving tasks: who, what and until when, one card under the other. */
+.gv-page {
+  max-width: 920px;
+}
+
+.adm .gv-page > .admin-card {
+  margin: 0;
+}
+
+.gv-page p {
+  margin: 0;
+}
+
+.gv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 0 var(--adm-space-5);
+}
+
+/* The boxes stand under the heading, and a row is as wide as before. */
+.gv-page :is(.gv-grid, .admin-card) > .adm-option {
+  margin-inline: calc(-1 * var(--adm-space-3));
+}
+
+.gv-grid .adm-option__label > span {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+}
+
+.adm .gv-page .adm-option:has(:disabled) {
+  color: var(--adm-ink-2);
+  cursor: default;
+}
+
+.adm .gv-h {
+  margin: 0 0 var(--adm-space-1);
+  font-size: var(--adm-text-body);
+  font-weight: var(--adm-weight-medium);
+  color: inherit;
+}
+
+.gv-rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.gv-find,
+.gv-foot {
+  display: grid;
+  gap: var(--adm-space-4);
+}
+
+.gv-chosen {
+  display: grid;
+  gap: var(--adm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-chosen :is(strong, span) {
+  display: block;
+  font-weight: var(--adm-weight);
+  overflow-wrap: anywhere;
+}
+
+.gv-until {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+/* Under the words of its choice. */
+.gv-date {
+  max-width: 280px;
+  padding: var(--adm-space-3) 0 var(--adm-space-2) 44px;
+}
+
+.gv-foot {
+  margin-top: var(--adm-space-3);
+}
+
+.gv-foot .admin-gate__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--adm-space-4);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gv-foot .admin-actions {
+  margin: 0;
+}
+
+/* What was given, on the page they come back to. */
+.gv-given {
+  max-width: 920px;
+  margin-bottom: var(--adm-space-5);
+}
+
+@media (min-width: 640px) {
+  .gv-find,
+  .gv-until {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .gv-date {
+    grid-area: 2 / 1;
+  }
+
+  .gv-chosen {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+}
+
 /* One document to sign: one column, as wide as a line reads well. */
 .adm-paper {
   max-width: 640px;

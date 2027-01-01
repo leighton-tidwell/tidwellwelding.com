@@ -6,7 +6,9 @@ lists all light it. The first two kept their addresses.
 
 ## Onboarding
 
-`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. Under "Set up" is a row for each
+`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. The button "Give tasks" opens
+[the page for giving tasks](onboarding-give-tasks.md), and what was given there shows at the
+top until they leave this page. Under "Set up" is a row for each
 part that has a page:
 
 - **Default lists**, with how many lists there are.
