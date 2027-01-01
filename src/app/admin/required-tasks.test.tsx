@@ -87,6 +87,12 @@ const rows = () =>
     );
 const buttons = () => document.querySelectorAll("main .tsws-btn--primary");
 const title = () => screen.getByRole("heading", { level: 1 });
+/** Stops the clock at a time in the shop, which is six hours behind UTC in
+ * winter. Minutes pass with `vi.advanceTimersByTime`. */
+const shopTime = (time: string) => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date(`${time}-06:00`));
+};
 
 beforeEach(() => {
   as("employee");
@@ -101,6 +107,7 @@ afterEach(() => {
   startSession();
   window.sessionStorage.clear();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("the list", () => {
@@ -320,6 +327,79 @@ describe("the list", () => {
     expect([...buttons()]).toEqual([links[2]]);
   });
 
+  test("each open one says until when, the soonest first", () => {
+    shopTime("2026-12-31T12:00");
+    show([
+      task({ title: "No date" }),
+      task({ title: "Later", dueOn: "2027-01-08" }),
+      task({ title: "Now", dueOn: "2026-12-31" }),
+      task({
+        title: "Ended",
+        state: "done",
+        closedAt: day(3),
+        dueOn: "2026-12-30",
+      }),
+      task({
+        title: "Misfit",
+        misfit: "workTypeNotSet",
+        dueOn: "2026-12-29",
+      }),
+    ]);
+    expect(rows()).toEqual([
+      "Misfit Your work type isn't set yet. A developer can set it. Was due Dec 29, 2026 Your work type isn't set yet",
+      "Ended Video Done",
+      "Now Video Today To do",
+      "Later Video Until Jan 8, 2027 To do",
+      "No date Video To do",
+    ]);
+    expect([...buttons()]).toEqual([
+      screen.getByRole("link", { name: "Start video: Now" }),
+    ]);
+  });
+
+  test("an open optional video has a list of its own, and nothing counts it", () => {
+    const optional = task({ title: "Extra", required: false, secondsLeft: 60 });
+    const seen = task({ required: false, state: "done", closedAt: day(2) });
+    const extras = () =>
+      within(
+        screen.getByRole("list", { name: "Optional videos" }),
+      ).getAllByRole("link");
+    show([
+      optional,
+      seen,
+      task({ title: "Done", state: "done", closedAt: day(2) }),
+      // Its round starts here: an optional one that is open doesn't hold the
+      // old round together.
+      task({ title: "New", givenAt: day(5) }),
+    ]);
+    expect(rows()).toEqual(["New Video To do"]);
+    expect(screen.getByText("0 of 1 done")).toBeVisible();
+    expect(extras()).toHaveLength(1);
+    expect(extras()[0]).toHaveAccessibleName(
+      "Extra Video. 1 minute left Started",
+    );
+    expect(extras()[0]).toHaveAttribute(
+      "href",
+      `/admin?screen=task&id=${optional.assignmentId}`,
+    );
+    expect([...buttons()]).toEqual([
+      screen.getByRole("link", { name: "Start video: New" }),
+    ]);
+    cleanup();
+
+    show([optional, seen]);
+    expect(
+      screen.getByText("You have no required tasks right now."),
+    ).toBeVisible();
+    expect(screen.queryByText(/finish these soon|done$/)).toBeNull();
+    expect(extras()).toHaveLength(1);
+    expect(buttons()).toHaveLength(0);
+    cleanup();
+
+    show([task(), seen]);
+    expect(screen.queryByText("Optional videos")).toBeNull();
+  });
+
   test("no red button when none of the open ones fits", () => {
     show([
       task({ kind: "sign", misfit: "wrongWorkType" }),
@@ -395,8 +475,8 @@ describe("the card on the first screen", () => {
   const card = () => screen.queryByRole("link", { name: /^You have/ });
 
   test.each([
-    [1, "You have 1 required task See your task"],
-    [3, "You have 3 required tasks See your tasks"],
+    [1, "You have 1 required task"],
+    [3, "You have 3 required tasks"],
   ])("with %i open it counts them and opens the list", async (n, name) => {
     show([closed(), ...Array.from({ length: n }, () => task())], "");
     // No section is open to them, and that is still said.
@@ -471,6 +551,142 @@ describe("the card on the first screen", () => {
     show([task()], "?screen=time&id=eli");
     expect(eli()).toHaveAttribute("aria-expanded", "true");
     expect(card()).toBeVisible();
+  });
+
+  /** What the card lists under its title. */
+  const named = () =>
+    [...document.querySelectorAll(".ob-card li")].map((it) =>
+      it.textContent?.trim(),
+    );
+
+  test("names three, the late ones first, and counts the rest", () => {
+    shopTime("2026-12-31T12:00");
+    const tasks = [
+      task({ title: "No date" }),
+      task({ title: "Later", dueOn: "2027-01-09" }),
+      task({ title: "Soon", dueOn: "2027-01-08" }),
+      task({ title: "Now", dueOn: "2026-12-31" }),
+      task({ title: "Missed", dueOn: "2026-12-30" }),
+    ];
+    show(tasks, "");
+    expect(named()).toEqual([
+      "Missed Was due Dec 30, 2026",
+      "Now Today",
+      "Soon Until Jan 8, 2027",
+      "and 2 more",
+    ]);
+    expect(screen.getByText("Late")).toBeVisible();
+    cleanup();
+
+    show(tasks.slice(0, 3), "");
+    expect(named()).toEqual([
+      "Soon Until Jan 8, 2027",
+      "Later Until Jan 9, 2027",
+      "No date",
+    ]);
+    expect(screen.queryByText("Late")).toBeNull();
+  });
+
+  test("one due today is late from midnight in the shop", () => {
+    shopTime("2026-12-30T23:59:30");
+    show([task({ title: "It", dueOn: "2026-12-30" })], "");
+    expect(named()).toEqual(["It Today"]);
+    expect(screen.queryByText("Late")).toBeNull();
+    expect(screen.getByText("Today")).toHaveClass("ob-due--today");
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(named()).toEqual(["It Was due Dec 30, 2026"]);
+    expect(screen.getByText(/^Was due/)).toHaveClass("ob-due--late");
+    expect(screen.getByText("Late")).toBeVisible();
+    cleanup();
+
+    shopTime("2026-12-30T23:59:30");
+    show([task({ title: "It", dueOn: "2026-12-30" })]);
+    expect(rows()).toEqual(["It Video Today To do"]);
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(rows()).toEqual(["It Video Was due Dec 30, 2026 To do"]);
+  });
+
+  test("is late for one that can't be done now too", () => {
+    shopTime("2026-12-31T12:00");
+    show([task({ misfit: "workTypeNotSet", dueOn: "2026-12-30" })], "");
+    expect(screen.getByText("Late")).toBeVisible();
+  });
+
+  const finished = () => screen.queryByText(/^You finished/);
+
+  test("says they finished until the end of that day, and isn't a link", () => {
+    shopTime("2026-12-30T23:59:30");
+    const end = Date.now() - 60_000;
+    const before = task({ state: "done", givenAt: 1, closedAt: 2 });
+    const waived = closed({ closedAt: day(3) });
+    const last = task({ state: "done", closedAt: end });
+    show([before, last, waived], "");
+    expect(finished()).toHaveTextContent("You finished your required tasks");
+    // One of the two was closed for them.
+    expect(screen.getByText("Nothing is left to do.")).toBeVisible();
+    expect(finished()?.closest("a")).toBeNull();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(finished()).toBeNull();
+    cleanup();
+
+    shopTime("2026-12-30T12:00");
+    show([task({ state: "done", closedAt: day(30) })], "");
+    expect(finished()).toHaveTextContent(/^You finished your required task$/);
+    expect(screen.getByText("It's done.")).toBeVisible();
+  });
+
+  test("says all are done only when they did every one themselves", () => {
+    shopTime("2026-12-30T12:00");
+    const last = task({ state: "done", closedAt: day(30) });
+    show([task({ state: "done", closedAt: day(29) }), last], "");
+    expect(screen.getByText("All 2 are done.")).toBeVisible();
+    cleanup();
+    for (const state of ["waived", "paper", "declined"] as const) {
+      show([closed({ state, closedAt: day(29) }), last], "");
+      expect(finished()).toHaveTextContent("You finished your required tasks");
+      expect(screen.getByText("Nothing is left to do.")).toBeVisible();
+      expect(screen.queryByText(/are done/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("leaves optional videos out, open and finished", () => {
+    shopTime("2026-12-30T13:00");
+    const open = task({ title: "Extra", required: false });
+    const seen = task({ required: false, state: "done", closedAt: day(30) });
+    show([open, task({ title: "Must" }), seen], "");
+    expect(card()).toHaveAccessibleName("You have 1 required task");
+    expect(screen.getByText("Must")).toBeVisible();
+    expect(screen.queryByText("Extra")).toBeNull();
+    cleanup();
+
+    // The last required one was done today, with an optional one still open.
+    show([open, seen, task({ state: "done", closedAt: day(30) })], "");
+    expect(finished()).toHaveTextContent(/^You finished your required task$/);
+    expect(screen.getByText("It's done.")).toBeVisible();
+    cleanup();
+
+    // HR closed the only required one, and they watched an optional one today.
+    for (const tasks of [[closed({ closedAt: day(29) }), seen], [open]]) {
+      show(tasks, "");
+      expect(card()).toBeNull();
+      expect(finished()).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("says they finished only when they did the last one themselves", () => {
+    shopTime("2026-12-30T13:00");
+    const done = task({ state: "done", closedAt: day(30) - 1 });
+    show([done, closed()], "");
+    expect(finished()).toBeVisible();
+    cleanup();
+    for (const state of ["waived", "paper", "declined"] as const) {
+      show([done, closed({ state, closedAt: day(30) })], "");
+      expect(screen.getByText(/^No sections are open/)).toBeVisible();
+      expect(finished()).toBeNull();
+      cleanup();
+    }
   });
 
   test("is gone with none open, while loading and when it fails", () => {

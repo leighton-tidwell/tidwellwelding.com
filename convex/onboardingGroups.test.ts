@@ -477,10 +477,12 @@ describe("changing a due date", () => {
   test("sets, moves and removes it, with a row for each change only", async () => {
     const id = await had(pat, await newPage("Rules"));
     const open = await t.run((ctx) => ctx.db.get(id));
-    const steps = [LATER, LATER, SOON, null, null];
-    for (const dueOn of steps) {
-      expect(await setDate(id, dueOn)).toBeNull();
+    // Spaces around the day don't count: the second one is the same day again.
+    const steps = [LATER, `\t${LATER} `, ` ${SOON} `, null, null];
+    for (const sent of steps) {
+      expect(await setDate(id, sent)).toBeNull();
       const row = await t.run((ctx) => ctx.db.get(id));
+      const dueOn = sent?.trim();
       expect(row).toEqual(dueOn ? { ...open, dueOn } : open);
     }
     const row = (before: string | null, dueOn: string | null) => ({
