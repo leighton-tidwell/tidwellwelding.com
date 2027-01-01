@@ -2,10 +2,10 @@
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
-import { ask, recheckQuestions } from "./ask";
+import { ask, focusUnderneath, recheckQuestions, returnFocusTo } from "./ask";
 import { idOf, nameOf } from "./default-lists";
 import { cannotFocus } from "./focus";
 import { ScreenLink, type View } from "./links";
@@ -21,7 +21,7 @@ import {
   PageHeader,
   ScreenBoundary,
 } from "./shell";
-import { useWork } from "./use-work";
+import { buttonState, useWork } from "./use-work";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
 type Moved = Pick<Task, "taskId" | "active">;
@@ -122,9 +122,58 @@ export function TaskList(props: Props) {
   );
 }
 
+/** A row that changes group is drawn anew there. If it had the focus, or a
+ * question over the page would give it back to the row, the same control gets it
+ * in the new place. */
+function useFocusTakenAlong(taskId: string) {
+  const row = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const old = row.current;
+    return () => {
+      const under = focusUnderneath();
+      const had = under ?? document.activeElement;
+      if (!had || !old?.contains(had)) return;
+      // The new row is on the page in a moment.
+      queueMicrotask(() => {
+        const controls = document
+          .getElementById(taskId)
+          ?.querySelectorAll<HTMLElement>("summary, a, button");
+        // The summary's words change with the group.
+        const same = [...(controls ?? [])].find(
+          (one) =>
+            one.tagName === had.tagName &&
+            (one.tagName === "SUMMARY" || one.textContent === had.textContent),
+        );
+        if (!same) return;
+        if (under) returnFocusTo(same);
+        else if (cannotFocus(document.activeElement)) same.focus();
+      });
+    };
+  }, [taskId]);
+  return row;
+}
+
 function Groups({ token, onOpen, seesResources }: Props) {
   const tasks = useQuery(api.onboarding.tasks, { token });
   const lists = useQuery(api.onboarding.usualLists, { token });
+  const me = useQuery(api.people.me, { token });
+  // These are here and not in the row, which is drawn anew in another group.
+  const work = useWork();
+  const [opened, setOpened] = useState<readonly string[]>([]);
+  const latest = useRef<readonly Task[]>([]);
+  // A question goes with its task, or it would stay open over another screen.
+  useEffect(() => {
+    latest.current = tasks ?? [];
+    recheckQuestions();
+  }, [tasks]);
+  useEffect(
+    () => () => {
+      latest.current = [];
+      recheckQuestions();
+    },
+    [],
+  );
+
   const [moved, setMoved] = useState<Moved>();
   const retired = useRef<HTMLElement>(null);
   // The button that was pressed went with the row's old place. The list has
@@ -137,20 +186,36 @@ function Groups({ token, onOpen, seesResources }: Props) {
 
   if (!tasks || !lists) return <LoadingState rows={5} />;
 
+  const toggle = (taskId: string, isOpen: boolean) =>
+    setOpened((ids) => [
+      ...ids.filter((id) => id !== taskId),
+      ...(isOpen ? [taskId] : []),
+    ]);
   const rowsOf = (group: Task[]) => (
     <ul role="list" className="admin-list ob-tasks">
       {group.map((task) => (
-        <li key={task.taskId} id={task.taskId}>
-          <TaskRow
-            token={token}
-            task={task}
-            lists={lists}
-            onOpen={onOpen}
-            seesResources={seesResources}
-            isBack={moved?.active === true && moved.taskId === task.taskId}
-            onMoved={setMoved}
-          />
-        </li>
+        <TaskRow
+          key={task.taskId}
+          token={token}
+          task={task}
+          lists={lists}
+          onOpen={onOpen}
+          seesResources={seesResources}
+          runsSigning={me?.runsSigning}
+          work={work}
+          isOpen={opened.includes(task.taskId)}
+          onToggle={(isOpen) => toggle(task.taskId, isOpen)}
+          holds={() =>
+            latest.current.some(
+              (t) => t.taskId === task.taskId && t.active === task.active,
+            )
+          }
+          isBack={moved?.active === true && moved.taskId === task.taskId}
+          onMoved={(to) => {
+            setMoved(to);
+            toggle(to.taskId, false);
+          }}
+        />
       ))}
     </ul>
   );
@@ -201,29 +266,34 @@ function TaskRow({
   lists,
   onOpen,
   seesResources,
+  runsSigning,
+  work,
+  isOpen,
+  onToggle,
+  holds,
   isBack,
   onMoved,
 }: Omit<Props, "back"> & {
   task: Task;
   lists: Lists;
+  /** Nothing while it loads. */
+  runsSigning: boolean | undefined;
+  work: ReturnType<typeof useWork>;
+  isOpen: boolean;
+  onToggle: (isOpen: boolean) => void;
+  /** Whether the task is still in use, or still not, as it is drawn here. */
+  holds: () => boolean;
   isBack: boolean;
   onMoved: (moved: Moved) => void;
 }) {
   const { taskId, title, active, replacement } = task;
   const retire = useMutation(api.onboarding.retireTask);
   const unretire = useMutation(api.onboarding.unretireTask);
-  const { busy, error, run } = useWork();
+  const { doing, error, failed, run } = work;
   const titleId = useId();
   const listsId = useId();
-  const here = useRef(false);
-  // A question goes with its row, or it would stay open over another screen.
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-      recheckQuestions();
-    };
-  }, []);
+  const row = useFocusTakenAlong(taskId);
+  const button = `${active ? "stop" : "bring back"} ${taskId}`;
 
   const change = active
     ? {
@@ -246,9 +316,9 @@ function TaskRow({
   const askFirst = () =>
     ask({
       ...question,
-      holds: () => here.current,
+      holds,
       onYes: async () => {
-        if (await run(() => send({ token, taskId }), fallback)) {
+        if (await run(() => send({ token, taskId }), fallback, button)) {
           onMoved({ taskId, active: !active });
         }
       },
@@ -336,7 +406,7 @@ function TaskRow({
           .
         </p>
       )}
-      {error && (
+      {failed === button && (
         <p className="admin-gate__error" role="alert">
           {error}
         </p>
@@ -347,15 +417,19 @@ function TaskRow({
         <p>
           {title} was replaced by {replacement.title}.
         </p>
+      ) : task.kind === "sign" && !active && !runsSigning ? (
+        runsSigning === false && (
+          <p>Only an account that runs signing can bring this document back.</p>
+        )
       ) : (
         <div className="admin-actions admin-actions--flush">
           <Button
             variant="secondary"
             harmless
-            ariaBusy={busy}
+            {...buttonState(button, { doing, working: doing !== null })}
             ariaDescribedBy={titleId}
             onClick={() => {
-              if (!busy) askFirst();
+              if (doing === null) askFirst();
             }}
           >
             {question.yes}
@@ -365,23 +439,28 @@ function TaskRow({
     </>
   );
 
-  // Always there, for contractors: nothing to change, so nothing to open.
-  if (task.kind === "taxform") return <div className="admin-row">{name}</div>;
-  if (!active) {
-    return (
-      <div className="ob-task-open">
-        {name}
-        {rest}
-      </div>
-    );
-  }
   return (
-    <details>
-      <summary className="admin-row">
-        {name}
-        <Icon name="chevron-right" className="admin-row__chev ob-chev" />
-      </summary>
-      <div className="ob-task-open">{rest}</div>
-    </details>
+    <li id={taskId} ref={row}>
+      {/* Always there, for contractors: nothing to change, so nothing to open. */}
+      {task.kind === "taxform" ? (
+        <div className="admin-row">{name}</div>
+      ) : active ? (
+        <details
+          open={isOpen}
+          onToggle={(event) => onToggle(event.currentTarget.open)}
+        >
+          <summary className="admin-row">
+            {name}
+            <Icon name="chevron-right" className="admin-row__chev ob-chev" />
+          </summary>
+          <div className="ob-task-open">{rest}</div>
+        </details>
+      ) : (
+        <div className="ob-task-open">
+          {name}
+          {rest}
+        </div>
+      )}
+    </li>
   );
 }

@@ -14,6 +14,7 @@ test.describe.configure({ timeout: 90_000 });
  * password are created by tests/e2e/admin.setup.ts before the suite runs, which
  * writes the credentials to tests/e2e/.admin-credentials.json.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
@@ -3310,6 +3311,14 @@ test.describe("signing out", () => {
   });
 });
 
+function importRows(table: string, ...rows: object[]) {
+  const file = test.info().outputPath(`${table}.jsonl`);
+  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n"));
+  expect(
+    convexLocal("import", "--table", table, "--append", file),
+  ).toBeDefined();
+}
+
 // @live: imports its task to skip a video upload; only the local stack allows it.
 test("a video is stopped and brought back", { tag: "@live" }, async ({
   page,
@@ -3318,12 +3327,8 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   const createdBy = convexRun("auth:createAdminUser", {
     email: `e2e-tasks-${Date.now()}@tidwellwelding.test`,
   });
-  const file = test.info().outputPath("task.jsonl");
   const task = { kind: "video", title, active: true, createdBy, updatedAt: 1 };
-  writeFileSync(file, JSON.stringify(task));
-  expect(
-    convexLocal("import", "--table", "onboardingTasks", "--append", file),
-  ).toBeDefined();
+  importRows("onboardingTasks", task);
 
   await signIn(page);
   await page.getByRole("link", { name: "Onboarding", exact: true }).click();
@@ -3363,4 +3368,67 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
   await expect(summary).toContainText("It is in use again.");
   await page.reload();
   await expect(summary).toBeVisible();
+});
+
+// @live: imports its tasks, and a session of the local owner who runs signing.
+test("a document to sign is brought back by who runs signing", {
+  tag: "@live",
+}, async ({ page }) => {
+  const now = Date.now();
+  const paper = uniqueName("Shop rules");
+  const video = uniqueName("Grinder safety");
+  // admin.setup.ts makes this account. The one the specs sign in with is another
+  // owner, who doesn't run signing.
+  const userId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  const token = randomUUID();
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = now + 3_600_000;
+  importRows("adminSessions", { tokenHash, userId, createdAt: now, expiresAt });
+  const stopped = { active: false, createdBy: userId, updatedAt: now };
+  importRows(
+    "onboardingTasks",
+    { kind: "sign", title: paper, audience: "both", ...stopped },
+    { kind: "video", title: video, ...stopped },
+  );
+
+  const list = `${ADMIN_URL}?screen=task-list`;
+  const unused = page.locator("summary", { hasText: "No longer in use" });
+  const rowOf = (title: string) =>
+    page.getByRole("listitem").filter({ hasText: title });
+  const button = (title: string) =>
+    rowOf(title).getByRole("button", { name: "Bring it back" });
+  const only =
+    "Only an account that runs signing can bring this document back.";
+
+  await signIn(page);
+  await page.goto(list);
+  await unused.click();
+  await expect(rowOf(paper)).toContainText(only);
+  await expect(button(paper)).toHaveCount(0);
+  await expect(button(video)).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+
+  await page.evaluate(
+    ([key, value]) => window.sessionStorage.setItem(key, value),
+    ["tsws_admin_session", token] as const,
+  );
+  // The list's history entry is the first account's, and a visit to the same
+  // address keeps it: that would open the Overview.
+  await page.goto(ADMIN_URL);
+  await page.goto(list);
+  await unused.click();
+  await expect(button(video)).toBeVisible();
+  await expect(rowOf(paper)).not.toContainText(only);
+  await button(paper).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText(`Use "${paper}" again?`);
+  await question.getByRole("button", { name: "Bring it back" }).click();
+  const summary = rowOf(paper).locator("summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText("It is in use again.");
 });
