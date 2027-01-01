@@ -47,7 +47,7 @@ Steps 1 to 6 are done for the whole call first. Then each task goes through 7 an
 
 An open required video is skipped before its files are looked at. It never becomes optional.
 
-An open optional one that is asked for as required goes through every check above again. It keeps its place in the list, who gave it and when. It gets the due date of the call, which `onboarding.assign` never has. If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
+An open optional one that is asked for as required goes through every check above again. It keeps who gave it and when. It gets the due date of the call, which `onboarding.assign` never has, and its place on Your required tasks goes by that date ([what the person sees](onboarding-due-dates.md#what-the-person-sees)). If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
 
 ## What is saved
 
@@ -60,5 +60,7 @@ Giving a video doesn't share it: the person can't open it in Resources because o
 
 ## What an optional one changes
 
-- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else. No screen shows it yet.
+- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else.
+- The card over the person's first screen doesn't name or count an optional video. On Your required tasks an open one is in a list of its own, "Optional videos", below the required ones and outside their count. Once it has ended it isn't shown. No other screen leads to it, and the card isn't there for somebody who only has optional videos open, so they get to that list only by its address.
+- An optional video that becomes required keeps the day it was first given. So the count on Your required tasks also takes in the required tasks that were given after that day, finished ones too. Nothing stores when it became required.
 - An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.
