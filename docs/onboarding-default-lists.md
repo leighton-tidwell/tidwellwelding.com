@@ -34,5 +34,6 @@ to a person yet.
   type. From 1100 pixels wide it is beside the others, and the first one is open when the address
   names none. On anything narrower it is a page of its own, with a link back to all lists.
   An address for a list that isn't there for this person leads to all lists.
-- **A task** shows its place in the list, its title, and what someone does with it, as on
-  the Videos page. One that was stopped stays in its place and says "No longer in use".
+- **A task** shows its place in the list, its title, and what someone does with it, in the
+  same words as on the Videos page. A video's length here is always the one a browser gave.
+  One that was stopped stays in its place and says "No longer in use".

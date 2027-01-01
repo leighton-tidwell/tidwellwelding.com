@@ -173,10 +173,10 @@ describe("the list", () => {
       task({ title: "F", video: video("checking") }),
     ]);
     expect(groups()).toEqual([
-      ["Ready to give", "C Video, 2 minutes · On no list"],
+      ["Ready to give", "C Video, 2 minutes · On none of your lists"],
       [
         "Not ready yet",
-        "F Video, 2 minutes · On no list We are checking the file. This can take a few minutes, sometimes longer.",
+        "F Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
       ],
       [
         "Documents",
@@ -194,11 +194,14 @@ describe("the list", () => {
   });
 
   test.each<[string, Task]>([
-    ["Video · On no list", task({ seconds: null })],
-    ["Video, less than a minute · On no list", task({ seconds: 59 })],
-    ["Video, 1 minute · On no list", task({ seconds: 60 })],
+    ["Video · On none of your lists", task({ seconds: null })],
     [
-      "Video, 3 minutes · On no list",
+      "Video, less than a minute · On none of your lists",
+      task({ seconds: 59 }),
+    ],
+    ["Video, 1 minute · On none of your lists", task({ seconds: 60 })],
+    [
+      "Video, 3 minutes · On none of your lists",
       task({ seconds: 60, video: video("ready", 150_000) }),
     ],
     ["Read and sign, edition 1.0 · Both", paper({ edition: "1.0" })],
@@ -221,27 +224,27 @@ describe("the list", () => {
   test.each<[string, string, Task["video"]]>([
     [
       "its file is being read",
-      "Video, 2 minutes · On no list We are checking the file. This can take a few minutes, sometimes longer.",
+      "Video, 2 minutes · On none of your lists We are checking the file. This can take a few minutes, sometimes longer.",
       video("checking"),
     ],
     [
       "nobody has read its file",
-      "Video, 2 minutes · On no list The file hasn't been checked yet.",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
       video("notChecked"),
     ],
     [
       "the server says nothing about its file",
-      "Video, 2 minutes · On no list The file hasn't been checked yet.",
+      "Video, 2 minutes · On none of your lists The file hasn't been checked yet.",
       undefined,
     ],
     [
-      "its length couldn't be read",
-      "Video · On no list We couldn't read how long it is. Upload it again in Resources.",
+      "a file couldn't be read and it has no length yet",
+      "Video · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
       video("failed"),
     ],
     [
-      "its captions or cover couldn't be read",
-      "Video, 1 minute · On no list We couldn't read all of its files. Upload them again in Resources.",
+      "a file couldn't be read and it has a length",
+      "Video, 1 minute · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
       video("failed", 60_000),
     ],
   ])("a video isn't ready yet when %s", (_, line, files) => {
@@ -282,7 +285,7 @@ describe("the list", () => {
     expect(groups()[0]).toEqual([
       "Ready to give",
       "Ladders Video, 2 minutes · On 2 lists",
-      "Other Video, 2 minutes · On no list",
+      "Other Video, 2 minutes · On none of your lists",
     ]);
     await open("Ladders");
     const on = screen.getByRole("list", { name: "On these lists" });
@@ -301,7 +304,7 @@ describe("the list", () => {
     const it = task({ title: "Ladders" });
     show([it]);
     await open("Ladders");
-    screen.getByText(/^It isn't on a default list\./);
+    screen.getByText(/^It isn't on any of your default lists\./);
     await enter(screen.getByRole("link", { name: "Default lists" }));
     expect(heading()).toBe("Default lists");
   });
@@ -461,7 +464,7 @@ describe("stop and bring back", () => {
     );
     expect(groups()[0]).toEqual([
       "Ready to give",
-      "Ladders Video, 2 minutes · On no list",
+      "Ladders Video, 2 minutes · On none of your lists",
     ]);
   });
 

@@ -1,7 +1,7 @@
 # The Videos page
 
-The page where the people who run onboarding see every video in Resources that
-can be given, whether it is ready, and which default lists it is on. They stop
+The page where the people who run onboarding see the videos from Resources,
+whether each is ready to give, and which default lists it is on. They stop
 using one here and bring it back. Documents can be stopped and brought back
 here too, and nowhere else. It is in `src/app/admin/task-list.tsx`. What the
 server does is in
@@ -28,13 +28,14 @@ given to anyone yet, so the page has no button for it.
   says why: the file hasn't been checked yet, it is being checked, or we
   couldn't read it. While reading is switched off, every video hasn't been
   checked yet.
-- **What a video's row says.** Its title, its length, and on how many default
-  lists it is. The length is the one the server read. Until there is one it is
-  what a browser gave (`onboardingVersions.seconds`), and a file we couldn't read
-  shows none.
+- **What a video's row says.** Its title, its length, and, while it is in use,
+  on how many default lists it is. The length is the one the server read. Until
+  there is one it is what a browser gave (`onboardingVersions.seconds`), or none
+  if we couldn't read one of its files.
 - **Default lists.** Counted are the lists `onboarding.usualLists` gives this
-  person. Opened, the row has a link to each. Somebody who gets no list at all
-  isn't told how many there are. Names and files are changed in Resources.
+  person, so "On none of your lists" doesn't rule out a list of somebody else.
+  Opened, the row has a link to each. Somebody who gets no list at all isn't
+  told how many there are. Names and files are changed in Resources.
 - **What a document's row says.** The title, what someone does with it, and who
   it is for. The words come from the task's kind: `sign` says "Read and sign",
   `acknowledge` "Open it, then sign that you received it", and the W-9 "Fill in

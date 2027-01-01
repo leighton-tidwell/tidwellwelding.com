@@ -3337,7 +3337,7 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
 
   await expect(summary).toContainText("The file hasn't been checked yet.");
   await summary.click();
-  await expect(row).toContainText("It isn't on a default list.");
+  await expect(row).toContainText("It isn't on any of your default lists.");
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     expect(

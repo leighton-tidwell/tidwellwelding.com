@@ -114,6 +114,9 @@ video that is neither is always `notChecked`, also with a file still in line.
 `lengthMs` is the length the server read, or `null` without one. It only needs the video
 itself, so it can be there while the captions or cover wait, or when one of them failed.
 
+`deleted` is `true` for a video that was deleted in Resources, and left out for any other
+([A task whose video is gone](onboarding-task-files.md#a-task-whose-video-is-gone)).
+
 ## The jobs
 
 `convex/fileJobs.ts` has four internal functions:

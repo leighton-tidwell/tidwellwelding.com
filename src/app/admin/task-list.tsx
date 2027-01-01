@@ -37,15 +37,13 @@ function whyNotReady({ video }: Task): string {
   if (video?.state === "checking") {
     return "We are checking the file. This can take a few minutes, sometimes longer.";
   }
-  if (video?.state !== "failed") return "The file hasn't been checked yet.";
-  // With a length it was the captions or the cover that failed.
-  return video.lengthMs === null
-    ? "We couldn't read how long it is. Upload it again in Resources."
-    : "We couldn't read all of its files. Upload them again in Resources.";
+  return video?.state === "failed"
+    ? "We couldn't read all of its files. Upload them again in Resources."
+    : "The file hasn't been checked yet.";
 }
 
 /** The length the server read. Until it has one, what a browser said, unless
- * the page says that we couldn't read it. */
+ * the page says that we couldn't read all of its files. */
 function secondsOf({ video, seconds }: Task): number | null {
   if (typeof video?.lengthMs === "number") return video.lengthMs / 1000;
   return video?.state === "failed" ? null : seconds;
@@ -264,7 +262,7 @@ function TaskRow({
   const onLists =
     inUseVideo &&
     lists.length > 0 &&
-    `On ${on.length === 0 ? "no list" : countOf(on.length, "list")}`;
+    `On ${on.length === 0 ? "none of your lists" : countOf(on.length, "list")}`;
   const resources: View = { name: "resources" };
 
   const name = (
@@ -317,7 +315,7 @@ function TaskRow({
       )}
       {onLists && on.length === 0 && (
         <p>
-          It isn't on a default list.{" "}
+          It isn't on any of your default lists.{" "}
           <ScreenLink
             to={{ name: "onboarding-lists" }}
             onOpen={() => onOpen({ name: "onboarding-lists" })}
