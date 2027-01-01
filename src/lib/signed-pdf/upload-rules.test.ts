@@ -94,22 +94,26 @@ describe("an uploaded PDF", () => {
   const list = "/ColorSpace<</L[/Indexed/DeviceRGB 1<000000ffffff>]>>";
   const change = (to = 1, way = 1) =>
     `<</FunctionType 2/Domain[0 1]/C0[0]/C1[${to}]/N ${way}>>`;
-  const shading = (coords = "0 0 99 0", keys = "", by = change()) => ({
-    lists: `/Shading<</H<</ShadingType 2/ColorSpace/DeviceGray/Coords[${coords}]/Function ${by}${keys}>>>>`,
+  const shading = (
+    coords = "0 0 99 0",
+    keys = "",
+    by = change(),
+    color = "/DeviceGray",
+  ) => ({
+    lists: `/Shading<</H<</ShadingType 2/ColorSpace${color}/Coords[${coords}]/Function ${by}${keys}>>>>`,
     code: "/H sh",
   });
-  const ink = "[/Separation/Ink/DeviceGray<</FunctionType 2/Domain[0 1]/N 1>>]";
+  const ink = `[/Separation/Ink/DeviceGray${change()}]`;
+  const inks = `[/DeviceN[/Ink]/DeviceGray${change()}]`;
   test("can use each part that it lists", async () => {
     const font = "/Font<</F 7 0 R>>";
     const inForm = { ...drawing, more: [form(WORDS, font)] };
     expect(await problemsOf(paper(inForm))).toEqual([]);
     expect(await problemsOf(paper({ ...tiles, more: [tile(1)] }))).toEqual([]);
-    const inks = {
-      lists: `/ColorSpace<</S ${ink}>>`,
-      code: `q /S cs .5 scn ${fill} Q .5 sc ${fill}`,
+    const fromList = {
+      lists: list,
+      code: `q /L cs 1 scn ${fill} Q .5 sc ${fill}`,
     };
-    expect(await problemsOf(paper(inks))).toEqual([]);
-    const fromList = { lists: list, code: `/L cs 1 sc ${fill}` };
     expect(await problemsOf(paper(fromList))).toEqual([]);
     expect(await problemsOf(paper(shading()))).toEqual([]);
   });
@@ -135,8 +139,24 @@ describe("an uploaded PDF", () => {
     ],
     [
       "paints before it has set a color",
-      { lists: `/ColorSpace<</S ${ink}>>`, code: `/S cs ${fill}` },
+      { lists: list, code: `/L cs ${fill}` },
     ],
+    [
+      "has the color of an ink",
+      { lists: `/ColorSpace<</S ${ink}>>`, code: `/S cs 1 scn ${fill}` },
+    ],
+    [
+      "has a color made of inks",
+      { lists: `/ColorSpace<</S ${inks}>>`, code: `/S cs 1 scn ${fill}` },
+    ],
+    [
+      "has an ink in a list of colors",
+      {
+        lists: `/ColorSpace<</L[/Indexed${ink} 1<00ff>]>>`,
+        code: `/L cs 1 sc ${fill}`,
+      },
+    ],
+    ["shades with an ink", shading(undefined, "", undefined, ink)],
     ["has a color above 1", { code: `2 g ${fill}` }],
     ["has a color below 0", { code: `0 -1 0 rg ${fill}` }],
     [
