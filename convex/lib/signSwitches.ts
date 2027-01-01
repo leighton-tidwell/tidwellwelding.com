@@ -8,8 +8,8 @@ import type { QueryCtx } from "../_generated/server";
 
 type Ctx = Pick<QueryCtx, "db">;
 
-/** Whether a W-9 can be signed now. Giving the W-9 task and finishing it ask
- * this, in the same mutation that acts on the answer. */
+/** Whether a W-9 can be signed now. Giving the W-9 task, starting to sign one
+ * and finishing the task ask this, in the same mutation that acts on the answer. */
 export async function w9CanBeSigned(ctx: Ctx): Promise<boolean> {
   return (await ctx.db.query("signSettings").unique())?.w9On === true;
 }

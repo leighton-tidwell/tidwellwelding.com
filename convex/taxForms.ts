@@ -44,7 +44,7 @@ const NO_SIGN_IN = "noSignIn";
 
 const refusalValidator = v.union(
   v.literal(NO_SIGN_IN),
-  /** Switched off, or not for this account at all. */
+  /** Switched off, the wording is a draft, or the account has no role. */
   v.literal("off"),
   v.literal("notOpen"),
   v.literal("limited"),

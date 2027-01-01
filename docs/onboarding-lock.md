@@ -64,7 +64,7 @@ Both are in `convex/lib/access.ts`. With the setting off they let the same peopl
 | `requireSession`, `requireAccess`, `requireWidest`    | Is refused with `LOCKED_MESSAGE` (`convex/lib/onboardingLock.ts`), before any permission is checked |
 | `requireSessionEvenLocked`, `requireAccessEvenLocked` | Is let in                                                                                           |
 
-`requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that.
+`requireAccessEvenLocked` asks for a permission just like `requireAccess`. The rest is the same for both: no session, one that has ended, a deactivated account or no role is refused. Use an "even locked" one only for what a locked person has to be able to do, and only on their own rows. A function that also gives somebody else's row to a person with a permission asks `requireAccess` as well for that. `liveSession` isn't a gate: it only finds the session and its active account, and asks neither for a role nor about the lock. `convex/taxForms.ts` uses it, because it returns its refusals instead of throwing them, and checks the role itself before anything can be signed.
 
 ## What works for a locked person
 

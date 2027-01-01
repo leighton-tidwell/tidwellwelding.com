@@ -976,21 +976,19 @@ export default defineSchema({
     ),
   }).index("by_user", ["userId"]),
 
-  // One signed W-9: where its two encrypted copies are, and who signed. Rows are
+  // One signed W-9: where the encrypted file is, and who signed. Rows are
   // only ever added, and nothing adds one yet. The highest version is the
   // current one.
   taxForms: defineTable({
-    /** Random, and part of what the files are encrypted for. */
+    /** Random, and part of what the file is encrypted for. */
     recordId: v.string(),
     userId: v.id("adminUsers"),
     subject: subjectValidator,
     /** 1, 2, 3... for each person. */
     version: v.number(),
     formRevision: formRevisionValidator,
-    full: sealedFileValidator,
-    /** The copy with the number hidden. */
-    hidden: sealedFileValidator,
-    /** Of the main key that both files' keys are wrapped with. */
+    file: sealedFileValidator,
+    /** Of the main key that the file's own key is wrapped with. */
     keyNumber: v.number(),
     consentVersion: v.string(),
     /** Server time when signing began, as on the form itself. */

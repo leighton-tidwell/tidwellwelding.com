@@ -8,7 +8,7 @@ export const subjectValidator = v.union(
   v.literal("update"),
 );
 
-/** The official blank form it is made on. The same as in `tax/seal.mts`. */
+/** The official blank form it is made on. The same as `W9_REVISION` in `tax/w9-form.ts`. */
 export const formRevisionValidator = v.literal("2024-03");
 
 export const attemptStatusValidator = v.union(

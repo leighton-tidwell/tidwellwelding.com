@@ -112,15 +112,10 @@ async function checked(token = worker.token): Promise<Proof> {
   if ("code" in answer) throw new Error(`Not started: ${answer.code}`);
   return answer.proof;
 }
-const wrapped = (keyNumber = 7, length = 64) => {
-  const bytes = new ArrayBuffer(length);
-  new DataView(bytes).setUint32(0, keyNumber);
-  return bytes;
-};
-const file = (recordId: string, name: string) => ({
-  name: `w9/${recordId}/${name}`,
-  sha256: (name === "full" ? "a" : "b").repeat(64),
-  wrappedKey: wrapped(),
+const file = (recordId: string) => ({
+  name: `w9/${recordId}/full`,
+  sha256: "a".repeat(64),
+  wrappedKey: new ArrayBuffer(64),
 });
 const statusOf = (attemptId: string, token = worker.token) =>
   t.mutation(api.taxForms.status, { serverKey: KEY, token, attemptId });
@@ -209,8 +204,7 @@ const addForms = (times: number[]) =>
         subject: assignmentId,
         version: i + 1,
         formRevision: "2024-03",
-        full: file(recordId, "full"),
-        hidden: file(recordId, "hidden"),
+        file: file(recordId),
         keyNumber: 7,
         consentVersion: CONSENT.version,
         signedAt,
