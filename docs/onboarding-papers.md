@@ -127,8 +127,8 @@ the command line, the SHA-256, accepted or refused, and one fixed reason. Who ma
 at a loaded paper before it is published is in `docs/onboarding-look-at-paper.md`, and
 publishing it in `docs/onboarding-publish-paper.md`. No function gives a storage ID to a
 browser. Which papers may be loaded is in `convex/lib/signPapers.ts`, by the SHA-256 of
-the file and one over the words: one list for the live site, empty so far, and one of
-test papers for a local backend.
+the file and one over the words: one list for the live site, and one of test papers for
+a local backend.
 
 `paperLoading.loadPaper` is the only code that adds to these two tables. It is an
 internal mutation: the command line can run it, a browser can't, and nothing in the
