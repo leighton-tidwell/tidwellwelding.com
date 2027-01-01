@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
@@ -707,5 +714,110 @@ describe("the card on the first screen", () => {
       expect(screen.queryByText(/didn't load/)).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe("the way to the optional videos", () => {
+  const extra = (fields: Partial<Task> = {}) =>
+    task({ required: false, ...fields });
+  const way = () => screen.queryByRole("link", { name: "Optional videos" });
+  const heading = () =>
+    screen.getByRole("heading", { name: "Optional videos" });
+  const again = (page: ReturnType<typeof show>, tasks: Task[]) => {
+    server.tasks = tasks;
+    server.me = { ...(server.me as object) };
+    page.rerender(<AdminConsole />);
+  };
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    scrolled.mockClear();
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(scrolled);
+  });
+
+  test("is on Profile with an optional one open, whatever else there is", () => {
+    for (const [tasks, words] of [
+      [[extra()], "1 video. You don't have to watch it."],
+      [[task(), extra()], "1 video. You don't have to watch it."],
+      [
+        [extra({ secondsLeft: 60 }), extra(), extra({ state: "done" })],
+        "2 videos. You don't have to watch them.",
+      ],
+    ] as const) {
+      show([...tasks], "?screen=profile");
+      expect(title()).toHaveTextContent("Profile");
+      expect(way()).toHaveAttribute(
+        "href",
+        "/admin?screen=tasks&id=optional-videos",
+      );
+      expect(screen.getByText(words)).toBeVisible();
+      cleanup();
+    }
+    expect(server.asked).toContainEqual({ token: "the-token" });
+  });
+
+  test("is gone once none is open, and when it fails the page stays", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = show([extra()], "?screen=profile");
+    expect(way()).toBeVisible();
+    for (const tasks of [
+      [],
+      [task()],
+      [extra({ state: "done", closedAt: day(2) }), closed({ required: false })],
+    ]) {
+      again(page, tasks);
+      expect(way()).toBeNull();
+    }
+    again(page, [extra()]);
+    expect(way()).toBeVisible();
+    server.failure = new Error("no connection");
+    again(page, [extra()]);
+    expect(way()).toBeNull();
+    expect(screen.queryByText(/didn't load/)).toBeNull();
+    expect(title()).toHaveTextContent("Profile");
+  });
+
+  test("by keyboard leads to their heading, and Tab to the first one", async () => {
+    show(
+      [task({ title: "Must" }), extra({ title: "Extra" })],
+      "?screen=profile",
+    );
+    act(() => way()?.focus());
+    await userEvent.keyboard("{Enter}");
+    expect(title()).toHaveTextContent("Your required tasks");
+    expect(heading()).toHaveFocus();
+    expect(scrolled.mock.contexts).toEqual([heading()]);
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: /^Extra/ })).toHaveFocus();
+  });
+
+  test("waits for the list, and moves nobody after that", async () => {
+    const at = "?screen=tasks&id=optional-videos";
+    const page = show(undefined, at);
+    again(page, [task(), extra()]);
+    expect(heading()).toHaveFocus();
+    // The list goes away with its last one.
+    again(page, [task()]);
+    await waitFor(() => expect(title()).toHaveFocus());
+    cleanup();
+
+    // The only one ended meanwhile, and a new one is given while they look.
+    const other = show([task()], at);
+    expect(document.body).toHaveFocus();
+    again(other, [task(), extra()]);
+    expect(heading()).not.toHaveFocus();
+    cleanup();
+
+    // The plain address starts at the required ones.
+    show([task(), extra()], "?screen=tasks");
+    expect(heading()).not.toHaveFocus();
+    cleanup();
+
+    // They went on to the menu while it loaded.
+    const slow = show(undefined, at);
+    await userEvent.tab();
+    const on = document.activeElement;
+    expect(on).not.toBe(document.body);
+    again(slow, [extra()]);
+    expect(on).toHaveFocus();
   });
 });

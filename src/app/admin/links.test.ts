@@ -32,6 +32,8 @@ describe("a link to a screen", () => {
     },
     { name: "settings" },
     { name: "profile" },
+    { name: "tasks" },
+    { name: "tasks", id: "optional-videos" },
     { name: "task", id: "a1" as Id<"onboardingAssignments"> },
     {
       name: "person-task",
@@ -154,6 +156,14 @@ describe("a link to a screen", () => {
     expect(viewIn("?screen=person-task&person=eli")).toBeNull();
     window.history.replaceState(null, "", `/admin${link}`);
     expect(search({ name: "people" })).toBe("?screen=people");
+  });
+
+  test("your required tasks open at a part they have, and at no other", () => {
+    expect(viewIn("?screen=tasks&id=optional-videos")).toEqual({
+      name: "tasks",
+      id: "optional-videos",
+    });
+    expect(viewIn("?screen=tasks&id=a1")).toEqual({ name: "tasks" });
   });
 
   test("a week that is not a date is left out", () => {

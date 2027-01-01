@@ -1605,6 +1605,49 @@ test.describe("jobs", () => {
     await expect(page.getByRole("button", { name: "Save job" })).toBeVisible();
   });
 
+  /** Puts one task of their own in the server's answer. */
+  const answerWithTask = (page: Page, task: object) =>
+    page.routeWebSocket(/\/sync$/, (socket) => {
+      socket.connectToServer().onMessage((message) => {
+        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
+        const tasks = `$1[${JSON.stringify(task)}]`;
+        socket.send(String(message).replace(mine, tasks));
+      });
+    });
+
+  test("someone with only an optional video gets to it from Profile, by keyboard on a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await answerWithTask(page, {
+      ...{ assignmentId: "made-up", kind: "video", title: "Shop tour" },
+      ...{ state: "open", givenAt: Date.UTC(2026, 11, 1), required: false },
+      ...{ closedAt: null, closedBy: null, misfit: null, act: null },
+      ...{ seconds: 97, secondsLeft: null, askedAgain: null, sent: [] },
+    });
+    await signIn(page);
+    await pickFromAccount(page, "Profile");
+    const way = page.getByRole("link", { name: "Optional videos" });
+    await expect(page.getByText("1 video.")).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations).toEqual([]);
+
+    await way.press("Enter");
+    const heading = page.getByRole("heading", { name: "Optional videos" });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: /^Shop tour/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\?screen=task&id=made-up$/);
+    await page.goBack();
+    await expect(heading).toBeFocused();
+    await page.goBack();
+    // Anywhere on the card, not only on its title.
+    await page.getByText("1 video.").click({ force: true });
+    await expect(heading).toBeFocused();
+  });
+
   test("a required task opens from the card and the list, and Back returns to it", async ({
     page,
   }) => {
@@ -1626,13 +1669,7 @@ test.describe("jobs", () => {
       required: true,
       dueOn: "2099-01-08",
     };
-    await page.routeWebSocket(/\/sync$/, (socket) => {
-      socket.connectToServer().onMessage((message) => {
-        const mine = /("clockedIn":(?:true|false),"tasks":)\[\]/;
-        const tasks = `$1[${JSON.stringify(task)}]`;
-        socket.send(String(message).replace(mine, tasks));
-      });
-    });
+    await answerWithTask(page, task);
     await signIn(page);
     const heading = page.locator("h1.admin-title");
     // Anywhere on the card over the first screen, not only on its title.

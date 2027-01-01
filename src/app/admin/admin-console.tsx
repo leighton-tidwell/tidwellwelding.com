@@ -599,6 +599,7 @@ function Screens({
         <RequiredTasks
           token={token}
           closesTasks={closesTasks}
+          atOptional={view.id === "optional-videos"}
           onOpen={(id) => go({ name: "task", id })}
         />
       )}
@@ -925,7 +926,7 @@ function Screens({
           onOpenSetUp={can("onboarding.manage") ? go : undefined}
         />
       )}
-      {view?.name === "profile" && <Profile token={token} />}
+      {view?.name === "profile" && <Profile token={token} onOpen={go} />}
 
       {view?.name === "resources" && (
         <ResourceList

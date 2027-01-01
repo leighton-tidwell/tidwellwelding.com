@@ -60,7 +60,8 @@ export type View =
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
-  | { name: "tasks" }
+  /** With the part of the page it opens at. */
+  | { name: "tasks"; id?: "optional-videos" }
   | { name: "task"; id: Id<"onboardingAssignments"> }
   | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
@@ -190,7 +191,8 @@ export function viewIn(search: string): View | null {
     screen === "people" ||
     screen === "time" ||
     screen === "onboarding-lists" ||
-    (screen === "onboarding" && id === "not-given");
+    (screen === "onboarding" && id === "not-given") ||
+    (screen === "tasks" && id === "optional-videos");
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,
