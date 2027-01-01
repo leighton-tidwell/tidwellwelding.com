@@ -6,6 +6,7 @@ import { requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { dayOf } from "./lib/dates";
 import { shownName, unnamed } from "./lib/names";
+import { OTHERS_COPIES } from "./lib/permissions";
 import {
   internalMutation,
   internalQuery,
@@ -239,6 +240,62 @@ export const list = query({
       }
     }
     return { rows: rows.slice(0, LIST_ROWS), more: rows.length > LIST_ROWS };
+  },
+});
+
+const foundByCheck = v.object({
+  checkedAt: v.number(),
+  rows: v.array(
+    v.object({
+      person: v.string(),
+      paper: v.string(),
+      /** For the link to the document's page. */
+      taskId: v.id("onboardingTasks"),
+      signedAt: v.number(),
+      /** "marked": storage has it, but the last opening found it wrong. */
+      problem: v.union(
+        v.literal("missing"),
+        v.literal("changed"),
+        v.literal("marked"),
+      ),
+    }),
+  ),
+  more: v.boolean(),
+});
+
+/** For whoever may open everybody's signed copies: the ones that the last finished
+ * daily check (signedFileCheck.ts) found wrong, and when it finished. Null when no
+ * check has finished yet. It opens nothing. */
+export const foundWrong = query({
+  args: { token: v.string() },
+  returns: v.union(foundByCheck, v.null()),
+  handler: async (
+    ctx,
+    { token },
+  ): Promise<Infer<typeof foundByCheck> | null> => {
+    await requireAccess(ctx, token, OTHERS_COPIES);
+    const check = await ctx.db
+      .query("signedFileChecks")
+      .withIndex("by_finished")
+      .order("desc")
+      .first();
+    if (!check?.finishedAt) return null;
+    const rows: Infer<typeof foundByCheck>["rows"] = [];
+    for (const { copyId, state } of check.wrongCopies ?? []) {
+      const copy = await ctx.db.get(copyId);
+      const record = copy && (await ctx.db.get(copy.recordId));
+      const version = record && (await ctx.db.get(record.versionId));
+      if (!version) continue;
+      const user = await ctx.db.get(record.userId);
+      rows.push({
+        person: user ? shownName(user) : unnamed(null),
+        ...{ paper: version.title, taskId: version.taskId },
+        ...{ signedAt: record.signedAt, problem: state },
+      });
+    }
+    const { missing, changed, marked = 0 } = check.copies;
+    const more = missing + changed + marked > rows.length;
+    return { checkedAt: check.finishedAt, rows, more };
   },
 });
 
