@@ -40,13 +40,12 @@ version. The same file can never be published twice.
 | `limited`      | Too many wrong passwords. With `retryAt`, when the next try can be made    |
 
 Anything else is an error with a sentence: no permission, a box that isn't ticked, a
-paper that can't be shown, a stored file that is gone or changed, too many tries, and
-another document being prepared (`docs/onboarding-paper-turn.md`).
-The one exception is a paper whose sample can't be made, for example because its pages
-are packed in another way than the plain one: that error has no sentence of ours, and
-the original has to be saved again (`docs/onboarding-look-at-paper.md`). Everything but
-`published` saves no document. When no answer comes, look at the list of tasks before
-trying again.
+paper that can't be shown, a stored file that is gone or changed, a sample that can't be
+made, too many tries, and another document being prepared (`docs/onboarding-paper-turn.md`).
+A sample can't be made when, for example, the paper's pages are packed in another way than
+the plain one. The original then has to be saved again (`docs/onboarding-look-at-paper.md`).
+Everything but `published` saves no document. When no answer comes, look at the list of
+tasks before trying again.
 
 ## What it checks
 
