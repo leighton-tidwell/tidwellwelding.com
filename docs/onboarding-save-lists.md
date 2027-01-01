@@ -44,9 +44,10 @@ The first problem is the answer, in this order:
       sign as above
 
 A video the account can't see gets the same answer as one that isn't there. So does a
-resource that isn't a video or has no task, and a video task that isn't in Resources. A
-video that is on the stored list and is sent as `taskId` can stay, move or come off, also
-when the account can't see it.
+resource that isn't a video or has no task, and a video task that doesn't name a resource.
+A video that is on the stored list and is sent as `taskId` can stay, move or come off, also
+when the account can't see it. Once it is retired or deleted in Resources it can only come
+off: until then the answer is that it is no longer in use.
 
 Points 4.2 and 4.4 are about one task. The error's data is then `message`, `role`,
 `workType` and the `taskId` or `resourceId` that was sent, so a screen can show which row it
