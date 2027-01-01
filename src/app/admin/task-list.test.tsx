@@ -13,6 +13,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
 import AdminConsole from "./admin-console";
+import { TaskList } from "./task-list";
 import { startSession } from "./unsaved-changes";
 
 type Task = FunctionReturnType<typeof api.onboarding.tasks>[number];
@@ -81,12 +82,20 @@ const w9 = (fields: Fields = {}) =>
   paper({ kind: "taxform", title: "W-9", audience: "contractor", ...fields });
 
 const as = (...permissions: string[]) => {
-  server.me = { id: "me", name: "Pat Example", role: "admin", permissions };
+  const me = { id: "me", name: "Pat Example", role: "admin", permissions };
+  server.me = { ...me, runsSigning: false };
 };
+const runSigning = () =>
+  Object.assign(server.me as object, { runsSigning: true });
 const show = (tasks: Task[] | undefined, search = "?screen=task-list") => {
   server.tasks = tasks;
   window.history.replaceState(null, "", `/admin${search}`);
   return render(<AdminConsole />);
+};
+/** The server sends another list. */
+const redraw = async (page: ReturnType<typeof show>, ...tasks: Task[]) => {
+  server.tasks = tasks;
+  await act(async () => page.rerender(<AdminConsole />));
 };
 const words = (at: Element | null | undefined) =>
   at?.textContent?.replace(/\s+/g, " ").trim();
@@ -376,9 +385,10 @@ describe("the list", () => {
 });
 
 describe("stop and bring back", () => {
-  /** The server's list changes before its answer comes. */
+  /** The server's list changes before its answer comes, but not at once. */
   const moves = (it: Task) => {
     server.answer = async () => {
+      await new Promise((done) => setTimeout(done));
       server.tasks = [{ ...it, active: !it.active }];
     };
   };
@@ -400,11 +410,21 @@ describe("stop and bring back", () => {
     expect(server.sent).toEqual([
       ["onboarding:retireTask", { token: "the-token", taskId: it.taskId }],
     ]);
-    expect(groups()).toEqual([
-      ["Documents"],
-      ["No longer in use", "Ladders Video, 2 minutes"],
-    ]);
+    await waitFor(() =>
+      expect(groups()).toEqual([
+        ["Documents"],
+        ["No longer in use", "Ladders Video, 2 minutes"],
+      ]),
+    );
     expect(words(document.activeElement)).toBe("No longer in use1");
+    moves({ ...it, active: false });
+    await open("No longer in use");
+    await press("Bring it back");
+    await answer("Bring it back");
+    await screen.findByText("It is in use again.");
+    expect(screen.getByText("Ladders").closest("details")).not.toHaveAttribute(
+      "open",
+    );
   });
 
   test.each<[string, Task, string]>([
@@ -420,6 +440,7 @@ describe("stop and bring back", () => {
       " Its last edition, 1.0, can be given to people again from now on.",
     ],
   ])("bring back asks first and sends it: %s", async (_, it, end) => {
+    runSigning();
     moves(it);
     show([it]);
     await open("No longer in use");
@@ -430,6 +451,7 @@ describe("stop and bring back", () => {
     expect(server.sent).toEqual([
       ["onboarding:unretireTask", { token: "the-token", taskId: it.taskId }],
     ]);
+    await screen.findByText("It is in use again.");
     expect(document.activeElement?.tagName).toBe("SUMMARY");
     expect(words(document.activeElement)).toContain(it.title);
     expect(words(document.activeElement)).toContain("It is in use again.");
@@ -442,9 +464,8 @@ describe("stop and bring back", () => {
     await open("No longer in use");
     await press("Bring it back");
     await answer("Bring it back");
-    screen.getByText("It is in use again.");
-    server.tasks = [it];
-    await act(async () => page.rerender(<AdminConsole />));
+    await screen.findByText("It is in use again.");
+    await redraw(page, it);
     expect(groups()).toEqual([
       ["Documents"],
       ["No longer in use", "Ladders Video, 2 minutes"],
@@ -469,12 +490,154 @@ describe("stop and bring back", () => {
   });
 
   test("a question goes when its task does", async () => {
-    const page = show([task({ title: "Ladders" })]);
+    const it = task({ title: "Ladders" });
+    const page = show([it], "?screen=onboarding");
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
     await open("Ladders");
     await press("Stop using it");
     question();
-    server.tasks = [];
-    await act(async () => page.rerender(<AdminConsole />));
+    await act(async () => {
+      window.history.back();
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(heading()).toBe("Onboarding");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await enter(screen.getByRole("link", { name: "Videos 1 video" }));
+    await open("Ladders");
+    await press("Stop using it");
+    question();
+    // Somebody else stopped it.
+    await redraw(page, { ...it, active: false });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await press("Bring it back");
+    question();
+    await redraw(page);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("who can bring a document to sign back", () => {
+  const ONLY =
+    "Only an account that runs signing can bring this document back.";
+  const stopped = () => [
+    paper({ title: "Rules", active: false }),
+    task({ title: "Ladders", active: false }),
+    paper({ title: "Handbook", kind: "acknowledge", active: false }),
+  ];
+  /** The stopped tasks that have the button. */
+  const withButton = () =>
+    screen
+      .queryAllByRole("button", { name: "Bring it back" })
+      .map((one) =>
+        words(one.closest("li")?.querySelector(".admin-row__title")),
+      );
+
+  test("HR is told who can, and who runs signing has the button", async () => {
+    const page = show(stopped());
+    await open("No longer in use");
+    expect(withButton()).toEqual(["Ladders", "Handbook"]);
+    expect(screen.getByText(ONLY).closest("li")).toHaveTextContent("Rules");
+    runSigning();
+    await redraw(page, ...stopped());
+    expect(withButton()).toEqual(["Rules", "Ladders", "Handbook"]);
+    expect(screen.queryByText(ONLY)).toBeNull();
+    // HR still stops one.
+    as("onboarding.manage");
+    await redraw(page, paper({ title: "Rules" }));
+    await open("Rules");
+    screen.getByRole("button", { name: "Stop using it" });
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+
+  test("until it is known, there is neither the button nor the words", async () => {
+    server.me = undefined;
+    server.tasks = stopped();
+    const back = {
+      label: "Onboarding",
+      to: { name: "onboarding" } as const,
+      onOpen: () => {},
+    };
+    render(
+      <TaskList
+        token="the-token"
+        back={back}
+        onOpen={() => {}}
+        seesResources
+      />,
+    );
+    await open("No longer in use");
+    expect(withButton()).toEqual(["Ladders", "Handbook"]);
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+});
+
+describe("a video gets ready while its row is open", () => {
+  const reading = () => task({ title: "Ladders", video: video("checking") });
+  const ready = (it: Task): Task => ({ ...it, video: video("ready", 97_000) });
+  const row = () => screen.getByText("Ladders").closest("li") as HTMLElement;
+  const line = () => row().querySelector("summary") as HTMLElement;
+  const buttonOf = (at: HTMLElement) =>
+    within(at).getByRole("button", { name: "Stop using it" });
+  const stop = () => buttonOf(row());
+
+  test.each([
+    ["the row's line", line],
+    ["its button", stop],
+    ["a link", () => screen.getByRole("link", { name: "Default lists" })],
+  ])("it stays open, with the focus on %s", async (_, control) => {
+    const it = reading();
+    const page = show([it]);
+    await open("Ladders");
+    act(() => control().focus());
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    await redraw(page, ready(it));
+    expect(groups()[0]?.[0]).toBe("Ready to give");
+    expect(row().querySelector("details")).toHaveAttribute("open");
+    expect(document.activeElement).toBe(control());
+    expect(scrolled.mock.contexts).toEqual([control()]);
+  });
+
+  test("the question stays, and a no gives the focus to its button", async () => {
+    const it = reading();
+    const page = show([it]);
+    await open("Ladders");
+    await press("Stop using it");
+    await redraw(page, ready(it));
+    expect(words(question())).toContain('Stop using "Ladders"?');
+    await answer("Keep it");
+    expect(row().querySelector("details")).toHaveAttribute("open");
+    expect(document.activeElement).toBe(stop());
+    expect(server.sent).toEqual([]);
+  });
+
+  test("it is still busy, and a refusal is still told", async () => {
+    const it = reading();
+    const other = task({ title: "Other" });
+    const page = show([it, other]);
+    let refuse = (_: Error) => {};
+    server.answer = () =>
+      new Promise((_, no) => {
+        refuse = no;
+      });
+    await open("Ladders");
+    await enter(stop());
+    await answer("Stop using it");
+    await redraw(page, ready(it), other);
+    expect(stop()).toHaveAttribute("aria-busy", "true");
+    const others = screen.getByText("Other").closest("li") as HTMLElement;
+    expect(buttonOf(others)).toHaveAttribute("aria-disabled", "true");
+    expect(buttonOf(others)).not.toHaveAttribute("aria-busy", "true");
+    await enter(stop());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await act(async () => refuse(new ConvexError("That task doesn't exist.")));
+    const told = screen.getByRole("alert");
+    expect(told).toHaveTextContent("That task doesn't exist.");
+    expect(row()).toContainElement(told);
+    expect(document.activeElement).toBe(stop());
+    expect(server.sent).toHaveLength(1);
+    // Somebody else stops it and brings it back: the refusal is old news.
+    await redraw(page, { ...ready(it), active: false }, other);
+    await redraw(page, ready(it), other);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

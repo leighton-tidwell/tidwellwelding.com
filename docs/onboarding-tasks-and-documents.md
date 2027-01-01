@@ -45,10 +45,12 @@ given to anyone yet, so the page has no button for it.
 - **Stop using it** takes it off nobody's list. It only can't be given to anyone
   new. **Bring it back** gives it to nobody by itself, but a task on a
   [default list](onboarding-default-list.md) is given with that list again. Both
-  ask first, and the question goes away with its row.
-- **A document to sign** is brought back only by the two accounts that run signing.
-  The others with `onboarding.manage` have the button too; the server refuses and
-  says why. They can still stop using it.
+  ask first. The question goes away when the task does, or when somebody else has
+  stopped it or brought it back. While a change is on its way to the server, the
+  other rows' buttons wait.
+- **A document to sign** is brought back only by the two accounts that run signing
+  (`runsSigning` of `people.me`), and the server checks that too. Everybody else
+  sees who can, instead of the button, and can still stop using it.
 - **The W-9** is a plain row under Documents, for contractors only, once
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be
@@ -66,6 +68,9 @@ given to anyone yet, so the page has no button for it.
 - **After a change** the row moves to its other group. The focus goes with it: to
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
+- **A video that gets ready while its row is open**, or the other way round,
+  changes group by itself. The row stays open, and the focus, an open question, a
+  change on its way and a refusal stay with it.
 
 Not here: publishing a document, which is done on its own page
 (`docs/onboarding-publish-page.md`).
