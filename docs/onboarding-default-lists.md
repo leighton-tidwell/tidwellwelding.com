@@ -1,14 +1,16 @@
 # The Onboarding page and the default lists
 
 "Onboarding" is an entry in the menu, in the group Team, for who has `onboarding.manage`: HR,
-owners and developers. The pages for documents to sign, "Tasks and documents" and the default
-lists all light it. The first two kept their addresses.
+owners and developers. The pages for documents to sign, "Tasks and documents", the default
+lists and "Give tasks" all light it. The first two kept their addresses.
 
 ## Onboarding
 
-`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. "Progress" says
-[who still has tasks to do](onboarding-progress.md#the-screen). Beside it, and under it on a
-narrower window, "Set up" has a row for each part that has a page:
+`/admin?screen=onboarding`, in `src/app/admin/onboarding.tsx`. The button "Give tasks" opens
+[the page for giving tasks](onboarding-give-tasks.md), and what was given there shows at the
+top until this page is left. "Progress" says [who still has tasks to
+do](onboarding-progress.md#the-screen). Beside it, and under it on a narrower window, "Set up"
+has a row for each part that has a page:
 
 - **Default lists**, with how many lists there are.
 - **Documents**, with how many are published, and for the two accounts that run signing also
@@ -17,7 +19,8 @@ narrower window, "Set up" has a row for each part that has a page:
 A number that is zero is left out. When the numbers don't load, the rows still open their
 pages. Settings has the same rows in its section "Onboarding", for who also has
 `settings.shop`, so HR doesn't see that one. "Default lists" and "Documents for
-signing" have a link back to Onboarding, also when they were opened from Settings.
+signing" have a link back to Onboarding, also when they were opened from Settings. "Give
+tasks" has one too.
 
 ## Default lists
 

@@ -2,10 +2,12 @@
 
 import { useQuery } from "convex/react";
 import type { ReactNode } from "react";
-import { Icon } from "@/components/ds";
+import { Button, Icon } from "@/components/ds";
 import type { IconName } from "@/components/ds/icon";
 import { api } from "../../../convex/_generated/api";
+import type { Given } from "./give-tasks";
 import { ScreenLink, type View } from "./links";
+import { Note } from "./note";
 import { OnboardingProgress } from "./onboarding-progress";
 import { countOf, PageHeader, ScreenBoundary } from "./shell";
 
@@ -13,15 +15,31 @@ type Props = { token: string; onOpen: (to: View) => void };
 
 /** Where everything about onboarding starts, for who may manage it. */
 export function Onboarding({
+  given,
   opensPeople,
   ...props
-}: Props & { opensPeople: boolean }) {
+}: Props & { given?: Given; opensPeople: boolean }) {
   return (
     <>
       <PageHeader
         title="Onboarding"
         meta="Who still has something to do, and what new people get."
+        aside={
+          <Button
+            iconLeft={<Icon name="plus" size={18} />}
+            onClick={() => props.onOpen({ name: "onboarding-give" })}
+          >
+            Give tasks
+          </Button>
+        }
       />
+      {given && (
+        <div className="gv-given">
+          <Note icon="circle-check" title={given.title}>
+            {given.more && <p>{given.more}</p>}
+          </Note>
+        </div>
+      )}
       <div className="adm-split op-split">
         <div className="adm-split__main">
           <OnboardingProgress {...props} opensPeople={opensPeople} />

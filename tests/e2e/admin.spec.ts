@@ -17,6 +17,7 @@ test.describe.configure({ timeout: 90_000 });
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { dayOf } from "../../convex/lib/dates";
 import { shopWallTime, shopWeekStart } from "../../convex/lib/timesheet";
 import { extractText } from "../../convex/pdfText";
 import { NAME } from "../../src/lib/business";
@@ -2057,7 +2058,7 @@ test.describe("a person's required tasks", () => {
       role: "employee",
       name,
     });
-    // No screen gives tasks yet, so two are put in the server's own answer.
+    // No video can be given yet, so two are put in the server's own answer.
     const open = {
       assignmentId: "open",
       taskId: "open",
@@ -3591,4 +3592,113 @@ test("a default list is changed, saved and read back", {
   // The other list got them in the order they were added.
   await page.goto("/admin?screen=onboarding-lists&id=manager.contractor");
   await expect(mine).toContainText([first, second]);
+});
+
+// @live: imports its tasks. Neither a video nor the W-9 can be given yet, and
+// no screen makes another kind.
+test("two people get two tasks until one day", { tag: "@live" }, async ({
+  page,
+}) => {
+  const now = Date.now();
+  const person = (name: string) => ({
+    name: uniqueName(`${name} Example`),
+    email: `e2e-give-${name.toLowerCase()}-${now}@tidwellwelding.test`,
+    role: "employee",
+  });
+  const [dana, lee] = [person("Dana"), person("Lee")];
+  const ids = [dana, lee].map((one) => convexRun("auth:createAdminUser", one));
+  const titles = [uniqueName("Shop rules"), uniqueName("Tool list")];
+
+  const add = (table: string, rows: object[]) => {
+    const file = test.info().outputPath(`${table}-${rows.length}.jsonl`);
+    writeFileSync(file, rows.map((one) => JSON.stringify(one)).join("\n"));
+    expect(
+      convexLocal("import", "--table", table, "--append", file),
+    ).toBeDefined();
+  };
+  const taskOf = (title: string) =>
+    localRows<{ _id: string; title: string }>("onboardingTasks").find(
+      (one) => one.title === title,
+    )?._id;
+  const task = {
+    ...{ kind: "acknowledge", audience: "both", active: true },
+    ...{ createdBy: ids[0], updatedAt: 1 },
+  };
+  // A version names its task and a task its version. An import can't save both
+  // at once, so the versions are of a third task, which nobody can be given.
+  const spare = uniqueName("Spare");
+  add("onboardingTasks", [{ ...task, title: spare, active: false }]);
+  const taskId = taskOf(spare);
+  add(
+    "onboardingVersions",
+    titles.map((title, i) => ({
+      ...{ taskId, number: i + 1, title, bucket: "signing" },
+      ...{ file: { key: `made-up/${title}` }, createdBy: ids[0], createdAt: 1 },
+    })),
+  );
+  const versions = localRows<{ _id: string; taskId: string; title: string }>(
+    "onboardingVersions",
+  ).filter((one) => one.taskId === taskId);
+  add(
+    "onboardingTasks",
+    titles.map((title) => ({
+      ...{ ...task, title },
+      currentVersion: versions.find((one) => one.title === title)?._id,
+    })),
+  );
+
+  const fits = async (what: string) => {
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, what).toEqual([]);
+  };
+  await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page);
+  await page.goto("/admin?screen=onboarding");
+  const heading = page.locator("h1.admin-title");
+  const open = page.getByRole("button", { name: "Give tasks" });
+  await open.click();
+  await expect(heading).toHaveText("Give tasks");
+  // Opened by its address, it still gives the focus to the page after it.
+  await page.reload();
+  await expect(heading).toHaveText("Give tasks");
+
+  // Nothing is chosen yet.
+  await open.click();
+  await expect(page.getByText("Tick at least one person.")).toBeFocused();
+  await fits("what is missing");
+
+  for (const name of [dana.name, lee.name, ...titles]) {
+    // The whole row is for a finger, not only the box.
+    const row = page.locator("label").filter({ hasText: name });
+    const { height } = (await row.boundingBox())!;
+    expect(height).toBeGreaterThanOrEqual(44);
+    await row.click();
+    await expect(page.getByRole("checkbox", { name })).toBeChecked();
+  }
+  await page.getByRole("radio", { name: "Until a day" }).check();
+  const day = dayOf(now + 7 * 24 * 60 * 60_000);
+  await page.getByRole("textbox", { name: "Day" }).fill(day);
+  await fits("everything chosen");
+  await page.getByRole("button", { name: "Give 2 tasks to 2 people" }).click();
+  await expect(heading).toHaveText("Onboarding");
+  await expect(heading).toBeFocused();
+  await expect(page.locator(".ob-note")).toContainText(
+    "Given to 2 people, until ",
+  );
+  await fits("what was given");
+
+  const given = localRows<{ userId: string; taskId: string; dueOn?: string }>(
+    "onboardingAssignments",
+  ).filter(({ userId }) => ids.includes(userId));
+  const told = given.map((one) => [one.userId, one.taskId, one.dueOn].join());
+  expect(told.sort()).toEqual(
+    ids
+      .flatMap((id) => titles.map((title) => [id, taskOf(title), day].join()))
+      .sort(),
+  );
 });

@@ -148,6 +148,34 @@ describe("people", () => {
     ]);
   });
 
+  test("the email address only of people who look the same", async () => {
+    const pat = { name: "Pat" };
+    await account("pat.one", pat);
+    await account("pat.two", pat);
+    await account("pat.manager", { ...pat, role: "manager" });
+    await account("pat.contractor", { ...pat, workType: "contractor" });
+    await account("pat.unsaid", { ...pat, workType: undefined });
+    // Not in the list, so they make nobody look the same.
+    await account("pat.off", {
+      ...pat,
+      role: "manager",
+      status: "deactivated",
+    });
+    await account("Lee");
+    await account("lee.hr", { name: "Lee", role: "hr" });
+    const emails = ({ people }: Choices) =>
+      people.flatMap(({ email }) => email ?? []).sort();
+    const both = ["pat.one@example.com", "pat.two@example.com"];
+    expect(emails(await choices())).toEqual(both);
+
+    // Who can't see accounts in People doesn't get them here.
+    await override(hr, "users.read", "deny");
+    const { people } = await choices();
+    expect(people.filter(({ name }) => name === "Pat")).toHaveLength(5);
+    expect(JSON.stringify(people)).not.toContain("@");
+    expect(emails(await choices(owner))).toEqual(both);
+  });
+
   test("for an owner: HR too, and no other owner or developer", async () => {
     await account("Olga", { role: "owner" });
     await account("Dev", { role: "developer" });
