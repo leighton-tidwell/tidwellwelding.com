@@ -28,9 +28,9 @@ export const ACTS = {
   },
 };
 
-// The next three are the server's own rules: `HIDDEN` in
-// convex/lib/onboarding.ts, `BLANK` and `plain` in convex/lib/signing.ts. Those
-// files can't load in a browser.
+// The next three are the server's own rules: `HIDDEN` and `BLANK` in
+// convex/lib/typedName.ts, and `plain` in convex/lib/signing.ts, which can't load
+// in a browser.
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 const BLANK = /[\u{1D159}\u{13441}\u{13442}\u{16FE4}\uFFFC]/u;
 const plain = (name: string) =>

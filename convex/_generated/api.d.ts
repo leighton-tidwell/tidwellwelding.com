@@ -95,6 +95,7 @@ import type * as lib_starterNow from "../lib/starterNow.js";
 import type * as lib_starterTasks from "../lib/starterTasks.js";
 import type * as lib_storedFile from "../lib/storedFile.js";
 import type * as lib_timesheet from "../lib/timesheet.js";
+import type * as lib_typedName from "../lib/typedName.js";
 import type * as lib_videoLength from "../lib/videoLength.js";
 import type * as lib_videosCanBeGiven from "../lib/videosCanBeGiven.js";
 import type * as market from "../market.js";
@@ -237,6 +238,7 @@ declare const fullApi: ApiFromModules<{
   "lib/starterTasks": typeof lib_starterTasks;
   "lib/storedFile": typeof lib_storedFile;
   "lib/timesheet": typeof lib_timesheet;
+  "lib/typedName": typeof lib_typedName;
   "lib/videoLength": typeof lib_videoLength;
   "lib/videosCanBeGiven": typeof lib_videosCanBeGiven;
   market: typeof market;
