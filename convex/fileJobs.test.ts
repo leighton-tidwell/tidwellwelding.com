@@ -66,11 +66,16 @@ async function video(alone = false) {
 type Version = Doc<"onboardingVersions">;
 
 /** Asks as a save or a give does, which only plans `lineUp`. */
-const plan = (version: Version, by: Id<"adminUsers"> = owner) =>
-  t.run((ctx) => askToReadFiles(ctx, version, by));
+const planAll = (versions: Version[], by: Id<"adminUsers"> = owner) =>
+  t.run((ctx) => askToReadFiles(ctx, versions, by));
+const plan = (version: Version, by?: Id<"adminUsers">) =>
+  planAll([version], by);
 /** Asks, and what that plans is done. */
-const ask = ({ _id: versionId }: Version, askedBy = owner) =>
-  t.mutation(internal.fileJobs.lineUp, { versionId, askedBy });
+const ask = (...versions: Version[]) =>
+  t.mutation(internal.fileJobs.lineUp, {
+    versionIds: versions.map(({ _id }) => _id),
+    askedBy: owner,
+  });
 const startNext = () => t.mutation(internal.fileJobs.startNext, {});
 /** What was planned and hasn't run yet, by function. */
 const planned = (name: string) =>
@@ -148,6 +153,70 @@ describe("a video that is asked for", () => {
     const more = (await planned("startNext")).slice(before.length);
     expect(more).toHaveLength(2);
     expect((more[1] ?? 0) - (more[0] ?? 0)).toBeGreaterThan(MINUTE / 2);
+  });
+});
+
+describe("several videos that are asked for together", () => {
+  test("get one job for all of them, and one start", async () => {
+    const all = [await video(), await video(), await video()];
+    await planAll(all.map(({ version }) => version));
+    expect(await planned("lineUp")).toHaveLength(1);
+    await ask(...all.map(({ version }) => version));
+    expect(await planned("startNext")).toHaveLength(1);
+    for (const { file, captions, cover } of all) {
+      for (const key of [file, captions, cover]) {
+        expect(await rowOf(key)).toMatchObject({
+          ...{ run: 1, inLineSince: expect.any(Number) },
+        });
+      }
+    }
+  });
+
+  test("one is gone when the job runs: the others are put in line", async () => {
+    const [gone, kept] = [await video(), await video()];
+    await t.run((ctx) => ctx.db.delete(gone.version._id));
+    await ask(gone.version, kept.version);
+    expect(await rowOf(gone.file)).toBeNull();
+    expect(await rowOf(kept.cover)).toHaveProperty("inLineSince");
+  });
+
+  test("the job gets each one with a file to put in line once, whichever file it is", async () => {
+    const all = [await video(), await video(), await video(), await video()];
+    const [inLine, , captionsLeft, coverLeft] = all;
+    await ask(...all.map(({ version }) => version));
+    const leave = [captionsLeft?.captions, coverLeft?.cover];
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("onboardingFiles").collect()) {
+        if (leave.includes(row.key)) await ctx.db.delete(row._id);
+      }
+    });
+    const fresh = await video();
+    await planAll([...all, fresh].map(({ version }) => version));
+    const jobs = await t.run((ctx) =>
+      ctx.db.system.query("_scheduled_functions").collect(),
+    );
+    const lineUps = jobs.filter(({ name }) => name === "fileJobs:lineUp");
+    expect(lineUps.flatMap(({ args }) => args)).toEqual([
+      {
+        versionIds: [captionsLeft, coverLeft, fresh].map(
+          (one) => one?.version._id,
+        ),
+        askedBy: owner,
+      },
+    ]);
+    expect(await rowOf(inLine?.file ?? "")).toMatchObject({ run: 1 });
+  });
+
+  test("asked for again with nothing to put in line, or none at all: nothing is planned", async () => {
+    const all = [(await video()).version, (await video(true)).version];
+    await planAll([]);
+    expect(await planned("lineUp")).toEqual([]);
+    await ask(...all);
+    await planAll(all);
+    expect(await planned("lineUp")).toEqual([]);
+    await settle();
+    await planAll(all);
+    expect(await planned("lineUp")).toEqual([]);
   });
 });
 
