@@ -88,7 +88,10 @@ export function RequiredTask({
         <>
           {tookPaper && (
             <TaskNoteInPlace title="You can't sign this here now.">
-              <p>You didn't sign it here, and what you typed wasn't saved.</p>
+              <p>
+                You didn't sign it here, and nothing you filled in for signing
+                was saved.
+              </p>
             </TaskNoteInPlace>
           )}
           <p>{lineOf(task, closesTasks)}</p>
