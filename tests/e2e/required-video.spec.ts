@@ -105,7 +105,8 @@ test(
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     expect(given()?.startedAt).toBeUndefined();
 
-    await page.getByRole("button", { name: "Start video" }).click();
+    // On the picture, and under it.
+    await page.getByRole("button", { name: "Start video" }).first().click();
     const watched = page.getByRole("progressbar", { name: "Watched" });
     await expect(watched).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Done. This one is finished.")).toBeVisible({
