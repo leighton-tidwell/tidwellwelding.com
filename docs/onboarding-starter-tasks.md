@@ -38,12 +38,12 @@ New files for the same video and a new edition of the same document are fine: th
 
 ## Two questions about one person
 
-Both look at every task the person was ever given, in any version. A task given as required counts however it ended: done, signed on paper, declined or closed. Whether it is required is read as it is now, so one that was made optional later no longer counts.
+Both look at every task the person was ever given, in any version. A required task counts as given however it ended: done, signed on paper, declined or closed. An optional video counts only once they finished it, not while it is open or when it was closed by hand. Whether it is required is read as it is now. A [default list](onboarding-default-list.md#what-they-get) goes by the same rule (`countsAsHad` in `convex/lib/onboarding.ts`).
 
-- **`missingToday`** lists the keys that count today and were never given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
-- **`hasWholeSet`** says whether every key was given, also the ones that don't count today.
+- **`missingToday`** lists the keys that count today and don't count as given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
+- **`hasWholeSet`** says whether every key counts as given, also the ones that don't count today.
 
-A key with nothing behind it counts as never given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
+A key with nothing behind it never counts as given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
 
 ## Setting or clearing the task behind a key
 

@@ -643,11 +643,11 @@ export const setName = mutation({
   },
 });
 
-/** Records it, and gives them what is on their new default list and they never
- * had. What they had to do already, may do and are paid stay as they were. While
- * the onboarding lock is on, only the account that decides about a refused task
- * sets On payroll for somebody with a required task to do, and nobody sets it for
- * an owner or developer (docs/onboarding-lock.md). */
+/** Records it, and gives them what they miss of their new default list. What they
+ * had to do already, may do and are paid stay as they were. While the onboarding
+ * lock is on, only the account that decides about a refused task sets On payroll
+ * for somebody with a required task to do, and nobody sets it for an owner or
+ * developer (docs/onboarding-lock.md). */
 export const setWorkType = mutation({
   args: {
     token: v.string(),
@@ -720,7 +720,7 @@ export const updateMyProfile = mutation({
   },
 });
 
-/** Also gives them what is on their new default list and they never had. */
+/** Also gives them what they miss of their new default list. */
 export const setRole = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
   handler: async (ctx, { token, userId, role }) => {

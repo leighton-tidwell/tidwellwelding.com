@@ -2,20 +2,23 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type Access, roleOf } from "./access";
-import { workTypeOf } from "./onboarding";
+import { countsAsHad, isRequired, workTypeOf } from "./onboarding";
 import {
   assignmentsOf,
   CantGive,
   canBeGiven,
   cantGiveReason,
+  isStarted,
   maySeeTasksOf,
   nextOrder,
   type PaperAccount,
   refusedAs,
   requireGivableNow,
   requireInResources,
+  requireMadeRequired,
   requireReady,
   saveAssignment,
+  saveRequired,
   seesTask,
 } from "./onboardingAssign";
 import { requireTask } from "./onboardingCatalog";
@@ -31,6 +34,7 @@ type Ctx = Pick<QueryCtx, "db">;
 type Person = Doc<"adminUsers">;
 type Task = Doc<"onboardingTasks">;
 type Version = Doc<"onboardingVersions">;
+type Assignment = Doc<"onboardingAssignments">;
 
 /** A task on the list that couldn't be given now. Without a title for a video the
  * caller can't see. */
@@ -40,31 +44,37 @@ export const notGivenValidator = v.object({
   reason: cantGiveReason,
 });
 export type NotGiven = Infer<typeof notGivenValidator>;
-/** `given` is how many tasks they got now. Left out when no list is meant for
+/** `given` is how many tasks they got now, with the open optional videos that
+ * became required. Left out when no list is meant for
  * them: they have no role, an owner or developer has no work type, or the
  * account is off. Also left out, with an empty `notGiven`, for a caller who may
  * not see this person's tasks. */
 export type GivenList = { given?: number; notGiven: NotGiven[] };
 
-/** A task on the list that the person never had. Without a reason when it can be
- * given now, and without a title as above. */
+/** A task on the list that the person misses (`countsAsHad`). Without a reason
+ * when it can be given now, and without a title as above. */
 export const missedValidator = v.object({
   ...notGivenValidator.fields,
   reason: v.optional(cantGiveReason),
 });
 type Missed = Infer<typeof missedValidator>;
 
-/** The version to give, or a `CantGive`. A video that only its files can still
- * stop is added to `toRead`. Of the person, only the work type counts, whether it
- * is saved, and that they have a role: `missedOf` relies on that. */
+/** The version to give, or a `CantGive`. With `open`, the video they have open as
+ * optional, the version they do once that is required. A video that only its files
+ * can still stop is added to `toRead`. Of the person, only the work type counts,
+ * whether it is saved, that they have a role, and the version of `open` if they
+ * started it: `missedOf` relies on that. */
 async function requireListed(
   ctx: Ctx,
   person: Person,
   task: Task,
+  open?: Assignment,
   toRead: Version[] = [],
 ): Promise<Version> {
   requireInResources(task);
-  const versionId = await requireGivableNow(ctx, person, task);
+  const versionId = open
+    ? await requireMadeRequired(ctx, task, open)
+    : await requireGivableNow(ctx, person, task);
   if (task.kind === "sign") {
     if (!canBeListedPaper(person)) {
       throw new CantGive("workType", `${task.title} is for contractors only.`);
@@ -82,8 +92,9 @@ async function requireListed(
   return version;
 }
 
-/** What is on the person's list of today and they never had, in any state: nothing
- * when no list is saved. Null when no list is meant for them, see `GivenList`. */
+/** What is on the person's list of today and they miss (`countsAsHad`): nothing
+ * when no list is saved. `optional` has the videos they have open as optional, by
+ * task. Null when no list is meant for them, see `GivenList`. */
 async function readMissed(ctx: Ctx, person: Person) {
   const role = roleOf(person);
   const workType = workTypeOf(person);
@@ -94,11 +105,15 @@ async function readMissed(ctx: Ctx, person: Person) {
       q.eq("role", role).eq("workType", workType),
     )
     .unique();
-  if (!list) return { role, workType, before: [], taskIds: [] };
-  const before = await assignmentsOf(ctx, person._id);
-  const had = new Set(before.map(({ taskId }) => taskId));
-  const taskIds = list.taskIds.filter((id) => !had.has(id));
-  return { role, workType, before, taskIds };
+  const before = list ? await assignmentsOf(ctx, person._id) : [];
+  const had = new Set(before.filter(countsAsHad).map(({ taskId }) => taskId));
+  const taskIds = list?.taskIds.filter((id) => !had.has(id)) ?? [];
+  const optional = new Map(
+    before
+      .filter((one) => one.state === "open" && !isRequired(one))
+      .map((one) => [one.taskId, one]),
+  );
+  return { role, workType, before, taskIds, optional };
 }
 
 /** The task as the caller may know it. */
@@ -113,11 +128,12 @@ async function lookAt(
   access: Access,
   person: Person,
   taskId: Id<"onboardingTasks">,
+  open?: Assignment,
 ): Promise<Missed> {
   const task = await requireTask(ctx, taskId);
   const shown = await shownTo(ctx, access, task);
   try {
-    await requireListed(ctx, person, task);
+    await requireListed(ctx, person, task, open);
     return shown;
   } catch (error) {
     if (!(error instanceof CantGive)) throw error;
@@ -138,9 +154,11 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
     const { role, workType } = missed;
     const tasks: Missed[] = [];
     for (const taskId of missed.taskIds) {
-      const key = [taskId, workType, canBeListedPaper(person)].join();
+      const open = missed.optional.get(taskId);
+      const kept = open && (await isStarted(ctx, open)) && open.versionId;
+      const key = [taskId, workType, canBeListedPaper(person), kept].join();
       const shown =
-        looked.get(key) ?? (await lookAt(ctx, access, person, taskId));
+        looked.get(key) ?? (await lookAt(ctx, access, person, taskId, open));
       looked.set(key, shown);
       tasks.push(shown);
     }
@@ -150,10 +168,11 @@ export async function missedOf(ctx: Ctx, access: Access, people: Person[]) {
 }
 
 /**
- * Gives this person what is on their default list and they never had, in any
- * state, and returns how many that were and what couldn't be given now, to a caller
- * who may see their tasks as they are after the change (`maySeeTasksOf`). It closes
- * and reopens nothing.
+ * Gives this person what is on their default list and they miss (`countsAsHad`),
+ * and returns how many that were and what couldn't be given now, to a caller who
+ * may see their tasks as they are after the change (`maySeeTasksOf`). A video they
+ * have open as optional becomes required, and gets no second row. It closes and
+ * reopens nothing.
  * What can't be given is no error, so it never stops the change that calls this.
  *
  * Call it in the mutation that changed the person, after its checks and its audit
@@ -186,15 +205,16 @@ export async function giveDefaultList(
   const answer = (got: GivenList): GivenList =>
     maySeeTasksOf(access, person) ? got : { notGiven: [] };
 
-  const first = nextOrder(missed.before);
-  let order = first;
+  let order = nextOrder(missed.before);
+  let given = 0;
   let account: PaperAccount | undefined;
   const notGiven: NotGiven[] = [];
   const toRead: Version[] = [];
   for (const taskId of only ? [only] : missed.taskIds) {
     const task = await requireTask(ctx, taskId);
     try {
-      const version = await requireListed(ctx, person, task, toRead);
+      const open = missed.optional.get(taskId);
+      const version = await requireListed(ctx, person, task, open, toRead);
       if (only && !(await seesTask(ctx, access, task))) {
         throw new ConvexError(
           "Somebody who can see this video in Resources has to give it.",
@@ -212,8 +232,13 @@ export async function giveDefaultList(
         ...{ from: "defaultList" as const, role: access.role },
         ...(task.kind === "sign" && account),
       };
-      await saveAssignment(ctx, access, givable, audited, order);
-      order += 1;
+      if (open) {
+        await saveRequired(ctx, access, open, version._id, undefined, audited);
+      } else {
+        await saveAssignment(ctx, access, givable, audited, order);
+        order += 1;
+      }
+      given += 1;
     } catch (error) {
       if (!(error instanceof CantGive)) throw error;
       const shown = await shownTo(ctx, access, task);
@@ -221,5 +246,5 @@ export async function giveDefaultList(
     }
   }
   await askToReadFiles(ctx, toRead, access.user._id);
-  return answer({ given: order - first, notGiven });
+  return answer({ given, notGiven });
 }
