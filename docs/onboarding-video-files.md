@@ -111,8 +111,8 @@ in `convex/lib/onboardingFiles.ts`:
 `filesStateOf` alone decides on `ready` and `failed`. While reading is switched off, a
 video that is neither is always `notChecked`, also with a file still in line.
 
-`lengthMs` is the length the server read, or `null` without one. It can be there before
-the video is `ready`, while its captions or cover wait.
+`lengthMs` is the length the server read, or `null` without one. It only needs the video
+itself, so it can be there while the captions or cover wait, or when one of them failed.
 
 ## The jobs
 
