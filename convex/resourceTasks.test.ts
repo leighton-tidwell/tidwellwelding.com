@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
-import { isRequired, isStarted } from "./lib/onboardingAssign";
+import { isRequired } from "./lib/onboarding";
+import { isStarted } from "./lib/onboardingAssign";
 import {
   addVersion,
   makeTask,
@@ -409,9 +410,11 @@ describe("saving a resource still works", () => {
 
 test("reading the files is asked for once for each version, once it is saved", async () => {
   const seen: unknown[] = [];
-  vi.mocked(askToReadFiles).mockImplementation(async (ctx, version) => {
-    const task = await ctx.db.get(version.taskId);
-    seen.push([await ctx.db.get(version._id), task?.currentVersion]);
+  vi.mocked(askToReadFiles).mockImplementation(async (ctx, asked) => {
+    for (const version of asked) {
+      const task = await ctx.db.get(version.taskId);
+      seen.push([await ctx.db.get(version._id), task?.currentVersion]);
+    }
   });
   const { id } = await newVideo();
   expect(askToReadFiles).toHaveBeenCalledTimes(1);
@@ -424,9 +427,20 @@ test("reading the files is asked for once for each version, once it is saved", a
   const { versions } = await stored();
   expect(versions).toHaveLength(2);
   expect(vi.mocked(askToReadFiles).mock.calls.map((call) => call[1])).toEqual(
-    versions,
+    versions.map((version) => [version]),
   );
+  for (const [, , askedBy] of vi.mocked(askToReadFiles).mock.calls) {
+    expect(askedBy).toBe(hr.id);
+  }
   expect(seen).toEqual(versions.map((version) => [version, version._id]));
+});
+
+test("the person who saves a video is the one who asks, not who added it", async () => {
+  const other = await person(t, "developer");
+  const { id } = await newVideo();
+  await save(id, { name: "Clocking in" }, other);
+  const { calls } = vi.mocked(askToReadFiles).mock;
+  expect(calls.map(([, , askedBy]) => askedBy)).toEqual([hr.id, other.id]);
 });
 
 test("a resource's task changes only in Resources, and can't be given", async () => {
@@ -435,6 +449,7 @@ test("a resource's task changes only in Resources, and can't be given", async ()
   const files: TaskFiles = { bucket: "resources", file: pin("other") };
   const other = await make("video", files);
   const { token } = hr;
+  const worker = await person(t, "employee");
   const rename = (id: Id<"onboardingTasks">) =>
     t.mutation(api.onboarding.renameTask, { token, taskId: id, title: "New" });
   const add = (id: Id<"onboardingTasks">, key: string) =>
@@ -452,7 +467,7 @@ test("a resource's task changes only in Resources, and can't be given", async ()
   await expect(
     t.mutation(api.onboarding.assign, {
       token,
-      userId: hr.id,
+      userId: worker.id,
       taskIds: [taskId],
     }),
   ).rejects.toMatchObject({ data: "Videos can't be given yet. Untick them." });

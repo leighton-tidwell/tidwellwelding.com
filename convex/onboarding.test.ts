@@ -209,28 +209,30 @@ function unnamedInserts(source: string, file = "code.ts"): string[] {
   return found.map(({ start, end }) => source.slice(start, end));
 }
 
-/** Each place in the code that puts `audience` or `replacedBy` in an object, or
- * sets it on one, by that name: the usual ways to write one. Not found, so for
+/** Each place in the code that puts one of `names` in an object, or sets it on
+ * one, by that name: the usual ways to write one. Not found, so for
  * the reviewer to see: a name worked out while running, another task's row
  * spread into a patch, an argument saved as it came, and an assignment through a
  * cast or a pattern. */
-function written(source: string, file = "code.ts"): string[] {
-  const isEither = (key: unknown) => {
+function written(
+  source: string,
+  file = "code.ts",
+  names = ["audience", "replacedBy"],
+): string[] {
+  const isNamed = (key: unknown) => {
     const { name, value, quasis } = key as Node;
     const [text] = (quasis as { value: { cooked: string } }[]) ?? [];
-    return ["audience", "replacedBy"].includes(
-      String(name ?? value ?? text?.value.cooked),
-    );
+    return names.includes(String(name ?? value ?? text?.value.cooked));
   };
   const found: Node[] = [];
   eachNode(source, file, (node) => {
     if (node.type === "ObjectExpression") {
       const properties = node.properties as Node[];
-      found.push(...properties.filter((p) => p.key && isEither(p.key)));
+      found.push(...properties.filter((p) => p.key && isNamed(p.key)));
     }
     if (node.type === "AssignmentExpression") {
       const { property } = node.left as Node;
-      if (property && isEither(property)) found.push(node);
+      if (property && isNamed(property)) found.push(node);
     }
   });
   return found.map(({ start, end }) => source.slice(start, end));
@@ -547,21 +549,24 @@ describe("a document that took another's place", () => {
     expect(await stored()).toEqual(before);
   });
 
-  // Only the slice that publishes a document adds its mutation.
-  test("only saving a resource, the job for older videos and the W-9's own function make a task or version, and no other code links two documents yet", () => {
+  test("only saving a resource, the job for older videos, the W-9's own function and publishing a paper make a task or version, and no other code links two documents yet", () => {
     const catalog = "./lib/onboardingCatalog.ts";
-    // The tests save a document by hand. Convex doesn't deploy that file.
+    // The tests save a document by hand. Convex doesn't deploy these two files.
+    const lock = "./lock.setup.ts";
     const tests = "./testing.setup.ts";
     const resources = "./resources.ts";
     const resourceTasks = "./resourceTasks.ts";
     const w9Task = "./w9Task.ts";
+    const publishing = "./paperPublishing.ts";
     for (const [name, files] of [
       [/\bmarkReplaced\b/g, [catalog]],
       [/\bmakeTask\b(?!`)/g, [catalog]],
       // Its import in w9Task.ts, then `make`.
       [/\bmakeW9Task\b(?!`)/g, [catalog, w9Task, w9Task]],
-      // Where it is made, then the two above that call it.
-      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog]],
+      // Its import in paperPublishing.ts, then `save`.
+      [/\bmakePaperTask\b(?!`)/g, [catalog, publishing, publishing]],
+      // Where it is made, then the three above that call it.
+      [/\bsaveTask\b(?!`)/g, [catalog, catalog, catalog, catalog]],
       [/\baddVersion\b(?!`)/g, [catalog]],
       // Its import in resourceTasks.ts, then `makeMissing`. Its import in
       // resources.ts, then `create` and `update`.
@@ -576,10 +581,10 @@ describe("a document that took another's place", () => {
           resources,
         ],
       ],
-      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, tests]],
+      [/\binsert\(\s*"onboardingTasks"/g, [catalog, catalog, lock, tests]],
       [
         /\binsert\(\s*"onboardingVersions"/g,
-        [catalog, catalog, catalog, tests, tests],
+        [catalog, catalog, catalog, lock, tests, tests],
       ],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
@@ -627,14 +632,30 @@ describe("a document that took another's place", () => {
       // What `makeTask` and `makeW9Task` have saved.
       "./lib/onboardingCatalog.ts audience",
       './lib/onboardingCatalog.ts audience: "contractor"',
+      // `makePaperTask` saves that of the loaded paper.
+      "./lib/onboardingCatalog.ts audience: words.audience",
       // `markReplaced`: the row, then the audit log.
       "./lib/onboardingCatalog.ts replacedBy: newId",
       "./lib/onboardingCatalog.ts replacedBy: newId",
+      // The words of a paper that is loaded, on its draft.
+      "./lib/paperWords.ts audience: v.string()",
+      './lib/signPapers.ts audience: v.literal("contractor")',
+      // What the tests save by hand.
+      './lock.setup.ts audience: kind === "video" ? undefined : "contractor"',
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      // What `document` returns, and its validator.
+      "./paperState.ts audience: v.union(audienceValidator, v.null())",
+      "./paperState.ts audience: task.audience ?? null",
       "./schema.ts audience: v.optional(audienceValidator)",
       './schema.ts replacedBy: v.optional(v.id("onboardingTasks"))',
+      // What `setTask` returns, its validator, and what it is given.
+      "./starterTasks.ts audience",
+      "./starterTasks.ts audience: task.audience ?? null",
+      "./starterTasks.ts audience: v.optional(audience)",
+      // The words of the test papers. Convex doesn't deploy that file.
+      './testPaper.setup.ts audience: "contractor" as const',
     ]);
 
     // Replacing a whole row clears what it doesn't name, so nothing does that.
@@ -670,6 +691,57 @@ describe("a document that took another's place", () => {
         expect(written(code, file), file).toEqual(["replacedBy: other"]);
       }
     }
+  });
+
+  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+    const giving = "./lib/onboardingAssign.ts";
+    const catalog = "./lib/onboardingCatalog.ts";
+    for (const [name, files] of [
+      // `saveAssignment`, then what the tests save by hand. Convex doesn't
+      // deploy those three files.
+      [
+        /\binsert\(\s*"onboardingAssignments"/g,
+        [
+          giving,
+          "./lock.setup.ts",
+          "./testHolders.setup.ts",
+          "./testing.setup.ts",
+        ],
+      ],
+      // Its import, then `requireGivable` and `requireMadeRequired`, then where
+      // it is made.
+      [
+        /\brequireVideosCanBeGiven\b/g,
+        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
+      ],
+    ] as const) {
+      const found = Object.entries(sources).flatMap(([file, source]) =>
+        Array.from(source.matchAll(name), () => file),
+      );
+      expect(found.sort(), String(name)).toEqual(files);
+    }
+
+    const links = Object.entries(sources).flatMap(([file, source]) =>
+      written(source, file, ["resourceId"]).map((code) => `${file} ${code}`),
+    );
+    expect(links).toEqual([
+      // What `assign` takes.
+      `${giving} resourceId: v.id("resources")`,
+      // The files of a version that are checked, on their way to its row.
+      `${catalog} resourceId`,
+      // `saveResourceTask`: the task, its version, then the audit log.
+      `${catalog} resourceId`,
+      `${catalog} resourceId`,
+      `${catalog} resourceId`,
+      // What the tests save by hand.
+      "./lock.setup.ts resourceId",
+      // A task and a version.
+      './schema.ts resourceId: v.optional(v.id("resources"))',
+      './schema.ts resourceId: v.optional(v.id("resources"))',
+      // `starterTasks:setTask` says which video is behind a task.
+      './starterTasks.ts resourceId: v.id("resources")',
+      "./starterTasks.ts resourceId: resource._id",
+    ]);
   });
 });
 
@@ -1366,12 +1438,18 @@ test("no public function takes or returns a file's key, size or hash", () => {
     exportArgs: () => string;
     exportReturns: () => string;
   };
-  const functions = Object.values(onboarding) as unknown as Registered[];
+  const functions = Object.entries(
+    onboarding as unknown as Record<string, Registered>,
+  ).filter(([, fn]) => fn.isPublic);
   expect(functions.length).toBeGreaterThan(0);
-  for (const fn of functions.filter((f) => f.isPublic)) {
+  for (const [name, fn] of functions) {
+    // Giving a video says which one it is in Resources, once. Nothing else does.
+    const named = argsOf(fn).match(/"resourceId"/g) ?? [];
+    expect(named, name).toHaveLength(name === "assign" ? 1 : 0);
+    const args = argsOf(fn).replace(/"resourceId"/g, "");
     // "null" is what a function with no `returns` gives: it could return a key.
     expect(fn.exportReturns(), "says what it returns").not.toBe("null");
-    expect(argsOf(fn) + fn.exportReturns()).not.toMatch(
+    expect(args + fn.exportReturns()).not.toMatch(
       /"(any|key|sha256|hash|fingerprint|bytes|size|bucket|file|files|captions|cover|resourceId|createdBy|replacedBy)"/,
     );
     // They can show who a document is for, never set it.
@@ -1411,11 +1489,13 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("none takes a file's hash or stored size, and none of onboarding a key", () => {
+  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
+    // They only say which loaded paper is meant. The server compares it with the
+    // list and works it out again from the file.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual([]);
+    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
     // An upload of a resource does announce its size.
     expect(
       matching(
@@ -1426,17 +1506,17 @@ describe("every public function Convex deploys", () => {
     ).toEqual([]);
   });
 
-  test("none of onboarding returns a key", () => {
+  test("none of onboarding returns a key, but for openFile", () => {
     // "null" is a function that doesn't say what it returns.
     expect(
       matching(
         (fn, file) =>
           ofOnboarding(file) &&
-          /^null$|"(any|key|from|to|file|captions|cover|bucket)"/.test(
+          /^null$|"(any|key|etag|size|from|to|file|captions|cover|bucket)"/.test(
             fn.exportReturns(),
           ),
       ),
-    ).toEqual([]);
+    ).toEqual(["./onboardingOpenFile.ts openFile"]);
   });
 });
 

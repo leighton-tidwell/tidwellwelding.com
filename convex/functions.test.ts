@@ -119,26 +119,33 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   "./chat.ts": { "patch(threadId": [1, "chatThreads"] },
   "./estimate.ts": { "delete(row._id": [1, "estimateDrafts"] },
   "./lib/customers.ts": { "patch(customer._id": [1, "customers"] },
+  "./lib/fileAttempts.ts": {
+    "delete(_id": [1, "fileReadTickets"],
+    "patch(_id": [2, "onboardingFiles"],
+    "patch(file._id": [2, "onboardingFiles"],
+    "patch(going.file._id": [1, "onboardingFiles"],
+    "patch(row._id": [1, "onboardingFiles"],
+  },
   "./lib/jobs.ts": { "patch(jobId": [1, "jobs"] },
-  "./lib/onboarding.ts": { "patch(current._id": [1, "onboardingAssignments"] },
+  "./lib/onboarding.ts": {
+    "patch(assignment._id": [1, "onboardingAssignments"],
+    "patch(personId": [1, "adminUsers"],
+  },
   "./lib/onboardingAssign.ts": {
-    "patch(assignmentId": [1, "onboardingAssignments"],
+    "patch(assignmentId": [2, "onboardingAssignments"],
   },
   "./lib/onboardingCatalog.ts": {
     "patch(oldId": [1, "onboardingTasks"],
-    "patch(taskId": [3, "onboardingTasks"],
-  },
-  "./lib/onboardingClose.ts": {
-    "patch(assignmentId": [1, "onboardingAssignments"],
+    "patch(taskId": [4, "onboardingTasks"],
   },
   "./lib/onboardingMessages.ts": {
-    "patch(messageId": [1, "onboardingMessages"],
+    "patch(messageId": [2, "onboardingMessages"],
   },
   "./market.ts": {
     "delete(row._id": [1, "marketSnapshots"],
     "patch(latest._id": [1, "marketSnapshots"],
   },
-  "./onboarding.ts": { "patch(taskId": [2, "onboardingTasks"] },
+  "./onboarding.ts": { "patch(taskId": [1, "onboardingTasks"] },
   "./onboardingVideos.ts": {
     "patch(last._id": [1, "onboardingWatches"],
     "patch(watch._id": [2, "onboardingWatches"],
@@ -153,6 +160,7 @@ const CHANGES: Record<string, Record<string, [number, string]>> = {
   "./quotes.ts": { "delete(row._id": [1, "failedQuotes"] },
   "./resources.ts": {
     "delete(id": [3, "looseFiles, looseFiles, resources"],
+    "delete(loose._id": [1, "looseFiles"],
     "patch(id": [3, "looseFiles, looseFiles, resources"],
   },
   "./sessions.ts": { "delete(row._id": [1, "verifiedSessions"] },

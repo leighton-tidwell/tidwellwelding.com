@@ -10,21 +10,26 @@ import {
 } from "./lib/onboarding";
 import {
   assignTasks,
-  canBeGiven,
+  notReadyValidator,
   ownTasks,
   ownTaskValidator,
   personTasks,
   personTaskValidator,
-  requireTasksOf,
   startVideo,
+  videoToGiveValidator,
 } from "./lib/onboardingAssign";
 import {
+  isInUse,
+  isVideoGone,
   requireNotFromResource,
+  requireNotStarter,
   requireTask,
   requireTitle,
+  saveActive,
 } from "./lib/onboardingCatalog";
 import { closeAssignment } from "./lib/onboardingClose";
 import { readUsualLists, usualListValidator } from "./lib/onboardingUsualLists";
+import { isWithdrawn } from "./lib/paperJobs";
 import { openShiftOf } from "./timeClock";
 
 /**
@@ -85,7 +90,7 @@ export const tasks = query({
           taskId: task._id,
           kind: task.kind,
           title: task.title,
-          active: task.active,
+          active: await isInUse(ctx, task),
           audience: task.audience ?? null,
           seconds: version?.seconds ?? null,
           edition: null,
@@ -150,26 +155,33 @@ async function setActive(
 ): Promise<null> {
   const access = await requireAccess(ctx, token, "onboarding.manage");
   const task = await requireTask(ctx, taskId);
-  if (task.active === active) return null;
+  if ((await isInUse(ctx, task)) === active) return null;
+  if (active && (await isVideoGone(ctx, task))) {
+    throw new ConvexError(
+      `${task.title} can't be brought back. Its video was deleted in Resources.`,
+    );
+  }
   if (active && task.replacedBy) {
     const { title } = await requireTask(ctx, task.replacedBy);
     throw new ConvexError(`${task.title} was replaced by ${title}.`);
   }
+  const version =
+    active && task.currentVersion && (await ctx.db.get(task.currentVersion));
+  if (version && (await isWithdrawn(ctx, version.file))) {
+    throw new ConvexError(
+      `${task.title} was withdrawn, so it can't be brought back.`,
+    );
+  }
   if (!active && task.kind === "taxform") {
     throw new ConvexError("The W-9 can't be removed.");
   }
-  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
-  await writeAudit(ctx, {
-    actorId: access.user._id,
-    action: "onboarding.task.updated",
-    recordId: taskId,
-    before: { active: task.active },
-    after: { active },
-  });
+  if (!active) await requireNotStarter(ctx, taskId);
+  await saveActive(ctx, access.user._id, taskId, active);
   return null;
 }
 
-/** Whoever has the task open still has to do it. Never the W-9. */
+/** Whoever has the task open still has to do it. Never the W-9 or a starter
+ * task. */
 export const retireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -178,7 +190,8 @@ export const retireTask = mutation({
 
 /** Brings a retired task back. Without this, the next edition of a retired
  * document would need a new task, and an earlier refusal would be lost. One
- * that was replaced stays retired. */
+ * that was replaced or withdrawn, or whose video was deleted in Resources,
+ * stays retired. */
 export const unretireTask = mutation({
   args: { token: v.string(), taskId: v.id("onboardingTasks") },
   returns: v.null(),
@@ -216,41 +229,59 @@ export const start = mutation({
 });
 
 /** The tasks of one person, ended ones too, in the order they were given, for
- * whoever may give them tasks. */
+ * whoever may give them tasks. The two accounts that run signing get the documents
+ * to sign of everybody else too. */
 export const forPerson = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   returns: v.object({
-    /** False once deactivated. The list can still be read. */
+    /** False once deactivated, and for somebody of whom the caller sees only the
+     * documents to sign. The list can still be read. */
     canGive: v.boolean(),
     tasks: v.array(personTaskValidator),
   }),
   handler: async (ctx, { token, userId }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    const person = await requireTasksOf(ctx, access, userId);
-    return {
-      canGive: canBeGiven(person),
-      tasks: await personTasks(ctx, access, person),
-    };
+    return await personTasks(ctx, access, userId);
   },
 });
 
-/** Gives a person 1 to 50 tasks, all of them or none. `given` doesn't count the
- * ones they already had open. */
+/** Gives a person 1 to 50 tasks, all of them or none: `taskIds`, and the videos
+ * in `resources`, which can be optional. `given` doesn't count the ones they
+ * already had open. The other two are there only when there are any:
+ * `madeRequired` counts the open optional videos that are required now, and with
+ * `notReady`, the videos that can't be required yet, nothing was given. */
 export const assign = mutation({
   args: {
     token: v.string(),
     userId: v.id("adminUsers"),
     taskIds: v.array(v.id("onboardingTasks")),
+    resources: v.optional(v.array(videoToGiveValidator)),
   },
-  returns: v.object({ given: v.number() }),
-  handler: async (ctx, { token, userId, taskIds }) => {
+  returns: v.object({
+    given: v.number(),
+    madeRequired: v.optional(v.number()),
+    notReady: v.optional(v.array(notReadyValidator)),
+  }),
+  handler: async (ctx, { token, userId, taskIds, resources }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
-    return { given: await assignTasks(ctx, access, userId, taskIds) };
+    const { given, madeRequired, notReady } = await assignTasks(
+      ctx,
+      access,
+      userId,
+      taskIds,
+      { resources },
+    );
+    return {
+      given: given.length,
+      ...(madeRequired.length > 0 && { madeRequired: madeRequired.length }),
+      ...(notReady.length > 0 && { notReady }),
+    };
   },
 });
 
-/** Takes a task of any kind off the list of somebody below the caller, for good.
- * That person sees who closed it and when, never the reason. */
+/** Takes a task of any kind off somebody's list, for good: of somebody below the
+ * caller, and a document to sign by the rule in `mayClose`. That person sees who
+ * closed it and when, never the reason. */
 export const closeTask = mutation({
   args: {
     token: v.string(),

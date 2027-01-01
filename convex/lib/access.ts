@@ -2,6 +2,8 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { findSession } from "../auth";
+import { LOCKED_MESSAGE } from "./onboardingLock";
+import { isLockedNow } from "./onboardingLockNow";
 import {
   type Actor,
   effectivePermissions,
@@ -25,6 +27,7 @@ export type Resource =
   { kind: "user"; id: Id<"adminUsers"> } | { kind: "job"; id: Id<"jobs"> };
 
 export type Access = Actor & {
+  sessionId: Id<"adminSessions">;
   user: Doc<"adminUsers">;
   scope: Scope;
 };
@@ -44,7 +47,7 @@ export const isAdminOwnerId = (userId: Id<"adminUsers">): boolean =>
 
 /** Whether this is the second account that may run signing (`mayRunSigning`):
  * its id is in `ADMIN_SIGNING_DEVELOPER_ID` and its role is Developer. */
-const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
+export const isSigningDeveloper = (user: Doc<"adminUsers">): boolean =>
   user._id === process.env.ADMIN_SIGNING_DEVELOPER_ID &&
   roleOf(user) === "developer";
 
@@ -167,11 +170,10 @@ export async function inScope(
 }
 
 /**
- * The signed-in user and their effective permissions, whatever they are. Same
- * as requireSession for now. Once open onboarding tasks lock the console, this
- * one will still let the person in, so call it only for what a locked person
- * may still do, such as finishing those tasks or clocking out, and only for
- * their own rows.
+ * The signed-in user and their effective permissions, whatever they are, also
+ * while open onboarding tasks lock the console for them. So call it only for
+ * what a locked person may still do, such as finishing those tasks or clocking
+ * out, and only for their own rows.
  */
 export async function requireSessionEvenLocked(
   ctx: Ctx,
@@ -188,6 +190,7 @@ export async function requireSessionEvenLocked(
   const role = roleOf(user);
   if (role === null) throw new ConvexError(NO_ROLE_MESSAGE);
   return {
+    sessionId: session._id,
     user,
     role,
     permissions: await permissionsFor(ctx, user, role),
@@ -195,9 +198,14 @@ export async function requireSessionEvenLocked(
   };
 }
 
-/** The signed-in user and their effective permissions, whatever they are. */
+/** The signed-in user and their effective permissions, whatever they are.
+ * Refuses somebody who is locked (docs/onboarding-lock.md). */
 export async function requireSession(ctx: Ctx, token: string): Promise<Access> {
-  return await requireSessionEvenLocked(ctx, token);
+  const access = await requireSessionEvenLocked(ctx, token);
+  if (await isLockedNow(ctx, access.user)) {
+    throw new ConvexError(LOCKED_MESSAGE);
+  }
+  return access;
 }
 
 /**

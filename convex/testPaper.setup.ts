@@ -1,12 +1,16 @@
-/** A made-up PDF with this many empty pages. The same bytes every time, so its
- * SHA-256 can be on the list of test papers. Convex does not deploy this file:
- * its name has two dots. */
-export function testPaper(name: string, pages: number) {
+import { PDFDocument, PDFName } from "pdf-lib";
+
+/** A made-up PDF with this many empty pages, each with these entries. The same
+ * bytes every time, so its SHA-256 can be on the list of test papers. Convex does
+ * not deploy this file: its name has two dots. */
+export function testPaper(name: string, pages: number, entries = "") {
   const kids = Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`);
   const objects = [
     "<</Type/Catalog/Pages 2 0 R>>",
     `<</Type/Pages/Count ${pages}/Kids[${kids.join(" ")}]>>`,
-    ...kids.map(() => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>"),
+    ...kids.map(
+      () => `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]${entries}>>`,
+    ),
   ];
   let text = `%PDF-1.4\n% Test paper: ${name}\n`;
   const offsets = objects.map((body, i) => {
@@ -20,3 +24,26 @@ export function testPaper(name: string, pages: number) {
   text += `trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
   return new TextEncoder().encode(text);
 }
+
+/** The name that makes a test paper with one page exactly 4 MiB. */
+export const BIGGEST = "x".repeat(4_193_975);
+
+/** A made-up paper with this many pages that each have a drawing of their own. */
+export async function drawnPaper(pages: number) {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  for (let i = 0; i < pages; i++) {
+    const drawing = pdf.context.register(pdf.context.stream("n "));
+    pdf.addPage().node.set(PDFName.of("Contents"), drawing);
+  }
+  return new Uint8Array(await pdf.save());
+}
+
+/** The made-up words of a test paper. Their SHA-256 is on the same list. */
+export const testWords = (name: string) => ({
+  title: `Test paper ${name.slice(0, 10)}`,
+  editionLabel: "1.0",
+  editionDate: "2027-01-02",
+  act: "received" as const,
+  statement: "I received this test paper.\nIt isn't a real one.",
+  audience: "contractor" as const,
+});

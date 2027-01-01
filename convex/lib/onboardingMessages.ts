@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { limitOnboardingMessage } from "../rateLimits";
-import { type Access, roleOf } from "./access";
+import { type Access, mayRunSigning, roleOf } from "./access";
 import { writeAudit } from "./audit";
 import { shownName } from "./names";
 import {
@@ -13,12 +13,13 @@ import {
   taskKindValidator,
 } from "./onboarding";
 import { requirePermission } from "./onboardingCatalog";
+import { mayDecideAbout } from "./onboardingClose";
 import { outranks } from "./permissions";
 import { refusePrivateNumbersAndNineDigits } from "./privateNumbers";
 
 /**
- * What people tell HR about their onboarding tasks: sending it, who sees it and
- * marking it handled. The public functions are in ../onboardingMessages.ts.
+ * What people tell HR about their onboarding tasks: sending it, who sees it,
+ * marking it handled and removing its text. The public functions are in ../onboardingMessages.ts.
  */
 
 type Ctx = Pick<QueryCtx, "db">;
@@ -56,7 +57,10 @@ function requireText(
 function audit(
   ctx: MutationCtx,
   access: Access,
-  action: "onboarding.messageSent" | "onboarding.messageHandled",
+  action:
+    | "onboarding.messageSent"
+    | "onboarding.messageHandled"
+    | "onboarding.messageTextRemoved",
   messageId: Id<"onboardingMessages">,
   kind: MessageKind,
   { _id, userId, taskId, versionId }: Assignment,
@@ -105,7 +109,10 @@ export async function sendMessage(
     )
     .collect();
   const waiting = before.filter(({ handledAt }) => handledAt === undefined);
-  if (waiting.some((message) => message.text === said)) return;
+  // One without its text may have said something else.
+  const same = (message: Message) =>
+    message.text === said && message.textRemovedAt === undefined;
+  if (waiting.some(same)) return;
   if (waiting.length >= MAX_WAITING) {
     throw new ConvexError(
       `You already have ${MAX_WAITING} messages of this kind waiting about this task. You can send another once someone has dealt with one.`,
@@ -144,10 +151,51 @@ async function assignmentOf(ctx: Ctx, message: Message): Promise<Assignment> {
   return assignment;
 }
 
+/** Whether the caller may see this message, and so mark it handled. "I don't want
+ * to sign" about a document to sign is only for the account that decides what
+ * happens next. */
+async function maySeeMessage(
+  ctx: Ctx,
+  access: Access,
+  message: Message,
+  sender: Doc<"adminUsers">,
+): Promise<boolean> {
+  if (!maySeeMessagesOf(access, sender)) return false;
+  if (message.kind !== "wontSign") return true;
+  const assignment = await assignmentOf(ctx, message);
+  return (
+    assignment.kind !== "sign" ||
+    (await mayDecideAbout(ctx, access, assignment))
+  );
+}
+
+/** Every handled "I don't want to sign" about a document to sign. */
+async function handledNos(ctx: Ctx): Promise<Message[]> {
+  const papers = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_kind", (q) => q.eq("kind", "sign"))
+    .collect();
+  const said = await Promise.all(
+    papers.map(({ _id }) =>
+      ctx.db
+        .query("onboardingMessages")
+        .withIndex("by_assignment", (q) =>
+          q.eq("assignmentId", _id).eq("kind", "wontSign"),
+        )
+        .collect(),
+    ),
+  );
+  return said.flat().filter(({ handledAt }) => handledAt !== undefined);
+}
+
 export const messageRowValidator = v.object({
   messageId: v.id("onboardingMessages"),
   kind: messageKindValidator,
   text: v.union(v.string(), v.null()),
+  /** There was a text, and it was removed. */
+  textRemoved: v.boolean(),
+  /** Whether the caller may remove the text. No when there is none. */
+  mayRemoveText: v.boolean(),
   at: v.number(),
   userId: v.id("adminUsers"),
   name: v.string(),
@@ -159,9 +207,16 @@ export const messageRowValidator = v.object({
   title: v.string(),
   /** The task can have ended since. */
   state: assignmentStateValidator,
+  /** Only ever set on "I don't want to sign" about a document to sign. */
+  handledAt: v.union(v.number(), v.null()),
 });
 
-async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
+async function rowOf(
+  ctx: Ctx,
+  access: Access,
+  message: Message,
+  sender: Doc<"adminUsers">,
+) {
   const assignment = await assignmentOf(ctx, message);
   const version = await ctx.db.get(assignment.versionId);
   if (!version) throw new Error(`No version for assignment ${assignment._id}`);
@@ -169,6 +224,10 @@ async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
     messageId: message._id,
     kind: message.kind,
     text: message.text ?? null,
+    textRemoved: message.textRemovedAt !== undefined,
+    mayRemoveText:
+      message.text !== undefined &&
+      (await mayDecideAbout(ctx, access, assignment)),
     at: message.at,
     userId: sender._id,
     name: shownName(sender),
@@ -178,11 +237,14 @@ async function rowOf(ctx: Ctx, message: Message, sender: Doc<"adminUsers">) {
     taskKind: assignment.kind,
     title: version.title,
     state: assignment.state,
+    handledAt: message.handledAt ?? null,
   };
 }
 
 /** The first 200 that aren't handled, of the ones the caller may see: every "I
- * don't want to sign" first, then the oldest first. */
+ * don't want to sign" first, then the oldest first. For the account that decides
+ * about them, the ones about a document to sign stay on it once handled, after the
+ * open ones. */
 export async function openMessages(ctx: Ctx, access: Access) {
   requirePermission(access, "onboarding.manage");
   const open = await ctx.db
@@ -192,6 +254,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
   const urgent = (message: Message) => message.kind === "wontSign";
   const inOrder = [
     ...open.filter(urgent),
+    ...((await mayRunSigning(ctx, access.user)) ? await handledNos(ctx) : []),
     ...open.filter((message) => !urgent(message)),
   ];
   const senders = new Map<Id<"adminUsers">, Doc<"adminUsers"> | null>();
@@ -201,7 +264,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
     const { userId } = message;
     if (!senders.has(userId)) senders.set(userId, await ctx.db.get(userId));
     const sender = senders.get(userId);
-    if (sender && maySeeMessagesOf(access, sender)) {
+    if (sender && (await maySeeMessage(ctx, access, message, sender))) {
       seen.push([message, sender]);
     }
   }
@@ -209,7 +272,7 @@ export async function openMessages(ctx: Ctx, access: Access) {
     messages: await Promise.all(
       seen
         .slice(0, MAX_SHOWN)
-        .map(([message, sender]) => rowOf(ctx, message, sender)),
+        .map(([message, sender]) => rowOf(ctx, access, message, sender)),
     ),
     more: seen.length > MAX_SHOWN,
   };
@@ -224,7 +287,11 @@ export async function handleMessage(
   requirePermission(access, "onboarding.manage");
   const message = await ctx.db.get(messageId);
   const sender = message && (await ctx.db.get(message.userId));
-  if (!message || !sender || !maySeeMessagesOf(access, sender)) {
+  if (
+    !message ||
+    !sender ||
+    !(await maySeeMessage(ctx, access, message, sender))
+  ) {
     throw new ConvexError("You do not have access to that.");
   }
   if (message.handledAt !== undefined) {
@@ -242,5 +309,31 @@ export async function handleMessage(
     messageId,
     message.kind,
     await assignmentOf(ctx, message),
+  );
+}
+
+/** Takes the text out of a message, also a handled one, and nothing else. Only
+ * for the account that decides about a refusal of that task, so never your own.
+ * Without a text, or a second time, it does nothing. */
+export async function removeMessageText(
+  ctx: MutationCtx,
+  access: Access,
+  messageId: Id<"onboardingMessages">,
+): Promise<void> {
+  requirePermission(access, "onboarding.manage");
+  const message = await ctx.db.get(messageId);
+  const assignment = message && (await assignmentOf(ctx, message));
+  if (!assignment || !(await mayDecideAbout(ctx, access, assignment))) {
+    throw new ConvexError("You do not have access to that.");
+  }
+  if (message.text === undefined) return;
+  await ctx.db.patch(messageId, { text: undefined, textRemovedAt: Date.now() });
+  await audit(
+    ctx,
+    access,
+    "onboarding.messageTextRemoved",
+    messageId,
+    message.kind,
+    assignment,
   );
 }

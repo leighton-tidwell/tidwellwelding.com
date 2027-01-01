@@ -54,7 +54,7 @@ const BLANK_W9 = {
 
 /** A new task of this kind on somebody's list, saved by hand. */
 const give = (
-  kind: TaskKind = "sign",
+  kind: TaskKind = "acknowledge",
   userId = worker.id,
 ): Promise<AssignmentId> =>
   t.run(async (ctx) => {
@@ -288,6 +288,34 @@ describe("sending a message", () => {
     expect((await stored()).messages).toHaveLength(1);
   });
 
+  test("more ways to write a private number are refused in a message and nothing is saved", async () => {
+    const id = await give();
+    for (const number of [
+      "123456789\u00b2",
+      "123-45-6789\u00b2",
+      "123456789\u00bd",
+      "12345\u00016789",
+      "123\u0001-45-6789",
+      "123-45-678\u2079 5",
+      "12345678\u2079 5",
+      "123-45-6789\u00015",
+      "123456789\u00015",
+      "123-45-6789\u0663",
+      "123456789\u0663",
+      "\u0663123456789",
+    ]) {
+      for (const kind of KINDS) {
+        const call = () => send(id, kind, `Mine is ${number}, right?`);
+        await refused(call, NUMBER);
+        const error = await call().catch((thrown: Error) => thrown);
+        expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      }
+    }
+    expect((await stored()).messages).toEqual([]);
+    await send(id, "question", "Is it 5\u00bd x 6\u00bc in?");
+    expect((await stored()).messages).toHaveLength(1);
+  });
+
   test("the audit rows and the errors never hold the text", async () => {
     const id = await give();
     await send(id, "question", TEXT);
@@ -421,6 +449,8 @@ describe("the list", () => {
       messageId: message?._id,
       kind: "broken",
       text: TEXT,
+      textRemoved: false,
+      mayRemoveText: false,
       at: message?.at,
       userId: worker.id,
       name: "employee",
@@ -430,6 +460,7 @@ describe("the list", () => {
       taskKind: "video",
       title: "Example video",
       state: "open",
+      handledAt: null,
     };
     // Field for field: another field would show here too.
     expect(await list(hr.token)).toEqual({ messages: [expected], more: false });
@@ -654,6 +685,178 @@ describe("marking one handled", () => {
         ARGS_REFUSED,
       );
     }
+  });
+});
+
+describe("removing the text", () => {
+  beforeEach(() => vi.stubEnv("ADMIN_OWNER_ID", owner.id));
+
+  const remove = (token: string, messageId: MessageId) =>
+    t.mutation(api.onboardingMessages.removeText, { token, messageId });
+
+  test("takes out the text and nothing else, once, with one audit row", async () => {
+    const id = await give();
+    const one = await put(id, 1, { kind: "wontSign", text: TEXT });
+    await put(id, 2, { text: "Another" });
+    const before = await stored();
+    expect(await remove(owner.token, one)).toBeNull();
+    const after = await stored();
+    const { text: _, ...rest } = before.messages[0] ?? {};
+    expect(after.assignments).toEqual(before.assignments);
+    expect(after.messages).toEqual([
+      { ...rest, textRemovedAt: expect.any(Number) },
+      before.messages[1],
+    ]);
+    expect(after.audit.slice(before.audit.length)).toEqual([
+      {
+        _id: expect.any(String),
+        _creationTime: expect.any(Number),
+        at: expect.any(Number),
+        actorId: owner.id,
+        action: "onboarding.messageTextRemoved",
+        targetId: worker.id,
+        after: {
+          messageId: one,
+          kind: "wontSign",
+          assignmentId: id,
+          taskId: before.assignments[0]?.taskId,
+          versionId: before.assignments[0]?.versionId,
+        },
+      },
+    ]);
+    expect(JSON.stringify(after)).not.toContain(TEXT);
+
+    expect(await remove(owner.token, one)).toBeNull();
+    expect(await stored()).toEqual(after);
+  });
+
+  test("works for a handled one, which stays handled", async () => {
+    const at = { handledAt: 5, handledBy: hr.id };
+    const messageId = await put(await give(), 1, { text: TEXT, ...at });
+    await remove(owner.token, messageId);
+    const [message] = (await stored()).messages;
+    expect(message).toMatchObject(at);
+    expect(message).not.toHaveProperty("text");
+  });
+
+  test("not for the owner's own message", async () => {
+    const id = await give("acknowledge", owner.id);
+    await send(id, "broken", TEXT, owner.token);
+    const [own] = (await stored()).messages;
+    if (!own) throw new Error("No message");
+    await refused(() => remove(owner.token, own._id), NO_ACCESS);
+  });
+
+  test("a message without a text stays as it is", async () => {
+    const messageId = await put(await give(), 1);
+    const before = await stored();
+    expect(await remove(owner.token, messageId)).toBeNull();
+    expect(await stored()).toEqual(before);
+  });
+
+  test("everybody else is refused, and so is the owner's account once it isn't one", async () => {
+    const messageId = await put(await give(), 1, { text: TEXT });
+    const others = [worker, hr, developer, await person(t, "manager")];
+    for (const { token } of others) {
+      await refused(() => remove(token, messageId), NO_ACCESS);
+    }
+    // Another owner.
+    await t.run((ctx) => ctx.db.patch(developer.id, { role: "owner" }));
+    await refused(() => remove(developer.token, messageId), NO_ACCESS);
+    await t.run((ctx) => ctx.db.patch(owner.id, { role: "developer" }));
+    await refused(() => remove(owner.token, messageId), NO_ACCESS);
+  });
+
+  test("without the setting nobody can", async () => {
+    vi.stubEnv("ADMIN_OWNER_ID", undefined);
+    const messageId = await put(await give(), 1, { text: TEXT });
+    for (const { token } of [owner, developer, hr]) {
+      await refused(() => remove(token, messageId), NO_ACCESS);
+    }
+  });
+
+  test("one that is gone is refused, and so are a signed-out person and another field", async () => {
+    const id = await give();
+    const [gone, messageId] = [
+      await put(id, 1),
+      await put(id, 2, { text: TEXT }),
+    ];
+    await t.run((ctx) => ctx.db.delete(gone));
+    await refused(() => remove(owner.token, gone), NO_ACCESS);
+    await refused(
+      () =>
+        t.mutation(api.onboardingMessages.removeText, {
+          token: owner.token,
+          messageId,
+          ...{ text: "Something else" },
+        }),
+      ARGS_REFUSED,
+    );
+    await t.mutation(api.auth.logout, { token: owner.token });
+    await expect(remove(owner.token, messageId)).rejects.toThrow();
+    expect((await stored()).messages).toMatchObject([{ text: TEXT }]);
+  });
+
+  test("the list says who may, and that the text was removed", async () => {
+    const id = await give();
+    const messageId = await put(id, 1, { text: TEXT });
+    await put(id, 2);
+    const hints = async (token: string) =>
+      (await list(token)).messages.map((row) => [
+        row.text,
+        row.textRemoved,
+        row.mayRemoveText,
+      ]);
+    const none = [null, false, false];
+    expect(await hints(owner.token)).toEqual([[TEXT, false, true], none]);
+    for (const { token } of [hr, developer]) {
+      expect(await hints(token)).toEqual([[TEXT, false, false], none]);
+    }
+    await remove(owner.token, messageId);
+    for (const { token } of [owner, hr, developer]) {
+      expect(await hints(token)).toEqual([[null, true, false], none]);
+    }
+  });
+
+  test("a handled one that stays on the owner's list says its text was removed", async () => {
+    const at = { handledAt: 5, handledBy: owner.id };
+    const no = { kind: "wontSign", text: TEXT, ...at } as const;
+    const messageId = await put(await give("sign"), 1, no);
+    const [before] = (await list(owner.token)).messages;
+    expect(before).toMatchObject({ text: TEXT, mayRemoveText: true });
+    await remove(owner.token, messageId);
+    expect((await list(owner.token)).messages).toEqual([
+      { ...before, text: null, textRemoved: true, mayRemoveText: false },
+    ]);
+  });
+
+  test("an I don't want to sign still counts, and only the owner closes the task", async () => {
+    const id = await give();
+    await send(id, "wontSign", TEXT);
+    const [messageId] = await listed(owner.token);
+    if (!messageId) throw new Error("No message");
+    await remove(owner.token, messageId);
+    expect(await listed(hr.token)).toEqual([messageId]);
+    await refused(
+      () =>
+        t.mutation(api.onboarding.closeTask, {
+          token: hr.token,
+          assignmentId: id,
+          reason: "Given by mistake",
+        }),
+      "Only the owner can close this one, because they said they don't want to sign it.",
+    );
+  });
+
+  test("one without a text is saved beside one that lost its text", async () => {
+    const id = await give();
+    await send(id, "broken", TEXT);
+    const [messageId] = await listed(owner.token);
+    if (!messageId) throw new Error("No message");
+    await remove(owner.token, messageId);
+    await send(id, "broken");
+    await send(id, "broken");
+    expect((await stored()).messages).toHaveLength(2);
   });
 });
 

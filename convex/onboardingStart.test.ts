@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, internal } from "./_generated/api";
+import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession, requireSessionEvenLocked } from "./lib/access";
 import { makeTask } from "./lib/onboardingCatalog";
@@ -14,14 +14,7 @@ import {
 
 /** Starting a video task, and which version its person does. */
 
-vi.mock("./lib/access", async (original) => {
-  const actual = await original<typeof import("./lib/access")>();
-  return {
-    ...actual,
-    requireSession: vi.fn(actual.requireSession),
-    requireSessionEvenLocked: vi.fn(actual.requireSessionEvenLocked),
-  };
-});
+vi.mock("./lib/access", { spy: true });
 
 const NOT_OPEN = "That task is not open for you.";
 const UPDATED = "This video was just updated. Try again in a minute.";
@@ -43,6 +36,7 @@ const REASONS = [
   "notSetUp",
   "timeout",
   "badAnswer",
+  "noResult",
 ] as const;
 
 type Person = Awaited<ReturnType<typeof person>>;
@@ -126,6 +120,22 @@ async function update(id: Id<"resources">, parts: Part[] = ["file"]) {
     captions: parts.includes("captions") ? await upload("captions") : undefined,
     cover: parts.includes("cover") ? await upload("cover") : undefined,
     seconds: 80,
+  });
+  return newest();
+}
+
+/** Gives the video another name and keeps its files, and gives the version that
+ * made. */
+async function rename(id: Id<"resources">, name: string) {
+  const { token } = hr;
+  const page = await t.query(api.resources.get, { token, id });
+  later();
+  await t.mutation(api.resources.update, {
+    token,
+    id,
+    seen: page?.manage?.updatedAt ?? 0,
+    ...FORM,
+    name,
   });
   return newest();
 }
@@ -285,13 +295,9 @@ describe("the version a person does", () => {
 
   test("an update after finishing opens nothing again", async () => {
     const { id, version } = await newVideo();
-    await readAll(version);
+    await readAll(version, { file: { ...READY, lengthMs: 30_000 } });
     const assignmentId = await give(version);
     await start(assignmentId);
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: version._id,
-      lengthMs: 30_000,
-    });
     const { play: number } = await play(assignmentId);
     later(30_000);
     await t.mutation(api.onboardingVideos.report, {
@@ -389,6 +395,12 @@ describe("a start needs every file read", () => {
     ["a video without an etag", { file: noEtag }, UPDATED],
     ["a video without a size", { file: noSize }, UPDATED],
     ["a video without a length", { file: noLength }, UPDATED],
+    ["a length below 0", { file: { ...READY, lengthMs: -500 } }, UPDATED],
+    [
+      "a length that isn't whole",
+      { file: { ...READY, lengthMs: 0.5 } },
+      UPDATED,
+    ],
     ["no row for the captions", { captions: null }, UPDATED],
     ["waiting captions", { captions: waiting }, UPDATED],
     ["failed captions", { captions: failed }, TELL_HR],
@@ -553,25 +565,12 @@ describe("before and after the start", () => {
 
     const second = await update(id, all);
     await readAll(second);
-    await t.mutation(internal.onboardingVideos.setLength, {
-      versionId: second._id,
-      lengthMs: 61_000,
-    });
     answers.push(await mine());
     const theirs = [{ title: "Clocking in and out", seconds: 61 }];
     expect(answers[1]).toMatchObject(theirs);
 
     const started = await start(assignmentId);
-    const page = await t.query(api.resources.get, { token: hr.token, id });
-    later();
-    await t.mutation(api.resources.update, {
-      token: hr.token,
-      id,
-      seen: page?.manage?.updatedAt ?? 0,
-      ...FORM,
-      name: "Third cut",
-    });
-    expect((await newest()).title).toBe("Third cut");
+    expect((await rename(id, "Third cut")).title).toBe("Third cut");
     answers.push(await mine());
     expect(answers[2]).toEqual(answers[1]);
 
@@ -598,6 +597,44 @@ describe("before and after the start", () => {
     expect(tasks.map(({ title }) => title)).toEqual(titles);
     expect((await mine()).map(({ title }) => title)).toEqual(titles);
   });
+});
+
+test("a version is as long as its own video, for whoever started it", async () => {
+  const { id, version } = await newVideo();
+  const long = (lengthMs: number) => ({ file: { ...READY, lengthMs } });
+  await readAll(version, long(30_000));
+  /** Starts the newest version, and gives what plays it. */
+  const starts = async (who: Person) => {
+    const assignmentId = await give(version, { userId: who.id });
+    await start(assignmentId, who);
+    return { assignmentId, play: () => play(assignmentId, who) };
+  };
+  const first = await starts(worker);
+  const renamed = await rename(id, "Clocking in, renamed");
+  expect(renamed.file.key).toBe(version.file.key);
+  const second = await starts(hr);
+  await readAll(await update(id), long(45_000));
+  const third = await starts(await person(t, "manager"));
+
+  expect(await second.play()).toMatchObject({ lengthMs: 30_000 });
+  expect(await third.play()).toMatchObject({ lengthMs: 45_000 });
+
+  // The first ends at the end of their own video, not of the newest one.
+  const { play: number, lengthMs } = await first.play();
+  expect(lengthMs).toBe(30_000);
+  const theirs = { token: worker.token, assignmentId: first.assignmentId };
+  expect(await t.query(api.onboardingVideos.get, theirs)).toMatchObject({
+    lengthMs: 30_000,
+  });
+  later(30_000);
+  expect(
+    await t.mutation(api.onboardingVideos.report, {
+      ...theirs,
+      play: number,
+      report: 1,
+      positionMs: 30_000,
+    }),
+  ).toMatchObject({ finished: true, lengthMs: 30_000 });
 });
 
 test("the table of files takes only the known reasons", async () => {

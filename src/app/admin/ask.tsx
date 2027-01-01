@@ -1,13 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ds";
 import { focusScreenHeading } from "./focus";
+import {
+  type Answered,
+  type AsksPassword,
+  PasswordForm,
+} from "./password-form";
 import { ReasonForm, type Why } from "./reason-form";
+
+export type FormProps = {
+  /** Runs the work, which resolves true once it is done. If not, `failure`
+   * says why. */
+  onSend: (
+    work: () => Promise<boolean>,
+    failure: { readonly current: string },
+  ) => void;
+  onCancel: () => void;
+};
 
 /** A question or a notice over the page. Without `no`, it only informs. */
 export type Question = {
   text: string;
+  /** What it is about, between the question and `more`. It doesn't change while
+   * the question is open. */
+  about?: ReactNode;
   /** What else to know before answering, under the question. */
   more?: string;
   yes: string;
@@ -21,14 +45,23 @@ export type Question = {
   /** Asks for a reason too. A yes sends it, and the question stays until the
    * server has taken it. */
   why?: Why;
+  /** The same with boxes and buttons of its own, `no` among them. */
+  form?: (props: FormProps) => ReactNode;
+  /** Asks for the person's own password. A yes sends it. The question stays while
+   * the password isn't taken or nothing was sent. Any other answer closes it, also
+   * a failure, and the screen shows that. */
+  password?: AsksPassword;
   /** Whether what it says is still so. Without this it stands until answered. */
   holds?: () => boolean;
+  /** What takes its place when sending the answer failed, or nothing when the
+   * question itself says so. */
+  onFailed?: (failure: string) => Question | undefined;
 };
 
 /** Waiting to be answered, the oldest on screen. */
 let waiting: readonly Question[] = [];
 const watchers = new Set<() => void>();
-/** The one whose reason is on its way to the server. */
+/** The one whose reason or password is on its way to the server. */
 let sending: Question | null = null;
 /** What had the focus before the first of the questions now open. */
 let asker: HTMLElement | null = null;
@@ -100,9 +133,11 @@ export function dropQuestions() {
 export const recheckQuestions = () =>
   keepOnly((q) => q === sending || (q.holds?.() ?? true));
 
-/** Asks why before something is undone or put away. The question goes with the
- * screen that asked, or Back would leave it over another one. */
-export function useAskWhy() {
+/** Asks a question that goes with the screen that asked, or Back would leave it over
+ * another one. When that screen goes while the answer is on its way to the server, a
+ * failure is told in a notice instead, which `failedAway` can word for whoever is on
+ * another screen by then. */
+export function useAskHere() {
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -112,13 +147,41 @@ export function useAskWhy() {
     };
   }, []);
   return useCallback(
-    (question: Omit<Question, "no" | "afterwards"> & { why: Why }) =>
+    ({
+      failedAway,
+      ...question
+    }: Omit<Question, "afterwards" | "onFailed"> & {
+      no: string;
+      failedAway?: (failure: string) => string;
+    }) =>
       ask({
         ...question,
-        no: "Cancel",
         holds: () => here.current && (question.holds?.() ?? true),
+        onFailed: (failure) =>
+          here.current
+            ? undefined
+            : {
+                text:
+                  failedAway?.(failure) ??
+                  `“${question.yes}” may not have gone through. Open it again to check.`,
+                yes: "OK",
+                afterwards:
+                  "A change made here before signing out may not have been saved.",
+              },
       }),
     [],
+  );
+}
+
+/** Asks why before something is undone or put away. */
+export function useAskWhy() {
+  const askHere = useAskHere();
+  return useCallback(
+    (
+      question: Omit<Parameters<typeof askHere>[0], "no"> &
+        ({ why: Why } | { form: NonNullable<Question["form"]> }),
+    ) => askHere({ ...question, no: "Cancel" }),
+    [askHere],
   );
 }
 
@@ -156,12 +219,18 @@ function QuestionDialog({ question }: { question: Question }) {
     if (dialog.current?.open !== false) return;
     dialog.current.showModal();
     // A notice opens by itself, maybe while they type. With the focus on its
-    // button, the next space or Enter would close it unread.
-    if (question.no === undefined) words.current?.focus();
+    // button, the next space or Enter would close it unread. A form of its own
+    // and one that asks for a password have more than one line to read before
+    // the box, so they start at the heading too.
+    if (question.no === undefined || question.form || question.password) {
+      words.current?.focus();
+    }
   }, [question]);
-  const { text, more, yes, no, why, onYes, onNo } = question;
+  const { text, about, more, yes, no, why, form, password, onYes, onNo } =
+    question;
   // Over a form it is a heading; on its own it is all there is to read.
-  const Words = why ? "h2" : "p";
+  const hasForm = Boolean(why || form || password);
+  const Words = hasForm ? "h2" : "p";
 
   // Not left to the close event: it comes a moment later, and by then the same
   // thing may be asked again and must not be taken as answered.
@@ -174,21 +243,37 @@ function QuestionDialog({ question }: { question: Question }) {
     else onNo?.();
   }
 
-  async function send(work: () => Promise<boolean>) {
+  async function send(
+    work: () => Promise<boolean | Answered>,
+    failure: { readonly current: string },
+  ) {
+    // A second press would end the wait for the first, and let Escape close it.
+    if (sending === question) return;
     sending = question;
     const done = await work();
-    sending = null;
-    if (done) answer(true);
-    else recheckQuestions();
+    // Another one can be on its way by now, for the next person signed in.
+    if (sending === question) sending = null;
+    const answered = typeof done === "object" ? done : null;
+    const failed = done ? answered?.failure : failure.current;
+    const notice =
+      failed === undefined ? undefined : question.onFailed?.(failed);
+    if (notice) return replaceQuestion(question, notice);
+    if (!done) return recheckQuestions();
+    answer(true);
+    answered?.show();
   }
 
   return (
     <dialog
       ref={dialog}
       className="adm adm-ask"
-      role={why ? undefined : "alertdialog"}
+      role={hasForm ? undefined : "alertdialog"}
       aria-labelledby="adm-ask-text"
-      aria-describedby={more ? "adm-ask-more" : undefined}
+      aria-describedby={
+        [about && "adm-ask-about", more && "adm-ask-more"]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       // Escape closes it too, which is a no. Taken from the key press and not
       // the close event alone, or a save could sign them out in between.
       onCancel={() => {
@@ -205,23 +290,37 @@ function QuestionDialog({ question }: { question: Question }) {
         id="adm-ask-text"
         className="adm-focus-start"
         ref={words}
-        // Only on a notice: in a question a browser would pick the words, as the
-        // first thing that can take the focus, and not the safe answer.
-        tabIndex={no === undefined ? -1 : undefined}
+        // Not on every question: a browser would pick the words, as the first
+        // thing that can take the focus, and not the safe answer.
+        tabIndex={no === undefined || form || password ? -1 : undefined}
       >
         {text}
       </Words>
+      {about ? <div id="adm-ask-about">{about}</div> : null}
       {more ? (
         <p id="adm-ask-more" className="adm-ask__more">
           {more}
         </p>
       ) : null}
-      {why && no ? (
+      {form ? (
+        form({
+          onSend: send,
+          onCancel: () => answer(false),
+        })
+      ) : why && no ? (
         <ReasonForm
           why={why}
           yes={yes}
           no={no}
-          onSend={(work) => void send(work)}
+          onSend={send}
+          onCancel={() => answer(false)}
+        />
+      ) : password && no ? (
+        <PasswordForm
+          asks={password}
+          yes={yes}
+          no={no}
+          onSend={send}
           onCancel={() => answer(false)}
         />
       ) : (

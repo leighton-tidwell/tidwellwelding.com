@@ -178,6 +178,7 @@ describe("punching the clock", () => {
     const t = setup();
     const { id, token } = await person(t, "employee");
     const owner = await person(t, "owner");
+    const shiftId = await t.mutation(api.timeClock.clockIn, { token });
     await t.mutation(api.people.setOverride, {
       token: owner.token,
       userId: id,
@@ -186,6 +187,19 @@ describe("punching the clock", () => {
       reason: "test",
     });
     await refused(t.mutation(api.timeClock.clockIn, { token }));
+    for (const kind of ["shop", "break"] as const) {
+      await refused(t.mutation(api.timeClock.switchTo, { token, kind }));
+    }
+    await refused(t.mutation(api.timeClock.clockOut, { token }));
+    await refused(t.query(api.timeClock.myDay, { token }));
+    await refused(
+      t.mutation(api.timeClock.addPunchLocation, {
+        token,
+        shiftId,
+        punch: "in",
+        location: { ok: false, reason: "Made up" },
+      }),
+    );
   });
 });
 

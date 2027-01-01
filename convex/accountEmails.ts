@@ -63,7 +63,7 @@ export function linkEmail(
 }
 
 /** Never throws, because what the email is about has already been saved. */
-async function sendAccountEmail(
+export async function sendAccountEmail(
   ctx: ActionCtx,
   email: { to: string; subject: string; html: string; text: string },
 ): Promise<EmailOutcome> {

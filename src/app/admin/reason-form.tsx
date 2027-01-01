@@ -136,14 +136,17 @@ export function ReasonForm({
   why: Why;
   yes: string;
   no: string;
-  /** Runs the work, which resolves true once it is done. */
-  onSend: (work: () => Promise<boolean>) => void;
+  /** Runs the work, which resolves true once it is done. If not, `failure`
+   * says why. */
+  onSend: (
+    work: () => Promise<boolean>,
+    failure: { readonly current: string },
+  ) => void;
   onCancel: () => void;
 }) {
   const id = useId();
   const gate = useDateGate();
-  const { busy, error, run } = useWork();
-  const slow = useSlow(busy);
+  const { busy, error, failure, run } = useWork();
   const [draft, setDraft] = useState(() => why.draft.current);
   // A note asked for only since Other was picked has not been tried without.
   const [pickedAt, setPickedAt] = useState(0);
@@ -170,11 +173,13 @@ export function ReasonForm({
     ) {
       return;
     }
-    onSend(() =>
-      run(async () => {
-        if (why.kind === "words") await why.send(words);
-        else if (pick) await why.send({ kind: pick, note: words });
-      }, why.fallback),
+    onSend(
+      () =>
+        run(async () => {
+          if (why.kind === "words") await why.send(words);
+          else if (pick) await why.send({ kind: pick, note: words });
+        }, why.fallback),
+      failure,
     );
   };
 
@@ -228,12 +233,35 @@ export function ReasonForm({
           {error}
         </p>
       ) : null}
+      <SendButtons busy={busy} yes={yes} no={no} onCancel={onCancel} />
+    </form>
+  );
+}
+
+/** The end of a form in a question: both buttons, and what it says while it is on its
+ * way to the server. */
+export function SendButtons({
+  busy,
+  yes,
+  no,
+  onCancel,
+  saving = "Saving…",
+}: {
+  busy: boolean;
+  yes: string;
+  no: string;
+  onCancel: () => void;
+  saving?: string;
+}) {
+  const slow = useSlow(busy);
+  return (
+    <>
       {/* The page says this too (SlowSave), but nothing under a dialog is read. */}
       <div role="status">
         {slow ? (
           <p className="admin-note">Not saved yet. Keep this page open.</p>
         ) : busy ? (
-          <span className="admin-sr-only">Saving…</span>
+          <span className="admin-sr-only">{saving}</span>
         ) : null}
       </div>
       <div className="admin-actions admin-actions--flush">
@@ -248,9 +276,9 @@ export function ReasonForm({
           {no}
         </Button>
         <Button type="submit" ariaBusy={busy}>
-          {busy ? "Saving…" : yes}
+          {busy ? saving : yes}
         </Button>
       </div>
-    </form>
+    </>
   );
 }

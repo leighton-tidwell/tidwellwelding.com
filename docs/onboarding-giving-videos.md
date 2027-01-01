@@ -1,0 +1,64 @@
+# Giving somebody a video
+
+Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already.
+
+**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. The server doesn't read a video's files yet either: until it does, every video to be required comes back as `waiting`. No screen gives tasks yet.
+
+## What to send
+
+`onboarding.assign` takes `taskIds`, and optionally `resources`: a list of videos, each with
+
+- `resourceId`: the video in Resources.
+- `required`: leave it out or send `true` for required, `false` for optional.
+
+Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, and is required then. Only a video can be optional.
+
+## What comes back
+
+- `given`: how many are new.
+- `madeRequired`: how many open optional videos are required now. Left out when there are none.
+- `notReady`: the videos that can't be required yet, each with `taskId`, `title` and `state`. `waiting` means the server hasn't read all its files, `failed` that one couldn't be read. Left out when there are none. When it is there, nothing in the call was given or made required.
+
+## What is checked, in this order
+
+1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller (a developer: anyone) or the caller (not for a video, see 5), and an account that isn't off.
+2. **The number**, 1 to 50.
+3. **Whether the caller sees each video**, by the rule Resources uses (`canSee` in `convex/lib/resourceAccess.ts`): they manage resources, or it is shared with their role or with them. One they can't see, one that was deleted and one that was never there get the same answer: "That video isn't there. Untick it.", or by its task "That task doesn't exist." It comes before anything else is said about it.
+4. **What it is.** A PDF or a link is refused. So is a video without a task, which saving it in Resources again makes.
+5. **Whether the caller may give it** (`requireMayGiveVideo`), required or optional: they have the permission `resources.manage` or the role owner. Otherwise: "Clip can only be given by somebody who manages Resources. Untick it." Nobody gives one to themselves, whatever their role: "You can't give Clip to yourself. Untick it." A video task that isn't in Resources is refused here too, before both.
+6. **The same task twice**, also once in each list.
+7. **What the person has open** (see below), then the rest of what every task needs, such as being in use.
+8. **Whether each video to be required is ready**: the server has read all its files (`filesStateOf`). An optional one can be given while its files wait, or when one couldn't be read.
+
+Steps 1 to 6 are done for the whole call first. Then each task goes through 7 and 8, one after the other. When one is refused in 1 to 7, the call ends with an error and nothing in it is saved, also when a video before it wasn't ready. A video that isn't ready is no error but an answer, `notReady`: its files are asked for (`askToReadFiles`), and that has to stay saved. The same goes for an open video in the list that is skipped and isn't started. Nothing else is saved.
+
+`assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too.
+
+`paperGiving.give` gives only a document to sign. For a video the caller can't see, one that was deleted and a task that was never there, its answer is the same: "That task doesn't exist."
+
+## When the person has it already
+
+| What they have          | Asked for   | What happens                                            |
+| ----------------------- | ----------- | ------------------------------------------------------- |
+| Open, required          | Either      | Skipped. It stays required.                             |
+| Open, optional          | As optional | Skipped                                                 |
+| Open, optional          | As required | The same task becomes required, see below.              |
+| Done, or closed by hand | Either      | Given again as a new task. The old one stays as it was. |
+
+An open required video is skipped before its files are looked at. It never becomes optional.
+
+An open optional one that is asked for as required goes through every check above again. It keeps its place in the list, who gave it and when, and gets no due date. If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
+
+## What is saved
+
+- One row in `onboardingAssignments` for each new task. `required` is only saved for an optional video, as `false`; a row without it is required.
+- One `onboarding.assigned` row in `auditLog` for each, with `required: false` for an optional video.
+- For an open optional video that becomes required, no new row: `required` and `dueOn` are taken off the one it has. `auditLog` gets one `onboarding.madeRequired` row, with the assignment, the task and the version that was checked.
+- `askToReadFiles` is called once, with the current version of each video, so the server can read their files. An open one that is skipped and isn't started is among them, so giving it again is how to ask again. With an answer with `notReady`, so is each version that isn't ready. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
+
+Giving a video doesn't share it: the person can't open it in Resources because of it. Once they have started it, its files open [through the task](onboarding-video-opening.md).
+
+## What an optional one changes
+
+- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else. No screen shows it yet.
+- An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.

@@ -17,7 +17,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 // The real scripts, on a copy of the repo's folders outside the repo.
 const copy = mkdtempSync(path.join(tmpdir(), "consent-wording-"));
-for (const dir of ["convex", "scripts"]) {
+for (const dir of ["convex", "scripts", "src/lib"]) {
   cpSync(dir, path.join(copy, dir), { recursive: true });
 }
 symlinkSync(path.resolve("node_modules"), path.join(copy, "node_modules"));
@@ -68,7 +68,7 @@ describe("the production check", () => {
     ],
     [
       "another version with the right text",
-      () => writeFileSync(file, changed('version: "1"', 'version: "2"')),
+      () => writeFileSync(file, changed('version: "2"', 'version: "3"')),
     ],
     ["a missing file", () => rmSync(file)],
     ["a broken file", () => writeFileSync(file, `${committed}\n}`)],
@@ -95,7 +95,7 @@ describe("the production check", () => {
           file,
           changed(
             "function checkedWording(): Promise<Wording> {",
-            'function checkedWording() {\n  return await withSha256({ version: "1", wording: "Another" });',
+            'function checkedWording() {\n  return await withSha256({ version: "2", wording: "Another" });',
           ),
         ),
     ],
@@ -158,7 +158,11 @@ describe("the test wording", () => {
   test.each([
     ["no wording where it should be", "const CURRENT: Text", "const NOW: Text"],
     ["no mark where it should be", "const CHECKED: Mark", "const DONE: Mark"],
-    ["two marks", "/** Empty", "const CHECKED: Mark | null = null;\n/** Empty"],
+    [
+      "two marks",
+      "/** The mark",
+      "const CHECKED: Mark | null = null;\n/** The mark",
+    ],
     ["other test wording", "I agree to receive", "TEST WORDING"],
   ])("a file with %s is refused and left as it is", (_, from, to) => {
     const unexpected = changed(from, to);

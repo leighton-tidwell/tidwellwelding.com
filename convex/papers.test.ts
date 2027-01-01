@@ -2,9 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { sha256Hex } from "./auth";
+import { NO_ROLE_MESSAGE } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
-import { requireOpened, signingIsOn } from "./lib/signing";
-import { person, setup } from "./testing.setup";
+import { requireOpened } from "./lib/signing";
+import { approvedConsent, person, setup } from "./testing.setup";
 
 // As it will be once open tasks lock the console, for everybody in this file.
 vi.mock("./lib/access", async (original) => ({
@@ -20,6 +21,12 @@ const TEXT = "A made-up paper. é";
 const NOT_OPEN = "That task is not open for you.";
 const CHANGED = "The document's file has changed. Tell the office.";
 const CANT_SIGN = "This document can't be signed here. Tell the office.";
+const NOT_YOU =
+  "You can't open or sign this document with this account. Tell the office.";
+const APPROVE_AGAIN =
+  "This document has to be approved again before it can be opened or signed. Tell the office.";
+const WITHDRAWN =
+  "This document was withdrawn, so it can't be opened or signed. Tell the office.";
 const TOO_MANY =
   "You have opened documents too many times. Try again in 15 minutes.";
 const TOO_MANY_TODAY =
@@ -33,20 +40,30 @@ beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-/** An employee with a made-up document to sign, its file in storage. */
+/** Somebody else who may have a document to sign. */
+async function contractor(t: ReturnType<typeof setup>) {
+  const signed = await person(t, "manager");
+  await t.run((ctx) => ctx.db.patch(signed.id, { workType: "contractor" }));
+  return signed;
+}
+
+/** A contractor with a made-up document to sign, its file in storage. */
 async function start() {
   const t = setup();
   const { id: userId, token } = await person(t, "employee");
+  const { id: giver } = await person(t, "developer");
   const bytes = await new Blob([TEXT]).arrayBuffer();
   const sha256 = await sha256Hex(bytes);
   const store = (text: string) =>
     t.run((ctx) => ctx.storage.store(new Blob([text])));
   const storageId = await store(TEXT);
   const rows = await t.run(async (ctx) => {
+    await ctx.db.patch(userId, { workType: "contractor" });
     const by = { createdBy: userId, title: "Example paper" };
     const taskId = await ctx.db.insert("onboardingTasks", {
       ...{ ...by, kind: "sign", audience: "both", active: true },
@@ -59,16 +76,19 @@ async function start() {
     const signVersionId = await ctx.db.insert("signVersions", {
       ...{ versionId, act: "received", statement: "I received the example." },
       ...{ editionLabel: "1.0", editionDate: START, pages: 3 },
+      ...(await approvedConsent()),
     });
     const assignmentId = await ctx.db.insert("onboardingAssignments", {
       ...{ userId, taskId, versionId, kind: "sign", order: 0, state: "open" },
-      ...{ assignedBy: userId, assignedAt: START },
+      ...{ assignedBy: giver, assignedAt: START },
     });
     return { taskId, versionId, signVersionId, assignmentId };
   });
   const { versionId, assignmentId } = rows;
   return {
     ...{ t, userId, token, bytes, sha256, storageId, store, ...rows },
+    account: (fields: Partial<Doc<"adminUsers">>) =>
+      t.run((ctx) => ctx.db.patch(userId, fields)),
     open: (from = token, of = assignmentId) =>
       t.action(api.papers.open, { token: from, assignmentId: of }),
     opens: () => t.run((ctx) => ctx.db.query("signOpens").collect()),
@@ -95,7 +115,7 @@ async function signIn(t: Started["t"]) {
   return again.token;
 }
 
-test("a locked person gets their document with signing off, and the row holds this session", async () => {
+test("a locked person gets their document with no row for a switch, only the password is missing, and the row holds this session", async () => {
   const { t, userId, token, open, opens, ...rest } = await start();
   const { assignmentId, versionId, bytes, sha256, storageId } = rest;
   // Signed in a second time, so there are two sessions to choose from.
@@ -115,7 +135,6 @@ test("a locked person gets their document with signing off, and the row holds th
   const logs = methods.map((name) => vi.spyOn(console, name));
 
   vi.setSystemTime(START + MINUTE);
-  expect(await t.run((ctx) => signingIsOn(ctx))).toBe(false);
   const { file, ...details } = await open(again.token);
   expect(Buffer.from(file)).toEqual(Buffer.from(bytes));
   expect(details).toEqual({
@@ -143,6 +162,13 @@ test("a locked person gets their document with signing off, and the row holds th
     t.run((ctx) => requireOpened(ctx, from, assignmentId));
   expect((await opened(again.token))._id).toBe(row?._id);
   await expect(opened(token)).rejects.toThrow("Open the document first.");
+  const signing = t.action(api.papers.sign, {
+    ...{ token: again.token, assignmentId, typedName: "Wanda Example" },
+    ...{ shownSha256: sha256, act: "received", consentVersion: "v1" },
+    statementSha256: await sha256Hex("I received the example."),
+    consentSha256: await sha256Hex("TEST"),
+  });
+  await expect(signing).rejects.toThrow("Give your password again.");
 });
 
 test("somebody else's task answers exactly like one that was never there", async () => {
@@ -189,16 +215,59 @@ const refusals: [string, string, (s: Started) => Promise<unknown>][] = [
         await ctx.db.patch(userId, { workType: "contractor" });
       }),
   ],
+  ["no saved work type", NOT_YOU, (s) => s.account({ workType: undefined })],
+  ["an employee", NOT_YOU, (s) => s.account({ workType: "employee" })],
+  [
+    "a task they gave themselves",
+    NOT_YOU,
+    (s) => set(s, { assignedBy: s.userId }),
+  ],
   [
     "a document nobody set up for signing",
     CANT_SIGN,
     ({ t, signVersionId }) => t.run((ctx) => ctx.db.delete(signVersionId)),
   ],
   [
+    "a document set up for signing twice",
+    CANT_SIGN,
+    ({ t, signVersionId }) =>
+      t.run(async (ctx) => {
+        const row = await ctx.db.get(signVersionId);
+        if (!row) throw new Error("no row");
+        const { _id, _creationTime, ...fields } = row;
+        await ctx.db.insert("signVersions", fields);
+      }),
+  ],
+  [
+    "one approved with another version of the consent wording",
+    APPROVE_AGAIN,
+    ({ t, signVersionId }) =>
+      t.run((ctx) => ctx.db.patch(signVersionId, { consentVersion: "0" })),
+  ],
+  [
+    "one approved with other words under the same version",
+    APPROVE_AGAIN,
+    ({ t, signVersionId }) =>
+      t.run((ctx) =>
+        ctx.db.patch(signVersionId, { consentSha256: "a".repeat(64) }),
+      ),
+  ],
+  [
     "a task that isn't one to sign",
     CANT_SIGN,
     ({ t, taskId }) =>
       t.run((ctx) => ctx.db.patch(taskId, { kind: "acknowledge" })),
+  ],
+  [
+    // Nor does it say more: its file is gone too.
+    "a paper that was withdrawn",
+    WITHDRAWN,
+    ({ t, sha256, userId, storageId }) =>
+      t.run(async (ctx) => {
+        const at = START;
+        await ctx.db.insert("signWithdrawals", { sha256, ownerId: userId, at });
+        await ctx.storage.delete(storageId);
+      }),
   ],
   [
     // Its file is gone too, which a refusal after looking for it would say.
@@ -247,6 +316,38 @@ test.each(refusals)("refused, with no row: %s", async (_, data, change) => {
   expect(await started.opens()).toEqual([]);
 });
 
+test.each<[string, (s: Started) => unknown]>([
+  ["an owner", (s) => s.account({ role: "owner" })],
+  ["a developer", (s) => s.account({ role: "developer" })],
+  [
+    "the owner account",
+    async (s) => {
+      await s.account({ role: "owner" });
+      vi.stubEnv("ADMIN_OWNER_ID", s.userId);
+    },
+  ],
+  [
+    "the second account that runs signing",
+    async (s) => {
+      await s.account({ role: "developer" });
+      vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId);
+    },
+  ],
+])(
+  "%s who is a contractor opens theirs like anybody else, and not without a role",
+  async (_, change) => {
+    const started = await start();
+    await started.account({ role: undefined });
+    await expect(started.open()).rejects.toMatchObject({
+      data: NO_ROLE_MESSAGE,
+    });
+    expect(await started.opens()).toEqual([]);
+    await change(started);
+    await started.open();
+    expect(await started.opens()).toHaveLength(1);
+  },
+);
+
 test("arguments that don't fit are refused like everywhere else", async () => {
   const { t, token, open, opens, taskId } = await start();
   const wrong = taskId as string as Id<"onboardingAssignments">;
@@ -276,7 +377,7 @@ test("a task closed while the file is read gives no file and no row", async () =
 
 test("30 opens in 15 minutes for each person, and a refused task uses none", async () => {
   const { t, userId, open, opens, assignmentId } = await start();
-  const other = await person(t, "owner");
+  const other = await contractor(t);
   const theirs = await t.run(async (ctx) => {
     const task = await ctx.db.get(assignmentId);
     if (!task) throw new Error("no task");
@@ -363,7 +464,7 @@ test("100 opens in 24 hours for each person, whatever the session or the 15 minu
   }
   expect(await opens()).toHaveLength(100);
 
-  const other = await person(t, "owner");
+  const other = await contractor(t);
   const theirs = await t.run(async (ctx) => {
     const task = await ctx.db.get(assignmentId);
     if (!task) throw new Error("no task");

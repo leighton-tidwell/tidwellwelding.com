@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
 import { ADMIN_URL } from "./admin-url";
-import { convexRun } from "./convex-run";
+import { convexLocal, convexRun } from "./convex-run";
 import { openSetPassword } from "./set-password";
 
 /**
@@ -13,10 +13,7 @@ import { openSetPassword } from "./set-password";
  * The owner's own account (eric@tidwellwelding.com) is never touched.
  */
 const TEST_EMAIL = `e2e-admin-${Date.now()}@tidwellwelding.test`;
-// A deployed preview passes its own per-run password: these accounts outlive
-// the run there, and this file is public.
-const TEST_PASSWORD =
-  process.env.E2E_ADMIN_PASSWORD ?? "e2e-password-not-a-secret";
+const TEST_PASSWORD = "e2e-password-not-a-secret";
 
 setup(
   "provision an admin account through the real setup link",
@@ -69,3 +66,20 @@ setup(
     );
   },
 );
+
+// The local backend has no ADMIN_OWNER_ID. It gets one once and keeps it: what an
+// earlier run saved belongs to that account.
+setup("a local backend has a designated owner", () => {
+  const ownerId = convexLocal("env", "get", "ADMIN_OWNER_ID");
+  // Only an empty answer means that there is none.
+  if (ownerId === undefined) throw new Error("convex env get failed");
+  if (ownerId) return;
+  const userId = convexRun("auth:createAdminUser", {
+    email: `e2e-owner-${Date.now()}@tidwellwelding.test`,
+  });
+  const token = convexRun("auth:issueSetupToken", { userId });
+  convexRun("auth:setPassword", { token, password: TEST_PASSWORD });
+  expect(
+    convexLocal("env", "set", "ADMIN_OWNER_ID", String(userId)),
+  ).toBeDefined();
+});

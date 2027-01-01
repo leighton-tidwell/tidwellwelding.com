@@ -1,4 +1,5 @@
 import type { FunctionArgs, WithoutSystemFields } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fingerprint, pageTexts } from "../../src/lib/signed-pdf/page-texts";
 import { api, internal } from "../_generated/api";
@@ -6,7 +7,7 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { sha256Hex } from "../auth";
 import schema from "../schema";
-import { person, setup } from "../testing.setup";
+import { approvedConsent, person, setup } from "../testing.setup";
 import { requireSession } from "./access";
 import { ARGS_REFUSED } from "./server";
 import {
@@ -26,7 +27,7 @@ vi.mock("./access", async (original) => ({
 
 /** What the tests change in the mocks below. */
 const fake = vi.hoisted(() => ({
-  /** The checked wording. Nothing: the real one, which is a draft. */
+  /** The checked wording. Nothing: it is a draft. */
   wording: undefined as { version: string; wording: string } | undefined,
   /** What `checkedWording` was given, for each call. */
   given: [] as unknown[][],
@@ -37,7 +38,7 @@ vi.mock("./consent", async (original) => {
   const real = await original<typeof import("./consent")>();
   const checkedWording = async (...given: []) => {
     fake.given.push(given);
-    if (!fake.wording) return await real.checkedWording(...given);
+    if (!fake.wording) throw new ConvexError("Still a draft.");
     return { ...fake.wording, sha256: await sha256Hex(fake.wording.wording) };
   };
   return { ...real, checkedWording };
@@ -77,6 +78,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -85,7 +87,7 @@ const TABLES = Object.keys(schema.tables) as TableNames[];
 const STATEMENT = "I received the example.";
 type Sent = FunctionArgs<typeof internal.signing.recordSignature>;
 
-/** An employee with everything in place to sign one made-up document. The
+/** A contractor with everything in place to sign one made-up document. The
  * other person, version, assignment and session are for putting one thing
  * wrong. */
 async function start() {
@@ -100,7 +102,7 @@ async function start() {
 
   const { id: userId, token } = await person(t, "employee");
   const { id: otherUser, token: hrToken } = await person(t, "hr");
-  await set(userId, { workType: "employee" });
+  await set(userId, { workType: "contractor" });
   const times = { createdAt: START, expiresAt: START + 60 * MINUTE };
   const sessionId = await t.run(async (ctx) => {
     const sessions = await ctx.db.query("adminSessions").collect();
@@ -119,7 +121,7 @@ async function start() {
     title,
     createdBy,
     kind: "sign" as const,
-    audience: "employee" as const,
+    audience: "contractor" as const,
     active: true,
     updatedAt: START,
   };
@@ -152,8 +154,6 @@ async function start() {
   const assignmentId = await add("onboardingAssignments", task);
   const otherAssignment = await add("onboardingAssignments", task);
 
-  const updated = { updatedBy: otherUser, updatedAt: START };
-  const settings = await add("signSettings", { signingOn: true, ...updated });
   const signVersion = await add("signVersions", {
     versionId,
     act: "received",
@@ -161,6 +161,7 @@ async function start() {
     editionLabel: "1.0",
     editionDate: START,
     pages: 3,
+    ...(await approvedConsent()),
   });
   const opened = { userId, assignmentId, versionId, sessionId };
   const releasedAt = START + MINUTE;
@@ -260,7 +261,6 @@ async function start() {
     taskId,
     versionId,
     assignmentId,
-    settings,
     signVersion,
     release,
     check,
@@ -338,9 +338,6 @@ test("a locked person with everything in place: the rows it read, and the newest
 
 /** For each refusal, what makes only that one thing wrong. */
 const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
-  "Signing here is off.": {
-    "signing is off": (s) => s.set(s.settings, { signingOn: false }),
-  },
   "Not signed in.": {
     "signed out": (s) => s.drop(s.sessionId),
     "session ran out": (s) => s.set(s.sessionId, { expiresAt: Date.now() }),
@@ -353,9 +350,17 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "not one to sign": (s) => s.set(s.assignmentId, { kind: "acknowledge" }),
   },
   "This document isn't meant for your work type.": {
-    "work type changed": (s) => s.set(s.userId, { workType: "contractor" }),
+    "work type changed": (s) => s.set(s.userId, { workType: "employee" }),
     "no mark for whom it is": (s) => s.set(s.taskId, { audience: undefined }),
+  },
+  "You can't open or sign this document with this account. Tell the office.": {
     "no work type": (s) => s.set(s.userId, { workType: undefined }),
+    "an employee, for a document for both": async (s) => {
+      await s.set(s.userId, { workType: "employee" });
+      await s.set(s.taskId, { audience: "both" });
+    },
+    "given by themselves": (s) =>
+      s.set(s.assignmentId, { assignedBy: s.userId }),
   },
   "This document can't be signed here. Tell the office.": {
     "only another version has its signVersions row": (s) =>
@@ -463,6 +468,12 @@ const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
     "password checked for no document, as in every older row": (s) =>
       s.set(s.check, { assignmentId: undefined, releaseId: undefined }),
   },
+  "This document has to be approved again before it can be opened or signed.": {
+    "approved with another version of the consent wording": (s) =>
+      s.set(s.signVersion, { consentVersion: "0" }),
+    "approved with other words under the same version": (s) =>
+      s.set(s.signVersion, { consentSha256: OTHER }),
+  },
   "The consent wording has changed.": {
     "agreed to an older wording": () => {
       fake.wording = { version: "v2", wording: "TEST" };
@@ -506,6 +517,25 @@ test.each(cases)("$what: refused", async ({ refusal, change }) => {
   expect(await s.rows()).toEqual(before);
 });
 
+test.each<[string, (s: Start) => unknown]>([
+  ["an owner by now", (s) => s.set(s.userId, { role: "owner" })],
+  ["a developer by now", (s) => s.set(s.userId, { role: "developer" })],
+  [
+    "the account in the owner's setting",
+    (s) => vi.stubEnv("ADMIN_OWNER_ID", s.userId),
+  ],
+  [
+    "the account in the second setting",
+    (s) => vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", s.userId),
+  ],
+])("%s: can still sign what somebody else gave them", async (_, change) => {
+  const s = await start();
+  await change(s);
+  await expect(s.ready()).resolves.toBeTruthy();
+  await s.sign();
+  expect(await s.records()).toHaveLength(1);
+});
+
 test("a version whose file has a key alone: refused, and no signature is saved", async () => {
   const s = await start();
   await expect(s.ready()).resolves.toBeTruthy();
@@ -519,7 +549,7 @@ test("a version whose file has a key alone: refused, and no signature is saved",
   expect(await s.records()).toEqual([]);
 });
 
-test("no work type: a document for contractors can be signed, but not by an owner or developer", async () => {
+test("no work type: nothing can be signed, whatever the role, until contractor is saved", async () => {
   const s = await start();
   await expect(s.ready()).resolves.toBeTruthy();
   await s.set(s.userId, { workType: undefined });
@@ -535,6 +565,10 @@ test("no work type: a document for contractors can be signed, but not by an owne
   expect(await s.records()).toEqual([]);
   // The document is for contractors now.
   await s.set(s.userId, { role: "employee" });
+  await expect(s.ready()).rejects.toThrow("with this account");
+  await expect(s.sign()).rejects.toThrow("with this account");
+  expect(await s.records()).toEqual([]);
+  await s.set(s.userId, { workType: "contractor" });
   await expect(s.ready()).resolves.toBeTruthy();
   await s.sign();
   expect(await s.records()).toHaveLength(1);
@@ -622,15 +656,12 @@ describe("giving the password for one document", () => {
     await expect(s.ready()).rejects.toThrow(again);
   });
 
-  test("it works while locked and with signing off, and signing stays refused", async () => {
+  test("it works while locked, and then the document can be signed", async () => {
     const s = await start();
     await s.drop(s.check);
     await s.confirm();
     await expect(s.ready()).rejects.toThrow(again);
-    await s.set(s.settings, { signingOn: false });
     expect(await s.confirm(s.assignmentId)).toEqual({ ok: true });
-    await expect(s.sign()).rejects.toThrow("Signing here is off.");
-    await s.set(s.settings, { signingOn: true });
     await s.sign();
   });
 });
@@ -701,11 +732,10 @@ describe("saveSignature", () => {
     }
   });
 
-  test("signing twice gives the first record, also once finished and switched off", async () => {
+  test("signing twice gives the first record, also once finished", async () => {
     const s = await start();
     const first = await s.sign();
     const again = { ...first, created: false };
-    await s.set(s.settings, { signingOn: false });
     const rows = await s.rows();
     vi.setSystemTime(Date.now() + 50 * MINUTE);
     expect(await s.sign({ typedName: "Otto Sample" })).toEqual(again);
@@ -809,9 +839,7 @@ describe("saveSignature", () => {
     const textsSha256 = await s.texts();
     const before = await s.rows();
     fake.wording = undefined;
-    await expect(s.send({ textsSha256 })).rejects.toThrow(
-      "The wording to agree to before signing is still a draft.",
-    );
+    await expect(s.send({ textsSha256 })).rejects.toThrow("Still a draft.");
     expect(await s.rows()).toEqual(before);
     expect(fake.given).toEqual([[]]);
   });
@@ -1065,6 +1093,7 @@ describe("saveSignature", () => {
       editionLabel: "2.0",
       editionDate: START + MINUTE,
       pages: 1,
+      ...(await approvedConsent()),
     });
     // The page is still the one that was checked, title and edition included.
     await s.send({ textsSha256 });

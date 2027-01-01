@@ -1,6 +1,8 @@
 import type { Doc } from "../_generated/dataModel";
 import { ROLE_LABELS, type Role } from "./permissions";
 
+export const MAX_NAME = 100;
+
 /** Stands in for a name nobody has filled in: "Unnamed owner". */
 export const unnamed = (role: Role | null | undefined): string =>
   `Unnamed ${!role ? "person" : role === "hr" ? "HR" : ROLE_LABELS[role].toLowerCase()}`;

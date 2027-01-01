@@ -26,7 +26,8 @@ per session and globally in front of it.
 A submission that fails any check deletes every file it uploaded, so a
 rejected or retried attempt leaves nothing in storage (issue #21). The file ids
 come from the visitor's browser, so a file that any record already holds is
-never deleted this way, and a request that names one is refused. A visitor
+never deleted this way, and a request that names one is refused as if the file
+did not upload, before any type or size is looked at. A visitor
 who uploads files and never sends the form leaves them behind, so a daily job
 (`convex/crons.ts`) deletes every stored file from the last eight days that is
 over a day old and that no record points at. `uploads:deleteAbandoned` with

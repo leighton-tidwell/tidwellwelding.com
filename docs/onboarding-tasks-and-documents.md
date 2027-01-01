@@ -15,6 +15,9 @@ given to anyone yet.
   also needs `users.read`; its way back leads there. Anyone else gets their
   opening screen. The console only decides what to show: `onboarding.tasks`,
   `retireTask` and `unretireTask` each check `onboarding.manage` themselves.
+- **Documents for signing.** A row at the top leads to the documents to sign: the ones
+  that wait to be published, and the published ones with who has each
+  ([The pages for documents to sign](onboarding-papers-screen.md)).
 - **Groups.** Videos, Documents, and "No longer in use", which starts closed. A
   group with nothing in it isn't drawn.
 - **What a row says.** The title; "Video" with its length, or what someone does
@@ -36,11 +39,19 @@ given to anyone yet.
   [its task is made](onboarding-w9.md). There is nothing to open and no button,
   and the server refuses to remove it. The row doesn't say whether a W-9 can be
   given or signed.
+- **A starter task** other than the W-9 has the button, but the server refuses to
+  stop using it
+  ([Starter tasks](onboarding-starter-tasks.md#what-cant-be-done-to-a-starter-task)).
 - **A replaced document** can't be brought back. Its row names the newest one in
-  its place.
+  its place. A document whose file was withdrawn can't be brought back either
+  (`docs/onboarding-withdraw-paper.md`).
+- **A video deleted in Resources** is under "No longer in use" and can't be
+  brought back either. Its row still has "Bring it back"; the server refuses and
+  says why ([The files of a video that is a task](onboarding-task-files.md)).
 - **After a change** the row moves to its other group. The focus goes with it: to
   the row that is in use now, or to "No longer in use". A refusal shows the
   server's own words above the button, and nothing moves.
 
-Not here yet: publishing a document, and which usual lists hold a task. A video
-in Resources is renamed there.
+Not here: publishing a document, which is done on its own page
+(`docs/onboarding-publish-page.md`). Not here yet: which usual lists hold a task. A video in
+Resources is renamed there.

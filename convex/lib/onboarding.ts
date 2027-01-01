@@ -1,7 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, requireSessionEvenLocked, roleOf } from "./access";
+import {
+  type Access,
+  requireSessionEvenLocked,
+  roleOf,
+  statusOf,
+} from "./access";
 import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
@@ -33,6 +38,33 @@ export const workTypeValidator = v.union(
 );
 export type WorkType = typeof workTypeValidator.type;
 
+/** The files a video's version can have. */
+export const filePart = v.union(
+  v.literal("file"),
+  v.literal("captions"),
+  v.literal("cover"),
+);
+
+/** Why a file of a video has no result (docs/onboarding-video-files.md). */
+export const fileFailure = v.union(
+  v.literal("notMp4"),
+  v.literal("unsupported"),
+  v.literal("damaged"),
+  v.literal("unclear"),
+  v.literal("tooShort"),
+  v.literal("tooLong"),
+  v.literal("tooLarge"),
+  v.literal("overLimit"),
+  v.literal("empty"),
+  v.literal("missing"),
+  v.literal("changed"),
+  v.literal("changedWhileReading"),
+  v.literal("notSetUp"),
+  v.literal("timeout"),
+  v.literal("badAnswer"),
+  v.literal("noResult"),
+);
+
 export const audienceValidator = v.union(workTypeValidator, v.literal("both"));
 export type Audience = typeof audienceValidator.type;
 
@@ -55,6 +87,8 @@ export type MessageKind = typeof messageKindValidator.type;
 
 type Assignment = Doc<"onboardingAssignments">;
 type Refusal = NonNullable<Assignment["refusal"]>;
+/** What ending a task changes on it. */
+type Ended = Pick<Assignment, "state" | "finishedAt" | "ended">;
 /** The assignment's own version: nothing was given or signed before it was
  * made. */
 type Version = Pick<Doc<"onboardingVersions">, "_id" | "createdAt">;
@@ -150,7 +184,8 @@ export type Ending =
 
 /**
  * What to write on an assignment to end it, or an error for an end that can't
- * be true. Every end state is made here. It does not check who may do it.
+ * be true. Every end state is made here, and `saveEnding` saves it. It does not
+ * check who may do it.
  */
 export function endAssignment(
   assignment: Pick<
@@ -159,7 +194,7 @@ export function endAssignment(
   >,
   ending: Ending,
   now: number,
-): Pick<Assignment, "state" | "finishedAt" | "ended"> {
+): Ended {
   if (assignment.state !== "open") {
     throw new ConvexError("That task has already ended.");
   }
@@ -197,6 +232,48 @@ export function endAssignment(
   return { state, ended: { by, at: now, reason } };
 }
 
+/** Saves what `endAssignment` made of this assignment. The only code that saves
+ * an ending (onboardingEndings.test.ts). Whether it may end is for the caller to
+ * check, and so is the audit row. Ending a required one can mark the person, see
+ * `markIfOnboarded`. */
+export async function saveEnding(
+  ctx: MutationCtx,
+  assignment: Assignment,
+  ended: Ended,
+): Promise<void> {
+  await ctx.db.patch(assignment._id, ended);
+  // Read again: the one passed in may be from before a change.
+  const saved = await ctx.db.get(assignment._id);
+  if (saved && isRequired(saved)) await markIfOnboarded(ctx, saved.userId);
+}
+
+/** Sets `onboardedAt` when this person has finished onboarding: they were given
+ * their starter tasks for the role and work type they have now, they are a
+ * contractor, their account isn't turned off, and no required task of theirs is
+ * open, also not one that waits on a switch. The only code that sets it. It is
+ * set once and stays. Call it after saving what changed, and only when a
+ * required task ended. */
+async function markIfOnboarded(
+  ctx: MutationCtx,
+  personId: Id<"adminUsers">,
+): Promise<void> {
+  const person = await ctx.db.get(personId);
+  if (!person?.starterList || person.onboardedAt !== undefined) return;
+  if (statusOf(person) === "deactivated") return;
+  const given = person.starterList;
+  const workType = workTypeOf(person);
+  if (given.role !== roleOf(person) || given.workType !== workType) return;
+  if (workType !== "contractor") return;
+  const open = await ctx.db
+    .query("onboardingAssignments")
+    .withIndex("by_user_state", (q) =>
+      q.eq("userId", personId).eq("state", "open"),
+    )
+    .collect();
+  if (open.some(isRequired)) return;
+  await ctx.db.patch(personId, { onboardedAt: Date.now() });
+}
+
 /** Why a document can't go to somebody. `notMarked`: it doesn't say who it is
  * for. */
 export const misfitValidator = v.union(
@@ -206,11 +283,17 @@ export const misfitValidator = v.union(
 );
 export type Misfit = typeof misfitValidator.type;
 
+/** Whether the person has to do it. */
+export const isRequired = ({
+  required,
+}: Pick<Assignment, "required">): boolean => required !== false;
+
 /**
- * The work type that decides which documents fit somebody: the stored one, or
- * `contractor` when none is stored. An owner or developer without one has none
- * here either. Nothing saves or shows this answer. Which other server code may
- * read the stored one is in workTypeReads.test.ts.
+ * The work type that counts for somebody, for which documents fit and for the
+ * finished mark: the stored one, or `contractor` when none is stored. An owner
+ * or developer without one has none here either. Nothing saves or shows this
+ * answer. Which other server code may read the stored one is in
+ * workTypeReads.test.ts.
  */
 export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
   if (person.workType) return person.workType;
@@ -218,11 +301,18 @@ export function workTypeOf(person: Doc<"adminUsers">): WorkType | undefined {
   return role === "owner" || role === "developer" ? undefined : "contractor";
 }
 
+/** Whether somebody saved this person as a contractor. With no work type stored
+ * the answer is no, unlike `workTypeOf`. */
+export function isSavedContractor(person: Doc<"adminUsers">): boolean {
+  return person.workType === "contractor";
+}
+
 /**
- * Whether a version is for somebody of this work type. The only check on who a
- * document is for, so ask it each time one is given, opened or signed, with
- * what `workTypeOf` says of the person at that moment. When that is nothing,
- * only a document for both fits. A video always does.
+ * Whether a version is for somebody of this work type. The only check on
+ * whether a document fits a person or a usual list, so ask it each time one is
+ * given, opened or signed, with what `workTypeOf` says of the person at that
+ * moment. When that is nothing, only a document for both fits. A video always
+ * does.
  */
 export async function documentFits(
   ctx: Pick<QueryCtx, "db">,
@@ -311,8 +401,9 @@ export async function finishAssignment(
   // Read again: the one passed in may be from before it ended.
   const current = await requireOwnOpen(ctx, access, assignment._id, kind);
   if (kind === "taxform") await requireW9CanBeSigned(ctx);
-  await ctx.db.patch(
-    current._id,
+  await saveEnding(
+    ctx,
+    current,
     endAssignment(current, { state: "done" }, Date.now()),
   );
   await writeAudit(ctx, {

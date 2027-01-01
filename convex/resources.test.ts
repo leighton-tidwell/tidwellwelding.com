@@ -48,7 +48,7 @@ const dueKeys = async () => {
 };
 /** What the server is told of a file it is asked for. */
 const opens = ({ token }: Person, id: string, part: Part = "file") =>
-  t.query(api.resources.fileFor, { token, id, part });
+  t.mutation(api.resources.openFile, { token, id, part });
 type Part = "file" | "captions" | "cover";
 const audits = () =>
   t.run(async (ctx) =>
@@ -167,7 +167,7 @@ test("only those who look after resources can add, change or delete one", async 
       t.mutation(api.resources.startUpload, { token, what: "pdf", size: 1 }),
     ).rejects.toThrow(refused);
     await expect(
-      t.query(api.resources.uploadFor, { token, id: await upload("pdf") }),
+      t.mutation(api.resources.openUpload, { token, id: await upload("pdf") }),
     ).rejects.toThrow(refused);
     await expect(
       arrive({ token } as Person, await room("pdf")),
@@ -307,7 +307,7 @@ test("a file that a resource let go of can't be taken by another", async () => {
     }),
   ).rejects.toThrow("Choose the file again");
   expect(
-    await t.query(api.resources.uploadFor, { token, id: loose._id }),
+    await t.mutation(api.resources.openUpload, { token, id: loose._id }),
   ).toBeNull();
 });
 
@@ -321,13 +321,17 @@ test("a file that is too big or empty gets no room", async () => {
 test("the server is told where an upload goes until a resource has it", async () => {
   const { token } = hr;
   const file = await room("pdf", 1234);
-  const where = (id: string) => t.query(api.resources.uploadFor, { token, id });
+  const where = (id: string) =>
+    t.mutation(api.resources.openUpload, { token, id });
   expect(await where(file)).toEqual({
     id: file,
     key: await keyOf(file),
     size: 1234,
   });
   expect(await where("nonsense")).toBeNull();
+  await expect(
+    t.mutation(api.resources.openUpload, { token: "guess", id: file }),
+  ).rejects.toThrow("Not signed in.");
   await arrive(hr, file);
   // Or whoever sent it could still change a video that people watch.
   await t.mutation(api.resources.create, { token, kind: "pdf", ...FORM, file });
@@ -468,6 +472,7 @@ test("a file opens only for someone who can see its resource now", async () => {
   // Not there at all reads the same.
   expect(await opens(worker, id, "cover")).toBeNull();
   expect(await opens(worker, "nonsense")).toBeNull();
+  expect(await opens(hr, await upload("pdf"))).toBeNull();
   expect(await opens(hr, await link())).toBeNull();
 
   // Another role, then signed out: the very next piece of the video is refused.

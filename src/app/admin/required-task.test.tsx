@@ -33,6 +33,7 @@ const task = (id: string, fields: Partial<Task> = {}): Task => ({
   assignmentId: id as Task["assignmentId"],
   kind: "video",
   title: `Task ${id}`,
+  required: true,
   state: "open",
   givenAt: Date.UTC(2026, 11, 1, 18),
   closedAt: null,

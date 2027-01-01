@@ -1,10 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sha256Hex } from "../auth";
 import type { Access } from "./access";
 import { writeAudit } from "./audit";
 import { type Audience, HIDDEN, type TaskKind } from "./onboarding";
 import { askToReadFiles } from "./onboardingFiles";
+import type { ReadyDraft } from "./paperDrafts";
+import { dayAt } from "./paperWords";
 import type { Permission } from "./permissions";
 
 /**
@@ -44,12 +47,14 @@ export function requireTitle(typed: string): string {
   return title;
 }
 
+export const NO_TASK = "That task doesn't exist.";
+
 export async function requireTask(
   ctx: Pick<QueryCtx, "db">,
   taskId: Id<"onboardingTasks">,
 ): Promise<Doc<"onboardingTasks">> {
   const task = await ctx.db.get(taskId);
-  if (!task) throw new ConvexError("That task doesn't exist.");
+  if (!task) throw new ConvexError(NO_TASK);
   return task;
 }
 
@@ -85,6 +90,73 @@ export function requireNotFromResource({ resourceId }: Doc<"onboardingTasks">) {
       "This task is a video in Resources. Change its name or its files there.",
     );
   }
+}
+
+/** Whether a starter key points at the task. */
+export async function isStarter(
+  ctx: Pick<QueryCtx, "db">,
+  taskId: Id<"onboardingTasks">,
+): Promise<boolean> {
+  // One row for each key, so no index.
+  const starter = await ctx.db
+    .query("onboardingStarterTasks")
+    .filter((q) => q.eq(q.field("taskId"), taskId))
+    .first();
+  return starter !== null;
+}
+
+/** A task that a starter key points at stays in use and is never replaced, and
+ * its video stays in Resources (docs/onboarding-starter-tasks.md). It can still
+ * get a new version. */
+export async function requireNotStarter(
+  ctx: Pick<QueryCtx, "db">,
+  taskId: Id<"onboardingTasks">,
+): Promise<void> {
+  if (await isStarter(ctx, taskId)) {
+    throw new ConvexError("This is a starter task. Ask the owner.");
+  }
+}
+
+/** The one task of a video in Resources. */
+export const taskOfResource = (
+  ctx: Pick<QueryCtx, "db">,
+  resourceId: Id<"resources">,
+) =>
+  ctx.db
+    .query("onboardingTasks")
+    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
+    .first();
+
+/** Whether it is the task of a video that was deleted in Resources. */
+export const isVideoGone = async (
+  ctx: Pick<QueryCtx, "db">,
+  { resourceId }: Pick<Doc<"onboardingTasks">, "resourceId">,
+): Promise<boolean> =>
+  resourceId !== undefined && (await ctx.db.get(resourceId)) === null;
+
+/** False for a retired task, and for one whose video is gone from Resources,
+ * whatever its row says. */
+export const isInUse = async (
+  ctx: Pick<QueryCtx, "db">,
+  task: Pick<Doc<"onboardingTasks">, "active" | "resourceId">,
+): Promise<boolean> => task.active && !(await isVideoGone(ctx, task));
+
+/** Retires a task that is in use, or brings a retired one back. Checks nothing:
+ * that is up to the caller. */
+export async function saveActive(
+  ctx: MutationCtx,
+  savedBy: Id<"adminUsers">,
+  taskId: Id<"onboardingTasks">,
+  active: boolean,
+): Promise<void> {
+  await ctx.db.patch(taskId, { active, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    actorId: savedBy,
+    action: "onboarding.task.updated",
+    recordId: taskId,
+    before: { active: !active },
+    after: { active },
+  });
 }
 
 async function latestVersion(
@@ -139,7 +211,8 @@ async function requireFiles(
     if (resources.some((r) => r._id === resourceId && r.kind !== "video")) {
       throw new Error("Only a video can be a video task");
     }
-    // Loose files are deleted once their time is up.
+    // Loose files are deleted once their time is up, unless they are needed by
+    // then.
     const loose = await ctx.db.query("looseFiles").collect();
     const theirs = [
       ...resources.flatMap((r) => [r.file, r.captions, r.cover]),
@@ -159,9 +232,17 @@ async function saveTask(
   task: Pick<
     Doc<"onboardingTasks">,
     "kind" | "title" | "audience" | "createdBy"
-  > & { files: TaskFiles; actorId?: Id<"adminUsers"> },
-): Promise<Id<"onboardingTasks">> {
-  const { kind, title, audience, createdBy, files, actorId } = task;
+  > & {
+    files: TaskFiles;
+    actorId?: Id<"adminUsers">;
+    /** What the audit log says on top of the rest. */
+    noted?: Record<string, string>;
+  },
+): Promise<{
+  taskId: Id<"onboardingTasks">;
+  versionId: Id<"onboardingVersions">;
+}> {
+  const { kind, title, audience, createdBy, files, actorId, noted } = task;
   const now = Date.now();
   const taskId = await ctx.db.insert("onboardingTasks", {
     kind,
@@ -184,9 +265,9 @@ async function saveTask(
     actorId,
     action: "onboarding.task.created",
     recordId: taskId,
-    after: { kind, title, audience, versionId, number: 1 },
+    after: { kind, title, audience, versionId, number: 1, ...noted },
   });
-  return taskId;
+  return { taskId, versionId };
 }
 
 /**
@@ -197,9 +278,10 @@ async function saveTask(
  * A document has to say who it is for, and a video can't. Nothing changes that
  * later: a document for other people is a new document.
  *
- * A new edition of a document there is a task for is never a new task: it is a
- * next version of the same one, brought back first if it is retired. A refusal
- * counts for the task it was given on, so a second task would lose it.
+ * A new edition of a document there is a task for is a next version of the same
+ * task, brought back first if it is retired: a refusal counts for the task it was
+ * given on. A document to sign that was withdrawn is different: the corrected one
+ * is a new text and a new task, and nothing said about the old one counts for it.
  */
 export async function makeTask(
   ctx: MutationCtx,
@@ -223,7 +305,7 @@ export async function makeTask(
   const files = await requireFiles(ctx, kind, task.files);
   requireNotDocument(kind);
   const createdBy = access.user._id;
-  return saveTask(ctx, {
+  const { taskId } = await saveTask(ctx, {
     kind,
     title,
     audience,
@@ -231,6 +313,7 @@ export async function makeTask(
     files,
     actorId: createdBy,
   });
+  return taskId;
 }
 
 /** SHA-256 of the IRS's blank Form W-9, revision March 2024. `W9_SHA256` in
@@ -255,7 +338,7 @@ export async function makeW9Task(
   const tasks = await ctx.db.query("onboardingTasks").collect();
   const existing = tasks.find((task) => task.kind === kind);
   if (existing) return { made: false, taskId: existing._id };
-  const taskId = await saveTask(ctx, {
+  const { taskId } = await saveTask(ctx, {
     kind,
     title: "W-9",
     audience: "contractor",
@@ -266,13 +349,63 @@ export async function makeW9Task(
 }
 
 /**
+ * The document to sign, made from a loaded paper: the task and its version 1, and
+ * what signing it means with the consent wording in the approved sample. Needs
+ * `onboarding.manage`.
+ *
+ * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
+ * mutation: that the caller looked at both files, that there is no document to
+ * sign yet, that storage still has the file, and the password.
+ */
+export async function makePaperTask(
+  ctx: MutationCtx,
+  access: Access,
+  paper: ReadyDraft,
+  approved: {
+    sampleSha256: string;
+    consentVersion: string;
+    consentSha256: string;
+  },
+): Promise<Id<"onboardingTasks">> {
+  requirePermission(access, "onboarding.manage");
+  const { storageId, sha256, bytes, pages, words } = paper;
+  const { act, statement, editionLabel } = words;
+  const { sampleSha256, consentVersion, consentSha256 } = approved;
+  const editionDate = dayAt(words.editionDate);
+  if (editionDate === undefined) throw new Error("Not a day");
+  const by = access.user._id;
+  const kind = "sign";
+  const { taskId, versionId } = await saveTask(ctx, {
+    kind,
+    title: requireTitle(words.title),
+    audience: words.audience,
+    ...{ createdBy: by, actorId: by },
+    files: await requireFiles(ctx, kind, {
+      bucket: "signing",
+      file: { key: storageId, sha256, bytes },
+    }),
+    noted: {
+      ...{ sha256, sampleSha256, act, editionLabel },
+      editionDate: words.editionDate,
+      statementSha256: await sha256Hex(statement),
+      ...{ consentVersion, consentSha256 },
+    },
+  });
+  await ctx.db.insert("signVersions", {
+    ...{ versionId, act, statement, editionLabel, editionDate, pages },
+    ...{ consentVersion, consentSha256 },
+  });
+  return taskId;
+}
+
+/**
  * The next version of a task, which becomes the current one and gives the task
  * its title. Whoever has an earlier version keeps it. Needs the same
  * permissions as `makeTask`, and refuses a retired task, a resource's and every
  * document.
  *
- * A new edition of a document is always a next version of the same task, never
- * a new task: an earlier refusal must still count.
+ * A new edition of a document is a next version of the same task, so an earlier
+ * refusal still counts. Only what follows a withdrawn document is a new task.
  */
 export async function addVersion(
   ctx: MutationCtx,
@@ -345,10 +478,7 @@ export async function saveResourceTask(
   if (resource?.kind !== "video" || !resource.file) return;
   const { name: title, file, captions, cover, seconds } = resource;
   const createdBy = savedBy ?? resource.createdBy;
-  const task = await ctx.db
-    .query("onboardingTasks")
-    .withIndex("by_resource", (q) => q.eq("resourceId", resourceId))
-    .first();
+  const task = await taskOfResource(ctx, resourceId);
   const latest = task && (await latestVersion(ctx, task._id));
   if (
     latest?.title === title &&
@@ -399,17 +529,18 @@ export async function saveResourceTask(
     after: { resourceId, versionId, number },
   });
   const version = await ctx.db.get(versionId);
-  if (version) await askToReadFiles(ctx, version);
+  if (version) await askToReadFiles(ctx, [version], createdBy);
 }
 
 /**
  * Links a retired document to the new one that took its place, for a document
  * published with the wrong mark. Set once: nothing changes or clears it, and
  * the old one can't be brought back. Its versions and assignments stay as they
- * are, and nobody gets the new one by itself. Needs `onboarding.manage`.
+ * are, and nobody gets the new one by itself. Never a starter task. Needs
+ * `onboarding.manage`.
  *
  * Only for the mutation that publishes the new document, which checks the rest:
- * that an owner does it, that the two really differ (who it is for, the kind or
+ * who may do it, that the two really differ (who it is for, the kind or
  * the notice mark), that there is a reason, and that nobody has the old one
  * open, ever refused it or sent "I don't want to sign" for it, handled or not.
  */
@@ -429,6 +560,7 @@ export async function markReplaced(
   if (old.kind === "taxform" || replacement.kind === "taxform") {
     throw new Error("The W-9 is never replaced, and replaces nothing");
   }
+  await requireNotStarter(ctx, oldId);
   if (old.active) {
     throw new ConvexError("Retire the old document before you replace it.");
   }

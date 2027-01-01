@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
 /** For something that opens in place, such as a form's heading: it takes the
@@ -26,6 +26,27 @@ export const cannotFocus = (at: Element | null) =>
 export function keepFocusInView() {
   const at = document.activeElement;
   if (at && at !== document.body) at.scrollIntoView({ block: "nearest" });
+}
+
+/** For what can go away by itself, such as a row of a list. If the focus was in it
+ * then, `next` gives it another place. */
+export function useFocusPassedOn<T extends HTMLElement>(next: () => void) {
+  const box = useRef<T>(null);
+  const latest = useRef(next);
+  useLayoutEffect(() => {
+    latest.current = next;
+  });
+  useLayoutEffect(() => {
+    const at = box.current;
+    return () => {
+      // It is still on the page now, and gone in a moment.
+      if (!at?.contains(document.activeElement)) return;
+      queueMicrotask(() => {
+        if (cannotFocus(document.activeElement)) latest.current();
+      });
+    };
+  }, []);
+  return box;
 }
 
 /** Closes such a form and gives the focus back to the button that opened it,

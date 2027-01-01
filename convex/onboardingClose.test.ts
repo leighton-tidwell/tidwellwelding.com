@@ -3,7 +3,6 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireSession } from "./lib/access";
 import { finishAssignment, type TaskKind } from "./lib/onboarding";
-import { assignVersion } from "./lib/onboardingAssign";
 import { makeTask, type TaskFiles } from "./lib/onboardingCatalog";
 import {
   type MayClose,
@@ -16,6 +15,7 @@ import {
   person,
   saveDocument,
   saveDocumentVersion,
+  saveGiven,
   setup,
   type T,
 } from "./testing.setup";
@@ -30,7 +30,8 @@ const TOO_LONG = "Keep the reason to 500 characters or fewer.";
 const NUMBER =
   "This looks like a Social Security, tax or card number. Take it out, then send again.";
 const REASON = "Did this at the other shop";
-const KINDS = ["video", "acknowledge", "sign"] as const;
+/** Closing a document to sign is in paperClosing.test.ts. */
+const KINDS = ["video", "acknowledge"] as const;
 const MANAGERS = ["hr", "owner", "developer"] as const;
 
 type UserId = Id<"adminUsers">;
@@ -76,7 +77,7 @@ const account = (fields: Partial<Doc<"adminUsers">>) =>
     }),
   );
 
-const make = (kind: TaskKind = "sign"): Promise<TaskId> =>
+const make = (kind: TaskKind = "acknowledge"): Promise<TaskId> =>
   t.run(async (ctx) => {
     const task = { title: `Example ${kind}`, files: filesFor(kind) };
     if (kind === "sign" || kind === "acknowledge") {
@@ -94,19 +95,10 @@ const publish = (taskId: TaskId) =>
     }),
   );
 /** A new open assignment of a document's current version. */
-const give = async (taskId: TaskId, userId = worker.id) =>
-  (
-    await t.run(async (ctx) =>
-      assignVersion(
-        ctx,
-        await requireSession(ctx, by.developer.token),
-        userId,
-        taskId,
-      ),
-    )
-  )._id;
+const give = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
+  t.run((ctx) => saveGiven(ctx, by.developer.id, userId, taskId));
 
-/** The same for a video, saved by hand. */
+/** The same for a video. */
 const giveVideo = (taskId: TaskId, userId = worker.id): Promise<AssignmentId> =>
   t.run(async (ctx) => {
     const versionId = (await ctx.db.get(taskId))?.currentVersion;
@@ -695,9 +687,12 @@ test("the rule's answer is what closing then really does", async () => {
   };
   const does = (rule: MayClose) => {
     if (rule.may) return null;
-    return { own: OWN, rank: NO_ACCESS, ownerDecides: OWNER_DECIDES }[
-      rule.cause
-    ];
+    return {
+      signing: NO_ACCESS,
+      own: OWN,
+      rank: NO_ACCESS,
+      ownerDecides: OWNER_DECIDES,
+    }[rule.cause];
   };
   const otherOwner = await account({ role: "owner" });
   for (const role of MANAGERS) {
@@ -771,10 +766,61 @@ describe("the reason", () => {
       );
     }
     for (const log of logs) log.mockRestore();
-    await close(by.hr.token, id, "Order 123456789, call 555-010-1234");
+    await close(by.hr.token, id, "Order 12345678, call 555-010-1234");
     expect((await closings())[0]?.reason).toBe(
-      "Order 123456789, call 555-010-1234",
+      "Order 12345678, call 555-010-1234",
     );
+  });
+
+  test("nine digits in a row are refused anywhere in it and nothing is saved, but not eight or ten", async () => {
+    const id = await give(await make());
+    const before = await stored();
+    for (const reason of [
+      "123456789 is theirs",
+      "Gave us 123456789 today",
+      "They gave us 123456789",
+      "They gave us 12345\u200b6789.",
+    ]) {
+      const call = () => close(by.hr.token, id, reason);
+      await refused(call, NUMBER);
+      const error = await call().catch((thrown: Error) => thrown);
+      expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      expect(await stored(), reason).toEqual(before);
+      expect(await closings()).toEqual([]);
+    }
+    for (const reason of ["Order 12345678", "Call 5550101234"]) {
+      await close(by.hr.token, await give(await make()), reason);
+      expect((await closings()).at(-1)?.reason).toBe(reason);
+    }
+  });
+
+  test("more ways to write a private number are refused as a reason and nothing is saved", async () => {
+    const id = await give(await make());
+    const before = await stored();
+    for (const number of [
+      "123456789\u00b2",
+      "123-45-6789\u00b2",
+      "123456789\u00bd",
+      "12345\u00016789",
+      "123\u0001-45-6789",
+      "123-45-678\u2079 5",
+      "12345678\u2079 5",
+      "123-45-6789\u00015",
+      "123456789\u00015",
+      "123-45-6789\u0663",
+      "123456789\u0663",
+      "\u0663123456789",
+    ]) {
+      const call = () => close(by.hr.token, id, `They gave us ${number}`);
+      await refused(call, NUMBER);
+      const error = await call().catch((thrown: Error) => thrown);
+      expect(`${error} ${JSON.stringify(error)}`).not.toMatch(/\d/);
+      expect(await stored(), number).toEqual(before);
+    }
+    expect(await closings()).toEqual([]);
+    const reason = "The 5\u00bd x 6\u00bc in plate is done";
+    await close(by.hr.token, id, reason);
+    expect((await closings()).at(-1)?.reason).toBe(reason);
   });
 
   test("the person sees who closed it and when, never the reason, and no history shows it", async () => {
@@ -786,8 +832,9 @@ describe("the reason", () => {
     expect(shown.tasks).toEqual([
       {
         assignmentId: id,
-        kind: "sign",
-        title: "Example sign",
+        kind: "acknowledge",
+        title: "Example acknowledge",
+        required: true,
         state: "waived",
         givenAt: row?.assignedAt,
         closedAt: row?.ended?.at,
@@ -865,9 +912,15 @@ describe("once it has ended", () => {
       const id = await giveVideo(taskId);
       const versionId = (await assignment(id))?.versionId;
       if (!versionId) throw new Error("No version");
-      await t.mutation(internal.onboardingVideos.setLength, {
-        versionId,
-        lengthMs: 60_000,
+      await t.run(async (ctx) => {
+        const version = await ctx.db.get(versionId);
+        await ctx.db.insert("onboardingFiles", {
+          key: version?.file.key ?? "",
+          state: "ready",
+          etag: "0123456789abcdef",
+          size: 1,
+          lengthMs: 60_000,
+        });
       });
       await patch(id, { startedAt: 1 });
       const own = { token: worker.token, assignmentId: id };

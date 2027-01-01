@@ -20,7 +20,7 @@ export const generate = action({
   args: { token: v.string(), id: v.id("invoices") },
   returns: v.bytes(),
   handler: async (ctx, args): Promise<ArrayBuffer> => {
-    const { input } = await ctx.runQuery(
+    const { input } = await ctx.runMutation(
       internal.invoicePdfData.loadInvoice,
       args,
     );
@@ -37,7 +37,7 @@ export const generateQuote = action({
   args: { token: v.string(), id: v.id("shopQuotes") },
   returns: v.bytes(),
   handler: async (ctx, args): Promise<ArrayBuffer> => {
-    const { input } = await ctx.runQuery(
+    const { input } = await ctx.runMutation(
       internal.invoicePdfData.loadQuote,
       args,
     );

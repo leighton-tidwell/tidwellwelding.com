@@ -161,7 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record or person, `week` is the Monday of a week on Time, and the rest is what a list
+  record or person, `week` is the Monday of a week on Time, `person` is whose
+  task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
   the status `overdue`); `from` and `to` as dates, or
@@ -311,6 +312,11 @@ The structure:
   press Cancel, check it, then set the status again; Cancel clears the reason, so
   it has to be typed again. The question goes away when its screen is left, or
   when somebody else changes the status, archives or restores the record first.
+  If its screen is left while the reason is being saved, the question stays
+  until the server answers. When that save fails, a notice says so on the screen
+  they are on by then, and the typed reason is gone. After signing out, the
+  notice doesn't show, or only says that a change may not have been saved.
+  `failedAway` words the notice, so give it the name of what was being changed.
   The one about a status also goes when this person loses the right to change the
   record.
   The page then says what changed, and if anything was typed, that the reason
@@ -318,6 +324,14 @@ The structure:
   change the pick and the reason are kept, unless the status picked is the one
   they set, and Update status asks again if it needs to. The rules
   are the server's (docs/admin-rbac-jobs.md, "Reasons and history").
+  Closing somebody's required task asks in the same kind of question, with a
+  form of its own (`close-task.tsx`,
+  [onboarding-close-task.md](onboarding-close-task.md)).
+- **Asking for the password** (`password` of a question in `ask.tsx`,
+  `password-form.tsx`). `useAskHere` asks it and drops it when its screen is left.
+  A password that isn't taken empties the box and the question stays. Any other
+  answer closes it, and the screen that asked shows what came of it. If that screen
+  is gone by then, a failure is told in a notice, which `failedAway` can word.
 - **Signing out with no connection** clears the tab at once, and Convex ends the
   session on the server when the connection is back. If the tab is closed
   before that, no copy of the token is left on the device, and the session runs
@@ -445,7 +459,9 @@ The structure:
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there
   keep theirs. A History card under them lists the newest changes: who, when,
-  which terms boxes changed, and the days to pay from and to.
+  which terms boxes changed, and the days to pay from and to. Who also has
+  `onboarding.manage` gets a row to the documents for signing
+  (`docs/onboarding-papers-screen.md`).
 - **Profile** (`profile.tsx`), for everyone signed in, also with no section to
   open, in the account menu and not among the sections. People change their own
   name and phone there, and read their email, role, job title, supervisor and
@@ -549,7 +565,7 @@ it is open. The current section has
    - `LoadingState` / `EmptyState` for the in-between states. A screen that
      throws is caught by the shell and shows `ErrorState` with a retry. Put
      `ScreenBoundary` around a part that should fail by itself, with `quiet`
-     when it should just go away.
+     when it should just go away, or `fallback` for a message of its own.
 
 The console opens on a section picked by role (`OPENS_ON` in `nav.ts`):
 

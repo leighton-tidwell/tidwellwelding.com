@@ -19,7 +19,7 @@ import { AccountMenu, type Person } from "./account-menu";
 import { isAsking } from "./ask";
 import { useDoubleClickGuard } from "./double-click";
 import { splitMoney } from "./figures";
-import { keepFocusInView } from "./focus";
+import { focusScreenHeading, keepFocusInView } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { monogram } from "./monogram";
 import { groupSections, type Section, type SectionId } from "./nav";
@@ -525,7 +525,13 @@ export function ErrorState({
  * the rest of the screen too. A `quiet` part just goes away.
  */
 export class ScreenBoundary extends Component<
-  { what?: string; quiet?: boolean; children: ReactNode },
+  {
+    what?: string;
+    quiet?: boolean;
+    /** In place of the usual message, for a part of a screen. */
+    fallback?: (retry: () => void) => ReactNode;
+    children: ReactNode;
+  },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -540,12 +546,12 @@ export class ScreenBoundary extends Component<
 
   render() {
     if (this.state.failed) {
-      if (this.props.quiet) return null;
+      const { quiet, fallback, what = "This screen" } = this.props;
+      const retry = () => this.setState({ failed: false });
+      if (quiet) return null;
+      if (fallback) return fallback(retry);
       return (
-        <ErrorState
-          title={`${this.props.what ?? "This screen"} didn't load`}
-          onRetry={() => this.setState({ failed: false })}
-        >
+        <ErrorState title={`${what} didn't load`} onRetry={retry}>
           Check the connection, then try again. If you came from a link, part of
           it may be missing. Signing out and back in clears an expired session.
         </ErrorState>
@@ -585,11 +591,19 @@ export type Back = { label: string; to: View; onOpen: () => void };
 export function RecordGone({
   noun,
   back,
+  wasHere = false,
 }: {
   /** "packing slip" */
   noun: string;
   back: Back;
+  /** It was on this screen until now. What had the focus may be gone with it. */
+  wasHere?: boolean;
 }) {
+  useEffect(() => {
+    if (wasHere && document.activeElement === document.body) {
+      focusScreenHeading();
+    }
+  }, [wasHere]);
   return (
     <>
       <PageHeader title={`This ${noun} can't be shown`} back={back} />

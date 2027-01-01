@@ -5,8 +5,9 @@ import { RESOURCE_FILES } from "./resources";
  * caller reads the bytes. The length is the longest that the tables of the
  * tracks and the headers give. Each track's headers have to agree with its own
  * table, and the movie's header with the longest track. A sound track's length
- * also comes from its decoder settings, and its table has to cover that. All of
- * this comes from the file's index: the sound itself isn't decoded.
+ * also comes from its decoder settings, and its table has to cover that. The
+ * length may be only a little later than the end of what plays. All of this
+ * comes from the file's index: the sound itself isn't decoded.
  */
 
 /** The shortest and longest a video can be, in milliseconds. */
@@ -66,6 +67,8 @@ const UNSUPPORTED = new Set(
     ...["mvex", "trex", "moof", "sidx", "stz2", "cmov", "mdat", "wfex", "rmra"],
     // Still pictures.
     "iinf",
+    // Settings of other formats.
+    ...["strf", "dvc1", "dfLa", "mhaC", "dOps", "ddts"],
   ].map(code),
 );
 /** A list of titles and covers. In a track it has to come after the boxes that
@@ -199,8 +202,8 @@ function movieMs(moov: Box, media: Span[]): number {
   let pictures = 0;
   let sounds = 0;
   let tableMs = 0;
-  let playedMs = 0;
   let longestMs = movie.ms;
+  let endsMs = 0;
   for (const trak of tracks) {
     const track = open(trak, "trak").found;
     const edits = track.edts && open(track.edts, "edts").found.elst;
@@ -245,16 +248,23 @@ function movieMs(moov: Box, media: Span[]): number {
     if (samples * frameMs - trackMs > SLACK_MS) refuse("unclear");
     tableMs = Math.max(tableMs, trackMs);
     if (kind === code("vide") || kind === code("soun")) {
-      playedMs = Math.max(playedMs, trackMs);
+      // Where it ends, by whichever of these is the earliest.
+      const at = (units: number) => ((units - skipped) * 1000) / scale;
+      const left = Math.max(table.units, table.end) + Math.min(table.first, 0);
+      const ends = [at(left), at(table.end)];
+      if (frameMs) {
+        ends.push(at(table.last) + frameMs, at(0) + samples * frameMs);
+      }
+      endsMs = Math.max(endsMs, Math.min(...lengths, ...ends));
     }
     longestMs = Math.max(longestMs, ...lengths);
   }
   if (placedBoxes(moov, rows) !== opened) refuse("damaged");
   if (pictures !== 1 || sounds > 1) refuse("unsupported");
-  // A track of text, say, can't set a length far past what plays.
+  // The length may be only a little later than the end of what plays.
   if (
     Math.abs(movie.ms - tableMs) > SLACK_MS ||
-    longestMs - playedMs > SLACK_MS
+    longestMs - Math.min(endsMs, movie.ms) > SLACK_MS
   ) {
     refuse("unclear");
   }
@@ -281,12 +291,20 @@ function placedBoxes({ view, at, end }: Box, rows: Map<number, number>) {
   return count;
 }
 
-/** The boxes named, straight inside this one. Only a track may be there twice. */
-function children<Name extends string>(parent: Box, names: readonly Name[]) {
+/** The boxes named, straight inside this one. Only a track may be there twice.
+ * With `zerosEnd`, zeros may follow the last box, but nothing else. */
+function children<Name extends string>(
+  parent: Box,
+  names: readonly Name[],
+  zerosEnd = false,
+) {
   const found: { [name in Name]?: Box } = {};
   const tracks: Box[] = [];
   let count = 0;
+  const { buffer, byteOffset } = parent.view;
   for (let at = parent.at; at < parent.end; ) {
+    const rest = new Uint8Array(buffer, byteOffset + at, parent.end - at);
+    if (zerosEnd && rest.every((byte) => byte === 0)) break;
     const { type, head, size } = header(parent.view, at, parent.end - at);
     const box = { view: parent.view, at: at + head, end: at + size };
     const name = names.find((one) => one === type);
@@ -307,18 +325,24 @@ function children<Name extends string>(parent: Box, names: readonly Name[]) {
 function checkHolds(stsd: Box, kind: number): number {
   const { view, at, end } = stsd;
   if (u32(stsd, 4) !== 1) refuse("unsupported");
-  const { type, size } = header(view, at + 8, end - at - 8);
+  const { type, head, size } = header(view, at + 8, end - at - 8);
   const sound = kind === code("soun");
   const names =
     HOLDS[sound ? "sound" : kind === code("vide") ? "pictures" : "other"];
   if (!names.includes(type)) refuse("unsupported");
   if (!sound) return 0;
-  // How deep `esds` lies differs per program.
-  let i = at + 16;
-  const stop = at + 8 + size;
-  while (i + 4 <= stop && view.getUint32(i) !== code("esds")) i++;
-  if (i + 4 > stop) refuse("unsupported");
-  return aacFrameMs({ view, at: i + 4, end: stop });
+  // The sound's settings are read only from the box where they belong: straight
+  // inside the description, after the fixed fields, or in a `wave` there. Other
+  // boxes may come before it. Version 1 has 16 bytes more of those fields. They
+  // are counted from a header with a short size.
+  if (head !== 8) refuse("unsupported");
+  if (size < 36) refuse("damaged");
+  const extra = view.getUint16(at + 24) * 16;
+  if (u32(stsd, 0) !== 0 || extra > 16) refuse("unsupported");
+  const entry = { view, at: at + 44 + extra, end: at + 8 + size };
+  const { esds, wave } = children(entry, ["esds", "wave"], true).found;
+  const settings = esds ?? (wave && children(wave, ["esds"], true).found.esds);
+  return aacFrameMs(settings ?? refuse("unsupported"));
 }
 
 /** How long a frame of AAC lasts, from the decoder settings in `esds`. */
