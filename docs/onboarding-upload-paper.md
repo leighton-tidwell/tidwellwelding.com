@@ -72,7 +72,8 @@ may only have this:
 - **Names** from the code's own lists, for a font, form, color, pattern, shading or state.
   A form doesn't get the lists of its page.
 - **Colors** that are set before something is painted, with numbers from 0 to 1, or the
-  number of a color that is in its list (`upload-values.ts`).
+  number of a color that is in its list (`upload-values.ts`). They are gray, RGB or CMYK,
+  not named after an ink.
 - **Sizes and places** from 1,000 times smaller to 1,000 times bigger than the page's own,
   and not flat. Nothing starts more than 20,000 points from the page's corner.
 - **Forms and patterns** on a page. A form has no form or pattern inside, and is drawn

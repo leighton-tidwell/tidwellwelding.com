@@ -34,7 +34,7 @@ import {
 
 /** Goes up with every change to what an upload may hold or how it is cleaned. It is
  * saved with each draft. */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 /** What the cleaning leaves out, so it is no reason to refuse a file. */
 const LEFT_OUT = ["StructTreeRoot", "Outlines", "Metadata", "PieceInfo"].map(
@@ -44,6 +44,8 @@ const HIDDEN = ["AA", "JS", "OC", "OCProperties", "EF"].map((key) => `/${key}`);
 const PLAIN_MODES: unknown[] = [undefined, "/Normal", "/Compatible"];
 const SOLID = /^[-+]?0*1(\.0*)?$/;
 const NUMBER = /^[-+.\d]+$/;
+/** Colors that are named after an ink. */
+const INKS: unknown[] = ["/Separation", "/DeviceN"];
 const OWN_COLORS = /^\/(?:Device(?:Gray|RGB|CMYK)|Pattern)$/;
 /** How many numbers make a color for these. */
 const PLAIN_COLORS = new Map(
@@ -303,7 +305,11 @@ function* problemsIn(
       }
       const stream = value instanceof Stream ? value : undefined;
       const part = stream?.dict ?? value;
+      here = { page: i < pages.length ? i + 1 : undefined, way };
       if (Array.isArray(part)) {
+        if (INKS.includes(part[0]) && !found.has("unreadable")) {
+          found.set("unreadable", here);
+        }
         waiting.push(...part.map((one) => ({ value: one, way })));
       }
       if (!(part instanceof Map)) continue;
@@ -312,7 +318,6 @@ function* problemsIn(
         if (key === "/Parent" || leftOut.includes(key)) continue;
         waiting.push({ value: one, way });
       }
-      here = { page: i < pages.length ? i + 1 : undefined, way };
       for (const code of inPart(part, stream)) {
         if (!found.has(code)) found.set(code, here);
       }
