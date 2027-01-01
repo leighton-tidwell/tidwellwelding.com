@@ -141,7 +141,7 @@ describe("which tasks count", () => {
 
   test("a kind nobody knows does, with everything off", () => {
     const unknown = task("quiz" as TaskKind);
-    const switches = { signingOn: false, w9On: false };
+    const switches = { w9On: false };
     expect(closes(newHire, { assignments: [unknown], switches })).toEqual(NOW);
   });
 });
@@ -176,37 +176,38 @@ describe("a starter task that was never given", () => {
 });
 
 describe("the switches", () => {
-  const cases = [true, false].flatMap((signingOn) =>
-    [true, false].map((w9On) => ({ signingOn, w9On })),
+  const cases = [{ w9On: true }, { w9On: false }];
+
+  test.each(cases)(
+    "every kind counts but the W-9, which asks its own switch: $w9On",
+    (switches) => {
+      const counts: Record<TaskKind, boolean> = {
+        video: true,
+        acknowledge: true,
+        sign: true,
+        taxform: switches.w9On,
+      };
+      for (const kind of KINDS) {
+        const expected = counts[kind] ? NOW : NEVER;
+        for (const who of [newHire, onboarded]) {
+          expect(
+            closes(who, { assignments: [task(kind)], switches }),
+            kind,
+          ).toEqual(expected);
+          expect(
+            closes(who, { assignments: [due(YESTERDAY, kind)], switches }),
+            kind,
+          ).toEqual(expected);
+          expect(closes(who, { neverGiven: [kind], switches }), kind).toEqual(
+            expected,
+          );
+        }
+      }
+    },
   );
 
-  test.each(cases)("signing $signingOn, W-9s $w9On", (switches) => {
-    const counts: Record<TaskKind, boolean> = {
-      video: true,
-      acknowledge: switches.signingOn,
-      sign: switches.signingOn,
-      taxform: switches.signingOn && switches.w9On,
-    };
-    for (const kind of KINDS) {
-      const expected = counts[kind] ? NOW : NEVER;
-      for (const who of [newHire, onboarded]) {
-        expect(
-          closes(who, { assignments: [task(kind)], switches }),
-          kind,
-        ).toEqual(expected);
-        expect(
-          closes(who, { assignments: [due(YESTERDAY, kind)], switches }),
-          kind,
-        ).toEqual(expected);
-        expect(closes(who, { neverGiven: [kind], switches }), kind).toEqual(
-          expected,
-        );
-      }
-    }
-  });
-
   test("a task that waits doesn't hide one that counts", () => {
-    const switches = { signingOn: true, w9On: false };
+    const switches = { w9On: false };
     const assignments = [task("taxform"), task("video")];
     expect(closes(newHire, { assignments, switches })).toEqual(NOW);
     expect(
@@ -218,8 +219,8 @@ describe("the switches", () => {
   });
 
   test("a date of a task that waits doesn't count either", () => {
-    const assignments = [due(TOMORROW, "sign"), due(NEXT_WEEK)];
-    const switches = { signingOn: false, w9On: false };
+    const assignments = [due(TOMORROW, "taxform"), due(NEXT_WEEK)];
+    const switches = { w9On: false };
     expect(closes(onboarded, { assignments, switches })).toEqual(
       through(NEXT_WEEK),
     );
@@ -306,7 +307,6 @@ test("somebody the rule names is locked once the setting is on", async () => {
       updatedAt: 0,
     });
     await ctx.db.insert("signSettings", {
-      signingOn: true,
       w9On: true,
       updatedBy: worker.id,
       updatedAt: 0,

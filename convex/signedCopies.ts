@@ -153,7 +153,7 @@ export const start = internalMutation({
 });
 
 /** What the page says, from the record and the rows it names, which never
- * change. Never from the account, today's wording or whether signing is on. */
+ * change. Never from the account or today's wording. */
 export const load = internalQuery({
   args: job,
   handler: async (ctx, { jobId }) => {

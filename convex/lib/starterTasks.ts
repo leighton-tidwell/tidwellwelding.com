@@ -59,16 +59,12 @@ export function isCovered(person: Doc<"adminUsers">): boolean {
   );
 }
 
-/** The two switches, each as it is stored (lib/signSwitches.ts). */
-export type SwitchesNow = { signingOn: boolean; w9On: boolean };
+/** Whether W-9s are on (lib/signSwitches.ts). */
+export type SwitchesNow = { w9On: boolean };
 
-/** A video always counts, a document while signing is on, and the W-9 while
- * both are on. */
-function countsToday(key: StarterKey, { signingOn, w9On }: SwitchesNow) {
-  const kinds = STARTER_KINDS[key];
-  if (kinds.includes("video")) return true;
-  return signingOn && (w9On || !kinds.includes("taxform"));
-}
+/** A video and a document always count, the W-9 while W-9s are on. */
+const countsToday = (key: StarterKey, { w9On }: SwitchesNow): boolean =>
+  w9On || !STARTER_KINDS[key].includes("taxform");
 
 type Task = Pick<Doc<"onboardingTasks">, "kind" | "audience" | "active">;
 
@@ -120,7 +116,7 @@ function wasGiven(key: StarterKey, behind: Behind, given: readonly Given[]) {
   );
 }
 
-/** Which starter tasks count with these switches and were never given to this
+/** Which starter tasks count with this switch and were never given to this
  * person as required, in the set's order. `given` is all of their assignments,
  * ended ones too. A key with nothing behind it is missing like any other.
  * Nothing is missing for somebody who isn't covered. It doesn't ask whether the

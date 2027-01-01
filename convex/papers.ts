@@ -126,7 +126,7 @@ async function requireStored(
 /**
  * Gives the caller the document they have to sign, as the file itself. There is
  * never a link to it, and nothing sent back says where it is stored. It has to
- * keep working for a locked person, and while signing is off.
+ * keep working for a locked person.
  *
  * The file is read and compared with the size and SHA-256 saved for this version
  * each time. The release is saved before the file leaves the server, so nobody
@@ -217,7 +217,7 @@ export const release = internalMutation({
 
 /**
  * Signs the caller's own document, once. Signing again gives the time of the first
- * signature. Works for a locked person, and is refused while signing is off.
+ * signature. Works for a locked person.
  *
  * `prepare` checks all it can before the file is read, and counts the try. Then the
  * stored file and the page's texts are checked here, because only an action can
@@ -273,9 +273,9 @@ export const sign = action({
 
 /**
  * Gives the finished copy of a signed document, as the file itself: to the person
- * who signed it, and to anybody with `signedpapers.read`. Works while signing is off
- * and after the document was archived, for a locked person only with their own. There
- * is never a link to it, and nothing sent back says where it is stored.
+ * who signed it, and to anybody with `signedpapers.read`. Works after the document
+ * was archived, for a locked person only with their own. There is never a link to it,
+ * and nothing sent back says where it is stored.
  *
  * The file is read and compared with what was made each time. Who opened it is
  * saved before the file leaves the server, so nobody has it without that line.

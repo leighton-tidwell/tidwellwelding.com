@@ -15,7 +15,7 @@ import { PdfButtons } from "./pdf-buttons";
 import type { TaskPageProps } from "./required-task";
 import { OfflineLine, State } from "./required-tasks";
 import { countOf, LoadingState } from "./shell";
-import { NOT_OPENED, NOT_SIGNED, type Refusal, tidyName } from "./sign-paper";
+import { NOT_OPENED, type Refusal, tidyName } from "./sign-paper";
 import { SignedCopy } from "./signed-copy";
 import { signedNow } from "./signed-now";
 import { TaskNote, TaskNoteInPlace } from "./task-note";
@@ -152,12 +152,6 @@ function Steps({
 }) {
   const consent = useQuery(api.signing.currentConsent, { token });
   const me = useQuery(api.people.me, { token });
-  /** Whether signing is on. */
-  const on = useQuery(api.signing.isOn, {
-    token,
-    assignmentId: task.assignmentId,
-  });
-  const loading = on === undefined;
   const { url } = useConvex();
   const openPaper = useAction(api.papers.open);
   const [step, setStep] = useState<Step>(1);
@@ -174,11 +168,6 @@ function Steps({
   const [refusedName, setRefusedName] = useState("");
   /** Why they have to do something with the paper first. */
   const [note, setNote] = useState<PdfFault | null>(null);
-  /** The server's answer to Sign, which can come before `on` changes. */
-  const [paused, setPaused] = useState<PdfFault | null>(null);
-  const [wasOn, setWasOn] = useState(on);
-  /** They had the steps on screen. */
-  const [begun, setBegun] = useState(false);
   const [tries, setTries] = useState<Tries>({
     passwordOk: false,
     unclear: false,
@@ -217,14 +206,6 @@ function Steps({
     setStep(next);
     setMoved(true);
   };
-  if (on !== wasOn) {
-    setWasOn(on);
-    if (on && wasOn === false) {
-      setPaused(null);
-      setMoved(true);
-    }
-  }
-  if (!begun && !loading && on !== false) setBegun(true);
   if (consent && agreedTo !== null && agreedTo !== consent.sha256) {
     setAgreedTo(null);
     setReworded(true);
@@ -244,7 +225,6 @@ function Steps({
     if (!work.busy) goTo(to);
   };
   const onRefused = (refusal: Refusal) => {
-    if (refusal.at === "paused") return setPaused(refusal);
     if (refusal.at === "consent") {
       setAgreedTo(null);
       setReworded(true);
@@ -277,38 +257,6 @@ function Steps({
       />
     </div>
   );
-  if (loading) {
-    return (
-      <div className="adm-split ob-first">
-        {card}
-        <div className="adm-split__main">
-          <LoadingState rows={3} />
-        </div>
-      </div>
-    );
-  }
-  // While they wait for an answer, or have an unclear one, that comes first.
-  const off = on === false && !work.busy && !tries.unclear;
-  if (paused || off) {
-    const started = moved || agreedTo !== null;
-    const { title, help } = paused ?? {
-      title: "Signing here is paused.",
-      help: started ? NOT_SIGNED : undefined,
-    };
-    // Where nothing was on screen before it, it leaves the focus alone.
-    const Note = begun ? TaskNoteInPlace : TaskNote;
-    return (
-      <div className="adm-split ob-first">
-        {card}
-        <div className="adm-split__main ob-ended">
-          <Note title={title}>{help && <p>{help}</p>}</Note>
-          <PreferPaper />
-          <p>Pay you have earned doesn't depend on this.</p>
-          <BackLink back={back} />
-        </div>
-      </div>
-    );
-  }
   if (step === 1) {
     return (
       <div className="adm-split ob-first">

@@ -32,11 +32,11 @@ export const setLock = (t: T, onboardingLock: boolean | null) =>
     });
   });
 
-/** Saves the two switches for signing. `null`: there is no row for them. */
+/** Saves the switch for W-9s. `null`: there is no row for it. */
 export const setSwitches = (
   t: T,
   updatedBy: UserId,
-  on: { signingOn: boolean; w9On: boolean } | null,
+  on: { w9On: boolean } | null,
 ) =>
   t.run(async (ctx) => {
     for (const row of await ctx.db.query("signSettings").collect()) {

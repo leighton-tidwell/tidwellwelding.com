@@ -154,8 +154,6 @@ async function start() {
   const assignmentId = await add("onboardingAssignments", task);
   const otherAssignment = await add("onboardingAssignments", task);
 
-  const updated = { updatedBy: otherUser, updatedAt: START };
-  const settings = await add("signSettings", { signingOn: true, ...updated });
   const signVersion = await add("signVersions", {
     versionId,
     act: "received",
@@ -263,7 +261,6 @@ async function start() {
     taskId,
     versionId,
     assignmentId,
-    settings,
     signVersion,
     release,
     check,
@@ -341,9 +338,6 @@ test("a locked person with everything in place: the rows it read, and the newest
 
 /** For each refusal, what makes only that one thing wrong. */
 const wrong: Record<string, Record<string, (s: Start) => unknown>> = {
-  "Signing here is off.": {
-    "signing is off": (s) => s.set(s.settings, { signingOn: false }),
-  },
   "Not signed in.": {
     "signed out": (s) => s.drop(s.sessionId),
     "session ran out": (s) => s.set(s.sessionId, { expiresAt: Date.now() }),
@@ -649,15 +643,12 @@ describe("giving the password for one document", () => {
     await expect(s.ready()).rejects.toThrow(again);
   });
 
-  test("it works while locked and with signing off, and signing stays refused", async () => {
+  test("it works while locked, and then the document can be signed", async () => {
     const s = await start();
     await s.drop(s.check);
     await s.confirm();
     await expect(s.ready()).rejects.toThrow(again);
-    await s.set(s.settings, { signingOn: false });
     expect(await s.confirm(s.assignmentId)).toEqual({ ok: true });
-    await expect(s.sign()).rejects.toThrow("Signing here is off.");
-    await s.set(s.settings, { signingOn: true });
     await s.sign();
   });
 });
@@ -728,11 +719,10 @@ describe("saveSignature", () => {
     }
   });
 
-  test("signing twice gives the first record, also once finished and switched off", async () => {
+  test("signing twice gives the first record, also once finished", async () => {
     const s = await start();
     const first = await s.sign();
     const again = { ...first, created: false };
-    await s.set(s.settings, { signingOn: false });
     const rows = await s.rows();
     vi.setSystemTime(Date.now() + 50 * MINUTE);
     expect(await s.sign({ typedName: "Otto Sample" })).toEqual(again);

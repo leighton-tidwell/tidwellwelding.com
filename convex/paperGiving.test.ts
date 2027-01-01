@@ -52,7 +52,6 @@ beforeEach(async () => {
   vi.stubEnv("ADMIN_OWNER_ID", owner.id);
   vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
   worker = await account({ name: "Pat Example", email: "pat@example.com" });
-  await signing(true);
   paper = await make();
   await reserve(paper);
 });
@@ -74,14 +73,6 @@ const account = (fields: Person = {}) =>
   );
 const change = (id: UserId, fields: Person) =>
   t.run((ctx) => ctx.db.patch(id, fields));
-
-const signing = (signingOn: boolean) =>
-  t.run(async (ctx) => {
-    const row = await ctx.db.query("signSettings").unique();
-    if (row) return await ctx.db.patch(row._id, { signingOn });
-    const by = { updatedBy: owner.id, updatedAt: NOW };
-    await ctx.db.insert("signSettings", { signingOn, ...by });
-  });
 
 const filesWith = (digit: string) => ({
   bucket: "signing" as const,
@@ -295,9 +286,6 @@ describe("who can give it", () => {
       await refused(NO_ACCESS, { token });
       await refused(NO_ACCESS, { token, taskId: page });
       await refused(NO_ACCESS, { token, userId: owner.id });
-      await signing(false);
-      await refused(NO_ACCESS, { token });
-      await signing(true);
       await give();
       await refused(NO_ACCESS, { token });
       await patchLatest({
@@ -382,15 +370,12 @@ describe("who can have it", () => {
 });
 
 describe("when it can be given", () => {
-  test("only while signing is on, and never without the setting", async () => {
-    const OFF = "Signing is off, so nothing was given.";
-    await signing(false);
-    await refused(OFF);
-    await t.run(async (ctx) => {
-      const row = await ctx.db.query("signSettings").unique();
-      if (row) await ctx.db.delete(row._id);
-    });
-    await refused(OFF);
+  test("without any row for a switch", async () => {
+    expect(await give()).toMatchObject({ result: "given" });
+    const switches = await t.run((ctx) =>
+      ctx.db.query("signSettings").collect(),
+    );
+    expect(switches).toEqual([]);
   });
 
   test("only the one document that is saved for it", async () => {

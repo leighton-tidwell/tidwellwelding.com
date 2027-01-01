@@ -86,8 +86,8 @@ function whileReading(change: () => Promise<unknown>) {
     });
 }
 
-/** An employee who signed a made-up document. Signing is off: there is no switch
- * at all. */
+/** An employee who signed a made-up document. There is no row for a
+ * switch. */
 async function start({ copy = true, kind = "sign" as Kind } = {}) {
   const t = setup();
   const { id: userId, token } = await person(t, "employee");
@@ -189,8 +189,10 @@ async function start({ copy = true, kind = "sign" as Kind } = {}) {
 }
 
 describe("openSigned", () => {
-  test("gives the signer the whole file while they are locked and signing is off, and says who opened it", async () => {
+  test("gives the signer the whole file while they are locked and W-9s are off, and says who opened it", async () => {
     const s = await start();
+    const off = { w9On: false, updatedBy: s.userId, updatedAt: START };
+    await s.t.run((ctx) => ctx.db.insert("signSettings", off));
     fake.locked = true;
     const answer = await s.open();
     const fileName = "Example-paper-signed-2027-03-14.pdf";

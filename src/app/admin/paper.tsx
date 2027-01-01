@@ -65,8 +65,7 @@ export function PaperPage({
 
 /** What holds for the document as a whole, over everything else. */
 function Notices({ paper }: { paper: Paper }) {
-  const { active, holder, withdrawnAt, signingOn, runsSigning } = paper;
-  const open = holder?.state === "toDo" ? holder : null;
+  const { active, holder, withdrawnAt, runsSigning } = paper;
   if (!holder && active && !withdrawnAt && runsSigning === "yes") {
     return <Note icon="circle-check" title="Published. Nobody has it yet." />;
   }
@@ -78,14 +77,6 @@ function Notices({ paper }: { paper: Paper }) {
           title={`Withdrawn on ${formatDay(withdrawnAt)}`}
         >
           <p>{withdrawnWords(holder)}</p>
-        </Note>
-      ) : null}
-      {open && !withdrawnAt && !signingOn ? (
-        <Note icon="pen-off" title="Signing is off">
-          <p>
-            {open.name} can't sign it now.
-            {open.mayClose ? " You can still close the task." : null}
-          </p>
         </Note>
       ) : null}
       {active ? null : <NotInUse paper={paper} />}
@@ -136,8 +127,8 @@ export const nameIn = ({ by }: { by: string | null }): string =>
   by ?? "someone";
 
 /** Whether the person who has it open can sign it now. */
-export const canSign = ({ holder, signingOn, withdrawnAt }: Paper): boolean =>
-  holder?.state === "toDo" && !holder.problem && signingOn && !withdrawnAt;
+export const canSign = ({ holder, withdrawnAt }: Paper): boolean =>
+  holder?.state === "toDo" && !holder.problem && !withdrawnAt;
 
 function About({ paper }: { paper: Paper }) {
   const { editionLabel, editionDate, pages, audience, act, statement } = paper;

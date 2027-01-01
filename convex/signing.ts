@@ -2,9 +2,8 @@ import { v } from "convex/values";
 import { findSession, recheckPassword } from "./auth";
 import { requireSessionEvenLocked } from "./lib/access";
 import { currentWording } from "./lib/consent";
-import { ownOpenAssignment } from "./lib/onboarding";
 import { internalMutation, mutation, query } from "./lib/server";
-import { requireOpened, saveSignature, signingIsOn } from "./lib/signing";
+import { requireOpened, saveSignature } from "./lib/signing";
 import { queueCopy } from "./signedCopies";
 
 /**
@@ -54,8 +53,8 @@ export const confirmPassword = mutation({
 
 /**
  * The wording to agree to before signing, for anybody signed in. It has to keep
- * working for a locked person too, and works while signing is off. It gives a
- * draft as well, and doesn't say so: `checkedWording` (lib/consent.ts) refuses one.
+ * working for a locked person too. It gives a draft as well, and doesn't say so:
+ * `checkedWording` (lib/consent.ts) refuses one.
  */
 export const currentConsent = query({
   args: { token: v.string() },
@@ -67,20 +66,6 @@ export const currentConsent = query({
   handler: async (ctx, { token }) => {
     await requireSessionEvenLocked(ctx, token);
     return await currentWording();
-  },
-});
-
-/**
- * Whether signing is on, so that the screen can say so before somebody starts. Only
- * for the caller's own open task to sign, also when they are locked. It says neither
- * who switched it nor when, and `saveSignature` checks the switch itself.
- */
-export const isOn = query({
-  args: { token: v.string(), assignmentId: v.id("onboardingAssignments") },
-  returns: v.boolean(),
-  handler: async (ctx, { token, assignmentId }) => {
-    await ownOpenAssignment(ctx, token, assignmentId, "sign");
-    return await signingIsOn(ctx);
   },
 });
 

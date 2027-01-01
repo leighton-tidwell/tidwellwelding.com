@@ -76,8 +76,7 @@ const args = { token: v.string(), sha256: v.string() };
 
 /**
  * Gives a loaded paper and the sample of its signed copy, both as files. There is
- * never a link to them, and nothing sent back says where they are stored. Works
- * while signing is off.
+ * never a link to them, and nothing sent back says where they are stored.
  *
  * The look is saved before the files leave the server, with the SHA-256 of both, so
  * nobody has them without a row. A row can be there without the files having
