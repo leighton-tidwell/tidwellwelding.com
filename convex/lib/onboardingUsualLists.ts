@@ -16,6 +16,8 @@ import {
   requireTask,
   taskOfResource,
 } from "./onboardingCatalog";
+import { agreement, defaultLists } from "./onboardingDefaultLists";
+import { isWithdrawn } from "./paperJobs";
 import {
   type Actor,
   assignableRoles,
@@ -140,7 +142,8 @@ type ListToSave = Infer<typeof listToSaveValidator> & {
   stored: Id<"onboardingTasks">[];
 };
 
-const nameOf = ({ role, workType }: Pick<ListToSave, "role" | "workType">) =>
+type List = Pick<ListToSave, "role" | "workType">;
+const nameOf = ({ role, workType }: List) =>
   `${ROLE_LABELS[role]}, ${workType === "employee" ? "on payroll" : "contractor"}`;
 
 const isSameList = (
@@ -191,9 +194,8 @@ async function isStored(
 /** Why this task can't be on this list, or null. */
 async function refusalOn(
   ctx: Ctx,
-  access: Access,
   task: Doc<"onboardingTasks">,
-  list: ListToSave,
+  list: List,
 ): Promise<string | null> {
   const { _id: taskId, title, kind, audience, currentVersion } = task;
   const onList = `${title} on the list for ${nameOf(list)}`;
@@ -215,6 +217,15 @@ async function refusalOn(
         : `is for ${audience === "employee" ? "employees" : "contractors"} only`;
     return `Not saved. ${onList} ${why}. Take it off, then save.`;
   }
+  return null;
+}
+
+async function actorRefusal(
+  ctx: Ctx,
+  access: Access,
+  { _id: taskId, kind, title }: Doc<"onboardingTasks">,
+  list: ListToSave,
+) {
   // Who may change the list can keep what is on it, or take it off. Putting a
   // video on it is for who may give videos, and a document to sign for the
   // accounts that run signing: giving the list doesn't ask for either again.
@@ -226,6 +237,11 @@ async function refusalOn(
     return `Not saved. Only the owner can put ${title} on a list, because people sign it.`;
   }
   return null;
+}
+
+function repeated(tasks: Doc<"onboardingTasks">[]) {
+  const ids = tasks.map((task) => task._id);
+  return tasks.find((task, at) => ids.indexOf(task._id) < at);
 }
 
 /** The task ids to store for a list, or the first reason why it can't be saved.
@@ -253,18 +269,20 @@ async function requireSavable(
     }
     found.push({ entry, task });
   }
-  const taskIds = found.map(({ task }) => task._id);
-  const twice = found.find(({ task }, at) => taskIds.indexOf(task._id) < at);
+  const tasks = found.map(({ task }) => task);
+  const twice = repeated(tasks);
   if (twice) {
     throw new ConvexError(
-      `Not saved. ${twice.task.title} is on the list for ${nameOf(list)} twice. Take one off, then save.`,
+      `Not saved. ${twice.title} is on the list for ${nameOf(list)} twice. Take one off, then save.`,
     );
   }
   for (const { entry, task } of found) {
-    const refusal = await refusalOn(ctx, access, task, list);
+    const refusal =
+      (await refusalOn(ctx, task, list)) ??
+      (await actorRefusal(ctx, access, task, list));
     if (refusal) throw refuse(entry, refusal);
   }
-  return taskIds;
+  return tasks.map((task) => task._id);
 }
 
 /** Saves all of these lists, or none. It doesn't check `onboarding.manage`: the
@@ -305,15 +323,91 @@ export async function saveUsualLists(
 
   for (const { role, workType, row, stored, taskIds } of checked) {
     if (isSameList(taskIds, stored)) continue;
-    const saved = { taskIds, updatedAt: Date.now() };
-    if (row) await ctx.db.patch(row._id, saved);
-    else
-      await ctx.db.insert("onboardingDefaults", { role, workType, ...saved });
-    await writeAudit(ctx, {
-      actorId: access.user._id,
-      action: "settings.onboardingDefaults",
-      before: { role, workType, taskIds: stored },
-      after: { role, workType, taskIds },
-    });
+    await writeList(ctx, { role, workType }, taskIds, row, access.user._id);
   }
+}
+
+async function writeList(
+  ctx: MutationCtx,
+  { role, workType }: List,
+  taskIds: Id<"onboardingTasks">[],
+  row: Doc<"onboardingDefaults"> | null,
+  actorId?: Id<"adminUsers">,
+) {
+  const saved = { taskIds, updatedAt: Date.now() };
+  if (row) await ctx.db.patch(row._id, saved);
+  else await ctx.db.insert("onboardingDefaults", { role, workType, ...saved });
+  await writeAudit(ctx, {
+    actorId,
+    action: "settings.onboardingDefaults",
+    before: { role, workType, taskIds: row?.taskIds ?? [] },
+    after: { role, workType, taskIds },
+  });
+}
+
+/** Match before checking use: even a retired namesake makes the choice unclear. */
+async function item(
+  ctx: Ctx,
+  tasks: Doc<"onboardingTasks">[],
+  title: string,
+  list: List,
+) {
+  const kind = title === agreement ? "sign" : "video";
+  const [task, other] = tasks.filter(
+    (t) => t.kind === kind && t.title === title,
+  );
+  if (other || !task?.currentVersion) return;
+  const version = await ctx.db.get(task.currentVersion);
+  if (version?.taskId !== task._id) return;
+  if (kind === "video") {
+    if (
+      !task.resourceId ||
+      version.resourceId !== task.resourceId ||
+      version.bucket !== "resources"
+    )
+      return;
+    const resource = await ctx.db.get(task.resourceId);
+    if (resource?.kind !== "video" || resource.file !== version.file.key)
+      return;
+  } else {
+    if (
+      task.audience !== "contractor" ||
+      version.bucket !== "signing" ||
+      !("sha256" in version.file) ||
+      (await isWithdrawn(ctx, version.file))
+    )
+      return;
+    const published = await ctx.db
+      .query("signVersions")
+      .withIndex("by_version", (q) => q.eq("versionId", version._id))
+      .take(2);
+    if (published.length !== 1) return;
+  }
+  if (!(await refusalOn(ctx, task, list))) return task;
+}
+
+export async function fillMissingLists(ctx: MutationCtx) {
+  const counts = { filled: 0, alreadyThere: 0, left: 0 };
+  const tasks = await ctx.db.query("onboardingTasks").collect();
+  for (const list of defaultLists) {
+    if (await savedList(ctx, list.role, list.workType)) {
+      counts.alreadyThere++;
+      continue;
+    }
+    const found = await Promise.all(
+      list.titles.map((title) => item(ctx, tasks, title, list)),
+    );
+    if (
+      found.length > MAX_ON_LIST ||
+      !found.every((task) => task !== undefined) ||
+      repeated(found)
+    ) {
+      counts.left++;
+      continue;
+    }
+    const taskIds = found.map((task) => task._id);
+    await writeList(ctx, list, taskIds, null);
+    counts.filled++;
+  }
+  return counts;
 }

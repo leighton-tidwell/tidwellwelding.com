@@ -195,3 +195,22 @@ jobs:
       # exits 0 on any failure, so a ping problem never fails a deploy.
       - name: Ping IndexNow
         run: node scripts/indexnow-ping.mjs
+
+      - name: Fill missing onboarding lists
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
+        run: |
+          if ! counts=$(npx convex run onboardingLists:fillMissing 2>/dev/null); then
+            echo "::error::The default lists step failed. See docs/admin-rbac-jobs.md."
+            exit 1
+          fi
+          counts=${counts//[[:space:]]/}
+          if [[ "$counts" =~ ^\{\"alreadyThere\":[0-9]+,\"filled\":[0-9]+,\"left\":([0-9]+)\}$ ]]; then
+            echo "$counts"
+            if [[ "${BASH_REMATCH[1]}" != 0 ]]; then
+              echo "::warning::Some default lists were left out. See docs/admin-rbac-jobs.md."
+            fi
+          else
+            echo "::error::The default lists step did not return three counts. See docs/admin-rbac-jobs.md."
+            exit 1
+          fi

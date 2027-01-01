@@ -2,6 +2,20 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). A default list, also called usual list, is the tasks for one role and work type, in order (`onboardingDefaults`). `giveDefaultList` (`convex/lib/onboardingGiveList.ts`) gives a person the list of the role and work type they have now. What somebody still misses of it is listed, and can be given [one at a time](#what-is-missing-and-giving-it).
 
+## What a new list starts with
+
+The [starting lists](../convex/lib/onboardingDefaultLists.ts) are the same on payroll and for contractors, with one extra item for contractors:
+
+- Employee: how to clock in and out.
+- Manager: that video, then how to check and approve a week.
+- HR: both, then how to fix someone's time.
+- For those three roles, contractors get the pay agreement to sign **first**.
+- Owner: all 12 videos, no agreement. Developer: no list.
+
+At the end of a deploy, and in the local seed, `onboardingLists:fillMissing` adds only lists with no saved row. Even a list someone cleared stays empty. Each new list gets a save in the log with no person as the actor. Nobody gets tasks or mail from that save.
+
+Each title must match just one task of its kind, counting retired tasks too. A video must be in Resources. The agreement must be published for contractors and not withdrawn. If any item is missing, unclear or out of use, the whole list waits for the [next deploy](admin-rbac-jobs.md#when-a-deploy-stops).
+
 ## When
 
 It happens in the same save as the change, after its checks:
