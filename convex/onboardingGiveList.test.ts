@@ -452,6 +452,12 @@ describe("somebody who may not see the person's tasks", () => {
     await expectGiven(await invited());
   });
 
+  test("hears nothing either when no list is saved", async () => {
+    expect(await invite("hr")).toStrictEqual({
+      ...{ emailed: false, email: "refused" },
+    });
+  });
+
   test("gives somebody their own role and hears nothing about tasks", async () => {
     await listFor("hr");
     expect(await setRole("hr", hr)).toStrictEqual({ notGiven: [] });
