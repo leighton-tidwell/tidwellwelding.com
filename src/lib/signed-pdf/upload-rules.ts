@@ -56,6 +56,12 @@ const LIST_FOR = new Map([
   ["gs", "/ExtGState"],
   ["sh", "/Shading"],
 ]);
+/** What a state may set. Dashes are set in the code itself. */
+const IN_A_STATE = new Set(
+  "Type LW LC LJ ML RI FL SM SA BM ca CA SMask AIS TK OP op OPM BG BG2 UCR UCR2 TR TR2 HT"
+    .split(" ")
+    .map((key) => `/${key}`),
+);
 const SHOWS_TEXT = ["Tj", "TJ", "'", '"'];
 /** What needs colors: lines, filled parts, texts and other drawings. */
 const PAINTS = "f F f* B B* b b* S s Do".split(" ").concat(SHOWS_TEXT);
@@ -137,6 +143,13 @@ function* problemsIn(
     }
   };
 
+  const checkState = (state: Dict) => {
+    for (const [key, value] of state) {
+      must(IN_A_STATE.has(key));
+      must(!(Number(pdf.resolve(value)) < 0));
+    }
+  };
+
   /** Goes through drawing code, and follows what it sets. Each name must be in the
    * code's own lists. On a page the colors start as gray. */
   const draw = (
@@ -178,6 +191,8 @@ function* problemsIn(
       const [first = ""] = values;
       const list = LIST_FOR.get(name);
       must(!list || listed(list, first));
+      if (name === "gs")
+        checkState(dictOf(pdf.resolve(listed("/ExtGState", first))));
       const what = name === name.toLowerCase() ? "fill" : "line";
       const count = PLAIN_COLORS.get(name);
       if (count) {
