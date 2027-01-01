@@ -92,6 +92,20 @@ const publish = (
     const access = await requireSession(ctx, hr.token);
     return addVersion(ctx, access, taskId, version);
   });
+/** Says what signing the task's newest version means. */
+const means = (taskId: TaskId, act: "received" | "agreed") =>
+  t.run(async (ctx) => {
+    const version = await ctx.db
+      .query("onboardingVersions")
+      .withIndex("by_task", (q) => q.eq("taskId", taskId))
+      .order("desc")
+      .first();
+    await ctx.db.insert("signVersions", {
+      ...{ versionId: version?._id as Id<"onboardingVersions">, act },
+      ...{ statement: "An example.", editionLabel: "1.0", editionDate: 1 },
+      ...{ pages: 1, consentVersion: "1", consentSha256: "c".repeat(64) },
+    });
+  });
 const retire = (taskId: TaskId) =>
   t.mutation(api.onboarding.retireTask, { token: hr.token, taskId });
 
@@ -791,11 +805,12 @@ describe("the caller's own tasks", () => {
     seconds: null,
     secondsLeft: null,
     misfit: null,
+    act: null,
     askedAgain: null,
     sent: [],
   };
 
-  test("exactly thirteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly fourteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
       await make("Film", "video"),
@@ -1104,7 +1119,7 @@ describe("one person's tasks, for whoever may give them", () => {
   /** Gives the worker these tasks and returns the ids of the assignments. */
   const giveWorker = (...taskIds: TaskId[]) => giveByHand(taskIds, worker);
 
-  test("exactly thirteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
+  test("exactly fourteen fields, in the order given, ended ones too, and reading writes nothing", async () => {
     await setAccount(hr.id, { name: "Hana Example" });
     const owner = await account({ role: "owner", name: "Olive Owner" });
     const [film, page, form, old] = [
@@ -1145,6 +1160,7 @@ describe("one person's tasks, for whoever may give them", () => {
       closedAt: null,
       closedBy: null,
       misfit: null,
+      act: null,
       mayEnd: null,
     };
     expect(answer).toEqual({
@@ -1349,4 +1365,39 @@ describe("one person's tasks, for whoever may give them", () => {
     expect(await forPerson()).toEqual(before);
     expect(before.tasks[0]?.title).toBe("Film");
   });
+});
+
+test("both lists say what signing each document means, of the version they got", async () => {
+  const [safety, pay, film] = [
+    await make("Safety", "sign"),
+    await make("Pay", "sign"),
+    await make("Film", "video"),
+  ];
+  await means(safety, "received");
+  await means(pay, "agreed");
+  await giveByHand([safety, pay], hr.id);
+  await giveVideo(film);
+  await publish(safety, "Safety, second edition", "sign");
+  await means(safety, "agreed");
+  const bothSay = async () => {
+    const said = [
+      ["Film", null],
+      ["Pay", "agreed"],
+      ["Safety", "received"],
+    ];
+    for (const { tasks } of [await mine(), await forPerson(hr.id)])
+      expect(tasks.map(({ title, act }) => [title, act]).sort()).toEqual(said);
+  };
+  await bothSay();
+
+  // Also once they are signed, and with a row too many.
+  await t.run(async (ctx) => {
+    for (const { _id } of await ctx.db.query("onboardingAssignments").collect())
+      await ctx.db.patch(_id, { state: "done", finishedAt: 88 });
+    for (const row of await ctx.db.query("signVersions").collect()) {
+      const { _id, _creationTime, ...fields } = row;
+      await ctx.db.insert("signVersions", fields);
+    }
+  });
+  await bothSay();
 });
