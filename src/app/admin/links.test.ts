@@ -45,6 +45,9 @@ describe("a link to a screen", () => {
       type: ["pdf"],
     },
     { name: "people", role: ["no_role"], status: ["invited"], sort: "role" },
+    { name: "onboarding" },
+    { name: "onboarding-lists" },
+    { name: "onboarding-lists", id: "hr.employee" },
     { name: "resource", id: "r1" as Id<"resources"> },
     { name: "editResource", id: "r1" as Id<"resources"> },
   ];

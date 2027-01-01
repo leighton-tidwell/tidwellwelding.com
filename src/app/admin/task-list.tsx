@@ -34,7 +34,11 @@ const TO_DO = {
 };
 
 /** What the server doesn't know is left out, never guessed. */
-function kindOf({ kind, seconds, edition }: Task): string {
+export function kindOf({
+  kind,
+  seconds,
+  edition,
+}: Pick<Task, "kind" | "seconds" | "edition">): string {
   if (kind === "video") {
     return seconds === null ? "Video" : `Video, ${lengthOf(seconds)}`;
   }
