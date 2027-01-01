@@ -399,6 +399,33 @@ describe("which copies it found wrong", () => {
     expect((await s.check()).copies.missing).toBe(WRONG_COPIES + 1);
     expect(await found()).toMatchObject({ rows: full?.rows, more: true });
   });
+
+  test("a right copy with a job isn't marked", async () => {
+    const s = await signed();
+    const found = await ask(s);
+    await another(s, 1);
+    expect((await s.check()).copies).toEqual({ ...none, checked: 2 });
+    expect(await found()).toMatchObject({ rows: [], more: false });
+  });
+
+  test("more counts the marked ones", async () => {
+    const s = await signed();
+    const found = await ask(s);
+    await s.t.run(async (ctx) => {
+      for (let i = 0; i <= WRONG_COPIES; i++) {
+        const recordId = await ctx.db.insert("signRecords", s.record);
+        await ctx.db.insert("signFiles", { recordId, ...s.copy, madeAt: NOW });
+        await ctx.db.insert("signCopyJobs", {
+          ...{ recordId, queuedAt: NOW, tries: 1, doneAt: NOW },
+          wrongFileAt: NOW,
+        });
+      }
+    });
+    expect((await s.check()).copies.marked).toBe(WRONG_COPIES + 1);
+    const all = await found();
+    expect(all?.rows).toHaveLength(WRONG_COPIES);
+    expect(all?.more).toBe(true);
+  });
 });
 
 test("the next day's check starts at zero and leaves the first one's row alone", async () => {
