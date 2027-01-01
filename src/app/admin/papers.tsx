@@ -17,6 +17,7 @@ import {
   ScreenBoundary,
 } from "./shell";
 import { FOR } from "./task-list";
+import { WrongCopies } from "./wrong-copies";
 
 type Row = FunctionReturnType<typeof api.paperState.list>[number];
 type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
@@ -49,10 +50,13 @@ export function PapersDoor({
  * somebody, for who may manage onboarding. */
 export function PaperList({
   token,
+  opensCopies,
   back,
   onOpen,
 }: {
   token: string;
+  /** Whether they may open everybody's signed copies. */
+  opensCopies: boolean;
   /** Nothing when no screen that leads here is open to them. */
   back?: Back;
   onOpen: Open;
@@ -102,6 +106,13 @@ export function PaperList({
           <FilesThatNeedAttention token={token} />
         </ScreenBoundary>
       </div>
+      {opensCopies ? (
+        <div className="tf-files">
+          <ScreenBoundary what="This list">
+            <WrongCopies token={token} onOpen={onOpen} />
+          </ScreenBoundary>
+        </div>
+      ) : null}
     </>
   );
 }

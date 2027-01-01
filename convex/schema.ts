@@ -1287,7 +1287,8 @@ export default defineSchema({
   }).index("by_user", ["userId", "effectiveFrom"]),
 
   // One daily check of the files that signing depends on, by
-  // convex/signedFileCheck.ts. Numbers and times only: no name and no ID.
+  // convex/signedFileCheck.ts. Numbers and times, and the IDs of the copies it found
+  // wrong: no name, no title and no file's ID.
   signedFileChecks: defineTable({
     startedAt: v.number(),
     /** Set once every row was looked at. Without it the check is still going,
@@ -1296,7 +1297,25 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
     documents: fileCount,
     signatures: fileCount,
-    copies: fileCount,
+    copies: fileCount.extend({
+      /** Copies that storage has as their row says, but an opening found wrong
+       * (`wrongFileAt` in signCopyJobs). Not there when it is none. */
+      marked: v.optional(v.number()),
+    }),
+    /** The first of those copies, at most `WRONG_COPIES`. Not there on a check from
+     * before they were saved. */
+    wrongCopies: v.optional(
+      v.array(
+        v.object({
+          copyId: v.id("signFiles"),
+          state: v.union(
+            v.literal("missing"),
+            v.literal("changed"),
+            v.literal("marked"),
+          ),
+        }),
+      ),
+    ),
     /** Signatures without a finished copy an hour after signing. */
     lateCopies: v.number(),
   }).index("by_finished", ["finishedAt"]),

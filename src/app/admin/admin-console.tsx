@@ -11,6 +11,7 @@ import { isEmail, SIGN_IN_LINK_SUBJECT } from "../../../convex/emailTemplates";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
+  OTHERS_COPIES,
   type Permission,
   ROLE_LABELS,
 } from "../../../convex/lib/permissions";
@@ -695,6 +696,7 @@ function Screens({
       {view?.name === "papers" && (
         <PaperList
           token={token}
+          opensCopies={can(OTHERS_COPIES)}
           back={
             toPapers && {
               label:

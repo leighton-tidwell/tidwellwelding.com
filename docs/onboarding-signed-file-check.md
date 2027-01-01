@@ -2,9 +2,10 @@
 
 Every day at 10:00 UTC, an hour after the cleanup of uploads, `start` in
 `convex/signedFileCheck.ts` checks that every file signing depends on is still in
-storage and is still the one its row means. It only counts. It changes, moves and
-removes no file, and no row but its own. No screen shows the result yet, and nothing
-waits for it yet.
+storage and is still the one its row means. It counts, and keeps which signed copies are
+wrong. It changes, moves and removes no file, and no row but its own. The page "Documents
+for signing" names those copies, see [Which copies](#which-copies). The other numbers are
+on no screen yet, and nothing waits for the check.
 
 ## What it compares
 
@@ -17,6 +18,9 @@ waits for it yet.
 - **Missing:** storage has no file under that ID, or the signature's version is gone.
 - **Changed:** the file is there, but its size or SHA-256 isn't the row's, or the row
   has none.
+- **Marked:** only for a copy. Storage has it as its row says, but the last opening found
+  its file gone or another one (`wrongFileAt`, see `docs/onboarding-papers.md`). A copy that
+  is missing or changed counts as that, not also as marked.
 - **Late copies:** signatures without a finished copy an hour after signing
   (`isCopyLate` in `convex/signedCopies.ts`).
 
@@ -34,7 +38,9 @@ backend of the local stack gives base64.
 ## The result
 
 Each check has one row in `signedFileChecks`: when it started, when it finished, and
-the numbers. It holds no name, no ID and no file's name. Nothing removes old rows.
+the numbers. `wrongCopies` has the first 100 wrong copies (`WRONG_COPIES`): the ID of each
+one's `signFiles` row, and `missing`, `changed` or `marked`. The row holds no name, no title
+and no file's ID or name. Nothing removes old rows.
 
 It looks at 100 rows at a time (`PAGE`), each time in a mutation of its own, which
 plans the next one with the place to go on from. `finishedAt` is set only after the
@@ -45,3 +51,19 @@ finishes.
 Two checks never run side by side: only the newest goes on. So one that stopped doesn't
 hold up the next day's, which starts from the beginning. A finished check is closed: a step
 that comes again counts nothing.
+
+## Which copies
+
+`signedCopyOpens.foundWrong({ token })` is for who has `signedpapers.read` and isn't locked.
+Anybody else is refused. It opens no copy. It gives `null` while no check has finished, and
+otherwise what the last finished one found:
+
+| Field       | What it is                                                                |
+| ----------- | ------------------------------------------------------------------------- |
+| `checkedAt` | When that check finished                                                  |
+| `rows`      | For each wrong copy `person`, `paper`, `taskId`, `signedAt` and `problem` |
+| `more`      | Whether the check counted more wrong copies than there are rows           |
+
+`problem` is `missing`, `changed` or `marked`. There is no file's ID and no SHA-256 in it. It
+says what was wrong at `checkedAt`: a copy that is right again goes from the list with the
+next check. The screen is described in `docs/onboarding-papers-screen.md`.

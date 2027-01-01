@@ -1,10 +1,10 @@
 import type { WithoutSystemFields } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import crons from "./crons";
 import schema from "./schema";
-import { PAGE } from "./signedFileCheck";
+import { PAGE, WRONG_COPIES } from "./signedFileCheck";
 import { person, setup } from "./testing.setup";
 
 const MINUTE = 60 * 1000;
@@ -313,6 +313,94 @@ describe("a check of more than one page", () => {
   });
 });
 
+describe("which copies it found wrong", () => {
+  const AGAIN = NOW - 30 * MINUTE;
+  /** One more signature, so many minutes after the first, with its finished copy and
+   * its job. */
+  const another = async (s: Signed, minutes: number, wrongFileAt?: number) => {
+    const signedAt = s.record.signedAt + minutes * MINUTE;
+    const recordId = await s.add("signRecords", { ...s.record, signedAt });
+    const copy = await s.store(`Invented copy ${minutes}`);
+    const row = { recordId, ...copy, madeAt: signedAt };
+    const copyId = await s.add("signFiles", row);
+    await s.add("signCopyJobs", {
+      ...{ recordId, queuedAt: signedAt, tries: 1, doneAt: signedAt },
+      wrongFileAt,
+    });
+    return { copyId, drop: () => s.drop(copy.storageId) };
+  };
+  const ask = async (s: Signed) => {
+    const { token } = await person(s.t, "owner");
+    return () => s.t.query(api.signedCopyOpens.foundWrong, { token });
+  };
+
+  test("a missing, a changed and a marked one, each once, with the person and the document", async () => {
+    const s = await signed();
+    const found = await ask(s);
+    expect(await found()).toBeNull();
+    const gone = await another(s, 1);
+    await gone.drop();
+    const other = await another(s, 2);
+    await s.set(other.copyId, { bytes: 1 });
+    await another(s, 3, AGAIN);
+    const both = await another(s, 4, AGAIN);
+    await both.drop();
+    expect((await s.check()).copies).toEqual({
+      ...{ checked: 5, missing: 2, changed: 1, marked: 1 },
+    });
+    const { taskId } = s.version;
+    const row = (minutes: number, problem: string) => ({
+      ...{ person: "employee", paper: "Example paper", taskId, problem },
+      signedAt: s.record.signedAt + minutes * MINUTE,
+    });
+    expect(await found()).toEqual({
+      checkedAt: Date.now(),
+      rows: [
+        ...[row(1, "missing"), row(2, "changed")],
+        ...[row(3, "marked"), row(4, "missing")],
+      ],
+      more: false,
+    });
+  });
+
+  test("the next check names none that is right again, and until it ends the last one counts", async () => {
+    const s = await signed();
+    const found = await ask(s);
+    await s.set(s.copyId, { bytes: 1 });
+    await s.check();
+    const first = await found();
+    expect(first?.rows).toHaveLength(1);
+    await s.set(s.copyId, { bytes: s.copy.bytes });
+    await s.t.mutation(internal.signedFileCheck.start, {});
+    expect(await found()).toEqual(first);
+    await s.steps();
+    const checkedAt = Date.now();
+    expect(await found()).toEqual({ checkedAt, rows: [], more: false });
+  });
+
+  test("it names the first 100 and counts them all", async () => {
+    const s = await signed();
+    const found = await ask(s);
+    await s.drop(s.copy.storageId);
+    const more = (count: number) =>
+      s.t.run(async (ctx) => {
+        for (let i = 0; i < count; i++) {
+          const recordId = await ctx.db.insert("signRecords", s.record);
+          const row = { recordId, ...s.copy, madeAt: NOW };
+          await ctx.db.insert("signFiles", row);
+        }
+      });
+    await more(WRONG_COPIES - 1);
+    await s.check();
+    const full = await found();
+    expect(full?.rows).toHaveLength(WRONG_COPIES);
+    expect(full?.more).toBe(false);
+    await more(1);
+    expect((await s.check()).copies.missing).toBe(WRONG_COPIES + 1);
+    expect(await found()).toMatchObject({ rows: full?.rows, more: true });
+  });
+});
+
 test("the next day's check starts at zero and leaves the first one's row alone", async () => {
   const s = await signed();
   await s.check();
@@ -393,9 +481,9 @@ test("it changes no other row and no file", async () => {
   expect(await everything()).toEqual(before);
 });
 
-test("its row holds only times and numbers", () => {
+test("its row holds only times, numbers and which copies are wrong", () => {
   const { fields } = schema.tables.signedFileChecks.validator;
-  const { documents, signatures, copies, ...rest } = fields;
+  const { documents, signatures, copies, wrongCopies, ...rest } = fields;
   expect(Object.keys(rest).sort()).toEqual([
     "finishedAt",
     "lateCopies",
@@ -406,4 +494,12 @@ test("its row holds only times and numbers", () => {
   );
   const kinds = [...Object.values(rest), ...inner].map(({ kind }) => kind);
   expect(new Set(kinds)).toEqual(new Set(["float64"]));
+  const { copyId, state, ...others } = wrongCopies.element.fields;
+  expect(others).toEqual({});
+  expect(copyId.tableName).toBe("signFiles");
+  expect(state.members.map(({ value }) => value)).toEqual([
+    "missing",
+    "changed",
+    "marked",
+  ]);
 });
