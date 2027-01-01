@@ -11,7 +11,7 @@ Saving a video with a new video file, captions or cover, or without captions or 
 
 So a version that nobody started can name a file that is deleted. The versions themselves always stay.
 
-`isNeeded` (`convex/resources.ts`) is the one check. It runs twice: when the video is saved or deleted, and again in `resources.looseFiles`, just before the server is told to delete a file. A file that is needed by then loses its `looseFiles` row and stays in the bucket.
+`isNeeded` (`convex/resources.ts`) is the one check. It runs twice: when the video is saved or deleted, and again in `resources.looseFiles`, just before the server is told to delete a file. That one looks at 50 files at a time, because each look can read everybody who was ever given the video. A file that is needed by then loses its `looseFiles` row and stays in the bucket.
 
 ## Deleting a video
 
@@ -28,4 +28,4 @@ A PDF or a link has no task, so it is deleted as before.
 
 ## A task whose video is gone
 
-It is retired, whatever its own row says: `onboarding.tasks` and `onboarding.usualLists` say it is not in use, and it can't be given. `isInUse` (`convex/lib/onboardingCatalog.ts`) decides this, so use it and not the task's `active`. `onboarding.unretireTask` refuses it: "How do I clock in? can't be brought back. Its video was deleted in Resources."
+It is retired, whatever its own row says: `onboarding.tasks` and `onboarding.usualLists` say it is not in use, and it can't be given. `isInUse` (`convex/lib/onboardingCatalog.ts`) decides this, so use it and not the task's `active`. `onboarding.unretireTask` refuses it: "How do I clock in? can't be brought back. Its video was deleted in Resources." Somebody who has it open and hasn't started it can't start it any more, and a started one goes on ([Starting a video task](onboarding-video-start.md#onboardingstart)).

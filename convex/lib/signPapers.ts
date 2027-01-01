@@ -35,7 +35,7 @@ export const signPaperWords = v.object({
 export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
 
 /** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
- * makes their files, and `testWords` their words. */
+ * makes their files, and `testWords` their words, except for the local seed. */
 export const TEST_PAPERS: readonly SignPaper[] = [
   {
     original:
@@ -61,6 +61,15 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     bytes: 4_194_304,
     pages: 1,
     words: "788d19d383137274c45299784af230bdb7b54b0a811546b1d68849ea1d4f787b",
+  },
+  // local/demo-agreement.mjs
+  {
+    original:
+      "3cbecfa7b6364cf99a3d7951036a1a668c833222b4c4c0c631744c2192667b4c",
+    cleaned: "38974a70c6020320d773d6233dbb61948bdb1628b522160428edaafd4466d348",
+    bytes: 797,
+    pages: 1,
+    words: "7fe7dc93781cfa89a8d7dd7d6a5d82683fcdc8970683870ffd1b9499f6d4ed23",
   },
 ];
 

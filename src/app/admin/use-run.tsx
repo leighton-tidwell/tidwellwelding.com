@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { failureText } from "./failure-text";
 import { trackSave } from "./unsaved-changes";
 
@@ -11,10 +11,10 @@ export function useRun() {
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<ReactNode>("");
   const run = async <T,>(
     fn: () => Promise<T>,
-    done: string | ((result: T) => string),
+    done: string | ((result: T) => ReactNode),
     doing = "Saving…",
     failed?: string,
   ) => {
@@ -44,9 +44,9 @@ export function useRun() {
         </p>
       ) : null}
       {/* Always here, so a screen reader hears what appears in it. */}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+      <div className={note ? "admin-note" : "admin-sr-only"} role="status">
         {note}
-      </p>
+      </div>
     </>
   );
   return {

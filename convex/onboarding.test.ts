@@ -664,6 +664,9 @@ describe("a document that took another's place", () => {
       // What `tasks` returns, and its validator.
       "./onboarding.ts audience: v.union(audienceValidator, v.null())",
       "./onboarding.ts audience: task.audience ?? null",
+      // What `choices` returns, and its validator.
+      "./onboardingChoices.ts audience: task.audience ?? null",
+      "./onboardingChoices.ts audience: v.union(audienceValidator, v.null())",
       // What `document` returns, and its validator.
       "./paperState.ts audience: v.union(audienceValidator, v.null())",
       "./paperState.ts audience: task.audience ?? null",
@@ -712,7 +715,7 @@ describe("a document that took another's place", () => {
     }
   });
 
-  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+  test("only giving saves an assignment, nothing refuses every video, and only saving a resource links a task to it", () => {
     const giving = "./lib/onboardingAssign.ts";
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
@@ -727,12 +730,8 @@ describe("a document that took another's place", () => {
           "./testing.setup.ts",
         ],
       ],
-      // Its import, then `requireGivable` and `requireMadeRequired`, then where
-      // it is made.
-      [
-        /\brequireVideosCanBeGiven\b/g,
-        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
-      ],
+      // Only accepted, for answers from before.
+      [/\bvideosOff\b/g, [giving]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
@@ -744,6 +743,8 @@ describe("a document that took another's place", () => {
       written(source, file, ["resourceId"]).map((code) => `${file} ${code}`),
     );
     expect(links).toEqual([
+      // What `tryOne` takes.
+      './fileJobs.ts resourceId: v.id("resources")',
       // What `assign` takes.
       `${giving} resourceId: v.id("resources")`,
       // The files of a version that are checked, on their way to its row.
@@ -1247,6 +1248,50 @@ describe("who may", () => {
     ]);
   });
 
+  test("a video is brought back by who manages resources or is an owner, and a document by who could before", async () => {
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    const film = await make("video");
+    const page = await make("acknowledge");
+    const paper = await make("sign");
+    const comesBack = async (taskId: Id<"onboardingTasks">, by = hr) => {
+      await retire(taskId);
+      await unretire(taskId, by);
+      const task = await t.run((ctx) => ctx.db.get(taskId));
+      expect(task).toMatchObject({ active: true });
+    };
+    const staysStopped = async (
+      taskId: Id<"onboardingTasks">,
+      by: typeof hr,
+      data: string,
+    ) => {
+      await retire(taskId);
+      const before = await stored();
+      await expect(unretire(taskId, by)).rejects.toMatchObject({ data });
+      expect(await stored()).toEqual(before);
+    };
+    const VIDEO =
+      "Only somebody who manages Resources can bring this video back.";
+    const PAPER =
+      "Only an account that runs signing can bring this document back.";
+
+    for (const by of [hr, developer, owner]) await comesBack(film, by);
+    await staysStopped(paper, hr, PAPER);
+
+    for (const { id } of [hr, developer, owner]) {
+      await override(id, "resources.manage", "deny");
+    }
+    await staysStopped(film, hr, VIDEO);
+    await staysStopped(film, developer, VIDEO);
+    // An owner does it also without the permission.
+    await comesBack(film, owner);
+    await comesBack(page, hr);
+    await staysStopped(paper, hr, PAPER);
+    await comesBack(paper, developer);
+  });
+
   test("someone signed out, or a worker, can't rename, retire or bring back", async () => {
     const taskId = await make("video");
     const worker = await person(t, "employee");
@@ -1387,6 +1432,29 @@ describe("reading the tasks", () => {
     });
     expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
     expect(await list()).toMatchObject([{ title: "A video", seconds: 90 }]);
+  });
+
+  test("only a video deleted in Resources says so, also when it was stopped", async () => {
+    const fromResources = async (title: string) => {
+      const resourceId = await resource();
+      const taskId = await make("video", title, { ...video(), resourceId });
+      await t.run((ctx) => ctx.db.patch(taskId, { resourceId }));
+      return { resourceId, taskId };
+    };
+    await fromResources("A");
+    await retire((await fromResources("B")).taskId);
+    const gone = await fromResources("C");
+    const said = async () =>
+      (await list()).map((task) => [task.active, task.video?.deleted]);
+    const kept = [
+      [true, undefined],
+      [false, undefined],
+    ];
+    expect(await said()).toEqual([...kept, [true, undefined]]);
+    await t.run((ctx) => ctx.db.delete(gone.resourceId));
+    expect(await said()).toEqual([...kept, [false, true]]);
+    await t.run((ctx) => ctx.db.patch(gone.taskId, { active: false }));
+    expect(await said()).toEqual([...kept, [false, true]]);
   });
 
   test("a document that doesn't say who it is for isn't shown as for both", async () => {

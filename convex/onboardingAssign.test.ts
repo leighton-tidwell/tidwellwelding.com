@@ -151,7 +151,7 @@ const giveByHand = (
   });
 
 /** Saves a video as given by hand, to HR and by HR unless `fields` say
- * otherwise: nothing gives one yet. */
+ * otherwise. */
 const giveVideo = (
   taskId: TaskId,
   fields: Partial<Doc<"onboardingAssignments">> = {},
@@ -504,31 +504,33 @@ describe("a task that can't be given", () => {
     expect(await stored()).toEqual(NOTHING);
   });
 
-  test("no video, whoever asks and however it was made, nor the papers beside it", async () => {
+  test("a video that isn't ready or isn't in Resources, whoever asks, nor the papers beside it", async () => {
     const [page, film] = [await make("Page"), await make("Film", "video")];
     const clip = await make("Clip", "video");
     const resourceId = await putInResources(clip);
-    const NOT_YET = "Videos can't be given yet. Untick them.";
     const NO_RESOURCE = "Film isn't in Resources. Untick it.";
+    const notReady = {
+      given: 0,
+      notReady: [{ taskId: clip, title: "Clip", state: "waiting" }],
+    };
     const developer = await person(t, "developer");
     for (const { token } of [hr, developer]) {
-      for (const [video, message] of [
-        [clip, NOT_YET],
-        [film, NO_RESOURCE],
-      ] as const) {
-        await refused(() => assign([video], worker, token), message);
-        await refused(() => assign([page, video], worker, token), message);
-        await refused(() => assign([video, page], worker, token), message);
-        await refused(() => direct(video, worker, token), message);
+      for (const taskIds of [[film], [page, film], [film, page]]) {
+        await refused(() => assign(taskIds, worker, token), NO_RESOURCE);
       }
+      await refused(() => direct(film, worker, token), NO_RESOURCE);
+      for (const taskIds of [[clip], [page, clip], [clip, page]]) {
+        expect(await assign(taskIds, worker, token)).toEqual(notReady);
+      }
+      await refused(
+        () => direct(clip, worker, token),
+        "Clip isn't ready yet. Untick it.",
+      );
       for (const taskIds of [[], [page]]) {
-        for (const required of [undefined, true, false]) {
-          const resources = [{ resourceId, required }];
-          await refused(
-            () => assign(taskIds, worker, token, resources),
-            NOT_YET,
-          );
-        }
+        const resources = [{ resourceId }];
+        expect(await assign(taskIds, worker, token, resources)).toEqual(
+          notReady,
+        );
       }
     }
     await retire(film);
@@ -536,34 +538,6 @@ describe("a task that can't be given", () => {
     await t.run((ctx) => ctx.db.patch(clip, { active: false }));
     await refused(() => assign([clip]), "Clip is no longer in use. Untick it.");
     expect(await stored()).toEqual(NOTHING);
-  });
-
-  test("an open optional video doesn't become required either", async () => {
-    const clip = await make("Clip", "video");
-    const resourceId = await putInResources(clip);
-    await t.run(async (ctx) => {
-      const task = await ctx.db.get(clip);
-      await ctx.db.insert("onboardingAssignments", {
-        userId: worker,
-        taskId: clip,
-        versionId: task?.currentVersion as Id<"onboardingVersions">,
-        kind: "video",
-        required: false,
-        order: 1,
-        assignedBy: hr.id,
-        assignedAt: 1,
-        state: "open",
-      });
-    });
-    const before = await stored();
-    const message = "Videos can't be given yet. Untick them.";
-    await refused(() => assign([clip]), message);
-    await refused(
-      () => assign([], worker, hr.token, [{ resourceId }]),
-      message,
-    );
-    expect(await stored()).toEqual(before);
-    expect(before.assignments).toHaveLength(1);
   });
 
   test("the task's title of now is the one named", async () => {

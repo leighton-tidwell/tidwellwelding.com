@@ -138,9 +138,9 @@ withdrawn like any other.
 
 Only `paperUpload.save` and `paperLoading.loadPaper` add to `signDrafts`. The second is an
 internal mutation that takes nothing but made-up test papers, on a local backend only
-([Loading a test paper](onboarding-load-paper.md)). `signLoads` has a row for each of its
-tries: when, the name typed at the command line, the SHA-256, accepted or refused, and one
-fixed reason.
+([Loading a test paper](onboarding-load-paper.md)). Only the local seed calls it from code.
+`signLoads` has a row for each of its tries: when, the name typed at the command line,
+the SHA-256, accepted or refused, and one fixed reason.
 
 - It checks the site, the form of the name (not who it is), the owner account in
   `ADMIN_OWNER_ID`, the list, and the file's size and SHA-256. After storing the file it

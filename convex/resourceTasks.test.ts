@@ -17,7 +17,10 @@ import { person, setup, type T } from "./testing.setup";
 
 /** The onboarding task of a video in Resources. */
 
-vi.mock("./lib/onboardingFiles", () => ({ askToReadFiles: vi.fn() }));
+vi.mock(import("./lib/onboardingFiles"), async (original) => ({
+  ...(await original()),
+  askToReadFiles: vi.fn(),
+}));
 
 type Person = Awaited<ReturnType<typeof person>>;
 type ResourceId = Id<"resources">;
@@ -443,7 +446,7 @@ test("the person who saves a video is the one who asks, not who added it", async
   expect(calls.map(([, , askedBy]) => askedBy)).toEqual([hr.id, other.id]);
 });
 
-test("a resource's task changes only in Resources, and can't be given", async () => {
+test("a resource's task changes only in Resources, and isn't given before its files are read", async () => {
   await newVideo();
   const { _id: taskId } = await onlyTask();
   const files: TaskFiles = { bucket: "resources", file: pin("other") };
@@ -464,13 +467,10 @@ test("a resource's task changes only in Resources, and can't be given", async ()
     "This task is a video in Resources. Change its name or its files there.";
   await expect(rename(taskId)).rejects.toMatchObject({ data: THERE });
   await expect(add(taskId, "next")).rejects.toMatchObject({ data: THERE });
-  await expect(
-    t.mutation(api.onboarding.assign, {
-      token,
-      userId: worker.id,
-      taskIds: [taskId],
-    }),
-  ).rejects.toMatchObject({ data: "Videos can't be given yet. Untick them." });
+  const ask = { token, userId: worker.id, taskIds: [taskId] };
+  expect(await t.mutation(api.onboarding.assign, ask)).toMatchObject({
+    ...{ given: 0, notReady: [{ taskId, state: "waiting" }] },
+  });
   expect(await stored()).toEqual(before);
 
   // Any other video task still takes both.

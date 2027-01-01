@@ -1177,7 +1177,8 @@
 }
 
 /* Says a record can be changed again, where it said that it could not. */
-.admin-note.adm-reopened {
+.admin-note.adm-reopened,
+.admin-note.adm-person-said {
   margin-bottom: var(--adm-space-5);
 }
 
@@ -3178,6 +3179,7 @@
 
   .admin-list--overrides .admin-row:hover,
   .admin-list--contacts .admin-row:hover,
+  .ob-card--done div.admin-row:hover,
   .ob-tasks div.admin-row:hover {
     background: none;
   }
@@ -3189,6 +3191,65 @@
   margin-bottom: var(--adm-space-5);
 }
 
+.ob-card__row {
+  position: relative;
+  align-items: flex-start;
+}
+
+.ob-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--adm-space-3);
+}
+
+.adm .ob-card__link {
+  text-decoration: none;
+}
+
+/* The whole card opens the list, and a screen reader hears only the title as
+ * the link. */
+.ob-card__link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.ob-card__tasks {
+  display: grid;
+  gap: var(--adm-space-1);
+  margin: var(--adm-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--adm-text-small);
+  overflow-wrap: anywhere;
+}
+
+.ob-card__tasks span {
+  display: block;
+}
+
+@container (min-width: 520px) {
+  .ob-card__tasks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--adm-space-4);
+  }
+}
+
+.ob-due--late,
+.ob-due--today {
+  font-weight: var(--adm-weight-medium);
+}
+
+.admin-row__meta.ob-due--late {
+  color: var(--adm-danger);
+}
+
+.admin-row__meta.ob-due--today {
+  color: var(--adm-ink);
+}
+
 .ob-progress {
   display: grid;
   gap: var(--adm-space-2);
@@ -3196,6 +3257,15 @@
 
 .admin-card > .ob-progress {
   margin-bottom: var(--adm-space-4);
+}
+
+.ob-optional {
+  margin-top: var(--adm-space-5);
+}
+
+/* Room for the focus ring when the page opens at it. */
+.ob-optional .adm-section-title {
+  scroll-margin-top: var(--adm-space-4);
 }
 
 /* One block for each task. The words over it say the same. */
@@ -3894,7 +3964,7 @@ html:has(.adm-side) {
 }
 
 @media (min-width: 900px) {
-  .admin-sticky-total {
+  .admin-sticky-total:not(.op-bar) {
     display: none;
   }
 }
@@ -5515,14 +5585,27 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   max-width: 920px;
 }
 
+/* As far as between two groups. */
+.ob-task-groups > .adm-empty + section {
+  margin-top: var(--adm-space-4);
+}
+
 .ob-task-groups summary {
   cursor: pointer;
   list-style: none;
 }
 
-.ob-papers-door {
-  margin-bottom: var(--adm-space-5);
-  max-width: 920px;
+.vi-lists {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vi-lists__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--adm-target);
 }
 
 /* The default lists beside the one that is open. */
@@ -5651,6 +5734,130 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   }
 }
 
+/* Giving tasks: who, what and until when, one card under the other. */
+.gv-page {
+  max-width: 920px;
+}
+
+.adm .gv-page > .admin-card {
+  margin: 0;
+}
+
+.gv-page p {
+  margin: 0;
+}
+
+.gv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 0 var(--adm-space-5);
+}
+
+/* The boxes stand under the heading, and a row is as wide as before. */
+.gv-page :is(.gv-grid, .admin-card) > .adm-option {
+  margin-inline: calc(-1 * var(--adm-space-3));
+}
+
+.gv-grid .adm-option__label > span {
+  display: block;
+  font-size: var(--adm-text-small);
+  color: var(--adm-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.adm .gv-page .adm-option:has(:disabled) {
+  color: var(--adm-ink-2);
+  cursor: default;
+}
+
+.adm .gv-h {
+  margin: 0 0 var(--adm-space-1);
+  font-size: var(--adm-text-body);
+  font-weight: var(--adm-weight-medium);
+  color: inherit;
+}
+
+.gv-rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: var(--adm-hairline) solid var(--adm-rule-soft);
+}
+
+.gv-find,
+.gv-foot {
+  display: grid;
+  gap: var(--adm-space-4);
+}
+
+.gv-chosen {
+  display: grid;
+  gap: var(--adm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gv-chosen :is(strong, span) {
+  display: block;
+  font-weight: var(--adm-weight);
+  overflow-wrap: anywhere;
+}
+
+.gv-until {
+  display: grid;
+  gap: var(--adm-space-3);
+}
+
+/* Under the words of its choice. */
+.gv-date {
+  max-width: 280px;
+  padding: var(--adm-space-3) 0 var(--adm-space-2) 44px;
+}
+
+.gv-foot {
+  margin-top: var(--adm-space-3);
+}
+
+.gv-foot .admin-gate__error {
+  display: grid;
+  justify-items: start;
+  gap: var(--adm-space-4);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gv-foot .admin-actions {
+  margin: 0;
+}
+
+/* Empty, it takes no gap. */
+.gv-foot > .admin-live:empty {
+  position: absolute;
+}
+
+/* What was given, on the page they come back to. */
+.gv-given {
+  max-width: 920px;
+  margin-bottom: var(--adm-space-5);
+}
+
+@media (min-width: 640px) {
+  .gv-find,
+  .gv-until {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .gv-date {
+    grid-area: 2 / 1;
+  }
+
+  .gv-chosen {
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  }
+}
+
 /* One document to sign: one column, as wide as a line reads well. */
 .adm-paper {
   max-width: 640px;
@@ -5766,6 +5973,23 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   overflow-wrap: anywhere;
 }
 
+/* What somebody got, under what was said about the change. */
+.admin-note:has(> .ob-note) {
+  display: grid;
+  gap: var(--adm-space-3);
+  overflow-wrap: anywhere;
+}
+
+.admin-note > .ob-note {
+  font-size: var(--adm-text-body);
+  color: var(--adm-ink);
+}
+
+.adm-said > .admin-note,
+.admin-gate__error + .admin-note {
+  margin-top: var(--adm-space-3);
+}
+
 /* A thumb's height, one under the other. */
 @media (max-width: 639.98px) {
   .adm-paper .admin-actions {
@@ -5796,9 +6020,152 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   border-bottom: 0;
 }
 
+/* Inside the row: the list cuts off what sticks out. */
+.ob-tasks > li:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 /* A row with nothing to open. */
+.ob-card--done div.admin-row,
 .ob-tasks div.admin-row {
   cursor: default;
+}
+
+/* On a phone the parts of the Onboarding page stand as far apart as sections
+ * do. */
+@media (max-width: 639.98px) {
+  .op-split.adm-split {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-all {
+  justify-self: start;
+}
+
+.op-row {
+  align-items: flex-start;
+}
+
+/* Bigger than the box for a finger, without making the row higher. */
+.adm .op-tick {
+  flex: none;
+  justify-content: center;
+  width: var(--adm-target);
+  margin: -10px 0 -10px -12px;
+}
+
+/* Only for screen readers, so it must not push the box aside. */
+.op-tick .tsws-check__label {
+  position: absolute;
+}
+
+.op-email {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+/* What is ticked in Progress. On a phone the red button is on a line of its
+ * own. */
+.op-bar {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--adm-space-2) var(--adm-space-3);
+  margin-top: 0;
+}
+
+.op-bar__count {
+  flex: 1 1 auto;
+  margin: 0;
+  font-weight: var(--adm-weight-medium);
+}
+
+.op-bar__buttons {
+  display: contents;
+}
+
+/* Its two lines. In a narrow column a computer has them too. */
+html:has(.op-bar) {
+  scroll-padding-bottom: calc(24px + 8rem);
+}
+
+@media (min-width: 900px) {
+  .op-bar {
+    margin-inline: 0;
+    border: var(--adm-hairline) solid var(--adm-rule);
+  }
+}
+
+@media (max-height: 400px) {
+  html:has(.op-bar) {
+    scroll-padding-bottom: 24px;
+  }
+}
+
+/* The same between Progress and "Not given yet". */
+@media (max-width: 639.98px) {
+  .op-split > .adm-split__main {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-said {
+  margin-bottom: var(--adm-space-5);
+}
+
+/* Room for its focus ring when the page opens at it. On a narrower window the
+ * bar at the top already leaves some. */
+@media (min-width: 900px) {
+  .op-split .adm-section-title[tabindex] {
+    scroll-margin-top: var(--adm-space-4);
+  }
+}
+
+/* What somebody misses: the task and why, with its button beside it, or under it
+ * on a phone. */
+.op-left {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: var(--adm-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.op-left__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--adm-space-2) var(--adm-space-4);
+  font-size: var(--adm-text-small);
+  overflow-wrap: anywhere;
+}
+
+.op-left__task {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+@media (max-width: 639.98px) {
+  .op-left__task {
+    flex-basis: 100%;
+  }
+}
+
+.op-left__title {
+  display: block;
+  font-weight: var(--adm-weight);
+}
+
+.op-left__why {
+  color: var(--adm-ink-2);
+}
+
+/* Under the button, over the whole row. */
+.op-left .admin-gate__error {
+  flex: 1 0 100%;
+  margin-top: 0;
 }
 
 /* Clear of the list of documents above it. */
