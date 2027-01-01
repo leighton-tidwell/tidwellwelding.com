@@ -33,7 +33,7 @@ export type LetterList = {
   letters?: Letters;
   /** What is added to each code. */
   from?: number;
-  /** More letters, for format 12 only. */
+  /** More letters, for the formats 4 and 12, with the lowest codes first. */
   more?: { from: number; letters: Letters }[];
   /** The length that the list gives for itself, if not its real one. */
   length?: number;
@@ -48,10 +48,20 @@ function letterList(list: LetterList) {
   }
   if (format === 6) return two(6, length ?? 10 + 2 * 95, 0, first, 95, ...all);
   if (format === 4) {
-    // Two groups: the letters, and the last one, which each such table has.
-    const ends = [first + 94, 0xffff];
-    const rest = [0, first, 0xffff, 0, 1, 4, 0, ...all];
-    return two(4, 32 + 2 * 95, 0, 4, 4, 1, 0, ...ends, ...rest);
+    // Groups of letters, and then the last one, which each such table has.
+    const groups = [{ from, letters }, ...more];
+    const count = groups.length + 1;
+    const starts = [...groups.map((one) => one.from + 32), 0xffff];
+    const places = groups.map((_, i) => 2 * (count - i + 95 * i));
+    const drawn = groups.flatMap((one) =>
+      Array.from({ length: 95 }, (_, i) => one.letters(i + 32)),
+    );
+    return two(
+      ...[4, length ?? 16 + 8 * count + 2 * drawn.length, 0, 2 * count],
+      ...[2 * 2 ** Math.floor(Math.log2(count)), Math.floor(Math.log2(count))],
+      ...[0, ...starts.map((one) => Math.min(one + 94, 0xffff)), 0, ...starts],
+      ...[...groups.map(() => 0), 1, ...places, 0, ...drawn],
+    );
   }
   const groups = [{ from, letters }, ...more].flatMap((one) =>
     Array.from({ length: 95 }, (_, i) => {
@@ -135,6 +145,8 @@ export type Parts = {
   page?: string;
   lists?: string;
   font?: string;
+  /** What the font is called. */
+  name?: string;
   /** What the first page draws. */
   first?: string;
   code?: string;
@@ -154,6 +166,7 @@ export function uploadPaper(parts: Parts = {}) {
     first = WORDS,
     codeKeys = "",
     flags = 32,
+    name = "MadeUp",
     file = fontFile(),
     fileKeys = "",
   } = parts;
@@ -167,8 +180,8 @@ export function uploadPaper(parts: Parts = {}) {
     pageWith(6, page, lists),
     streamOf(first),
     streamOf(code, codeKeys),
-    `<</Type/Font/BaseFont/MadeUp${font}>>`,
-    `<</Type/FontDescriptor/FontName/MadeUp/Flags ${flags}/FontBBox[0 -200 500 800]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80/FontFile2 9 0 R>>`,
+    `<</Type/Font/BaseFont/${name}${font}>>`,
+    `<</Type/FontDescriptor/FontName/${name}/Flags ${flags}/FontBBox[0 -200 500 800]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80/FontFile2 9 0 R>>`,
     streamOf(file, fileKeys),
     ...more,
   ]);
