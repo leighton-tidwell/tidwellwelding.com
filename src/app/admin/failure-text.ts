@@ -8,5 +8,6 @@ export function failureText(
   fallback = "Something went wrong. Try again.",
 ): string {
   if (!(err instanceof ConvexError)) return fallback;
-  return String(err.data?.message ?? err.data);
+  const words = err.data?.message ?? err.data;
+  return typeof words === "string" && words ? words : fallback;
 }
