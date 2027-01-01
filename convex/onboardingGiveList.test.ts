@@ -370,6 +370,21 @@ describe("what can't be given now", () => {
     expect(await rows("onboardingAssignments")).toEqual([]);
     expect(await rows("auditLog")).toEqual(before);
   });
+
+  test("an error while a task is checked isn't taken for a refusal", async () => {
+    const w9 = await makeW9();
+    await list("employee", "contractor", [w9]);
+    // There is only ever one row, so reading the setting fails.
+    const row = { w9On: true, updatedBy: owner.id, updatedAt: 1 };
+    await t.run(async (ctx) => {
+      await ctx.db.insert("signSettings", row);
+      await ctx.db.insert("signSettings", row);
+    });
+    await expect(setType("contractor")).rejects.toThrow(/unique/);
+    const user = await t.run((ctx) => ctx.db.get(worker.id));
+    expect(user).not.toHaveProperty("workType");
+    expect(await idsOf(worker.id)).toEqual([]);
+  });
 });
 
 describe("a document to sign", () => {

@@ -14,27 +14,27 @@ Without a role or a list, nothing is given. Somebody whose work type isn't saved
 
 ## What they get
 
-Every task on the list that they **never had**, in the order of the list, after the tasks they have. Each is required and has no due date. A task they have open, did or had closed isn't given again. Nothing is taken away, closed or opened again, also when it isn't on the new list.
+Every task on the list that they **never had**, in the order of the list, after the tasks they have. Each is required and has no due date. A task they have open, did or had closed isn't given again. Nothing is taken away, closed or opened again, also when it isn't on the new list. So after a change of role and back, they keep what the other role's list gave them.
 
-The server reads the list itself, so nobody can send another one along.
-
-Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign: that was up to whoever saved the list. So HR can invite another HR, who then gets the list for HR.
+The server reads the list itself, so nobody can send another one along. Whoever made the change is saved as the one who gave the tasks. They don't need `onboarding.manage`, the right to give a video or the right to give a document to sign. Only the accounts that run signing can put a document to sign on a list. So HR can invite another HR, who then gets the list for HR.
 
 ## What can't be given now
 
 It is skipped and never stops the change. Each one comes back in `notGiven`, with `taskId`, `title` and `reason`:
 
-| `reason`      | Why                                                                            |
-| ------------- | ------------------------------------------------------------------------------ |
-| `notInUse`    | The task is retired, or its video isn't in Resources                           |
-| `withdrawn`   | The document was withdrawn                                                     |
-| `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                         |
-| `workType`    | The document isn't for somebody with this work type                            |
-| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))      |
-| `notReady`    | The server hasn't read all the video's files. It is asked to.                  |
-| `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md)) |
+| `reason`      | Why                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `notInUse`    | The task is retired, or its video isn't in Resources                                                 |
+| `withdrawn`   | The document was withdrawn                                                                           |
+| `w9Off`       | W-9s can't be signed now ([the W-9](onboarding-w9.md))                                               |
+| `workType`    | The document isn't for somebody with this work type, or it is one to sign and no work type is saved  |
+| `videosOff`   | No video can be given yet ([giving a video](onboarding-giving-videos.md))                            |
+| `notReady`    | The server hasn't read all the video's files, or couldn't read one. It is asked to read what it can. |
+| `notApproved` | The document to sign has to be approved again ([papers](onboarding-papers.md))                       |
 
-`title` is left out for a video the caller can't see in Resources. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or as below.
+`title` is left out for a video the caller can't see in Resources, or that was deleted there. `people.invite` and `accounts.turnOn` leave `notGiven` out when it is empty. No screen shows it yet, and nothing gives a skipped task later by itself: another change of role or work type, or turning the account off and on, tries again, or somebody gives it, by hand or as below.
+
+A retired task stays on the list and is given again once it is brought back, a document to sign too. To stop giving it for good, take it off the list.
 
 Any other error stops the whole change, so a failed invite leaves no account and no task behind.
 

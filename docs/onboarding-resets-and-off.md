@@ -61,10 +61,10 @@ The email about a late signed copy isn't about an account. See [The email about 
 
 For when nobody who could do it in the console can sign in. Add `--prod` for production. Both print the code that goes after `/admin/set-password?token=`. Treat it like a password.
 
-| Command                                                      | What it does                                                                                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `npx convex run auth:issuePasswordReset '{"userId":"<id>"}'` | Takes the password away and signs the account out **at once**, unlike a reset from the page. Refuses an account that is off |
-| `npx convex run auth:restoreAccount '{"userId":"<id>"}'`     | Turns an account on, without its old password. Refuses an account that is on                                                |
+| Command                                                      | What it does                                                                                                                      |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `npx convex run auth:issuePasswordReset '{"userId":"<id>"}'` | Takes the password away and signs the account out **at once**, unlike a reset from the page. Refuses an account that is off       |
+| `npx convex run auth:restoreAccount '{"userId":"<id>"}'`     | Turns an account on, without its old password. Gives no [default list](onboarding-default-list.md). Refuses an account that is on |
 
 If somebody else may be using an account:
 

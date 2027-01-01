@@ -97,6 +97,7 @@ describe("refuseDraft", () => {
       "../../src/lib/signed-pdf/clean-original.ts",
       "../_generated/api.d.ts",
       "../lockGate.test.ts",
+      "../onboardingGiveList.test.ts",
       "../paperPublishing.test.ts",
       "../paperPublishing.ts",
       "../paperSample.ts",
