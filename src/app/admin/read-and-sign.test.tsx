@@ -34,6 +34,7 @@ const server = vi.hoisted(() => ({
   confirm: undefined as unknown as (asked: unknown) => Promise<unknown>,
   sign: undefined as unknown as (asked: unknown) => Promise<unknown>,
   copy: undefined as unknown as (asked: unknown) => Promise<unknown>,
+  tell: undefined as unknown as (asked: unknown) => Promise<unknown>,
   /** What the page gets when it reads the tasks again itself. */
   readAgain: undefined as unknown as () => Promise<unknown>,
   name: null as string | null,
@@ -54,6 +55,7 @@ vi.mock("convex/react", () => {
       "signing:confirmPassword": server.confirm,
       "papers:sign": server.sign,
       "papers:openSigned": server.copy,
+      "onboardingMessages:send": server.tell,
     })[getFunctionName(fn)];
   return {
     useQuery: (fn: FunctionReference<"query">, args: unknown) =>
@@ -71,7 +73,7 @@ vi.mock("convex/browser", () => ({
 }));
 
 type Fields = Partial<
-  Pick<Task, "kind" | "state" | "closedAt" | "closedBy" | "misfit">
+  Pick<Task, "kind" | "state" | "closedAt" | "closedBy" | "misfit" | "sent">
 >;
 const task = (fields: Fields = {}): Task => ({
   assignmentId: "a" as Task["assignmentId"],
@@ -144,7 +146,7 @@ const COPY = {
   fileName: "Pay-signed-2026-12-02.pdf",
   file: new ArrayBuffer(8),
 };
-const PAPER = "Prefer paper or don't want to sign? Ask the owner.";
+const PAPER = "Prefer paper? Ask the owner.";
 
 /** The tab that a press on Open gets, and the files saved. */
 let tab: { closed: boolean; close: () => void; location: { href: string } };
@@ -160,6 +162,7 @@ beforeEach(() => {
   server.confirm = vi.fn(async () => ({ ok: true }));
   server.sign = vi.fn(async () => ({ signedAt: SIGNED_AT }));
   server.copy = vi.fn(async () => COPY);
+  server.tell = vi.fn(async () => null);
   server.name = "Sam Example";
   server.locked = false;
   tab = {
@@ -1361,4 +1364,97 @@ test("another task opens fresh, with nothing ticked in the one before", async ()
   expect(step()).toHaveAccessibleName(/^Step 1 of 3/);
   expect(consentTick()).not.toBeChecked();
   expect(card()).not.toHaveTextContent("sent you");
+});
+
+const WONT = "I don't want to sign";
+const TELL = "Tell the office";
+const KNOWS = "The office knows you don't want to sign.";
+const anythingElse = () =>
+  screen.getByRole("textbox", { name: "Anything you want to add (optional)" });
+const TOLD = {
+  sent: [{ kind: "wontSign" as const, at: SIGNED_AT, handled: false }],
+};
+
+test("tells the office with the keyboard only, and can still be signed", async () => {
+  const { rerender, unmount } = render(page());
+  button(WONT).focus();
+  expect(button(WONT)).toHaveAttribute("aria-expanded", "false");
+  await userEvent.keyboard("{Enter}");
+  expect(button(WONT)).toHaveAttribute("aria-expanded", "true");
+  expect(server.tell).not.toHaveBeenCalled();
+  await userEvent.tab();
+  expect(anythingElse()).toHaveFocus();
+  await userEvent.keyboard("  Not before I talk to you. ");
+  await userEvent.tab();
+  expect(button(TELL)).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await drawn();
+  expect(server.tell).toHaveBeenCalledExactlyOnceWith({
+    token: "the-token",
+    assignmentId: "a",
+    kind: "wontSign",
+    text: "Not before I talk to you.",
+  });
+
+  rerender(page(TOLD));
+  expectFocusOn(KNOWS);
+  expect(document.activeElement).toHaveTextContent(
+    "on Dec 2, 2026 at 12:14 PM, Central time",
+  );
+  expect(screen.queryByRole("button", { name: WONT })).toBeNull();
+  await userEvent.click(consentTick());
+  await press("Continue");
+  expect(step()).toHaveAccessibleName("Step 2 of 3: Read and add your name");
+  expect(step()).toHaveFocus();
+  expect(screen.getByText(KNOWS)).toBeVisible();
+
+  // After a reload too, and then nothing takes the focus.
+  unmount();
+  render(page(TOLD));
+  expect(screen.getByText(KNOWS)).toBeVisible();
+  expect(document.body).toHaveFocus();
+});
+
+test("needs no words to tell the office, and sends once for a double press", async () => {
+  let answer = (_: unknown) => {};
+  server.tell = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  render(page());
+  await press(WONT);
+  await userEvent.dblClick(button(TELL));
+  expect(server.tell).toHaveBeenCalledExactlyOnceWith({
+    token: "the-token",
+    assignmentId: "a",
+    kind: "wontSign",
+    text: undefined,
+  });
+  await act(async () => answer(null));
+});
+
+test("what they typed for the office stays after a refusal and on another step", async () => {
+  render(page());
+  await press(WONT);
+  await userEvent.type(anythingElse(), "Call me");
+  vi.mocked(server.tell).mockRejectedValueOnce(
+    new ConvexError("Keep the message to 500 characters or fewer."),
+  );
+  await press(TELL);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Keep the message to 500 characters or fewer.",
+  );
+  vi.mocked(server.tell).mockRejectedValueOnce(new Error("lost"));
+  await press(TELL);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "We didn't get an answer. Check the connection, then try again.",
+  );
+  await userEvent.click(consentTick());
+  await press("Continue");
+  expect(anythingElse()).toHaveValue("Call me");
+  await press(TELL);
+  expect(server.tell).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

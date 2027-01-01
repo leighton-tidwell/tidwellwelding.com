@@ -31,8 +31,22 @@ steps.
 The step isn't in the address. A reload starts again at step 1, and the browser's
 Back button leaves the page.
 
-Every step says "Prefer paper or don't want to sign? Ask the owner." That is text
-only and sends nothing.
+Every step says "Prefer paper? Ask the owner." That is text only and sends nothing.
+
+## "I don't want to sign"
+
+Every step ends with this button (`src/app/admin/wont-sign.tsx`). It opens a box for an
+optional text, and "Tell the office" sends both with `onboardingMessages.send`
+([Messages about a required task](onboarding-messages.md)). That signs nothing and
+closes nothing.
+
+- Once it is sent, "The office knows you don't want to sign." stands in place of the
+  button, with the time from the server. It comes from `sent` in `onboarding.mine`, so
+  it is there after a reload too, and also once the message was marked handled. The
+  page sends it once for a task.
+- The steps stay as they are, and the person can still sign.
+- What they typed stays after an error and on another step. A reload clears it.
+- While a signature is on its way, nothing is sent.
 
 ## The paper
 

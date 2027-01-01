@@ -8,7 +8,7 @@ import { Button, Checkbox, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { BackLink } from "./back-link";
 import { CheckStep, type Tries } from "./check-step";
-import { formatClock, formatDay } from "./figures";
+import { dayAndTime } from "./figures";
 import { ScreenLink } from "./links";
 import { NameStep, TickMissing } from "./name-step";
 import { PdfButtons } from "./pdf-buttons";
@@ -21,6 +21,7 @@ import { signedNow } from "./signed-now";
 import { TaskNote, TaskNoteInPlace } from "./task-note";
 import { type PdfFault, usePdf } from "./use-pdf";
 import { buttonState, useWork } from "./use-work";
+import { WontSign } from "./wont-sign";
 
 /** The paper as the server sent it. */
 export type Sent = Omit<FunctionReturnType<typeof api.papers.open>, "file">;
@@ -173,6 +174,8 @@ function Steps({
     unclear: false,
   });
   const work = useWork();
+  const [wontSign, setWontSign] = useState<string | null>(null);
+  const telling = useWork();
   const tick = useRef<HTMLDivElement>(null);
   const paperCard = useRef<HTMLDivElement>(null);
   const pdf = usePdf(
@@ -257,6 +260,19 @@ function Steps({
       />
     </div>
   );
+  const orElse = (
+    <>
+      <p className="ob-prefer-paper">Prefer paper? Ask the owner.</p>
+      <WontSign
+        token={token}
+        task={task}
+        draft={wontSign}
+        onDraft={setWontSign}
+        work={telling}
+        wait={work.busy}
+      />
+    </>
+  );
   if (step === 1) {
     return (
       <div className="adm-split ob-first">
@@ -297,7 +313,7 @@ function Steps({
               </div>
             </>
           )}
-          <PreferPaper />
+          {orElse}
         </div>
       </div>
     );
@@ -362,19 +378,12 @@ function Steps({
               }}
             />
           )}
-          <PreferPaper />
+          {orElse}
         </div>
       </div>
     </>
   );
 }
-
-/** Text only: it sends nothing. */
-const PreferPaper = () => (
-  <p className="ob-prefer-paper">
-    Prefer paper or don't want to sign? Ask the owner.
-  </p>
-);
 
 function StepHead({
   step,
@@ -416,9 +425,6 @@ function StepName({
     </h2>
   );
 }
-
-const dayAndTime = (at: number) =>
-  `${formatDay(at) === formatDay(Date.now()) ? "today" : `on ${formatDay(at)}`} at ${formatClock(at)}`;
 
 /** The paper itself. The site only knows that it sent it, not that anybody
  * read it. */
