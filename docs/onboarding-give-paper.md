@@ -1,8 +1,9 @@
 # Giving, signing and closing a document to sign
 
 `paperGiving.give` (`convex/paperGiving.ts`) gives one document to sign to one person.
-Nothing calls it from a screen yet. Documents to acknowledge and the W-9 are given with
-`onboarding.assign`, which refuses a document to sign and, for now, every video.
+The page of the document calls it (`docs/onboarding-give-page.md`). Documents to
+acknowledge and the W-9 are given with `onboarding.assign`, which refuses a document to
+sign and, for now, every video.
 
 It takes the session token, the person, the task and the caller's own password. What
 somebody then signs, and how, is in `docs/onboarding-papers.md`.
@@ -28,14 +29,20 @@ It still is for every other task.
 
 ## Looking at the person first
 
+`paperGiving.people` takes the session token and the task, and returns by name everybody
+under "Who can have it" who can be given it now or has it already, but never the caller.
+Each has `userId`, `name`, `email` and `had`: `hasIt` for somebody who has it open or
+signed it, `closed` for somebody whose last one was closed, and `null` for somebody who
+never had it. Any ID that isn't a document to sign gives an empty list.
+
 `paperGiving.person` takes the session token and the person, and returns whose account
 would get the document: `name`, `email`, `createdAt` and `invitedBy`, as below. It
 returns nothing else and saves nothing.
 
-Only the two accounts that run signing can use it. Everybody else gets "You do not have
-access to that.", also about themselves or about nobody. For an account that
-isn't as the list above says, it returns nothing but the refusal that `give` has. It
-doesn't look at whether the document can be given or this person already had it:
+Only the two accounts that run signing can use either. Everybody else gets "You do not
+have access to that.", also about themselves or about nobody. For an account that
+isn't as the list above says, `person` returns nothing but the refusal that `give` has.
+It doesn't look at whether the document can be given or this person already had it:
 `give` does, and checks everything again.
 
 ## What else it needs

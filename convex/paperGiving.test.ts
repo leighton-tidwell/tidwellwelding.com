@@ -240,8 +240,10 @@ describe("giving the document", () => {
     },
   );
 
-  test("`give` and `person` are the module's only functions, and `give` says no to other arguments", async () => {
-    expect(Object.keys(paperGiving).sort()).toEqual(["give", "person"]);
+  test("`give`, `people` and `person` are the module's only functions, and `give` says no to other arguments", async () => {
+    expect(Object.keys(paperGiving).sort()).toEqual([
+      ...["give", "people", "person"],
+    ]);
     const { value } = JSON.parse(argsOf(paperGiving.give as never));
     expect(Object.keys(value).sort()).toEqual([
       ...["password", "taskId", "token", "userId"],
@@ -703,6 +705,128 @@ describe("who made the account", () => {
   ])("not known with %s", async (_, rows) => {
     await rows();
     expect(await invitedBy()).toEqual(["notKnown", "notKnown"]);
+  });
+});
+
+describe("the list of who can have it", () => {
+  const list = (token = owner.token, taskId: string = paper) =>
+    t.query(api.paperGiving.people, { token, taskId });
+  const pat = () => ({
+    ...{ userId: worker, name: "Pat Example", email: "pat@example.com" },
+  });
+
+  test("both accounts see name and email of everybody who can, by name", async () => {
+    const second = await account({
+      name: "Ana Example",
+      email: "ana@example.com",
+    });
+    for (const { token } of [owner, developer]) {
+      expect(await list(token)).toEqual([
+        {
+          ...{ userId: second, name: "Ana Example", email: "ana@example.com" },
+          had: null,
+        },
+        { ...pat(), had: null },
+      ]);
+    }
+  });
+
+  test("it has whoever `person` shows, whatever their role, but never the caller", async () => {
+    const contractor = { workType: "contractor" } as const;
+    await change(owner.id, contractor);
+    await change(developer.id, contractor);
+    const others = [
+      await account({ role: "owner" }),
+      await account({ role: "developer" }),
+    ];
+    for (const [{ token }, other] of [
+      [owner, developer.id],
+      [developer, owner.id],
+    ] as const) {
+      const ids = (await list(token)).map(({ userId }) => userId);
+      expect(ids.sort()).toEqual([worker, ...others, other].sort());
+      for (const userId of ids) {
+        await t.query(api.paperGiving.person, { token, userId });
+      }
+    }
+    // Also not once they have it themselves.
+    await give({ token: developer.token, userId: owner.id });
+    expect((await list()).map(({ userId }) => userId)).not.toContain(owner.id);
+  });
+
+  test("it leaves out whoever `person` refuses", async () => {
+    for (const fields of [
+      { status: "deactivated" },
+      { status: "invited" },
+      { role: undefined },
+      { workType: "employee" },
+      { workType: undefined },
+    ] as Person[]) {
+      await account(fields);
+    }
+    expect((await list()).map(({ userId }) => userId)).toEqual([worker]);
+  });
+
+  test("it says who has it already, and who had it until it was closed", async () => {
+    await give();
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+    await patchLatest({ state: "done" });
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+    await waive();
+    expect(await list()).toEqual([{ ...pat(), had: "closed" }]);
+    await give();
+    expect(await list()).toEqual([{ ...pat(), had: "hasIt" }]);
+  });
+
+  test("everybody in it can be given it, one after the other", async () => {
+    const second = await account({ name: "Ana Example" });
+    for (const { userId, had } of await list()) {
+      expect(had).toBeNull();
+      expect(await give({ userId })).toMatchObject({ result: "given" });
+    }
+    expect((await list()).map(({ userId, had }) => [userId, had])).toEqual([
+      [second, "hasIt"],
+      [worker, "hasIt"],
+    ]);
+  });
+
+  test("somebody it can't be given to again isn't in it", async () => {
+    await give();
+    await waive();
+    await patchLatest({
+      refusal: {
+        ...{ by: owner.id, at: NOW, givenOn: NOW, how: "paper" },
+        witness: { name: "Wanda Witness" },
+      },
+    });
+    expect(await list(owner.token)).toHaveLength(1);
+    expect(await list(developer.token)).toEqual([]);
+  });
+
+  test("any other ID has nobody", async () => {
+    const reading = await make("Example reading", "both", "acknowledge");
+    for (const id of [reading, worker, "nonsense", ""]) {
+      expect(await list(owner.token, id)).toEqual([]);
+    }
+  });
+
+  test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
+    "another account whose role is %s has no access",
+    async (role) => {
+      const { id, token } = await person(t, "hr");
+      await change(id, { role });
+      for (const asked of [paper, "nonsense"]) {
+        await expect(list(token, asked)).rejects.toMatchObject({
+          data: NO_ACCESS,
+        });
+      }
+    },
+  );
+
+  test("not without being signed in", async () => {
+    await expect(list("nobody")).rejects.toMatchObject({
+      data: "Not signed in.",
+    });
   });
 });
 

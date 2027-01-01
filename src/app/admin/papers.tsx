@@ -134,8 +134,10 @@ function DraftRow({ draft, onOpen }: { draft: Draft; onOpen: Open }) {
 
 function PaperRow({ paper, onOpen }: { paper: Row; onOpen: Open }) {
   const { taskId, title, editionLabel, editionDate, publishedAt } = paper;
-  const { active, holder, act } = paper;
-  const [icon, words] = holder ? stateOf(holder, act) : [];
+  const { holders, act } = paper;
+  const [icon, words] = whoHasIt(holders, act);
+  const [endIcon, end] = endOf(paper);
+  const shownIcon = endIcon ?? icon;
   return (
     <ScreenLink
       to={{ name: "paper", id: taskId }}
@@ -152,11 +154,11 @@ function PaperRow({ paper, onOpen }: { paper: Row; onOpen: Open }) {
             ]}
           />
         </span>
-        {!active || icon ? (
+        {shownIcon ? (
           <span className="admin-row__meta ob-state">
-            <Icon name={icon ?? "archive"} size={16} />
+            <Icon name={shownIcon} size={16} />
             <span>
-              <Dotted parts={[!active && "No longer in use", words]} />
+              <Dotted parts={[end, words]} />
             </span>
           </span>
         ) : null}
@@ -166,8 +168,27 @@ function PaperRow({ paper, onOpen }: { paper: Row; onOpen: Open }) {
   );
 }
 
+/** Why nobody new can get it. Withdrawing is final, so it goes before the other. */
+function endOf({ active, withdrawn }: Row): [icon?: IconName, words?: string] {
+  if (withdrawn) return ["circle-slash-2", "Withdrawn"];
+  return active ? [] : ["info", "No longer in use"];
+}
+
+/** The only person by name, several as a number. A closed task doesn't count there. When
+ * all are closed, the one who got it last by name. */
+function whoHasIt(
+  holders: Row["holders"],
+  act: Row["act"],
+): [icon?: IconName, words?: string] {
+  const have = holders.filter(({ state }) => state !== "closed").length;
+  if (holders.length > 1 && have > 0) {
+    return ["users", have > 1 ? `${have} people have it` : "1 person has it"];
+  }
+  return holders[0] ? stateOf(holders[0], act) : [];
+}
+
 function stateOf(
-  { name, state }: NonNullable<Row["holder"]>,
+  { name, state }: Row["holders"][number],
   act: Row["act"],
 ): [icon: IconName, words: string] {
   if (state === "toDo") return ["circle-dashed", `${name}: To do`];

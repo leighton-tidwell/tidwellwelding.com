@@ -853,6 +853,7 @@ describe("signRecords and signCorrections", () => {
     expect(text?.match(/^export const \w+ = \w+\(/gm)).toEqual([
       "export const list = query(",
       "export const document = query(",
+      "export const openedCopy = query(",
       "export const openedBy = query(",
     ]);
     expect(text).not.toMatch(
