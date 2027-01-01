@@ -9,6 +9,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { sha256Hex } from "./auth";
+import { NO_ROLE_MESSAGE } from "./lib/permissions";
 import { ARGS_REFUSED } from "./lib/server";
 import { prepareSignature } from "./lib/signing";
 import { sign } from "./papers";
@@ -410,13 +411,57 @@ test("an open task with a refusal on record can still be signed, and keeps it", 
 
 test("an account that may no longer have a document can't sign, and keeps what it signed", async () => {
   const s = await start();
-  await s.set(s.userId, { role: "developer" });
+  await s.set(s.userId, { workType: "employee" });
   await expect(s.sign()).rejects.toMatchObject({ data: NOT_YOU });
   expect(await s.records()).toEqual([]);
-  await s.set(s.userId, { role: "employee" });
+  await s.set(s.userId, { workType: "contractor" });
   const signed = await s.sign();
-  await s.set(s.userId, { role: "developer" });
+  await s.set(s.userId, { workType: "employee" });
   expect(await s.sign()).toEqual(signed);
+  expect(await s.records()).toHaveLength(1);
+});
+
+test.each(["owner", "developer"] as const)(
+  "somebody who became %s with it open can still sign it, and the same document of somebody else stays open",
+  async (role) => {
+    const s = await start();
+    const theirs = () => s.t.run((ctx) => ctx.db.get(s.theirs));
+    const before = await theirs();
+    await s.set(s.userId, { role });
+    await s.sign();
+    expect(await s.records()).toHaveLength(1);
+    expect(await theirs()).toEqual(before);
+    await s.ready(s.other.token, s.theirs);
+    await s.sign({ token: s.other.token, assignmentId: s.theirs });
+    expect(await s.records()).toHaveLength(2);
+  },
+);
+
+test("made a developer while the file is read: signed, but not by an account whose role is gone, before or meanwhile", async () => {
+  const s = await start();
+  const withRole = (role?: "employee" | "developer") =>
+    s.set(s.userId, { role });
+  await withRole(undefined);
+  const read = reading();
+  // More than 20 times: none of them counts.
+  for (let i = 0; i < 21; i++) await refused(s, NO_ROLE_MESSAGE);
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+
+  await withRole("employee");
+  const after: unknown[] = [];
+  const meanwhile = reading(async () => {
+    await withRole(undefined);
+    after.push(await s.saved());
+  });
+  await expect(s.sign()).rejects.toMatchObject({ data: NO_ROLE_MESSAGE });
+  expect(meanwhile).toHaveBeenCalledOnce();
+  expect([await s.saved()]).toEqual(after);
+  meanwhile.mockRestore();
+
+  await withRole("employee");
+  reading(() => withRole("developer"));
+  await s.sign();
   expect(await s.records()).toHaveLength(1);
 });
 
@@ -467,7 +512,17 @@ test("an ID that is too long is refused before it is looked up", async () => {
 
 test.each<[string, string, (s: Started) => unknown, Partial<Sent>?]>([
   ["a file withdrawn since it was opened", WITHDRAWN, (s) => s.withdraw()],
-  ["an owner by now", NOT_YOU, (s) => s.set(s.userId, { role: "owner" })],
+  [
+    "a document set up for signing twice",
+    CANT_SIGN_HERE,
+    (s) =>
+      s.t.run(async (ctx) => {
+        const row = await ctx.db.get(s.signVersion);
+        if (!row) throw new Error("no row");
+        const { _id, _creationTime, ...fields } = row;
+        await ctx.db.insert("signVersions", fields);
+      }),
+  ],
   [
     "an employee by now",
     NOT_YOU,
@@ -741,7 +796,6 @@ test.each<
   ],
   ["task closed", NOT_OPEN, (s) => s.set(s.assignmentId, { state: "waived" })],
   ["file withdrawn", WITHDRAWN, (s) => s.withdraw()],
-  ["made a developer", NOT_YOU, (s) => s.set(s.userId, { role: "developer" })],
   [
     "paper withdrawn from signing here",
     CANT_SIGN_HERE,

@@ -67,7 +67,6 @@ All of it in one mutation, or nothing:
 - the task, for contractors, and its version 1 with the same stored file
 - a `signVersions` row: received or agreed, the statement, the edition, its date,
   the pages, and the version and SHA-256 of the consent wording in the sample
-- the `signTrialPapers` row that lets it be given
 - a line in the audit log: who, the version, both SHA-256, the SHA-256 of the
   statement, the edition and its date, the act, the audience, and the version and
   SHA-256 of the consent wording

@@ -348,9 +348,9 @@ export async function makeW9Task(
 }
 
 /**
- * The document to sign, made from a loaded paper: the task and its version 1, what
- * signing it means with the consent wording in the approved sample, and the row
- * that lets it be given. Needs `onboarding.manage`.
+ * The document to sign, made from a loaded paper: the task and its version 1, and
+ * what signing it means with the consent wording in the approved sample. Needs
+ * `onboarding.manage`.
  *
  * Only for `save` in convex/paperPublishing.ts, which checks the rest in the same
  * mutation: that the caller looked at both files, that there is no document to
@@ -394,7 +394,6 @@ export async function makePaperTask(
     ...{ versionId, act, statement, editionLabel, editionDate, pages },
     ...{ consentVersion, consentSha256 },
   });
-  await ctx.db.insert("signTrialPapers", { taskId, by, at: Date.now() });
   return taskId;
 }
 

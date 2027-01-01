@@ -5,7 +5,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { MayClose } from "../../../convex/lib/onboardingClose";
 import { outranks, ROLE_LABELS } from "../../../convex/lib/permissions";
 import { ask, recheckQuestions, returnFocusTo, useAskWhy } from "./ask";
 import { CloseTaskForm } from "./close-task";
@@ -14,15 +13,11 @@ import { HistoryList } from "./history-list";
 import { ScreenLink } from "./links";
 import { OnboardingState } from "./onboarding-state";
 import { canSeeTasksOf, displayName, type Me, type Person } from "./people";
-import type { Task as ListedTask } from "./person-tasks";
+import type { Task } from "./person-tasks";
 import { stateOf } from "./required-tasks";
 import { type Back, LoadingState, PageHeader, RecordGone } from "./shell";
 import { TaskNote } from "./task-note";
 import { WORK_TYPE_LABELS } from "./work-type";
-
-/** `mayEnd`: whether this viewer may close it. The server doesn't send it yet.
- * Without it nothing is offered, and nothing is guessed from their role. */
-type Task = ListedTask & { mayEnd?: MayClose | null };
 
 const isOpen = (task: Task) => task.state === "open";
 
