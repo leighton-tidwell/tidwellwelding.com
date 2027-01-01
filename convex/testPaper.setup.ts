@@ -1,12 +1,14 @@
-/** A made-up PDF with this many empty pages. The same bytes every time, so its
- * SHA-256 can be on the list of test papers. Convex does not deploy this file:
- * its name has two dots. */
-export function testPaper(name: string, pages: number) {
+/** A made-up PDF with this many empty pages, each with these entries. The same
+ * bytes every time, so its SHA-256 can be on the list of test papers. Convex does
+ * not deploy this file: its name has two dots. */
+export function testPaper(name: string, pages: number, entries = "") {
   const kids = Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`);
   const objects = [
     "<</Type/Catalog/Pages 2 0 R>>",
     `<</Type/Pages/Count ${pages}/Kids[${kids.join(" ")}]>>`,
-    ...kids.map(() => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>"),
+    ...kids.map(
+      () => `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]${entries}>>`,
+    ),
   ];
   let text = `%PDF-1.4\n% Test paper: ${name}\n`;
   const offsets = objects.map((body, i) => {

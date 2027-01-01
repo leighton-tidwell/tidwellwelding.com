@@ -11,7 +11,7 @@ import type { Permission } from "./lib/permissions";
 import type { SignPaper } from "./lib/signPapers";
 // Loaded here because its first load never ends once the clock below is fake.
 import "./paperSample";
-import { NO_PAPER, WRONG_FILE } from "./paperLook";
+import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { TURN_TAKEN } from "./paperTurn";
 import { approvedConsent, person, setup, type T } from "./testing.setup";
 import { BIGGEST, testPaper, testWords } from "./testPaper.setup";
@@ -507,6 +507,15 @@ describe("what was looked at", () => {
     const seen = await look();
     fake.extra = 1;
     await expectAnswer(seen, "changed");
+    expect(await triesLeft()).toEqual(ALL_TRIES);
+  });
+
+  test("a sample that can't be made any more says so, before the password", async () => {
+    const seen = await look();
+    fake.meanwhile = async () => {
+      throw new Error("no band");
+    };
+    await expectError(seen, NO_SAMPLE);
     expect(await triesLeft()).toEqual(ALL_TRIES);
   });
 
