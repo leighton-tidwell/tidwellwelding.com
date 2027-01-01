@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
+import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -673,6 +674,21 @@ test("with no row for a switch it is published, given, opened and signed", async
     { state: "done" },
   ]);
   expect(await rows("signSettings")).toEqual([]);
+  // And copied, by the job that signing starts.
+  const made = () =>
+    t.run(async (ctx) => {
+      const copy = await ctx.db.query("signFiles").unique();
+      const file = copy && (await ctx.storage.get(copy.storageId));
+      if (!file) throw new Error("There is no copy yet.");
+      return { copy, bytes: await file.arrayBuffer() };
+    });
+  const { copy, bytes } = await vi.waitFor(made, 10_000);
+  const [record] = await rows("signRecords");
+  expect(copy.recordId).toBe(record?._id);
+  expect(copy.sha256).toBe(await sha256Hex(bytes));
+  // The paper's own two pages, with the signature after them.
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBeGreaterThan(2);
 });
 
 test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
