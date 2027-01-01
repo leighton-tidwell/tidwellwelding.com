@@ -110,8 +110,8 @@ const turnOnArgs = {
 
 /** It was on already, so nothing changed and nothing was sent. */
 const alreadyOn = v.object({ on: v.literal("already") });
-/** From their default list: how many tasks they got now, and what couldn't be
- * given, which is left out when there is nothing. */
+/** From their default list, for a caller who may see their tasks: how many they
+ * got now, and what couldn't be given, which is left out when there is nothing. */
 const listed = {
   given: v.optional(v.number()),
   notGiven: v.optional(v.array(notGivenValidator)),
