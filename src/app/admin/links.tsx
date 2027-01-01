@@ -43,7 +43,8 @@ export type View =
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
-  | { name: "onboarding" }
+  /** With "not-given" it opens at the tasks that weren't given. */
+  | { name: "onboarding"; id?: "not-given" }
   | { name: "onboarding-give" }
   /** With the list that is open, such as "hr.employee". */
   | { name: "onboarding-lists"; id?: string }
@@ -188,7 +189,8 @@ export function viewIn(search: string): View | null {
     RECORDS.has(screen) ||
     screen === "people" ||
     screen === "time" ||
-    screen === "onboarding-lists";
+    screen === "onboarding-lists" ||
+    (screen === "onboarding" && id === "not-given");
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,

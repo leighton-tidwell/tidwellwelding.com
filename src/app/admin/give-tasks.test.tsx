@@ -143,6 +143,25 @@ describe("giving", () => {
     expect(heading()).toBe("Onboarding");
   });
 
+  test('what is given from "Not given yet" after that comes above it', async () => {
+    const tasks = [{ taskId: "tour", title: "Shop tour" }];
+    server.reads["onboardingMissing:list"] = [
+      { ...{ userId: "lee", name: "Lee Example", role: "employee" }, tasks },
+    ];
+    open();
+    pick(/^Lee/, /^Shop rules/);
+    fireEvent.click(radio("No date"));
+    answers({ people: [result("lee", 1)] });
+    await press(/^Give 1 task to 1 person$/);
+    await waitFor(() => expect(notes()).toEqual(["Given to 1 person."]));
+    answers({ notGiven: [] });
+    await press(/^Give it now: Shop tour to Lee Example$/);
+    expect(notes()).toEqual([
+      "Lee Example has it now.Shop tour shows under their tasks.",
+      "Given to 1 person.",
+    ]);
+  });
+
   test("one task to one person without a date", async () => {
     open();
     pick(/^Lee/, /^Shop rules/);

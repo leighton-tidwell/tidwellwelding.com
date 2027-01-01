@@ -1291,7 +1291,12 @@ test("the link to what was left out is only for who can open Onboarding", async 
   };
   const { user, send } = openInvite("owner");
   await send();
-  await user.click(await screen.findByRole("link", { name: LINK }));
+  const link = await screen.findByRole("link", { name: LINK });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringMatching(/\?screen=onboarding&id=not-given$/),
+  );
+  await user.click(link);
   expect(h.openOnboarding).toHaveBeenCalledOnce();
 
   cleanup();

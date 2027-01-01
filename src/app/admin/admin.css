@@ -6012,6 +6012,71 @@ a.adm-cols__item:focus-visible .adm-cols__name {
   justify-self: start;
 }
 
+/* The same between Progress and "Not given yet". */
+@media (max-width: 639.98px) {
+  .op-split > .adm-split__main {
+    gap: var(--adm-space-5);
+  }
+}
+
+.op-said {
+  margin-bottom: var(--adm-space-5);
+}
+
+/* Room for its focus ring when the page opens at it. On a narrower window the
+ * bar at the top already leaves some. */
+@media (min-width: 900px) {
+  .op-split .adm-section-title[tabindex] {
+    scroll-margin-top: var(--adm-space-4);
+  }
+}
+
+/* What somebody misses: the task and why, with its button beside it, or under it
+ * on a phone. */
+.op-left {
+  display: grid;
+  gap: var(--adm-space-3);
+  margin: var(--adm-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.op-left__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--adm-space-2) var(--adm-space-4);
+  font-size: var(--adm-text-small);
+  overflow-wrap: anywhere;
+}
+
+.op-left__task {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+@media (max-width: 639.98px) {
+  .op-left__task {
+    flex-basis: 100%;
+  }
+}
+
+.op-left__title {
+  display: block;
+  font-weight: var(--adm-weight);
+}
+
+.op-left__why {
+  color: var(--adm-ink-2);
+}
+
+/* Under the button, over the whole row. */
+.op-left .admin-gate__error {
+  flex: 1 0 100%;
+  margin-top: 0;
+}
+
 /* Clear of the list of documents above it. */
 .tf-files:not(:empty) {
   margin-top: calc(var(--adm-space-5) + var(--adm-space-4));

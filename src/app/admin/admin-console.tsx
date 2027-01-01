@@ -688,7 +688,7 @@ function Screens({
           onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           onOpenOnboarding={
             can("onboarding.manage")
-              ? () => go({ name: "onboarding" })
+              ? () => go({ name: "onboarding", id: "not-given" })
               : undefined
           }
           {...filtered("people")}
@@ -707,6 +707,7 @@ function Screens({
         <Onboarding
           token={token}
           opensPeople={can("users.read")}
+          opensNotGiven={view.id !== undefined}
           onOpen={go}
           // Back can lead to an older Onboarding, which it isn't about.
           given={done.given?.visit === visit ? done.given : undefined}

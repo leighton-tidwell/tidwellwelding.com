@@ -161,7 +161,8 @@ The structure:
   an hour. Pay and labor rates are in whole cents.
 - **Links** (`links.tsx`). Every screen has its own address, so a link can be
   copied, sent, or opened in a new tab: `screen` names it, `id` is the open
-  record, person or default list (`hr.employee`), `week` is the Monday of a
+  record, person or default list (`hr.employee`), or `not-given` for that part
+  of the Onboarding page, `week` is the Monday of a
   week on Time, `person` is whose task it is on the page of one person's task, and the rest is what a list
   is filtered by: `q`; `status`, `customer`, `role`, `topic` and `type`, each of
   which can hold several, with commas; `late` (`1-30`, `31-60` or `61-`, with
@@ -457,8 +458,9 @@ The structure:
   over is refused.
 - **Settings** (`settings.tsx`), for people who hold `settings.shop`, in the
   account menu and not among the sections. Who also has `onboarding.manage`
-  gets a section "Onboarding" first, with the same rows as "Set up" on the
-  Onboarding page (`docs/onboarding-default-lists.md`). The section "Proposals"
+  gets a section "Onboarding" first, with a row "Progress" that leads to the
+  Onboarding page and the same rows as "Set up" there
+  (`docs/onboarding-default-lists.md`). The section "Proposals"
   has the terms and days to pay that new proposals start with, in the same boxes. Changed
   terms leave a proposal that exists already as it is. Changed days to pay fill
   in milestones added from now on, on any proposal; milestones already there

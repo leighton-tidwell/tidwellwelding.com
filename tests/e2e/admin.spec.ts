@@ -3442,10 +3442,9 @@ test("a video is stopped and brought back", { tag: "@live" }, async ({
 });
 
 // @live: imports a video and a page to read, as the test above does its task.
-test("HR invites somebody and reads what they got", { tag: "@live" }, async ({
-  page,
-  context,
-}) => {
+test("HR invites somebody, reads what they got and gives what is missing", {
+  tag: "@live",
+}, async ({ page, context }) => {
   const hr = await addStaff(context, "hr");
   const add = (table: string, row: object) => {
     const file = test.info().outputPath(`${table}.jsonl`);
@@ -3466,20 +3465,23 @@ test("HR invites somebody and reads what they got", { tag: "@live" }, async ({
   });
   convexRun("resourceTasks:makeMissing", {});
   const video = taskNamed(clip);
-  // Imported rows can't point at each other, so the page borrows the video.
-  const text = uniqueName("House rules");
-  const file = { key: text, sha256: "0".repeat(64), bytes: 1 };
-  add("onboardingVersions", {
-    ...{ taskId: video, number: 2, title: text, bucket: "signing", file },
-    ...{ createdBy: hr.userId, createdAt: 1 },
-  });
-  const version = localRows<Doc<"onboardingVersions">>(
-    "onboardingVersions",
-  ).find(({ title }) => title === text);
-  add("onboardingTasks", {
-    ...{ kind: "acknowledge", title: text, audience: "both", active: true },
-    ...{ currentVersion: version?._id, ...made },
-  });
+  const addPageToRead = (title: string, number: number) => {
+    // Imported rows can't point at each other, so the page borrows the video.
+    const file = { key: title, sha256: "0".repeat(64), bytes: 1 };
+    add("onboardingVersions", {
+      ...{ taskId: video, number, title, bucket: "signing", file },
+      ...{ createdBy: hr.userId, createdAt: 1 },
+    });
+    const version = localRows<Doc<"onboardingVersions">>(
+      "onboardingVersions",
+    ).find((row) => row.title === title);
+    add("onboardingTasks", {
+      ...{ kind: "acknowledge", title, audience: "both", active: true },
+      ...{ currentVersion: version?._id, ...made },
+    });
+    return taskNamed(title);
+  };
+  const text = addPageToRead(uniqueName("House rules"), 2);
 
   await page.goto(ADMIN_URL);
   await page.getByLabel("Email").fill(hr.email);
@@ -3493,15 +3495,19 @@ test("HR invites somebody and reads what they got", { tag: "@live" }, async ({
   const before = localRows<Doc<"onboardingDefaults">>(
     "onboardingDefaults",
   ).find((row) => row.role === list.role && row.workType === list.workType);
-  const entries = [taskNamed(text), video].map((taskId) => ({ taskId }));
-  convexRun("onboardingLists:saveLists", {
-    token,
-    lists: [{ ...list, entries, were: before?.taskIds ?? [] }],
-  });
+  const saveList = (taskIds: unknown[], were: unknown[]) => {
+    const entries = taskIds.map((taskId) => ({ taskId }));
+    convexRun("onboardingLists:saveLists", {
+      token,
+      lists: [{ ...list, entries, were }],
+    });
+  };
+  saveList([text, video], before?.taskIds ?? []);
 
   const field = (role: "textbox" | "combobox", name: string) =>
     page.getByRole(role, { name, exact: true });
-  await field("textbox", "Name").fill(uniqueName("Invited"));
+  const name = uniqueName("Invited");
+  await field("textbox", "Name").fill(name);
   await field("textbox", "Email").fill(
     `e2e-invited-${Date.now()}@tidwellwelding.test`,
   );
@@ -3523,6 +3529,45 @@ test("HR invites somebody and reads what they got", { tag: "@live" }, async ({
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await said.getByRole("link", { name: "See it in Onboarding" }).click();
   await expect(page.locator("h1.admin-title")).toHaveText("Onboarding");
+
+  const section = page.getByRole("region", { name: "Not given yet" });
+  const title = section.getByRole("heading", { name: "Not given yet" });
+  await expect(title).toBeFocused();
+  // In a window low enough to scroll, its whole focus ring still shows.
+  await page.setViewportSize({ width: 1280, height: 240 });
+  await page.reload();
+  await expect(title).toBeFocused();
+  const { y } = (await title.boundingBox())!;
+  expect(y).toBeGreaterThanOrEqual(4);
+  expect(y).toBeLessThan(40);
+  const person = section.locator(".admin-list > li").filter({ hasText: name });
+  await expect(person).toContainText(`${clip} Videos can't be given yet.`);
+  await expect(person.getByRole("button")).toHaveCount(0);
+
+  // Put on the list after they got it, so nothing stops this one.
+  const late = uniqueName("Late rules");
+  saveList([text, video, addPageToRead(late, 3)], [text, video]);
+  const give = person.getByRole("button", {
+    name: `Give it now: ${late} to ${name}`,
+  });
+  await expect(give).toBeVisible({ timeout: 15_000 });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(results.violations, String(width)).toEqual([]);
+  }
+  expect((await give.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await give.press("Enter");
+  const worked = page.getByRole("status").filter({ hasText: late });
+  await expect(worked).toContainText(`${name} has it now.`);
+  await expect(worked).toBeFocused();
+  await expect(person).not.toContainText(late);
+  await expect(person).toContainText(clip);
 });
 
 // @live: imports its videos, as the test above does its task.

@@ -3,6 +3,7 @@
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -13,18 +14,25 @@ import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { dayOf } from "../../../convex/lib/dates";
 import { dueOf } from "./due-words";
+import { focusScreenHeading, useFocusPassedOn } from "./focus";
 import { ScreenLink, type View } from "./links";
 import { particulars } from "./person-task";
 import { EmptyState, ErrorState, LoadingState, ScreenBoundary } from "./shell";
 import { useMinuteTick } from "./use-minute-tick";
 
 type Person = FunctionReturnType<typeof api.onboardingProgress.list>[number];
+type Missing = FunctionReturnType<typeof api.onboardingMissing.list>[number];
 
 type Props = {
   token: string;
   /** They may open People, so a name leads to that person's page. */
   opensPeople: boolean;
   onOpen: (to: View) => void;
+};
+
+type PeopleProps = Props & {
+  /** Goes up when "Not given yet" tries again after it didn't load. */
+  tries: number;
 };
 
 /** How many people show until the rest is asked for. */
@@ -52,7 +60,7 @@ const isLate = ({ dueOn }: { dueOn?: string }, today: string) =>
   dueOf(dueOn, today).kind === "late";
 
 /** Who still has required tasks to do, on the Onboarding page. */
-export function OnboardingProgress(props: Props) {
+export function OnboardingProgress(props: PeopleProps) {
   return (
     <section className="adm-stack" aria-labelledby="progress">
       <h2 className="adm-section-title" id="progress">
@@ -71,7 +79,7 @@ export function OnboardingProgress(props: Props) {
   );
 }
 
-function People({ token, ...row }: Props) {
+function People({ token, tries, ...row }: PeopleProps) {
   // The server puts the soonest date first, so the late ones lead.
   const people = useQuery(api.onboardingProgress.list, { token });
   const today = dayOf(useMinuteTick());
@@ -88,9 +96,13 @@ function People({ token, ...row }: Props) {
   if (!people) return <LoadingState rows={5} />;
   if (people.length === 0) {
     return (
-      <EmptyState title="Everybody is finished">
-        When somebody gets a task, it shows here until it is done.
-      </EmptyState>
+      <NobodyLeft key={tries} token={token} loading={<LoadingState rows={1} />}>
+        {(words) => (
+          <EmptyState title={words}>
+            When somebody gets a task, it shows here until it is done.
+          </EmptyState>
+        )}
+      </NobodyLeft>
     );
   }
   const shown = brought ? people : people.slice(0, first);
@@ -131,31 +143,15 @@ function PersonRow({
   opensPeople,
   onOpen,
 }: { person: Person; today: string } & Omit<Props, "token">) {
-  const to: View = { name: "people", id: person.userId };
   const more = person.left - person.tasks.length;
-  const about = particulars(person).join(", ");
   return (
     <div className="admin-row">
       <div className="admin-row__main">
-        <div className="ob-card__head">
-          {opensPeople ? (
-            <ScreenLink
-              className="admin-row__title"
-              to={to}
-              onOpen={() => onOpen(to)}
-            >
-              {person.name}
-            </ScreenLink>
-          ) : (
-            <span className="admin-row__title">{person.name}</span>
-          )}{" "}
+        <PersonHead person={person} opensPeople={opensPeople} onOpen={onOpen}>
           {isLate(person, today) && (
             <span className="adm-status adm-status--overdue">Late</span>
           )}
-        </div>{" "}
-        <span className="admin-row__meta">
-          {about.charAt(0).toUpperCase() + about.slice(1)}
-        </span>{" "}
+        </PersonHead>{" "}
         <ul role="list" className="ob-card__tasks">
           {person.tasks.map(({ title, dueOn }, i) => {
             const { kind, words } = dueOf(dueOn, today);
@@ -174,6 +170,69 @@ function PersonRow({
       </div>
     </div>
   );
+}
+
+/** Who it is, over their tasks. */
+export function PersonHead({
+  person,
+  opensPeople,
+  onOpen,
+  children,
+}: {
+  person: Person | Missing;
+  children?: ReactNode;
+} & Omit<Props, "token">) {
+  const to: View = { name: "people", id: person.userId };
+  const about = particulars(person).join(", ");
+  return (
+    <>
+      <div
+        // The name can have the focus when the list changes.
+        ref={useFocusPassedOn<HTMLDivElement>(focusScreenHeading)}
+        className="ob-card__head"
+      >
+        {opensPeople ? (
+          <ScreenLink
+            className="admin-row__title"
+            to={to}
+            onOpen={() => onOpen(to)}
+          >
+            {person.name}
+          </ScreenLink>
+        ) : (
+          <span className="admin-row__title">{person.name}</span>
+        )}{" "}
+        {children}
+      </div>{" "}
+      <span className="admin-row__meta">
+        {about.charAt(0).toUpperCase() + about.slice(1)}
+      </span>
+    </>
+  );
+}
+
+type NobodyLeftProps = {
+  token: string;
+  loading: ReactNode;
+  children: (words: string) => ReactNode;
+};
+
+/** What to say when nobody has anything open. That isn't "finished" while
+ * somebody still has to get a task of their default list, or we can't tell. */
+function NobodyLeft(props: NobodyLeftProps) {
+  return (
+    <ScreenBoundary fallback={() => props.children(NOBODY)}>
+      <Finished {...props} />
+    </ScreenBoundary>
+  );
+}
+
+const NOBODY = "Nobody has an open task";
+
+function Finished({ token, loading, children }: NobodyLeftProps) {
+  const missing = useQuery(api.onboardingMissing.list, { token });
+  if (!missing) return loading;
+  return children(missing.length > 0 ? NOBODY : "Everybody is finished");
 }
 
 type DoorProps = { token: string; onOpen: (to: View) => void };
@@ -202,12 +261,20 @@ export function OnboardingDoor({ token, onOpen }: DoorProps) {
   );
 }
 
-function HowMany({ token }: { token: string }) {
+/** How many people aren't finished. Settings says the same. */
+export function HowMany({ token }: { token: string }) {
   const people = useQuery(api.onboardingProgress.list, { token });
   const today = dayOf(useMinuteTick());
   // Keeps the line's height while it loads.
-  if (!people) return "\u00a0";
-  if (people.length === 0) return "Everybody is finished";
+  const loading = "\u00a0";
+  if (!people) return loading;
+  if (people.length === 0) {
+    return (
+      <NobodyLeft token={token} loading={loading}>
+        {(words) => words}
+      </NobodyLeft>
+    );
+  }
   const late = people.filter((person) => isLate(person, today)).length;
   return [
     people.length === 1

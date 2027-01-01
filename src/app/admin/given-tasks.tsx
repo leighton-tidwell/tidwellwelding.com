@@ -52,7 +52,10 @@ function GivenNote({
 }) {
   const missing = leftOut.length > 0 ? leftOutText(leftOut) : "";
   const link = missing && onOpenOnboarding && (
-    <ScreenLink to={{ name: "onboarding" }} onOpen={onOpenOnboarding}>
+    <ScreenLink
+      to={{ name: "onboarding", id: "not-given" }}
+      onOpen={onOpenOnboarding}
+    >
       See it in Onboarding
     </ScreenLink>
   );
