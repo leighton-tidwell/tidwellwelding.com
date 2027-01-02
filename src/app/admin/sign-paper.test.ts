@@ -7,6 +7,7 @@ const serverWords = [
   "signing",
   "consent",
   "onboarding",
+  "typedName",
   "../signing",
   "../papers",
 ]

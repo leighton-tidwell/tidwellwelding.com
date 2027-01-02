@@ -1,7 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import { ROLE_LABELS, type Role } from "./permissions";
 
-export const MAX_NAME = 100;
+export { MAX_NAME } from "./typedName";
 
 /** Stands in for a name nobody has filled in: "Unnamed owner". */
 export const unnamed = (role: Role | null | undefined): string =>

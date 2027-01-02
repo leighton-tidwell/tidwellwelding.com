@@ -11,17 +11,15 @@ import { writeAudit } from "./audit";
 import { dayOf, requireDate } from "./dates";
 import { requireReason } from "./reason";
 import { requireW9CanBeSigned } from "./signSwitches";
+import { HIDDEN } from "./typedName";
+
+export { HIDDEN };
 
 /**
  * Required onboarding: the rules for who a document is for, which one took its
  * place, and how one person's task ends. Only an open one can, once. The list of
  * tasks is in onboardingCatalog.ts.
  */
-
-/** Characters that draw nothing, the blank braille cell, and line breaks. Not
- * the other wide or no-break spaces. */
-export const HIDDEN =
-  /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 export const taskKindValidator = v.union(
   v.literal("video"),
