@@ -1,16 +1,14 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { type Access, roleOf, statusOf } from "./access";
+import { type Access, mayGiveAnyone, roleOf, statusOf } from "./access";
 import { currentWording } from "./consent";
 import { isSavedContractor } from "./onboarding";
 import { mayDecideAbout, refusalOf } from "./onboardingClose";
 import type { signInvitedBy } from "./signPapers";
 
 /**
- * What giving a document to sign asks on top of any other task. By hand, only the
- * two accounts that run signing give one, to anybody who can have it but
- * themselves: `assignPaper` (onboardingAssign.ts). One on a default list also comes
+ * What giving a document to sign asks on top of any other task. By hand: `assignPaper` (onboardingAssign.ts). One on a default list also comes
  * with that list, or later from it: `giveDefaultList` (onboardingGiveList.ts).
  * Opening and signing ask about the person again (signing.ts).
  */
@@ -28,13 +26,10 @@ export const canBeListedPaper = (person: Person): boolean =>
 export const canHavePaper = (person: Person): boolean =>
   statusOf(person) === "active" && canBeListedPaper(person);
 
-/** Refuses to give a document to sign to the caller, or to an account that can't
- * have one. */
-export function requireTrialPerson({ user }: Access, person: Person): void {
-  if (person._id === user._id) {
-    throw new ConvexError(
-      "You can't give this document to yourself. The other account that runs signing has to do it.",
-    );
+/** Refuses to give a document to sign to an account that can't have one. */
+export function requireTrialPerson(access: Access, person: Person): void {
+  if (person._id === access.user._id && !mayGiveAnyone(access)) {
+    throw new ConvexError("You can't give this document to yourself.");
   }
   if (canHavePaper(person)) return;
   throw new ConvexError(
@@ -43,12 +38,17 @@ export function requireTrialPerson({ user }: Access, person: Person): void {
 }
 
 /** Refuses to open or sign a document for somebody who couldn't be given it as
- * their account is now, or who gave it to themselves. */
+ * their account is now, including permission for one they gave themselves. */
 export function requireMaySign(
-  person: Person,
+  access: Access,
   { assignedBy }: Pick<Doc<"onboardingAssignments">, "assignedBy">,
 ): void {
-  if (canHavePaper(person) && assignedBy !== person._id) return;
+  const person = access.user;
+  if (
+    canHavePaper(person) &&
+    (assignedBy !== person._id || mayGiveAnyone(access))
+  )
+    return;
   throw new ConvexError(
     "You can't open or sign this document with this account. Tell the office.",
   );

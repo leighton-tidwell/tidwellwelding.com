@@ -45,6 +45,7 @@ export const PERMISSIONS = [
   "financials.write",
   "resources.manage",
   "onboarding.manage",
+  "onboarding.give.anyone",
   "signedpapers.read",
   "settings.shop",
   "taxforms.read",
@@ -168,6 +169,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "financials.write":
     "Create and edit quotes and invoices (editing also needs “See quotes and invoices”)",
   "resources.manage": "Add, edit and delete resources",
+  "onboarding.give.anyone":
+    "Give any task or document to anybody, including yourself",
   "onboarding.manage":
     "Set and assign onboarding tasks, and publish documents to sign",
   "signedpapers.read": "Open everyone's signed documents",

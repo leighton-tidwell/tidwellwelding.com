@@ -16,7 +16,12 @@ import {
 import type { DataModel, Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { findSession, MAX_EMAIL, sha256Hex } from "../auth";
-import { requireAccess, requireSessionEvenLocked, roleOf } from "./access";
+import {
+  type Access,
+  requireAccess,
+  requireSessionEvenLocked,
+  roleOf,
+} from "./access";
 import { checkedWording } from "./consent";
 import { MAX_NAME } from "./names";
 import {
@@ -123,7 +128,7 @@ export const FILE_CHANGED = "The document's file has changed. Tell the office.";
  * current consent wording. */
 async function requireSignVersion(
   ctx: Ctx,
-  person: Doc<"adminUsers">,
+  access: Access,
   assignment: Doc<"onboardingAssignments">,
   version: Doc<"onboardingVersions">,
 ): Promise<Doc<"signVersions">> {
@@ -132,8 +137,8 @@ async function requireSignVersion(
     throw new ConvexError(CANT_SIGN_HERE);
   }
   if (await isWithdrawn(ctx, version.file)) throw new ConvexError(WITHDRAWN);
-  await requireFits(ctx, person, version._id);
-  requireMaySign(person, assignment);
+  await requireFits(ctx, access.user, version._id);
+  requireMaySign(access, assignment);
   const [signVersion, second] = await ctx.db
     .query("signVersions")
     .withIndex("by_version", (q) => q.eq("versionId", version._id))
@@ -169,8 +174,12 @@ export async function requirePaper(
   );
   const session = await findSession(ctx, token);
   if (!session) throw new Error("The session was there a moment ago");
-  const { user } = access;
-  const signVersion = await requireSignVersion(ctx, user, assignment, version);
+  const signVersion = await requireSignVersion(
+    ctx,
+    access,
+    assignment,
+    version,
+  );
   const { file } = version;
   // Without its size and SHA-256 there is nothing to check the file against.
   if (!("sha256" in file)) throw new ConvexError(CANT_SIGN_HERE);
@@ -371,7 +380,7 @@ async function requireAll(
 
   const signVersion = await requireSignVersion(
     ctx,
-    person,
+    access,
     assignment,
     version,
   );

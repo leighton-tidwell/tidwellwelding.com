@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   type Access,
   isSigningDeveloper,
+  mayGiveAnyone,
   mayRunSigning,
   requireAccess,
   statusOf,
@@ -295,6 +296,10 @@ async function eachOf(
 ): Promise<Infer<typeof eachValidator>> {
   return {
     ...(await holderOf(ctx, access, assignment)),
+    // Let the giver match the open task to the person they just picked.
+    ...(assignment.state === "open" &&
+      assignment.assignedBy === access.user._id &&
+      mayGiveAnyone(access) && { userId: assignment.userId }),
     mayGive: await mayGivePaper(ctx, access, task, assignment.userId),
     ...(assignment.state === "done" &&
       mayReadOpenings(access) && { mayReadOpenings: true as const }),

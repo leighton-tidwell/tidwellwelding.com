@@ -2,7 +2,14 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { recheckPassword } from "../auth";
-import { type Access, mayRunSigning, roleOf, statusOf } from "./access";
+import {
+  type Access,
+  isAdminOwnerId,
+  mayGiveAnyone,
+  mayRunSigning,
+  roleOf,
+  statusOf,
+} from "./access";
 import { writeAudit } from "./audit";
 import { shownName } from "./names";
 import {
@@ -39,7 +46,7 @@ import {
 import { outranks } from "./permissions";
 import { mayGiveVideos, seenResource } from "./resourceAccess";
 import type { signInvitedBy } from "./signPapers";
-import { requireRunsSigning, type SigningRight } from "./signRights";
+import type { SigningRight } from "./signRights";
 import { requireW9CanBeSigned } from "./signSwitches";
 
 /**
@@ -101,11 +108,7 @@ export async function refusedAs(
   }
 }
 
-/** Whose tasks a caller with `onboarding.manage` may see and give: their own, and
- * those of the people below them (a developer: anyone's). The one rule for that.
- * It says nothing about who may close a task, about a document to sign
- * (`requirePersonToSign`), or about a video, which nobody gives to themselves
- * (`requireMayGiveVideo`). */
+/** Giving across ranks does not grant a look at somebody's tasks. */
 export const maySeeTasksOf = (access: Access, person: Person): boolean =>
   access.permissions.has("onboarding.manage") &&
   (person._id === access.user._id || outranks(access.role, roleOf(person)));
@@ -116,23 +119,32 @@ export async function requireTasksOf(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
+  purpose: "read" | "give" = "read",
 ): Promise<Person> {
   const person = await ctx.db.get(personId);
-  if (!person || !maySeeTasksOf(access, person)) {
+  const acrossRanks = purpose === "give" && mayGiveAnyone(access);
+  if (
+    !person ||
+    !access.permissions.has("onboarding.manage") ||
+    (!acrossRanks && !maySeeTasksOf(access, person))
+  ) {
     throw new ConvexError("You do not have access to that.");
   }
   return person;
 }
 
-/** Somebody to give a document to sign. Only for the two accounts that run
- * signing, so the person's rank isn't asked, and nobody gives it to themselves. */
+function requireGiveAnyone(access: Access) {
+  if (!mayGiveAnyone(access))
+    throw new ConvexError("You do not have access to that.");
+}
+
 async function requirePersonToSign(
   ctx: Ctx,
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
   requirePermission(access, "onboarding.manage");
-  await requireRunsSigning(ctx, access);
+  requireGiveAnyone(access);
   const person = await ctx.db.get(personId);
   if (!person) throw new ConvexError("You do not have access to that.");
   requireTrialPerson(access, person);
@@ -149,7 +161,11 @@ export async function requireMayGive(
   access: Access,
   personId: Id<"adminUsers">,
 ): Promise<Person> {
-  const person = await requireTasksOf(ctx, access, personId);
+  const person = await requireTasksOf(ctx, access, personId, "give");
+  return requireAccountOn(person);
+}
+
+export function requireAccountOn(person: Person): Person {
   if (!canBeGiven(person)) {
     throw new ConvexError("This account is off. Tasks can't be added.");
   }
@@ -265,7 +281,7 @@ export function requireInResources({
 }
 
 /** The one rule for who gives a video, required or optional: whoever manages
- * resources or is an owner, and never to themselves. It passes any other task.
+ * resources or is an owner. It passes any other task.
  * Everything that gives one by hand asks this, also when the person has it open,
  * and after `requireSeenTask` or `requireSeenVideo`, because it names the video.
  * A default list doesn't: saving one asks `mayGiveVideos` when a video is put on
@@ -283,7 +299,7 @@ export function requireMayGiveVideo(
       `${title} can only be given by somebody who manages Resources. Untick it.`,
     );
   }
-  if (personId === access.user._id) {
+  if (personId === access.user._id && !mayGiveAnyone(access)) {
     throw new ConvexError(`You can't give ${title} to yourself. Untick it.`);
   }
 }
@@ -394,14 +410,13 @@ export async function requireGivableNow(
   return versionId;
 }
 
-/** Refuses a document to sign, and names it only to an account that runs signing. */
-export async function requireNotToSign(
-  ctx: Ctx,
+/** Refuses a document to sign, and names it only to somebody who can give it. */
+export function requireNotToSign(
   access: Access,
   { kind, title }: Doc<"onboardingTasks">,
-): Promise<void> {
+): void {
   if (kind !== "sign") return;
-  await requireRunsSigning(ctx, access);
+  requireGiveAnyone(access);
   throw new ConvexError(
     `${title} is given on its own, with your password. Untick it.`,
   );
@@ -425,7 +440,7 @@ async function requireGivable(
     throw new ConvexError("Only a document to sign is given this way.");
   }
   requireMayGiveVideo(access, personId, task);
-  if (how === "alone") await requireNotToSign(ctx, access, task);
+  if (how === "alone") requireNotToSign(access, task);
   if (await findOne(ctx, personId, taskId, "open")) {
     throw new ConvexError(`${task.title} is already open for this person.`);
   }
@@ -494,7 +509,7 @@ export type PaperAccount = {
  * whose account got it. `right` is the giver's right to give that document by
  * hand. What came from a default list says so instead, and names no right. */
 type GivenAudit = { role: string | null } & (
-  | ({ right: SigningRight } & PaperAccount)
+  | ({ right: SigningRight | "giveAnyone" } & PaperAccount)
   | ({ from: "defaultList" } & Partial<PaperAccount>)
 );
 
@@ -625,19 +640,19 @@ export async function requirePaperPerson(
   return { person, invitedBy: await inviterOf(ctx, personId) };
 }
 
-/** Everybody else `assignPaper` would give the document to now, and who can have one and
+/** Everybody `assignPaper` would give the document to now, and who can have one and
  * has this already. `had` is how the last time they were given it stands. Nobody without
- * a document, but an account that doesn't run signing is refused first. */
+ * a document, but a caller without permission is refused first. */
 export async function paperPeople(
   ctx: Ctx,
   access: Access,
   task: Doc<"onboardingTasks"> | null,
 ): Promise<{ person: Person; had: "hasIt" | "closed" | null }[]> {
-  await requireRunsSigning(ctx, access);
+  requireGiveAnyone(access);
   if (task?.kind !== "sign") return [];
   const found = [];
   for (const person of await ctx.db.query("adminUsers").collect()) {
-    if (person._id === access.user._id || !canHavePaper(person)) continue;
+    if (!canHavePaper(person)) continue;
     const last = await ctx.db
       .query("onboardingAssignments")
       .withIndex("by_user_task", (q) =>
@@ -661,7 +676,7 @@ export async function mayGivePaper(
   personId?: Id<"adminUsers">,
 ): Promise<boolean> {
   try {
-    await requireRunsSigning(ctx, access);
+    requireGiveAnyone(access);
     if (personId) {
       const givable = await requireGivable(
         ctx,
@@ -693,7 +708,12 @@ export async function assignPaper(
   taskId: Id<"onboardingTasks">,
   password: string,
 ) {
-  const right = await requireRunsSigning(ctx, access);
+  requireGiveAnyone(access);
+  const right = (await mayRunSigning(ctx, access.user))
+    ? isAdminOwnerId(access.user._id)
+      ? "signingOwner"
+      : "signingDeveloper"
+    : "giveAnyone";
   const givable = await requireGivable(ctx, access, personId, taskId, "paper");
   const { person } = givable;
   await requireTrial(ctx, access, givable);

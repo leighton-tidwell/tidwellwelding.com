@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { requireAccess } from "./lib/access";
+import { mayGiveAnyone, requireAccess } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireDueDay } from "./lib/dates";
 import { shownName } from "./lib/names";
@@ -8,6 +8,7 @@ import { isRequired } from "./lib/onboarding";
 import {
   notReadyValidator,
   planTasks,
+  requireAccountOn,
   requireMayGive,
   requireNotToSign,
   requireOnce,
@@ -44,7 +45,7 @@ async function named<Result>(
 
 /** Gives everybody in `userIds` all of the tasks by the rules of
  * `onboarding.assign`, or nobody anything. `dueOn` goes on everything given in
- * this call, and the caller can't be in the list with one. What somebody has open
+ * this call, including the caller only with permission. What somebody has open
  * stays as it is, date too, and counts in `alreadyHad`. With `notReady`, the
  * videos that can't be required yet, nothing was given and `people` is empty. */
 export const giveToPeople = mutation({
@@ -90,9 +91,9 @@ export const giveToPeople = mutation({
     // Everybody is seen before anything names one of them.
     const people: Doc<"adminUsers">[] = [];
     for (const userId of userIds) {
-      people.push(await requireTasksOf(ctx, access, userId));
+      people.push(await requireTasksOf(ctx, access, userId, "give"));
     }
-    if (day && userIds.includes(access.user._id)) {
+    if (day && !mayGiveAnyone(access) && userIds.includes(access.user._id)) {
       throw new ConvexError(NOT_OWN_DATE);
     }
     for (const person of people) {
@@ -100,7 +101,7 @@ export const giveToPeople = mutation({
     }
     const asked = await tasksToGive(ctx, access, taskIds, resources);
     // Also when everybody has it open, which `planTasks` would skip.
-    for (const { task } of asked) await requireNotToSign(ctx, access, task);
+    for (const { task } of asked) requireNotToSign(access, task);
     requireOnce(asked);
     const undated = day && asked.find(({ required }) => required === false);
     if (undated) {
@@ -130,7 +131,7 @@ export const giveToPeople = mutation({
 });
 
 /** Sets, moves or, with null, removes the due date of an open required task of
- * somebody the caller may give tasks to. Never their own, and not of a document
+ * somebody whose tasks the caller can see. Never their own, and not of a document
  * to sign. The same date again saves nothing. */
 export const setDueDate = mutation({
   args: {
@@ -144,7 +145,7 @@ export const setDueDate = mutation({
     const assignment = await ctx.db.get(assignmentId);
     if (!assignment) throw new ConvexError("You do not have access to that.");
     const { userId, taskId, versionId, kind, dueOn: before } = assignment;
-    await requireMayGive(ctx, access, userId);
+    requireAccountOn(await requireTasksOf(ctx, access, userId));
     if (userId === access.user._id) {
       throw new ConvexError(NOT_OWN_DATE);
     }

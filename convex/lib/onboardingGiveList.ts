@@ -1,7 +1,7 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type Access, roleOf } from "./access";
+import { type Access, mayGiveAnyone, roleOf } from "./access";
 import { countsAsHad, isRequired, workTypeOf } from "./onboarding";
 import {
   assignmentsOf,
@@ -191,8 +191,8 @@ export async function giveDefaultList(
   personId: Id<"adminUsers">,
   only?: Id<"onboardingTasks">,
 ): Promise<GivenList> {
-  // Nobody gives themselves a video or a document to sign.
-  if (personId === access.user._id) throw new Error("Not for yourself");
+  if (personId === access.user._id && !mayGiveAnyone(access))
+    throw new Error("Not for yourself");
   const person = await ctx.db.get(personId);
   if (!person) throw new Error(`No person ${personId}`);
   const missed = await readMissed(ctx, person);
