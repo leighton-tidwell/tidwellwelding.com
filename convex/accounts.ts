@@ -166,7 +166,7 @@ export const prepareTurnOn = internalMutation({
  * Turn an account on. Its old password never comes back with it: it always
  * needs a new one, from a link emailed to its own address. When that email
  * can't go out the account is still on, and people:sendLink sends another. They
- * also get what is on their default list and they never had.
+ * also get what they miss of their default list.
  */
 export const turnOn = action({
   args: turnOnArgs,

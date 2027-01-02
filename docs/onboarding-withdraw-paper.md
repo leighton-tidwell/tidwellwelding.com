@@ -1,7 +1,7 @@
 # Withdrawing a paper
 
 `node scripts/withdraw-sign-paper.mjs` withdraws one paper on the live site. From then
-on nobody can load, look at, publish, give, open to sign or sign its file. What the
+on nobody can upload, look at, publish, give, open to sign or sign its file. What the
 site checks and saves is in `docs/onboarding-papers.md`.
 
 ## Before you start
@@ -10,14 +10,17 @@ site checks and saves is in `docs/onboarding-papers.md`.
   only the statement or the audience was wrong. To use the paper again it needs a
   visible change, such as a new edition: the same text exported again can give the same
   file. Tell the owner this each time, before they decide.
-- **After it another paper can be published**, such as a corrected one
-  (`docs/onboarding-publish-paper.md`). That is a new document: people are given it anew,
-  and what they answered about the withdrawn one doesn't carry over.
+- **A corrected paper is a new document** (`docs/onboarding-publish-paper.md`), with
+  another title (`docs/onboarding-upload-paper.md`). It can be published before or after
+  this. People are given it anew, and what they answered about the withdrawn one doesn't
+  carry over.
 - It also works while the owner's account is off or isn't set in `ADMIN_OWNER_ID`. The
   open tasks can only be closed once it is on and set again.
 - You have the owner's decision in writing, with the SHA-256 of the cleaned file.
 - You have the ID of a version with that file: in the dashboard, the `_id` of its row in
-  `onboardingVersions`. A paper that was never published has none.
+  `onboardingVersions`. A draft that was never published has none. Withdraw one only if its
+  file must never come back: otherwise throw it away
+  (`docs/onboarding-upload-paper.md`).
 - You have a production deploy key made for this one time, in the Convex dashboard.
 
 This is also the emergency stop: withdraw the paper, then have its open tasks closed
@@ -37,8 +40,9 @@ It asks for the SHA-256, the version and your name. Then it says once more what 
 and goes on only after you type `withdraw`. It shows the site and asks for the key.
 Check the site, then paste the key: it isn't shown.
 
-It starts only where `scripts/load-sign-paper.mjs` does, and always goes to the live
-site.
+It doesn't start in CI, with a setting that starts with `NODE_`, with an argument or
+without a real terminal. It always goes to the live site, whatever the settings on your
+computer say.
 
 Afterwards, whatever the answer was: clear the clipboard and delete the key in the
 dashboard.
@@ -64,12 +68,12 @@ After two tries without a clear answer: stop, delete the key, and look at
 3. Have the open tasks closed, each on the page of that task
    (`docs/onboarding-close-task.md`). Who can close them is under
    "Closing it" in `docs/onboarding-give-paper.md`.
-4. Take the paper off its list in `convex/lib/signPapers.ts` with the next change.
 
 ## After a restore, or with older code
 
 - After the database is restored, withdraw every paper in the private record again
   before anybody signs. If the version in the record is gone, leave the version empty.
-  If the paper isn't known then, put it back on its list first.
+  The answer is then `Refused.` when nothing in the database has the file. It can't be
+  signed then, but it could be uploaded again, so keep it in the private record.
 - Once a paper is published, code from before withdrawing was built must not go live
   again: it doesn't check whether a paper was withdrawn.

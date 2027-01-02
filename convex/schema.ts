@@ -521,6 +521,9 @@ export default defineSchema({
     /** Missing means required. Read only by `isRequired`
      * (lib/onboarding.ts). */
     required: v.optional(v.boolean()),
+    /** Server time at which an open optional video became required. Missing on
+     * every other row. Only `mine` tells it, as `givenAt`. */
+    requiredSince: v.optional(v.number()),
     /** The last day to do it, "YYYY-MM-DD" on the shop's calendar. Missing
      * means no date. Saved by lib/onboardingAssign.ts and onboardingGroups.ts
      * (docs/onboarding-due-dates.md). */
@@ -608,6 +611,7 @@ export default defineSchema({
 
   // What the server read of one file of a video's version, at most one row for
   // each key. No row counts as waiting. Only lib/fileAttempts.ts writes it.
+  // Until all files of a video are read, it can't be given as required or started.
   // lib/onboardingFiles.ts says when a version's files are ready (`filesStateOf`)
   // and how long its video is (`lengthOf`). The site's server never sends the etag
   // to a browser. `onboardingOpenFile.openFile` gives it to that server with the
@@ -827,28 +831,66 @@ export default defineSchema({
     sentAt: v.optional(v.number()),
   }).index("by_job", ["jobId"]),
 
-  // A paper that was loaded, published since or not, at most one row for each
-  // SHA-256. Only the file's storage ID can change. Only
-  // convex/paperLoading.ts adds one. The cleanup in convex/uploads.ts keeps
-  // every file named here.
+  // A paper that was loaded or uploaded, published since or not, at most one row
+  // for each SHA-256. Of a loaded one only the file's storage ID can change. An
+  // uploaded one can get other words, and goes when somebody throws it away. Only
+  // convex/paperLoading.ts and convex/paperUpload.ts add one. The cleanup in
+  // convex/uploads.ts keeps every file named here.
   signDrafts: defineTable({
     storageId: v.id("_storage"),
     sha256: v.string(),
     bytes: v.number(),
     pages: v.number(),
     /** The designated owner when it was loaded: the owner account whose id was
-     * in ADMIN_OWNER_ID. */
-    ownerId: v.id("adminUsers"),
+     * in ADMIN_OWNER_ID. Only for one from the command line. */
+    ownerId: v.optional(v.id("adminUsers")),
+    /** When it was loaded, or uploaded or changed last. */
     loadedAt: v.number(),
+    /** Only for one that was uploaded, and cleaned by the server itself. */
+    upload: v.optional(
+      v.object({
+        kind: v.literal("sign"),
+        /** `RULES_VERSION` (src/lib/signed-pdf/upload-rules.ts) at that moment. */
+        rulesVersion: v.number(),
+        by: v.id("adminUsers"),
+        /** Who gave it other words last, if anyone did. */
+        changedBy: v.optional(v.id("adminUsers")),
+        /** Of the file as it was sent, which is kept nowhere. */
+        rawSha256: v.string(),
+        /** One SHA-256 over the words. */
+        wordsSha256: v.string(),
+      }),
+    ),
     /** What was approved with the file. A draft without them can't be published. */
     words: v.optional(signPaperWords),
     /** The day of the owner's yes to this file and these words, "YYYY-MM-DD". */
     yesOn: v.optional(v.string()),
   })
     .index("by_storage", ["storageId"])
-    .index("by_sha256", ["sha256"]),
+    .index("by_sha256", ["sha256"])
+    .index("by_raw_sha256", ["upload.rawSha256"]),
 
-  // Who looked at a loaded paper and the sample of its signed copy. They always
+  // The last upload of each account, so that it can be canceled while the file is
+  // checked. At most one row for each. Only convex/paperUpload.ts writes it.
+  signUploads: defineTable({
+    userId: v.id("adminUsers"),
+    /** The number that the page gave it. */
+    attempt: v.string(),
+    /** Its turn (convex/paperTurn.ts). None when it was canceled before it began. */
+    turn: v.optional(v.number()),
+    state: v.union(
+      v.literal("checking"),
+      v.literal("canceled"),
+      v.literal("saved"),
+    ),
+    /** Of the draft, once it is saved. */
+    sha256: v.optional(v.string()),
+    /** When its checks of the last hour began, for the limit of the whole site.
+     * None in the row of an account that only canceled. */
+    checks: v.optional(v.array(v.number())),
+  }).index("by_user", ["userId"]),
+
+  // Who looked at a draft and the sample of its signed copy. They always
   // get both at once. Rows are only ever added, by convex/paperLook.ts. It isn't in
   // signOpens, because looking at a paper is no step in signing it.
   signLooks: defineTable({
@@ -876,12 +918,12 @@ export default defineSchema({
     reason: signLoadReason,
   }),
 
-  // A paper's file that may no longer be loaded, looked at, published, given,
+  // A paper's file that may no longer be uploaded, looked at, published, given,
   // opened to sign or signed, in any version, for good. At most one row for each
   // SHA-256. Rows are only ever added, by convex/paperWithdrawing.ts.
   signWithdrawals: defineTable({
     sha256: v.string(),
-    /** The version it was asked for with. None for a paper that was only loaded. */
+    /** The version it was asked for with. None for a draft that was never published. */
     versionId: v.optional(v.id("onboardingVersions")),
     /** The designated owner at that moment, if there was an active one. It doesn't
      * say who ran it. */

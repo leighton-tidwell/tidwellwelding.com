@@ -1481,6 +1481,7 @@ describe("cleanOriginal", () => {
       part,
     );
   const PROFILE = "[/ICCBased 8 0 R]";
+  const INNER = "[/ICCBased 9 0 R]";
   it.each<[string, string, ...string[]]>([
     // Colors in place of the plain ones.
     [
@@ -1525,7 +1526,6 @@ describe("cleanOriginal", () => {
       grouped("/DeviceRGB"),
       grouped(CAL_RGB),
       grouped(LAB),
-      grouped(PROFILE),
       grouped("/Pattern"),
     ],
     [
@@ -1639,13 +1639,6 @@ describe("cleanOriginal", () => {
       colored(PROFILE, "3 /Range [0 1 0 1 0 2]"),
       colored(PROFILE, "3 /Range [0 1 0 0.9 0 1]"),
       colored(PROFILE, "3 /Range [-1 1 0 1 0 1]"),
-    ],
-    [
-      "a profile next to a plain color",
-      colored(PROFILE, "1 /Alternate /DeviceGray"),
-      colored(PROFILE, "1 /Alternate [/DeviceGray]"),
-      colored(PROFILE, "1 /Alternate [/Indexed /DeviceGray 1 (11)]"),
-      colored(PROFILE, `1 /Alternate ${CAL_GRAY}`),
     ],
     // States.
     [
@@ -2058,6 +2051,43 @@ describe("cleanOriginal", () => {
     ]) {
       await expect(clean(refused)).rejects.toThrow(SignedPdfError);
     }
+  });
+
+  it.each<[string, string, string]>([
+    [
+      "one number",
+      colored(PROFILE, "1 /Alternate [/DeviceGray]"),
+      "/S /DeviceGray",
+    ],
+    ["three numbers", colored(PROFILE), "/S /DeviceRGB"],
+    ["four numbers", colored(PROFILE, "4"), "/S /DeviceCMYK"],
+    [
+      "a list",
+      colored("[/Indexed [/ICCBased 8 0 R] 1 <000000FFFFFF>]"),
+      "[/Indexed /DeviceRGB 1",
+    ],
+    ["a group", grouped(PROFILE), "/CS /DeviceRGB"],
+    [
+      "a drawing",
+      objects({
+        4: page(6).replace("<</Font", "<</XObject <</X 8 0 R>> /Font"),
+        8: stream("", `${FORM} /Group <</S /Transparency /CS ${INNER}>>`),
+        9: stream(profile("RGB "), "/N 3"),
+      }),
+      "/CS /DeviceRGB",
+    ],
+  ])(
+    "writes the colors of %s with a profile as plain ones",
+    async (_, original, plain) => {
+      const text = await cleanText(original);
+      expect(text).toContain(plain);
+      expect(text).not.toContain("/ICCBased");
+    },
+  );
+
+  it("leaves out what stands in place of plain colors", async () => {
+    const text = await cleanText(standing("DefaultRGB", "8 0 R"));
+    expect(text).not.toMatch(/DefaultRGB|ICCBased/);
   });
 
   it("takes the strength of each ink", async () => {
@@ -2524,22 +2554,6 @@ describe("cleanOriginal", () => {
           Buffer.from([0, 32, 0, 110, 0, 32]),
           "/DecodeParms <</Predictor 12 /Columns 1>>",
         ),
-      }),
-    ],
-    [
-      "a page that mixes its colors with a profile, which the sample can't keep",
-      // A form may: the sample keeps the profile of a form.
-      objects({
-        4: page(6).replace("<</Font", "<</XObject <</X 8 0 R>> /Font"),
-        8: stream(
-          "",
-          `${FORM} /Group <</S /Transparency /CS [/ICCBased 9 0 R]>>`,
-        ),
-        9: stream(profile("RGB "), "/N 3"),
-      }),
-      grouped(PROFILE),
-      many(150, "/Group <</S /Transparency /CS [/ICCBased 8 0 R]>>", {
-        8: stream(profile("RGB "), "/N 3"),
       }),
     ],
   ])("refuses %s", async (_, taken, ...all) => {

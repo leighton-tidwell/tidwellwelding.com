@@ -1,16 +1,29 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
+import { recheckQuestions, useAskHere } from "./ask";
 import { editionDayOf } from "./figures";
 import { About } from "./paper";
+import { useHere } from "./paper-common";
 import { PaperFiles, useLook } from "./paper-files";
 import { PublishIt, type PublishProps } from "./paper-publish";
 import { LoadingState, PageHeader, RecordGone } from "./shell";
+import { useWork } from "./use-work";
 
-type DraftProps = Pick<PublishProps, "token" | "back" | "onPublished">;
+export type DraftProps = Pick<
+  PublishProps,
+  "token" | "back" | "onPublished"
+> & {
+  /** Opens the page to change its words or its file. Only for the accounts that
+   * run signing. */
+  onChange?: () => void;
+  /** It can't be shown here any more, and why. */
+  onGone: (why: string) => void;
+};
 
 /** One document that was loaded and waits to be published. */
 export function PaperDraft({ id, ...props }: DraftProps & { id: string }) {
@@ -36,8 +49,10 @@ export function PaperDraft({ id, ...props }: DraftProps & { id: string }) {
 
 type Draft = FunctionReturnType<typeof api.paperLook.loaded>[number];
 
-function DraftPage(props: Omit<PublishProps, "look" | "onUnanswered">) {
-  const { token, draft, back } = props;
+type PageProps = DraftProps & Pick<PublishProps, "draft" | "onSent">;
+
+function DraftPage(props: PageProps) {
+  const { token, draft, back, onChange } = props;
   const { sha256, pages, words } = draft;
   const look = useLook(token, sha256, true);
   const editionDate = editionDayOf(words.editionDate);
@@ -52,10 +67,9 @@ function DraftPage(props: Omit<PublishProps, "look" | "onUnanswered">) {
       />
       <div className="adm-paper adm-stack">
         <About paper={{ ...words, pages, editionDate }}>
-          <p className="admin-note">
-            You can't change these here. If anything is wrong, don't publish it.
-            Tell whoever looks after the site.
-          </p>
+          {onChange && !unanswered ? (
+            <ChangeIt {...props} onChange={onChange} />
+          ) : null}
         </About>
         <PaperFiles title={words.title} look={look} />
         <PublishIt
@@ -64,6 +78,80 @@ function DraftPage(props: Omit<PublishProps, "look" | "onUnanswered">) {
           onUnanswered={() => setUnanswered(true)}
         />
       </div>
+    </>
+  );
+}
+
+/** What can still be done with it while nobody has it. */
+function ChangeIt({
+  token,
+  draft: { sha256, words, wordsSha256 },
+  onSent,
+  onChange,
+  onGone,
+}: PageProps & { onChange: () => void }) {
+  const throwAway = useMutation(api.paperUpload.throwAway);
+  const askHere = useAskHere();
+  const here = useHere();
+  const { busy, error, run } = useWork();
+  const [isOther, setIsOther] = useState(false);
+  const now = useRef(wordsSha256);
+  useEffect(() => {
+    now.current = wordsSha256;
+    // A yes was for the words that were there when it was asked.
+    recheckQuestions();
+  }, [wordsSha256]);
+
+  const send = async () => {
+    let result = "";
+    setIsOther(false);
+    // It leaves the list before the answer is here.
+    onSent(true);
+    const isDone = await run(async () => {
+      ({ result } = await throwAway({ token, sha256, wordsSha256 }));
+    }, "We didn't get an answer. Look at the list before you try again.");
+    if (!isDone || result === "changed") {
+      onSent(false);
+      setIsOther(isDone);
+    } else if (here.current)
+      onGone(
+        result === "published"
+          ? `${words.title} is published already, so it can't be thrown away.`
+          : `${words.title} is gone.`,
+      );
+  };
+  const press = () => {
+    if (busy) return;
+    askHere({
+      text: `Throw away ${words.title}?`,
+      more: "Nobody has it. The file and what you typed are gone for good.",
+      yes: "Throw it away",
+      no: "Keep it",
+      onYes: send,
+      holds: () => now.current === wordsSha256,
+    });
+  };
+
+  return (
+    <>
+      <div className="admin-actions">
+        <Button
+          variant="secondary"
+          onClick={() => (busy ? undefined : onChange())}
+          harmless
+        >
+          Change the words
+        </Button>
+        <Button variant="secondary" ariaBusy={busy} onClick={press}>
+          Throw it away
+        </Button>
+      </div>
+      {isOther || error ? (
+        <div className="admin-gate__error" role="alert">
+          {error ||
+            "This document was changed meanwhile, so it wasn't thrown away. Look at it before you try again."}
+        </div>
+      ) : null}
     </>
   );
 }

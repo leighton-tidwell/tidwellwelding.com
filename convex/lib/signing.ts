@@ -203,15 +203,15 @@ async function newestRelease(
 
 /**
  * The newest release of a document the caller may give their password for, or an
- * error: it is their own open task to sign, fits their work type, and was opened
- * in this session. Works while locked.
+ * error: it is their own open task to sign, its file wasn't withdrawn, it fits their
+ * work type, and it was opened in this session. Works while locked.
  */
 export async function requireOpened(
   ctx: Ctx,
   token: string,
   assignmentId: Id<"onboardingAssignments">,
 ): Promise<Doc<"signOpens">> {
-  const { access, assignment } = await ownOpenAssignment(
+  const { access, assignment, version } = await ownOpenAssignment(
     ctx,
     token,
     assignmentId,
@@ -219,6 +219,7 @@ export async function requireOpened(
   );
   const session = await findSession(ctx, token);
   if (!session) throw new Error("The session was there a moment ago");
+  if (await isWithdrawn(ctx, version.file)) throw new ConvexError(WITHDRAWN);
   await requireFits(ctx, access.user, assignment.versionId);
   return await newestRelease(ctx, session, assignment);
 }

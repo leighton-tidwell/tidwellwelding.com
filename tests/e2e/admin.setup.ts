@@ -67,8 +67,8 @@ setup(
   },
 );
 
-// The local backend has no ADMIN_OWNER_ID. It gets one once and keeps it: what an
-// earlier run saved belongs to that account.
+// A local backend that wasn't seeded has no ADMIN_OWNER_ID. It gets one once
+// and keeps it: what an earlier run saved belongs to that account.
 setup("a local backend has a designated owner", () => {
   const ownerId = convexLocal("env", "get", "ADMIN_OWNER_ID");
   // Only an empty answer means that there is none.

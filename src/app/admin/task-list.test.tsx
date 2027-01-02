@@ -248,12 +248,12 @@ describe("the list", () => {
     ],
     [
       "a file couldn't be read and it has no length yet",
-      "Video · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      "Video · On none of your lists We can't use all of its files. Upload other ones in Resources.",
       video("failed"),
     ],
     [
       "a file couldn't be read and it has a length",
-      "Video, 1 minute · On none of your lists We couldn't read all of its files. Upload them again in Resources.",
+      "Video, 1 minute · On none of your lists We can't use all of its files. Upload other ones in Resources.",
       video("failed", 60_000),
     ],
   ])("a video isn't ready yet when %s", (_, line, files) => {
@@ -344,6 +344,7 @@ describe("the list", () => {
   );
 
   test("a video deleted in Resources says so, and can't come back", () => {
+    as("onboarding.manage", "resources.manage");
     const gone = { ...video("ready"), deleted: true as const };
     show([task({ active: false, video: gone }), task({ active: false })]);
     screen.getByText(
@@ -385,6 +386,8 @@ describe("the list", () => {
 });
 
 describe("stop and bring back", () => {
+  beforeEach(() => as("onboarding.manage", "resources.manage"));
+
   /** The server's list changes before its answer comes, but not at once. */
   const moves = (it: Task) => {
     server.answer = async () => {
@@ -533,6 +536,7 @@ describe("who can bring a document to sign back", () => {
       );
 
   test("HR is told who can, and who runs signing has the button", async () => {
+    as("onboarding.manage", "resources.manage");
     const page = show(stopped());
     await open("No longer in use");
     expect(withButton()).toEqual(["Ladders", "Handbook"]);
@@ -566,9 +570,36 @@ describe("who can bring a document to sign back", () => {
       />,
     );
     await open("No longer in use");
-    expect(withButton()).toEqual(["Ladders", "Handbook"]);
-    expect(screen.queryByText(ONLY)).toBeNull();
+    expect(withButton()).toEqual(["Handbook"]);
+    expect(screen.queryByText(/^Only /)).toBeNull();
   });
+});
+
+test("who doesn't manage Resources is told who can bring a video back, and still stops one", async () => {
+  const ONLY = "Only somebody who manages Resources can bring this video back.";
+  const back = () => screen.queryByRole("button", { name: "Bring it back" });
+  const stopped = task({ title: "Ladders", active: false });
+  const page = show([stopped]);
+  await open("No longer in use");
+  expect(screen.getByText(ONLY).closest("li")).toHaveTextContent("Ladders");
+  expect(back()).toBeNull();
+  // An owner does it also without the permission.
+  Object.assign(server.me as object, { role: "owner" });
+  await redraw(page, { ...stopped });
+  expect(back()).not.toBeNull();
+  expect(screen.queryByText(ONLY)).toBeNull();
+
+  as("onboarding.manage");
+  const gone = { ...video("ready"), deleted: true as const };
+  await redraw(
+    page,
+    { ...stopped, active: true },
+    task({ active: false, video: gone }),
+  );
+  await open("Ladders");
+  screen.getByRole("button", { name: "Stop using it" });
+  screen.getByText("It was deleted in Resources, so it can't be brought back.");
+  expect(screen.queryByText(ONLY)).toBeNull();
 });
 
 describe("a video gets ready while its row is open", () => {

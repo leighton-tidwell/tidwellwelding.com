@@ -97,7 +97,8 @@ const MAX_WITNESS_NAME = 200;
 
 /** One answer for a task that is someone else's, ended, of another kind or not
  * there, so that nobody can find out which tasks exist. Starting a video that
- * isn't in Resources gets it too. */
+ * isn't in Resources gets it too, and so does the first start of one that was
+ * deleted there. */
 export const NOT_OPEN = "That task is not open for you.";
 
 /** A real day on the shop's calendar, from the one the assigned version was
@@ -287,6 +288,14 @@ export type Misfit = typeof misfitValidator.type;
 export const isRequired = ({
   required,
 }: Pick<Assignment, "required">): boolean => required !== false;
+
+/** Whether the person had the task, so that it isn't missing: it is required,
+ * however it ended, or they finished it as optional. One that is optional and
+ * open or closed doesn't count. The one rule for that, for a default list and for
+ * the starter tasks. Only a video can be optional. */
+export const countsAsHad = (
+  assignment: Pick<Assignment, "required" | "state">,
+): boolean => isRequired(assignment) || assignment.state === "done";
 
 /**
  * The work type that counts for somebody, for which documents fit and for the

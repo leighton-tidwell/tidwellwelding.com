@@ -3,9 +3,9 @@
 Every day at 10:00 UTC, an hour after the cleanup of uploads, `start` in
 `convex/signedFileCheck.ts` checks that every file signing depends on is still in
 storage and is still the one its row means. It counts, and keeps which signed copies are
-wrong. It changes, moves and removes no file, and no row but its own. The page "Documents
-for signing" names those copies, see [Which copies](#which-copies). The other numbers are
-on no screen yet, and nothing waits for the check.
+wrong. It changes, moves and removes no file, and no row but its own. The page "Documents"
+names those copies, see [Which copies](#which-copies). The other numbers are on no screen
+yet, and nothing waits for the check.
 
 ## What it compares
 
@@ -28,7 +28,7 @@ One broken document counts once under `documents` and once more for each signatu
 
 It compares with the size and SHA-256 that storage noted when the file arrived. It
 doesn't read the files again, and it doesn't look for files that no row names. A
-paper that is loaded but not published (`signDrafts`) isn't checked either.
+draft that isn't published (`signDrafts`) isn't checked either.
 `storedState` in `convex/lib/storedFile.ts` does the comparing for one file.
 
 A SHA-256 counts only as 64 hex characters or, from storage, as the base64 of its 32

@@ -1,6 +1,8 @@
 "use client";
 
 import { useAction, useQuery } from "convex/react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, Icon } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -14,6 +16,8 @@ import { Dotted, Email, ScreenBoundary } from "./shell";
 import { useOpenPdf } from "./use-open-pdf";
 
 type Holder = Paper["holders"][number];
+/** How many people show before "Show all". */
+const AT_FIRST = 10;
 
 const when = (ms: number) => `${formatDay(ms)}, ${formatClock(ms)}`;
 
@@ -21,16 +25,39 @@ const when = (ms: number) => `${formatDay(ms)}, ${formatClock(ms)}`;
  * what an account may not know, so nothing here asks who is looking. */
 export function WhoHasIt(props: PaperProps) {
   const { holders, active, withdrawnAt, runsSigning } = props.paper;
+  const [all, setAll] = useState(false);
+  const people = useRef<HTMLUListElement>(null);
   if (holders.length > 0) {
+    // Who still has to sign first. The rest stays in the order of the server.
+    const toDo = holders.filter(({ state }) => state === "toDo");
+    const rest = holders.filter(({ state }) => state !== "toDo");
+    const shown = [...toDo, ...rest].slice(0, all ? undefined : AT_FIRST);
+    const showAll = () => {
+      flushSync(() => setAll(true));
+      // The button is gone, so the focus goes to the first one that is new.
+      const next = people.current?.children[AT_FIRST];
+      if (next instanceof HTMLElement) next.focus();
+    };
     return (
       <Card>
-        <ul className="ob-people">
-          {holders.map((holder) => (
-            <li key={holder.assignmentId} className="adm-stack">
+        <ul ref={people} className="ob-people">
+          {shown.map((holder) => (
+            <li
+              key={holder.assignmentId}
+              className="adm-stack"
+              tabIndex={all ? -1 : undefined}
+            >
               <HasIt {...props} holder={holder} />
             </li>
           ))}
         </ul>
+        {shown.length < holders.length ? (
+          <div className="admin-actions admin-actions--flush">
+            <Button variant="secondary" onClick={showAll} harmless>
+              Show all {holders.length}
+            </Button>
+          </div>
+        ) : null}
       </Card>
     );
   }

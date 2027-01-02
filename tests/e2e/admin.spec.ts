@@ -2096,7 +2096,8 @@ test.describe("a person's required tasks", () => {
       role: "employee",
       name,
     });
-    // No video can be given yet, so two are put in the server's own answer.
+    // No video here is ready to be given, so two are put in the server's own
+    // answer.
     const open = {
       assignmentId: "open",
       taskId: "open",
@@ -3076,8 +3077,7 @@ test.describe("on a phone", () => {
         name: i ? `Person ${i}` : `Jo ${"Examplename".repeat(5)}`,
       })),
     ];
-    // No screen gives videos or due dates yet, so these are put in the server's
-    // answer.
+    // No video here is ready to be given, so these are put in the server's answer.
     await page.routeWebSocket(/\/sync$/, (socket) => {
       const server = socket.connectToServer();
       const asked = new Set<number>();
@@ -3596,7 +3596,7 @@ test("HR invites somebody, reads what they got and gives what is missing", {
   expect(y).toBeGreaterThanOrEqual(4);
   expect(y).toBeLessThan(40);
   const person = section.locator(".admin-list > li").filter({ hasText: name });
-  await expect(person).toContainText(`${clip} Videos can't be given yet.`);
+  await expect(person).toContainText(`${clip} This video isn't ready yet.`);
   await expect(person.getByRole("button")).toHaveCount(0);
 
   // Put on the list after they got it, so nothing stops this one.

@@ -57,6 +57,8 @@ export type View =
     }
   | { name: "papers" }
   | { name: "paper"; id: string }
+  /** With the SHA-256 of the document whose words change. */
+  | { name: "paper-add"; id?: string }
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
@@ -97,6 +99,7 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   "task-list": "onboarding",
   papers: "onboarding",
   paper: "onboarding",
+  "paper-add": "onboarding",
   time: "time",
   settings: "settings",
   profile: "profile",
@@ -191,6 +194,7 @@ export function viewIn(search: string): View | null {
     screen === "people" ||
     screen === "time" ||
     screen === "onboarding-lists" ||
+    screen === "paper-add" ||
     (screen === "onboarding" && id === "not-given") ||
     (screen === "tasks" && id === "optional-videos");
   // The address holds plain text. The server checks that an id is a real one.

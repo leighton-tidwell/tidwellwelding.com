@@ -86,6 +86,8 @@ function valueFor(json: ValidatorJSON, all: boolean): unknown {
       return 1;
     case "boolean":
       return true;
+    case "bytes":
+      return new ArrayBuffer(8);
     case "null":
       return null;
     case "literal":

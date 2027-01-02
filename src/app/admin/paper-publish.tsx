@@ -10,7 +10,7 @@ import { recheckQuestions, useAskHere } from "./ask";
 import { failureText } from "./failure-text";
 import { Note } from "./note";
 import { noticesOf, type Paper, PUBLISHED } from "./paper";
-import type { Did } from "./paper-common";
+import { type Did, useHere } from "./paper-common";
 import { fileRow, isFinal, type Look } from "./paper-files";
 import { type Answered, passwordProblem } from "./password-form";
 import { type Back, ScreenBoundary } from "./shell";
@@ -56,7 +56,7 @@ const LOOK_AGAIN: Partial<Record<Answer, string>> = {
   changed:
     "Something changed after you looked. Read the statement, open both files again, then tick both boxes again.",
   lookAgain:
-    "You opened the files more than 30 minutes ago. Open both again, then tick both boxes again.",
+    "You looked at it more than 30 minutes ago. Look at both files again.",
 };
 
 const NOT_PUBLISHED = "Not published.";
@@ -87,8 +87,9 @@ export function PublishIt(props: PublishProps) {
 }
 
 function Publishing(props: PublishProps) {
-  const { token, look, back } = props;
-  const now = useQuery(api.paperPublishing.canPublish, { token });
+  const { token, draft, look, back } = props;
+  const { sha256 } = draft;
+  const now = useQuery(api.paperPublishing.canPublish, { token, sha256 });
   /** What the server said last, until it says something else by itself. */
   const [said, setSaid] = useState<{ state: string; at?: Now } | null>(null);
   /** Publishing changes `now` too, often before the answer is here. */
@@ -147,11 +148,8 @@ function Publishing(props: PublishProps) {
           </div>
         </section>
       ) : state === "already" ? (
-        <Note icon="info" title="Another document is published already">
-          <p>
-            Only one document can be published for now. You can still look at
-            this one.
-          </p>
+        <Note icon="info" title="This document is published already">
+          <p>It can't be published again. You can still look at both files.</p>
         </Note>
       ) : (
         <Note icon="info" title="Nothing can be published yet">
@@ -185,13 +183,7 @@ function PublishForm({
   const [ticks, setTicks] = useState({ statement: false, sample: false });
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState("");
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  const here = useHere();
 
   const agree =
     words.act === "agreed"

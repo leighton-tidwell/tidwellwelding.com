@@ -656,6 +656,8 @@ describe("a document that took another's place", () => {
       "./lib/onboardingCatalog.ts replacedBy: newId",
       // The words of a paper that is loaded, on its draft.
       "./lib/paperWords.ts audience: v.string()",
+      // Whether the words sent with one can be saved.
+      './lib/paperWords.ts audience: audience === "contractor"',
       './lib/signPapers.ts audience: v.literal("contractor")',
       // What the tests save by hand.
       './lock.setup.ts audience: kind === "video" ? undefined : "contractor"',
@@ -713,7 +715,7 @@ describe("a document that took another's place", () => {
     }
   });
 
-  test("only giving saves an assignment and asks whether videos can be given, and only saving a resource links a task to it", () => {
+  test("only giving saves an assignment, nothing refuses every video, and only saving a resource links a task to it", () => {
     const giving = "./lib/onboardingAssign.ts";
     const catalog = "./lib/onboardingCatalog.ts";
     for (const [name, files] of [
@@ -728,12 +730,8 @@ describe("a document that took another's place", () => {
           "./testing.setup.ts",
         ],
       ],
-      // Its import, then `requireGivable` and `requireMadeRequired`, then where
-      // it is made.
-      [
-        /\brequireVideosCanBeGiven\b/g,
-        [giving, giving, giving, "./lib/videosCanBeGiven.ts"],
-      ],
+      // Only accepted, for answers from before.
+      [/\bvideosOff\b/g, [giving]],
     ] as const) {
       const found = Object.entries(sources).flatMap(([file, source]) =>
         Array.from(source.matchAll(name), () => file),
@@ -1248,6 +1246,50 @@ describe("who may", () => {
     ]);
   });
 
+  test("a video is brought back by who manages resources or is an owner, and a document by who could before", async () => {
+    const owner = await person(t, "owner");
+    const developer = await person(t, "developer");
+    vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+    vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
+    const film = await make("video");
+    const page = await make("acknowledge");
+    const paper = await make("sign");
+    const comesBack = async (taskId: Id<"onboardingTasks">, by = hr) => {
+      await retire(taskId);
+      await unretire(taskId, by);
+      const task = await t.run((ctx) => ctx.db.get(taskId));
+      expect(task).toMatchObject({ active: true });
+    };
+    const staysStopped = async (
+      taskId: Id<"onboardingTasks">,
+      by: typeof hr,
+      data: string,
+    ) => {
+      await retire(taskId);
+      const before = await stored();
+      await expect(unretire(taskId, by)).rejects.toMatchObject({ data });
+      expect(await stored()).toEqual(before);
+    };
+    const VIDEO =
+      "Only somebody who manages Resources can bring this video back.";
+    const PAPER =
+      "Only an account that runs signing can bring this document back.";
+
+    for (const by of [hr, developer, owner]) await comesBack(film, by);
+    await staysStopped(paper, hr, PAPER);
+
+    for (const { id } of [hr, developer, owner]) {
+      await override(id, "resources.manage", "deny");
+    }
+    await staysStopped(film, hr, VIDEO);
+    await staysStopped(film, developer, VIDEO);
+    // An owner does it also without the permission.
+    await comesBack(film, owner);
+    await comesBack(page, hr);
+    await staysStopped(paper, hr, PAPER);
+    await comesBack(paper, developer);
+  });
+
   test("someone signed out, or a worker, can't rename, retire or bring back", async () => {
     const taskId = await make("video");
     const worker = await person(t, "employee");
@@ -1537,13 +1579,20 @@ describe("every public function Convex deploys", () => {
     );
   const ofOnboarding = (file: string) => file.startsWith("./onboarding");
 
-  test("only looking at a paper and publishing it take a file's hash, none a stored size, and none of onboarding a key", () => {
+  test("only the calls for papers take a file's hash, none a stored size, and none of onboarding a key", () => {
     expect(matching((_, file) => ofOnboarding(file))).not.toEqual([]);
-    // They only say which loaded paper is meant. The server compares it with the
-    // list and works it out again from the file.
+    // They only say which paper is meant. The server works it out again from the
+    // file. `upload` takes the file itself, and no hash or size of it.
     expect(
       matching((fn) => /"(sha256|hash|fingerprint|bytes)"/.test(argsOf(fn))),
-    ).toEqual(["./paperLook.ts check", "./paperPublishing.ts publish"]);
+    ).toEqual([
+      "./paperLook.ts check",
+      "./paperPublishing.ts canPublish",
+      "./paperPublishing.ts publish",
+      "./paperUpload.ts upload",
+      "./paperUpload.ts changeWords",
+      "./paperUpload.ts throwAway",
+    ]);
     // An upload of a resource does announce its size.
     expect(
       matching(

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as papers from "../../convex/lib/signPapers";
+import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
 import {
   isKeyFor,
   LIVE_URL,
@@ -101,7 +102,7 @@ const sentBytes = () => Buffer.from(sent().file.$bytes, "base64").byteLength;
 
 test("the address and the limit are the ones the job has", () => {
   expect(LIVE_URL).toBe(papers.LIVE_URL);
-  expect(MAX_PAPER_BYTES).toBe(papers.MAX_PAPER_BYTES);
+  expect(MAX_PAPER_BYTES).toBe(MAX_ORIGINAL_BYTES);
 });
 
 describe("a site and its key", () => {

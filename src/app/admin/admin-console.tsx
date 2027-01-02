@@ -45,6 +45,7 @@ import { OnboardingDoor } from "./onboarding-progress";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
+import { PaperAdd } from "./paper-add";
 import { PaperList } from "./papers";
 import People from "./people";
 import { PersonTask } from "./person-task";
@@ -471,7 +472,10 @@ function Screens({
 
   const can = (permission: Permission) => me.permissions.includes(permission);
   const opening = openingSection(me.role, sections);
-  const refused = picked !== null && !mayOpen(picked, sections, can);
+  const refused =
+    picked !== null &&
+    (!mayOpen(picked, sections, can) ||
+      (picked.name === "paper-add" && !me.runsSigning));
   const first = opening && HOME_OF[opening];
   const asked = picked && !refused ? picked : first;
   const view = asked ? asSeen(asked, can) : null;
@@ -765,6 +769,32 @@ function Screens({
           opensCopies={can(OTHERS_COPIES)}
           back={toOnboarding}
           onOpen={(id) => go({ name: "paper", id })}
+          onAdd={me.runsSigning ? () => go({ name: "paper-add" }) : undefined}
+        />
+      )}
+      {view?.name === "paper-add" && (
+        <PaperAdd
+          key={view.id ?? "new"}
+          token={token}
+          back={{
+            label: "Documents",
+            to: { name: "papers" },
+            onOpen: openPapers,
+          }}
+          changes={view.id}
+          onCancel={() =>
+            go(view.id ? { name: "paper", id: view.id } : { name: "papers" })
+          }
+          onSaved={(id) => {
+            if (view.id) {
+              setDone({
+                text: "You changed it. Look at both files again.",
+                on: "paper",
+                quiet: false,
+              });
+            }
+            go({ name: "paper", id });
+          }}
         />
       )}
       {view?.name === "paper" && (
@@ -772,7 +802,7 @@ function Screens({
           token={token}
           id={view.id}
           back={{
-            label: "Documents for signing",
+            label: "Documents",
             to: { name: "papers" },
             onOpen: openPapers,
           }}
@@ -780,7 +810,18 @@ function Screens({
             can("users.read") ? () => go({ name: "people" }) : undefined
           }
           fresh={published?.id === view.id && published.visit === visit}
+          onChange={
+            me.runsSigning
+              ? () => go({ name: "paper-add", id: view.id })
+              : undefined
+          }
+          onGone={(text) => {
+            setDone({ text, on: "papers", quiet: false });
+            // In place of its page, which Back would open to show nothing.
+            settle({ name: "papers" });
+          }}
           onPublished={(id) => {
+            setDone({ text: "", on: "", quiet: false });
             setPublished({ id, visit });
             // In place of the loaded one, which is gone from its list.
             settle({ name: "paper", id });

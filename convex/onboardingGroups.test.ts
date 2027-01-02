@@ -12,10 +12,6 @@ import {
   type T,
 } from "./testing.setup";
 
-/** Videos can be given here. onboardingAssign.test.ts shows that they can't yet. */
-vi.mock("./lib/videosCanBeGiven", () => ({
-  requireVideosCanBeGiven: () => undefined,
-}));
 /** Each time files are asked for saves one row, with the versions in its key. */
 vi.mock("./lib/onboardingFiles", async (original) => ({
   ...(await original<object>()),

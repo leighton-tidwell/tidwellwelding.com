@@ -38,12 +38,12 @@ New files for the same video and a new edition of the same document are fine: th
 
 ## Two questions about one person
 
-Both look at every task the person was ever given, in any version. A task given as required counts however it ended: done, signed on paper, declined or closed. Whether it is required is read as it is now, so one that was made optional later no longer counts.
+Both look at every task the person was ever given, in any version. A required task counts as given however it ended: done, signed on paper, declined or closed. An optional video counts only once they finished it, not while it is open or when it was closed by hand. Whether it is required is read as it is now. A [default list](onboarding-default-list.md#what-they-get) goes by the same rule (`countsAsHad` in `convex/lib/onboarding.ts`).
 
-- **`missingToday`** lists the keys that count today and were never given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
-- **`hasWholeSet`** says whether every key was given, also the ones that don't count today.
+- **`missingToday`** lists the keys that count today and don't count as given. Videos and documents always count, and the W-9 only while W-9s are on. Nothing is missing for an account that is off. An invited person counts like any other. `missingWith` is the same list for the switch it is given, also for an account that is off.
+- **`hasWholeSet`** says whether every key counts as given, also the ones that don't count today.
 
-A key with nothing behind it counts as never given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
+A key with nothing behind it never counts as given, also for people who were given its task before. Nothing is missing for people it doesn't cover, and they never have the whole set.
 
 ## Setting or clearing the task behind a key
 
@@ -88,7 +88,7 @@ To undo the first setting of a key, clear it. To undo a change from one task to 
 It refuses, with or without `save`:
 
 - a task that can't be behind the key (see above)
-- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does. Only one document that isn't withdrawn can be published at a time, so `pay` and `safety` can't both be set yet
+- a document to acknowledge or sign that has no edition stored. [Publishing a paper](onboarding-publish-paper.md) stores one, and nothing else does
 - a document that was withdrawn ([papers](onboarding-papers.md))
 - a video task whose video isn't in Resources
 - a task that is already behind another key
@@ -102,4 +102,4 @@ A key with two rows is repaired by setting or clearing it: both rows go, and set
 
 Setting writes the row in `onboardingStarterTasks` and one `onboarding.starterTask.set` line in the audit log. Clearing deletes the row and writes one `onboarding.starterTask.clear` line. Both lines name the tasks before and after, have the reason "by hand" and no person. Setting the same task again, or clearing a key that has none, writes nothing. Neither one gives anybody a task, takes one away or changes the task itself.
 
-A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. Another document can be published after that ([publishing a paper](onboarding-publish-paper.md)). Set its task behind the key once there is one.
+A key stays as it is when its document is withdrawn later. Whoever was given the document still counts as given it, and nobody else can be given it. To replace it, publish another document ([publishing a paper](onboarding-publish-paper.md)) and set its task behind the key.

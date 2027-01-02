@@ -21,7 +21,7 @@ type File = { sha256: string; bytes: number };
 type Try = { jobId: Id<"signCopyJobs">; turn?: number };
 
 /** The stored file, if it is exactly this one. */
-async function read(
+export async function readStored(
   ctx: ActionCtx,
   storageId: Id<"_storage">,
   { sha256, bytes }: File,
@@ -43,7 +43,7 @@ async function makeCopy(
   const { facts, original } = loaded;
   if (!original.storageId) return "original missing";
   if (original.sha256 !== facts.sha256) return "original changed";
-  const file = await read(ctx, original.storageId, original);
+  const file = await readStored(ctx, original.storageId, original);
   if (typeof file === "string") return `original ${file}`;
   if ((await fingerprint(pageTexts(facts))) !== facts.textsSha256) {
     return "texts changed";
@@ -55,7 +55,7 @@ async function makeCopy(
   const storageId = await ctx.storage.store(
     new Blob([copy], { type: "application/pdf" }),
   );
-  if (typeof (await read(ctx, storageId, made)) === "string") {
+  if (typeof (await readStored(ctx, storageId, made)) === "string") {
     return "not stored";
   }
   await ctx.runMutation(internal.signedCopies.keep, {

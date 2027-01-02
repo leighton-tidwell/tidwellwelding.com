@@ -6,6 +6,7 @@ import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { api } from "../../../convex/_generated/api";
+import type { Role } from "../../../convex/lib/permissions";
 import AdminConsole from "./admin-console";
 import { startSession } from "./unsaved-changes";
 
@@ -121,6 +122,13 @@ export const paper = (fields: Partial<Paper> = {}): Paper => ({
   holders: fields.holder ? [each(fields.holder, fields)] : [],
   ...fields,
 });
+/** Who is looking: an account that runs signing, or another one, such as HR's. */
+export const signs = (runsSigning: boolean, role: Role = "owner") => {
+  server.reads["people:me"] = {
+    ...{ id: "me", name: "Sam Example", role, runsSigning },
+    permissions: ["users.read", "onboarding.manage"],
+  };
+};
 export const SHA = "a".repeat(64);
 /** One that waits to be published. */
 export const draft = (fields: Partial<Draft> = {}): Draft => ({

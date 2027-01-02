@@ -2,7 +2,7 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ConvexError, type Infer, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import { sha256Hex } from "./auth";
-import { requireAccess } from "./lib/access";
+import { mayRunSigning, requireAccess } from "./lib/access";
 import { NO_PAPER, NO_SAMPLE, WRONG_FILE } from "./lib/paperAnswers";
 import { type ReadyDraft, readyDraft, readyDrafts } from "./lib/paperDrafts";
 import { isPublished } from "./lib/paperJobs";
@@ -54,13 +54,15 @@ const looked = about.extend({
   sample: v.bytes(),
 });
 
-/** The papers that are loaded, can be looked at and aren't published, the one
- * loaded last first. `check` still gives a published one. */
+/** The papers that were uploaded or loaded, can be looked at and aren't published,
+ * the newest first. Nothing for an account that doesn't run signing. `check` still
+ * gives a published one. */
 export const loaded = query({
   args: { token: v.string() },
   returns: v.array(about),
   handler: async (ctx, { token }) => {
-    await requireAccess(ctx, token, "onboarding.manage");
+    const { user } = await requireAccess(ctx, token, "onboarding.manage");
+    if (!(await mayRunSigning(ctx, user))) return [];
     const ready: ReadyDraft[] = [];
     for (const draft of await readyDrafts(ctx)) {
       if (!(await isPublished(ctx, draft.sha256))) ready.push(draft);
@@ -72,7 +74,7 @@ export const loaded = query({
 const args = { token: v.string(), sha256: v.string() };
 
 /**
- * Gives a loaded paper and the sample of its signed copy, both as files. There is
+ * Gives a paper and the sample of its signed copy, both as files. There is
  * never a link to them, and nothing sent back says where they are stored.
  *
  * The look is saved before the files leave the server, with the SHA-256 of both, so
@@ -108,15 +110,19 @@ export const check = action({
   },
 });
 
-/** The caller and the paper, or an error. Without the permission, the answer is
- * the same for a paper that is there and one that isn't. */
+/** The caller and the paper, or an error. A draft is only for the accounts that run
+ * signing: for everybody else it isn't there. */
 async function requireDraft(
   ctx: MutationCtx,
   { token, sha256 }: { token: string; sha256: string },
 ) {
   const access = await requireAccess(ctx, token, "onboarding.manage");
   const draft = await readyDraft(ctx, sha256);
-  if (!draft) throw new ConvexError(NO_PAPER);
+  const mayLook =
+    draft &&
+    ((await mayRunSigning(ctx, access.user)) ||
+      (await isPublished(ctx, sha256)));
+  if (!mayLook) throw new ConvexError(NO_PAPER);
   return { userId: access.user._id, sessionId: access.sessionId, draft };
 }
 

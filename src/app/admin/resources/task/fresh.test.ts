@@ -42,7 +42,7 @@ let me: Awaited<ReturnType<typeof person>>;
 let id: Id<"onboardingAssignments">;
 let key: string;
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+  vi.useFakeTimers({ toFake: ["Date"] });
   h.t = setup();
   h.said.clear();
   h.touched.length = 0;
@@ -66,7 +66,7 @@ beforeEach(async () => {
     seconds: 57,
     file,
   });
-  // By hand: a video can't be given yet, and no real file is there to read.
+  // There is no real file to read.
   await h.t.run(async (ctx) => {
     const task = await ctx.db.query("onboardingTasks").unique();
     const version = await ctx.db.query("onboardingVersions").unique();

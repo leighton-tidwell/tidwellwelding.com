@@ -1,5 +1,5 @@
-// Sends one paper to the site it is handed. scripts/load-sign-paper.mjs is what
-// a person starts; docs/onboarding-load-paper.md says how.
+// Loads one test paper on a local backend, for the browser tests. On the live
+// site a document is uploaded instead: docs/onboarding-upload-paper.md.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -8,6 +8,7 @@ import { makeFunctionReference } from "convex/server";
 
 /** The same as in convex/lib/signPapers.ts. */
 export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
+/** The same as `MAX_ORIGINAL_BYTES` in src/lib/signed-pdf/limits.ts. */
 export const MAX_PAPER_BYTES = 4_194_304;
 
 /** Far more than the longest words take. */

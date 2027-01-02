@@ -7,8 +7,9 @@ import {
 } from "./lib/server";
 
 /**
- * One turn for all the work that fills a lot of memory: the sample of a paper,
- * for looking at it or publishing it, and a signature's lasting copy. Only one
+ * One turn for all the work that fills a lot of memory: the check of an uploaded
+ * paper, the sample of one, for looking at it or publishing it, and a signature's
+ * lasting copy. Only one
  * run at a time has it. The row in `paperTurns` holds the number of the last turn
  * and until when it is taken. Each turn has a number of its own, so a run whose
  * turn is over can't give back somebody else's or save anything.
@@ -62,8 +63,8 @@ export async function takeTurn(ctx: MutationCtx): Promise<number | undefined> {
   return turn;
 }
 
-/** Takes the turn for somebody who looks at a paper or publishes it, once they
- * may. Refuses while it is taken and while a signed copy waits for it, so that
+/** Takes the turn for somebody who uploads, looks at or publishes a paper, once
+ * they may. Refuses while it is taken and while a signed copy waits for it, so that
  * looking again and again can't keep a copy waiting. The error undoes what the
  * caller counted. */
 export async function takeTurnNow(ctx: MutationCtx): Promise<number> {

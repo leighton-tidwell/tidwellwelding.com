@@ -1156,7 +1156,6 @@ describe("a page's own drawing in a sample", () => {
         Font: { F1: font },
         ExtGState: { G: { ca: 0.4 }, D: { BM: "Difference" } },
         ColorSpace: {
-          DefaultGray: ink("DeviceGray", [1], [1]),
           Green: ink("DeviceRGB", [1, 1, 1], [0, 0.6, 0]),
         },
       };
@@ -1166,8 +1165,7 @@ describe("a page's own drawing in a sample", () => {
       node.set(PDFName.of("Contents"), code(pdf, drawn));
     });
     const { own, block, lists } = listsOf(only(after));
-    // The page leaves out DefaultGray, the block keeps it.
-    expect(keysIn(lists, "ColorSpace")).toEqual(["/DefaultGray", "/Green"]);
+    expect(keysIn(lists, "ColorSpace")).toEqual(["/Green"]);
     expect(keysIn(own, "ColorSpace")).toEqual(["/Green"]);
     // The page keeps these lists and its group.
     const STATES = PDFName.of("ExtGState");
@@ -1178,6 +1176,20 @@ describe("a page's own drawing in a sample", () => {
     expect(groups[0]).toContain("/DeviceCMYK");
     expect(groups[1]).toBe(groups[0]);
     expect(block.has(PDFName.of("Group"))).toBe(false);
+
+    // Cleaning leaves DefaultGray out. In another paper the page does, and the
+    // block keeps it.
+    const pdf = await PDFDocument.create({ updateMetadata: false });
+    const { ref } = await pdf.embedFont(StandardFonts.Helvetica);
+    const { node } = pdf.addPage([612, 792]);
+    const spaces = { DefaultGray: ["CalGray", { WhitePoint: [1, 1, 1] }] };
+    const plain = { Font: { F1: ref }, ColorSpace: spaces };
+    node.set(PDFName.of("Resources"), pdf.context.obj(plain));
+    node.set(PDFName.of("Contents"), code(pdf, WORDS));
+    const sample = await addSampleBand(new Uint8Array(await pdf.save()));
+    const drawn = listsOf(only((await readPdf(sample)).getPages()));
+    expect(keysIn(drawn.lists, "ColorSpace")).toEqual(["/DefaultGray"]);
+    expect(keysIn(drawn.own, "ColorSpace")).toEqual([]);
   });
 
   it("links, tagged text and parts inside the page stay as they were", async () => {

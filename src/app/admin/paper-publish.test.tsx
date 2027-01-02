@@ -26,6 +26,7 @@ import {
   run,
   SHA,
   server,
+  signs,
   waiting,
   words,
 } from "./paper-test-setup";
@@ -174,7 +175,7 @@ describe("publishing", () => {
     // It is news once.
     server.reads["paperLook:loaded"] = [];
     server.reads["paperState:list"] = [row()];
-    await enter(link("Documents for signing"));
+    await enter(link("Documents"));
     await enter(link(/^Example paper/));
     expect(notes()).toEqual([]);
     expect(main()).toContain("Who has it");
@@ -228,7 +229,7 @@ describe("publishing", () => {
     ],
     [
       "lookAgain",
-      "Not publishedYou opened the files more than 30 minutes ago. Open both again, then tick both boxes again.",
+      "Not publishedYou looked at it more than 30 minutes ago. Look at both files again.",
     ],
   ])(
     "%s: both files are fetched again and nothing counts as looked at",
@@ -264,7 +265,7 @@ describe("publishing", () => {
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
     expect(main()).not.toContain("Not published yet");
     await press(/^Look at the list/);
-    expect(heading()).toBe("Documents for signing");
+    expect(heading()).toBe("Documents");
   });
 
   test.each([
@@ -309,7 +310,7 @@ describe("publishing", () => {
     ],
     [
       NO_SAMPLE,
-      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The document has to be saved in another way and loaded again.",
+      "We can't make the sample of this documentIt can't be opened or published. Tell whoever looks after the site. The site can't use this PDF. Print the document to PDF, then choose the new file.",
     ],
   ])(
     "%s: trying again can't help, so nothing leads to it",
@@ -333,9 +334,10 @@ describe("publishing", () => {
   describe("when they go back while it is on its way", () => {
     const leave = async (answer: () => unknown) => {
       let done = () => {};
+      signs(true);
       server.reads["paperState:list"] = [];
       waiting(draft());
-      await enter(link("Documents for signing"));
+      await enter(link("Documents"));
       await enter(link(/^Example paper/));
       await lookAndTick();
       await press(/^Publish$/);
@@ -347,7 +349,7 @@ describe("publishing", () => {
       });
       await send();
       await goBack();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
       await act(async () => done());
     };
 
@@ -366,14 +368,14 @@ describe("publishing", () => {
       );
       await enter(screen.getByRole("button", { name: "OK" }));
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
     });
 
     test("they stay where they went once it is published", async () => {
       await leave(() => ({ result: "published", taskId: "paper-1" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(heading()).toBe("Documents for signing");
+      expect(heading()).toBe("Documents");
     });
   });
 
@@ -411,7 +413,7 @@ describe("publishing", () => {
   const CANNOT = [
     [
       "already",
-      "Another document is published alreadyOnly one document can be published for now. You can still look at this one.",
+      "This document is published alreadyIt can't be published again. You can still look at both files.",
     ],
     [
       "draftWording",
@@ -424,6 +426,10 @@ describe("publishing", () => {
       now(state);
       waiting(draft());
       await button(/^Open the document/);
+      expect(server.asked).toContainEqual([
+        "paperPublishing:canPublish",
+        { token: "the-token", sha256: SHA },
+      ]);
       expect(notes()).toEqual([text]);
       expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
       cleanup();
@@ -448,13 +454,13 @@ describe("publishing", () => {
     }
   });
 
-  test("the question goes away when another document is published meanwhile", async () => {
+  test("the question goes away when somebody else publishes it meanwhile", async () => {
     const view = await ask();
     nowIs(view, {
       "paperPublishing:canPublish": { state: "already" },
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(notes().join()).toContain("Another document is published already");
+    expect(notes().join()).toContain("This document is published already");
     expect(published()).toEqual([]);
   });
 

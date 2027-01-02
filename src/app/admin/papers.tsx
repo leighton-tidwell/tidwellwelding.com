@@ -2,7 +2,8 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Icon, type IconName } from "@/components/ds";
+import type { ReactNode } from "react";
+import { Button, Icon, type IconName } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import { editionDayOf, formatDay, formatEditionDay } from "./figures";
 import { FilesThatNeedAttention } from "./files-attention";
@@ -35,7 +36,7 @@ export function PapersDoor({
     <div className={`admin-list ${className}`.trim()}>
       <ScreenLink to={{ name: "papers" }} className="admin-row" onOpen={onOpen}>
         <span className="admin-row__main">
-          <span className="admin-row__title">Documents for signing</span>
+          <span className="admin-row__title">Documents</span>
           <span className="admin-row__meta">
             Look at a document, publish it, and see who has it.
           </span>
@@ -46,13 +47,14 @@ export function PapersDoor({
   );
 }
 
-/** Every document to sign, published or waiting for it, and the signed copies that need
- * somebody, for who may manage onboarding. */
+/** Every published document to sign and the signed copies that need somebody, for who
+ * may manage onboarding. Who runs signing also gets the ones that wait to be published. */
 export function PaperList({
   token,
   opensCopies,
   back,
   onOpen,
+  onAdd,
 }: {
   token: string;
   /** Whether they may open everybody's signed copies. */
@@ -60,44 +62,59 @@ export function PaperList({
   /** Nothing when no screen that leads here is open to them. */
   back?: Back;
   onOpen: Open;
+  /** Only for the accounts that run signing. */
+  onAdd?: () => void;
 }) {
   const papers = useQuery(api.paperState.list, { token });
-  const drafts = useQuery(api.paperLook.loaded, { token });
+  const waiting = useQuery(api.paperLook.loaded, onAdd ? { token } : "skip");
+  const drafts = onAdd ? waiting : [];
   return (
     <>
-      <PageHeader title="Documents for signing" back={back} />
+      <PageHeader
+        title="Documents"
+        meta={`What people read and sign.${onAdd ? "" : " Only the owner can add one."}`}
+        back={back}
+        aside={
+          onAdd ? (
+            <Button
+              onClick={onAdd}
+              iconLeft={<Icon name="upload" size={16} />}
+              harmless
+            >
+              Add a document
+            </Button>
+          ) : null
+        }
+      />
       {papers === undefined || drafts === undefined ? (
         <LoadingState rows={5} />
       ) : (
         <div className="adm-stack">
-          <section className="adm-stack">
-            <h2 className="adm-section-title">Ready to look at</h2>
-            {drafts.length === 0 ? (
-              <EmptyState title="Nothing to look at">
-                Whoever looks after the site loads a document here first. Then
-                you look at it and publish it.
-              </EmptyState>
-            ) : (
+          {drafts.length > 0 ? (
+            <section className="adm-stack">
+              <h2 className="adm-section-title">Ready to look at</h2>
               <div className="admin-list">
                 {drafts.map((draft) => (
                   <DraftRow key={draft.sha256} draft={draft} onOpen={onOpen} />
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          ) : null}
           <section className="adm-stack">
             <h2 className="adm-section-title">Published</h2>
             {papers.length === 0 ? (
               <EmptyState title="Nothing is published yet">
-                A document you publish shows here, with who has it.
+                {onAdd
+                  ? "Add a PDF, look at it, then publish it."
+                  : "A document shows here once the owner publishes it."}
               </EmptyState>
-            ) : (
-              <div className="admin-list">
-                {papers.map((paper) => (
-                  <PaperRow key={paper.taskId} paper={paper} onOpen={onOpen} />
-                ))}
-              </div>
-            )}
+            ) : null}
+            <div className="admin-list">
+              {papers.map((paper) => (
+                <PaperRow key={paper.taskId} paper={paper} onOpen={onOpen} />
+              ))}
+              <W9Row />
+            </div>
           </section>
         </div>
       )}
@@ -137,6 +154,7 @@ function DraftRow({ draft, onOpen }: { draft: Draft; onOpen: Open }) {
             ]}
           />
         </span>
+        <State icon="circle-dashed">Not published yet</State>
       </span>
       <Icon name="chevron-right" className="admin-row__chev" />
     </ScreenLink>
@@ -146,8 +164,11 @@ function DraftRow({ draft, onOpen }: { draft: Draft; onOpen: Open }) {
 function PaperRow({ paper, onOpen }: { paper: Row; onOpen: Open }) {
   const { taskId, title, editionLabel, editionDate, publishedAt } = paper;
   const { holders, act } = paper;
-  const [icon, words] = whoHasIt(holders, act);
   const [endIcon, end] = endOf(paper);
+  const [icon, words] =
+    holders.length === 0 && !end
+      ? (["users", "Nobody has it yet"] as const)
+      : whoHasIt(holders, act);
   const shownIcon = endIcon ?? icon;
   return (
     <ScreenLink
@@ -166,16 +187,37 @@ function PaperRow({ paper, onOpen }: { paper: Row; onOpen: Open }) {
           />
         </span>
         {shownIcon ? (
-          <span className="admin-row__meta ob-state">
-            <Icon name={shownIcon} size={16} />
-            <span>
-              <Dotted parts={[end, words]} />
-            </span>
-          </span>
+          <State icon={shownIcon}>
+            <Dotted parts={[end, words]} />
+          </State>
         ) : null}
       </span>
       <Icon name="chevron-right" className="admin-row__chev" />
     </ScreenLink>
+  );
+}
+
+/** Part of the site, not a document that is added here, so it opens nothing. */
+function W9Row() {
+  return (
+    <div className="admin-row admin-row--still">
+      <span className="admin-row__main">
+        <span className="admin-row__title">W-9</span>
+        <span className="admin-row__meta">
+          <Dotted parts={["Built into this site", FOR.contractor]} />
+        </span>
+        <State icon="circle-dashed">Not turned on yet</State>
+      </span>
+    </div>
+  );
+}
+
+function State({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return (
+    <span className="admin-row__meta ob-state">
+      <Icon name={icon} size={16} />
+      <span>{children}</span>
+    </span>
   );
 }
 

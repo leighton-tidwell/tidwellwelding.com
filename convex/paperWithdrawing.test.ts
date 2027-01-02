@@ -17,16 +17,10 @@ import {
 } from "./testing.setup";
 import { testPaper, testWords } from "./testPaper.setup";
 
-/** The lists the job sees. */
-const lists = vi.hoisted(() => ({
-  real: [] as SignPaper[],
-  test: [] as SignPaper[],
-}));
+/** The test papers that can be loaded. */
+const lists = vi.hoisted(() => ({ test: [] as SignPaper[] }));
 vi.mock("./lib/signPapers", async (original) => ({
   ...(await original<typeof import("./lib/signPapers")>()),
-  get REAL_PAPERS() {
-    return lists.real;
-  },
   get TEST_PAPERS() {
     return lists.test;
   },
@@ -55,7 +49,6 @@ let owner: { id: Id<"adminUsers">; token: string };
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  lists.real = [];
   lists.test = [await paper(one, ONE, "b"), await paper(two, TWO, "c")];
   t = setup();
   // A new owner's account notice writes a log line, so the watch starts after.
@@ -189,17 +182,15 @@ describe("a paper that may be withdrawn", () => {
     ]);
   });
 
-  test("one that was never published, by its place on the list or its draft", async () => {
+  test("one that was never published, by its draft, and not by its place on the list", async () => {
     await load(two, TWO);
-    lists.test = [await paper(one, ONE, "b")];
-    for (const sha256 of [ONE, TWO]) {
-      expect(await withdraw({ sha256 })).toMatchObject({ result: "accepted" });
-    }
+    expect(await withdraw()).toEqual({ result: "refused" });
+    expect(await withdraw({ sha256: TWO })).toMatchObject({
+      result: "accepted",
+    });
     const { withdrawals, drafts } = await kept();
-    const at = Date.now();
     expect(withdrawals.map(bare)).toEqual([
-      { sha256: ONE, ownerId: owner.id, at: at - 60_000 },
-      { sha256: TWO, ownerId: owner.id, at },
+      { sha256: TWO, ownerId: owner.id, at: Date.now() },
     ]);
     expect(drafts).toHaveLength(1);
   });
@@ -254,6 +245,7 @@ describe("a paper that may be withdrawn", () => {
   });
 
   test("withdrawn before it was published: the version is covered too", async () => {
+    await load();
     await withdraw();
     const { version } = await publish();
     expect(await withdraw({ version })).toMatchObject({ result: "accepted" });
@@ -364,7 +356,8 @@ describe("refused", () => {
   });
 
   test("no version, and a file that isn't known here", async () => {
-    lists.real = [await paper(one, OTHER, "b")];
+    // A test paper that nobody loaded.
+    await refuses("not known");
     await refuses("not known", { sha256: OTHER });
     // The original's isn't the cleaned file's.
     await refuses("not known", { sha256: "b".repeat(64) });
@@ -409,10 +402,10 @@ describe("refused", () => {
       vi.stubEnv("CONVEX_CLOUD_URL", url);
       await refuses("unknown site", { version, sha256: OTHER });
     }
-    lists.real = [await paper(two, TWO, "c")];
+    // The live site has no list, and can withdraw what was published there.
     vi.stubEnv("CONVEX_CLOUD_URL", LIVE_URL);
-    await refuses("not known");
-    expect(await withdraw({ sha256: TWO })).toMatchObject({
+    await refuses("not known", { sha256: TWO });
+    expect(await withdraw({ version, sha256: OTHER })).toMatchObject({
       result: "accepted",
     });
   });
@@ -421,8 +414,15 @@ describe("refused", () => {
 describe("a withdrawn file isn't loaded", () => {
   test("not for the first time, and not again when its file is lost", async () => {
     await load();
+    await load(two, TWO);
     await withdraw();
     await withdraw({ sha256: TWO });
+    await t.run(async (ctx) => {
+      const [, never] = await ctx.db.query("signDrafts").collect();
+      if (!never) throw new Error("no draft");
+      await ctx.db.delete(never._id);
+      await ctx.storage.delete(never.storageId);
+    });
     const before = await kept();
     expect(await load()).toBe("refused");
     expect(await load(two, TWO)).toBe("refused");
@@ -436,7 +436,7 @@ describe("a withdrawn file isn't loaded", () => {
       }),
     ).toBe("refused");
     expect(await loads()).toEqual([
-      "stored",
+      ...["stored", "stored"],
       ...Array<string>(3).fill("withdrawn"),
     ]);
     expect(await kept()).toEqual(before);
@@ -447,20 +447,21 @@ describe("a withdrawn file isn't loaded", () => {
   });
 
   test("another paper still is", async () => {
+    await load();
     await withdraw();
     expect(await load(two, TWO)).toBe("accepted");
   });
 
   test("loaded and withdrawn at once: withdrawn, whichever goes first", async () => {
     const [loaded] = await Promise.all([load(), withdraw()]);
+    await load(two, TWO);
     const [, late] = await Promise.all([
       withdraw({ sha256: TWO }),
       load(two, TWO),
     ]);
     expect([loaded, late]).toEqual(["accepted", "refused"]);
-    const { withdrawals, drafts } = await kept();
+    const { withdrawals } = await kept();
     expect(withdrawals.map((row) => row.sha256)).toEqual([ONE, TWO]);
-    expect(drafts.map((row) => row.sha256)).toEqual([ONE]);
     // The one that was stored first is blocked from now on too.
     expect(await load()).toBe("refused");
   });

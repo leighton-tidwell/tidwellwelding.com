@@ -81,8 +81,7 @@ export async function filesStateOf(
 
 /** What to say about a video in the list of tasks. `filesStateOf` decides, and
  * this only splits its "waiting": "checking" while at least one of the files is in
- * line or being read, and "notChecked" when nothing is planned for any of them, or
- * while reading is switched off. */
+ * line or being read, and "notChecked" when nothing is planned for any of them. */
 export async function videoStateOf(
   ctx: Ctx,
   version: Version,

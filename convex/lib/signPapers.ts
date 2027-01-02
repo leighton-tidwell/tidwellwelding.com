@@ -1,8 +1,7 @@
 import { v } from "convex/values";
-import { MAX_ORIGINAL_BYTES } from "../../src/lib/signed-pdf/limits";
 
 /**
- * Which papers may be loaded, by the SHA-256 of their files and of their words.
+ * Which test papers may be loaded, by the SHA-256 of their files and of their words.
  * This repo is public, so there is no title and no wording here.
  */
 
@@ -35,28 +34,8 @@ export const signPaperWords = v.object({
 /** The live site's backend, the same as in `.env.production`. */
 export const LIVE_URL = "https://resilient-mockingbird-325.convex.cloud";
 
-/** 4 MiB, the most that can be signed. Only a test paper may be this big. */
-export const MAX_PAPER_BYTES = MAX_ORIGINAL_BYTES;
-/** As many as `cleanOriginal` takes. */
-export const MAX_PAPER_PAGES = 150;
-/** The most for the cleaned file of a real one: 128 KiB and 10 pages. */
-export const MAX_REAL_PAPER_BYTES = 128 * 1024;
-export const MAX_REAL_PAPER_PAGES = 10;
-
-/** The real ones, for the live site only. */
-export const REAL_PAPERS: readonly SignPaper[] = [
-  {
-    original:
-      "03a8d8552cdfcadf86a3a014d47f71b86a89471546509b0e9d1bd042fabc577a",
-    cleaned: "28ea9513bce8ec7be410f784448edcc0715cfa6af84871be76be67cb306b2663",
-    bytes: 36_990,
-    pages: 1,
-    words: "01f9afd3c475b280963f6f61030b45b66b6af7c1e4954db01957f60e6eb59647",
-  },
-];
-
 /** Test papers, for a local backend only. `testPaper` (convex/testPaper.setup.ts)
- * makes their files, and `testWords` their words. */
+ * makes their files, and `testWords` their words, except for the local seed. */
 export const TEST_PAPERS: readonly SignPaper[] = [
   {
     original:
@@ -83,36 +62,18 @@ export const TEST_PAPERS: readonly SignPaper[] = [
     pages: 1,
     words: "788d19d383137274c45299784af230bdb7b54b0a811546b1d68849ea1d4f787b",
   },
+  // local/demo-agreement.mjs
+  {
+    original:
+      "3cbecfa7b6364cf99a3d7951036a1a668c833222b4c4c0c631744c2192667b4c",
+    cleaned: "38974a70c6020320d773d6233dbb61948bdb1628b522160428edaafd4466d348",
+    bytes: 797,
+    pages: 1,
+    words: "7fe7dc93781cfa89a8d7dd7d6a5d82683fcdc8970683870ffd1b9499f6d4ed23",
+  },
 ];
 
 export const isSha256 = (text: string) => /^[0-9a-f]{64}$/.test(text);
-
-const isCount = (value: number, most: number) =>
-  Number.isSafeInteger(value) && value > 0 && value <= most;
-
-/** Whether both lists can be used. Each has its own limits for a file. No fingerprint
- * may be there twice: not in one entry, not in two, and not in both lists. */
-export function areSoundLists(
-  real: readonly SignPaper[],
-  test: readonly SignPaper[],
-): boolean {
-  const papers = [...real, ...test];
-  const fits = (list: readonly SignPaper[], size: number, most: number) =>
-    list.every(
-      ({ bytes, pages }) => isCount(bytes, size) && isCount(pages, most),
-    );
-  const prints = papers.flatMap(({ original, cleaned, words }) => [
-    original,
-    cleaned,
-    words,
-  ]);
-  return (
-    prints.every(isSha256) &&
-    new Set(prints).size === prints.length &&
-    fits(real, MAX_REAL_PAPER_BYTES, MAX_REAL_PAPER_PAGES) &&
-    fits(test, MAX_PAPER_BYTES, MAX_PAPER_PAGES)
-  );
-}
 
 /** How a try at loading a paper ended. Fixed words only: never a value that was
  * sent, or the text of an error. */
@@ -126,6 +87,7 @@ export const signLoadReason = v.union(
   v.literal("bad name"),
   v.literal("bad SHA-256"),
   v.literal("no owner"),
+  // Only in older rows: nothing gives this reason any more.
   v.literal("bad list"),
   v.literal("not on the list"),
   v.literal("withdrawn"),
