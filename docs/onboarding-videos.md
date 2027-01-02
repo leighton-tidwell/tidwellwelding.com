@@ -4,7 +4,7 @@ How a person watches a video they have to watch. What a task, a version and an a
 
 ## Watching a video
 
-`src/app/admin/required-video-task.tsx` is the page of one video task, below its title. It gets the task as a row of `onboarding.mine`, and `onboarding.start` as `start`. `required-task.tsx` opens it ([Opening a required task](onboarding-open-a-task.md)) and passes both. A video can't be given as required until the server has [read its files](onboarding-video-files.md), so far only [by hand](onboarding-video-files.md#reading-one-file-by-hand).
+`src/app/admin/required-video-task.tsx` is the page of one video task, below its title. It gets the task as a row of `onboarding.mine`, and `onboarding.start` as `start`. `required-task.tsx` opens it ([Opening a required task](onboarding-open-a-task.md)) and passes both. A video can't be given as required until the server has [read its files](onboarding-video-files.md).
 
 - **Not started**: opening the page starts nothing and asks for no file. "Start video" calls `onboarding.start`, and only after its answer the player comes on the page, asks for the files and plays. If the browser no longer counts the press by then, the person presses play once more.
 - **Carrying on**: the same way each time the page is opened. A second start changes nothing, and the video goes on from the saved place.

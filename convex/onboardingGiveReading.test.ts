@@ -91,7 +91,52 @@ async function settle() {
   }
 }
 
+/** The site answers only once the returned function is called. */
+function hold() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  answerWith(async (piece) => {
+    await held;
+    return fromBucket(piece);
+  });
+  return release;
+}
+
 describe("a video that isn't ready on a default list", () => {
+  test("a video skipped at invite can be given from Not given yet once read", async () => {
+    store("Clip", mp4());
+    const release = hold();
+    const { taskId } = await newVideo();
+    await list("employee", [taskId]);
+    const token = boss.token;
+    const role = { role: "employee", workType: "contractor" } as const;
+    const { notGiven } = await t.action(api.people.invite, {
+      ...{ ...NEW, ...role, token },
+    });
+    expect(notGiven).toEqual([{ taskId, title: "Clip", reason: "notReady" }]);
+    const missed = async () =>
+      (await t.query(api.onboardingMissing.list, { token })).find(
+        (row) => row.name === NEW.name,
+      );
+    expect((await missed())?.tasks).toEqual(notGiven);
+    release();
+    await settle();
+    const person = await missed();
+    if (!person) throw new Error("The task was given automatically");
+    expect(person.tasks).toEqual([{ taskId, title: "Clip" }]);
+    const { userId } = person;
+    expect(
+      await t.mutation(api.onboardingMissing.giveNow, {
+        token,
+        userId,
+        taskId,
+      }),
+    ).toEqual({ notGiven: [] });
+    expect(await missed()).toBeUndefined();
+  });
+
   const places = {
     "an invite": async () => {
       const role = { role: "employee", workType: "contractor" } as const;
@@ -157,19 +202,6 @@ describe("giving the same video again and again", () => {
       ...{ token: boss.token, userId: worker.id, taskIds: [] },
       resources: [{ resourceId }],
     });
-
-  /** The site answers only once the returned function is called. */
-  function hold() {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    answerWith(async (piece) => {
-      await held;
-      return fromBucket(piece);
-    });
-    return release;
-  }
 
   test("reads its file once, and then gives it", async () => {
     store("Clip", mp4());

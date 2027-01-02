@@ -65,10 +65,9 @@ export const startNext = internalMutation({
 /**
  * Asks for the files of every video in Resources that aren't read yet, by the same
  * rules and limits as a save does: the current version of each, if its task is in
- * use, for the person who added the video. Run by hand, for the videos from before
- * files were read. Running it again is harmless: it asks only for what still can be
- * asked for, such as a file the limits had no place for. Says how many videos are
- * ready, waiting and failed at this moment.
+ * use, for the person who added the video. Runs at the end of a deploy, every
+ * hour and in the local seed. Each call picks up files the limits had no place for
+ * and counts how many videos are ready, waiting and failed before the reads.
  */
 export const askForAll = internalMutation({
   args: {},

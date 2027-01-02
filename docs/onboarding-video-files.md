@@ -5,8 +5,8 @@ private `RESOURCES` bucket. `GET /admin/resources/read` gives the backend one
 exact piece of one of them, for a ticket that works once.
 
 `readFile` in `convex/lib/readFile.ts` asks for the pieces, and `convex/fileJobs.ts`
-runs it. A save in Resources asks for it by itself. For the videos that were there
-before, it is [run by hand](#videos-from-before-files-were-read).
+runs it. A save in Resources asks for it by itself. The
+[hourly job](#videos-from-before-files-were-read) also asks for older videos.
 
 ## Reading a file
 
@@ -54,9 +54,10 @@ read. A file without a row counts as `waiting`.
   files as they are doesn't call it. [Giving the video](onboarding-giving-videos.md)
   calls it too, also when it isn't ready and nothing is given. Whoever saves or gives
   the video is the one who asked. For a task that `resourceTasks:makeMissing` makes, it is
-  the person who added the video. The call only plans the job `lineUp`, one for all
-  videos that are given together. When each of their files is read, in line, being
-  read, or `failed` and can't be asked for again now, it plans nothing.
+  the person who added the video, as it is for `askForAll`. The call only plans
+  the job `lineUp`, one for all videos that are given together. When each of
+  their files is read, in line, being read, or `failed` and can't be asked for again
+  now, it plans nothing.
 - **In line**: `putInLine` starts a new run and sets `inLineSince`, the time from which
   the file can be read. A run that left the line before its first try goes on instead.
   `putInLine` does nothing for a file that is read, in line or being read, whoever
@@ -108,8 +109,7 @@ in `convex/lib/onboardingFiles.ts`:
 | `checking`   | Neither of those, and at least one file is in line or being read              |
 | `notChecked` | Neither of those, and nothing is planned: never asked for, or out of the line |
 
-`filesStateOf` alone decides on `ready` and `failed`. While reading is switched off, a
-video that is neither is always `notChecked`, also with a file still in line.
+`filesStateOf` alone decides on `ready` and `failed`.
 
 `lengthMs` is the length the server read, or `null` without one. It only needs the video
 itself, so it can be there while the captions or cover wait, or when one of them failed.
@@ -132,19 +132,13 @@ itself, so it can be there while the captions or cover wait, or when one of them
   one of the reasons above, or `refused` after `null`. When it throws, nothing is
   saved, and the attempt ends at its end time.
 - `end` calls `endRead` and plans the next `startNext`.
-- `askForAll` is only run by hand, see below.
+- `askForAll` asks for the files still to be read at the end of a deploy, every hour
+  at 55 minutes past, and in the local seed.
 
 ## Videos from before files were read
 
-A save asks for the files only when it makes a new version, so not for those of a video
-that was there before and stays as it is. `fileJobs:askForAll` asks for the files of
-every video in Resources that aren't read yet:
-
-```sh
-npx convex run --prod fileJobs:askForAll
-```
-
-It takes the current version of each video whose task isn't retired. Each one counts for
+A video in Resources needs no new save for its files to be read. `fileJobs:askForAll`
+takes the current version of each video whose task isn't retired. Each one counts for
 the person who added the video, and the rules and limits above are the same. Running it
 again is harmless: it leaves out files that are read, in line or being read. It picks up
 a file the limits had no place for, one that left the line, and a `failed` one that may
@@ -152,14 +146,12 @@ be asked for again.
 
 The answer says how many of those videos are `ready`, `waiting` and `failed`, going by
 [all their files](onboarding-video-start.md), at the moment it runs. The reads come
-after that, so run it again later to see how they went. `waiting` can also mean that the
-limits had no place for a file: running it again asks for that one. A video stays
-`failed` when one of its files can't be asked for again. It then needs another file,
-saved in Resources.
+after that. A video stays `failed` when one of its files can't be asked for again.
+Save a replacement in Resources.
 
 A video without a task isn't counted: `resourceTasks:makeMissing` makes its task and
 asks for its files. Saving a video whose task is retired doesn't ask for them, and
-neither does bringing the task back. Run `askForAll` after that.
+neither does bringing the task back. The next `askForAll` picks it up then.
 
 While a failed read can still be tried again in the same run, its row in
 `onboardingFiles` doesn't say why it failed. The log of `fileJobs:read` has the reason,

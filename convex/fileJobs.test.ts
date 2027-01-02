@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import crons from "./crons";
@@ -310,6 +310,10 @@ describe("planning", () => {
       name: "fileJobs:startNext",
       schedule: { type: "hourly", minuteUTC: 5 },
     });
+    expect(crons.crons["ask to read video files"]).toMatchObject({
+      name: "fileJobs:askForAll",
+      schedule: { type: "hourly", minuteUTC: 55 },
+    });
     for (const fn of Object.values(fileJobs)) {
       expect(fn).toHaveProperty("isInternal", true);
     }
@@ -391,6 +395,7 @@ describe("asking for every video in Resources", () => {
     expect(await rowOf(first.file)).toMatchObject({ state: "ready" });
     expect(await rowOf(second.file)).toBeNull();
 
+    await pass(60 * MINUTE);
     expect(await askForAll()).toEqual({ ready: 1, waiting: 1, failed: 0 });
     await settle();
     for (const key of [second.file, second.captions, second.cover]) {
