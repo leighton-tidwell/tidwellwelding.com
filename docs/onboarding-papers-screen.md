@@ -72,9 +72,11 @@ withdrawn.
 ## Adding a document
 
 The button "Add a document" on the list is only there for the two accounts that run signing.
-On the page they choose a PDF and what signing it means, and type the title, the edition, its
-date and the statement. Anybody else who opens the page's address gets another screen instead.
-Everything is required. The statement starts empty. Who can get it is always contractors.
+Anybody else who opens the page's address gets another screen instead.
+They choose a PDF and enter its title, edition and date. Choosing what signing means fills in
+the statement. They can edit it. Changing the choice replaces only a blank statement or one
+of the two suggested sentences. A draft opens with its saved words.
+Everything is required. Who can get it is always contractors.
 
 `paperUpload.limits` gives the size and the number of pages that a file can have, for each
 choice of what signing means. Until one is chosen, the page shows those for "They agree to
