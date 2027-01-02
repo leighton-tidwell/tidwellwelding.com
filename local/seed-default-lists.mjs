@@ -127,5 +127,7 @@ export async function seedDefaultLists(token) {
   await addAgreement(convex, token, owner.id);
   const counts = await convex.mutation(fn("onboardingLists:fillMissing"), {});
   console.log("seed: default lists", counts);
+  const files = await convex.mutation(fn("fileJobs:askForAll"), {});
+  console.log("seed: video files", files);
   return counts;
 }

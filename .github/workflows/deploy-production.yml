@@ -214,3 +214,22 @@ jobs:
             echo "::error::The default lists step did not return three counts. See docs/admin-rbac-jobs.md."
             exit 1
           fi
+
+      - name: Ask to read video files
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.PROD_CONVEX_DEPLOY_KEY }}
+        run: |
+          if ! counts=$(npx convex run fileJobs:askForAll 2>/dev/null); then
+            echo "::error::The video files step failed. See docs/admin-rbac-jobs.md."
+            exit 1
+          fi
+          counts=${counts//[[:space:]]/}
+          if [[ "$counts" =~ ^\{\"failed\":([0-9]+),\"ready\":[0-9]+,\"waiting\":[0-9]+\}$ ]]; then
+            echo "$counts"
+            if [[ "${BASH_REMATCH[1]}" != 0 ]]; then
+              echo "::warning::Some video files could not be read. See docs/admin-rbac-jobs.md."
+            fi
+          else
+            echo "::error::The video files step did not return three counts. See docs/admin-rbac-jobs.md."
+            exit 1
+          fi

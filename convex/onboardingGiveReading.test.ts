@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { MOST_AT_ONCE } from "./lib/fileAttempts";
-import { filesAreRead } from "./lib/filesAreRead";
 import { mp4 } from "./lib/mp4.setup";
 import type { Role } from "./lib/permissions";
 import {
@@ -23,7 +22,6 @@ import { person } from "./testing.setup";
 /** Giving a video whose files the server hasn't read, with the real asking and
  * reading behind it. */
 
-vi.mock("./lib/filesAreRead", () => ({ filesAreRead: vi.fn() }));
 vi.mock(import("./rateLimits"), async (original) => {
   const real = await original();
   return { ...real, limitFileRead: vi.fn(real.limitFileRead) };
@@ -38,7 +36,6 @@ setUpSite();
 let boss: Signed;
 let worker: Signed;
 beforeEach(async () => {
-  vi.mocked(filesAreRead).mockReturnValue(true);
   vi.mocked(limitFileRead).mockClear();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   boss = await person(t, "developer");
@@ -94,7 +91,52 @@ async function settle() {
   }
 }
 
+/** The site answers only once the returned function is called. */
+function hold() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  answerWith(async (piece) => {
+    await held;
+    return fromBucket(piece);
+  });
+  return release;
+}
+
 describe("a video that isn't ready on a default list", () => {
+  test("a video skipped at invite can be given from Not given yet once read", async () => {
+    store("Clip", mp4());
+    const release = hold();
+    const { taskId } = await newVideo();
+    await list("employee", [taskId]);
+    const token = boss.token;
+    const role = { role: "employee", workType: "contractor" } as const;
+    const { notGiven } = await t.action(api.people.invite, {
+      ...{ ...NEW, ...role, token },
+    });
+    expect(notGiven).toEqual([{ taskId, title: "Clip", reason: "notReady" }]);
+    const missed = async () =>
+      (await t.query(api.onboardingMissing.list, { token })).find(
+        (row) => row.name === NEW.name,
+      );
+    expect((await missed())?.tasks).toEqual(notGiven);
+    release();
+    await settle();
+    const person = await missed();
+    if (!person) throw new Error("The task was given automatically");
+    expect(person.tasks).toEqual([{ taskId, title: "Clip" }]);
+    const { userId } = person;
+    expect(
+      await t.mutation(api.onboardingMissing.giveNow, {
+        token,
+        userId,
+        taskId,
+      }),
+    ).toEqual({ notGiven: [] });
+    expect(await missed()).toBeUndefined();
+  });
+
   const places = {
     "an invite": async () => {
       const role = { role: "employee", workType: "contractor" } as const;
@@ -132,13 +174,9 @@ describe("a video that isn't ready on a default list", () => {
       return "notGiven" in answer ? answer.notGiven : undefined;
     },
   };
-  const cases = Object.entries(places).flatMap(([place, run]) =>
-    [true, false].map((reading) => ({ place, run, reading })),
-  );
-  test.each(cases)(
-    "$place goes through and names it, with reading on: $reading",
-    async ({ run, reading }) => {
-      vi.mocked(filesAreRead).mockReturnValue(reading);
+  test.each(Object.entries(places))(
+    "%s goes through and names it, and asks for its file",
+    async (_, run) => {
       await change({ workType: "contractor" });
       const { taskId, versionId } = await newVideo();
       await list("employee", [taskId]);
@@ -153,8 +191,7 @@ describe("a video that isn't ready on a default list", () => {
       expect(given).toEqual([]);
       const planned = (await jobs("fileJobs:lineUp")).map(({ args }) => args);
       const ask = { versionIds: [versionId], askedBy: boss.id };
-      expect(planned).toEqual(reading ? [[ask]] : []);
-      if (!reading) expect(await jobs("fileJobs:startNext")).toEqual([]);
+      expect(planned).toEqual([[ask]]);
     },
   );
 });
@@ -165,19 +202,6 @@ describe("giving the same video again and again", () => {
       ...{ token: boss.token, userId: worker.id, taskIds: [] },
       resources: [{ resourceId }],
     });
-
-  /** The site answers only once the returned function is called. */
-  function hold() {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    answerWith(async (piece) => {
-      await held;
-      return fromBucket(piece);
-    });
-    return release;
-  }
 
   test("reads its file once, and then gives it", async () => {
     store("Clip", mp4());

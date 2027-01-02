@@ -2,21 +2,21 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canBeAsked, isPlanned, rowOf } from "./fileAttempts";
-import { filesAreRead } from "./filesAreRead";
 
-/** Reading the files of video tasks' versions is asked for here, and only here, except
- * by hand with `fileJobs.tryOne`. `saveResourceTask` calls it once for each version it
- * makes, in the same mutation, once the row is saved. Giving videos calls it once,
- * with the current version of each, also of one the person has open and didn't start:
- * that is how to ask again. It only plans `lineUp`, one job of its own for all
- * versions with a file that `canBeAsked` allows, so the save or the give doesn't wait
- * for a place. Without such a version it plans nothing. */
+/** Reading the files of video tasks' versions is asked for here, and only
+ * here. `saveResourceTask` calls it once for each version it makes, in the same
+ * mutation, once the row is saved. Giving videos calls it once, with the current
+ * version of each, also of one the person has open and didn't start: that is how
+ * to ask again. At the end of a deploy, every hour and in the local seed,
+ * `fileJobs.askForAll` calls it once for each person who added a video.
+ * It only plans `lineUp`, one job of its own for all versions with a
+ * file that `canBeAsked` allows, so the save or the give doesn't wait for a place.
+ * Without such a version it plans nothing. */
 export async function askToReadFiles(
   ctx: MutationCtx,
   versions: Doc<"onboardingVersions">[],
   askedBy: Id<"adminUsers">,
 ): Promise<void> {
-  if (!filesAreRead()) return;
   const versionIds: Id<"onboardingVersions">[] = [];
   for (const { _id, file, captions, cover } of versions) {
     for (const part of [file, captions, cover]) {
@@ -82,15 +82,13 @@ export async function filesStateOf(
 
 /** What to say about a video in the list of tasks. `filesStateOf` decides, and
  * this only splits its "waiting": "checking" while at least one of the files is in
- * line or being read, and "notChecked" when nothing is planned for any of them, or
- * while reading is switched off. */
+ * line or being read, and "notChecked" when nothing is planned for any of them. */
 export async function videoStateOf(
   ctx: Ctx,
   version: Version,
 ): Promise<"ready" | "checking" | "notChecked" | "failed"> {
   const state = await filesStateOf(ctx, version);
   if (state !== "waiting") return state;
-  if (!filesAreRead()) return "notChecked";
   for (const part of [version.file, version.captions, version.cover]) {
     if (part && isPlanned(await rowOf(ctx, part.key))) return "checking";
   }
