@@ -2,7 +2,14 @@
 
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type SubmitEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button, Icon, Input, Select } from "@/components/ds";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -27,6 +34,7 @@ import DateField, { useDateGate } from "./date-field";
 import { formatDay } from "./figures";
 import { FilteredList, type FilterProps } from "./filter-bar";
 import { focusScreenHeading } from "./focus";
+import { invitedNote, moreGivenNote, type OpenOnboarding } from "./given-tasks";
 import { ScreenLink } from "./links";
 import { type Facts, textOf } from "./list-filters";
 import { type OpenTask, PersonTasks } from "./person-tasks";
@@ -96,8 +104,8 @@ export default function People({
   onOpen,
   back,
   onGone,
-  onOpenTasks,
   onOpenTask,
+  onOpenOnboarding,
   ...filtering
 }: FilterProps & {
   token: string;
@@ -110,9 +118,8 @@ export default function People({
   back: Back;
   /** `openId` is nobody on the list, so the address must not keep it. */
   onGone: () => void;
-  /** Undefined for someone who may not manage the tasks. */
-  onOpenTasks?: () => void;
   onOpenTask: OpenTask;
+  onOpenOnboarding?: OpenOnboarding;
 }) {
   const people = useQuery(api.people.list, { token });
   const actor: Actor = { role: me.role, permissions: new Set(me.permissions) };
@@ -132,6 +139,7 @@ export default function People({
         me={me}
         actor={actor}
         onOpenTask={onOpenTask}
+        onOpenOnboarding={onOpenOnboarding}
         person={open}
         people={people}
         back={back}
@@ -154,17 +162,6 @@ export default function People({
           ? "Everyone with an account on this console."
           : undefined
       }
-      aside={
-        onOpenTasks && (
-          <ScreenLink
-            className="tsws-btn tsws-btn--secondary tsws-btn--md"
-            to={{ name: "task-list" }}
-            onOpen={onOpenTasks}
-          >
-            Tasks and documents
-          </ScreenLink>
-        )
-      }
       stats={
         people?.length ? (
           <StatStrip
@@ -183,7 +180,12 @@ export default function People({
       }
       side={
         canInvite ? (
-          <InviteCard token={token} actor={actor} people={people ?? []} />
+          <InviteCard
+            token={token}
+            actor={actor}
+            people={people ?? []}
+            onOpenOnboarding={onOpenOnboarding}
+          />
         ) : null
       }
       empty={
@@ -262,6 +264,14 @@ const NO_INVITE = {
   workType: "contractor",
 };
 
+/** What is said first when the email isn't known to have gone out. */
+const INVITE_UNSENT = {
+  sent: null,
+  unsure: EMAIL_SAID.unsure(),
+  refused:
+    "Account added, but the email didn't go out. Open their page to send the invite again.",
+};
+
 /** Everyone else always gets a work type in the invite. */
 const mayLeaveOutWorkType = (role: string) =>
   role === "owner" || role === "developer";
@@ -270,10 +280,12 @@ function InviteCard({
   token,
   actor,
   people,
+  onOpenOnboarding,
 }: {
   token: string;
   actor: Actor;
   people: Person[];
+  onOpenOnboarding: OpenOnboarding;
 }) {
   const invite = useAction(api.people.invite);
   const { run, busy, error, note, feedback, clear } = useRun();
@@ -326,10 +338,8 @@ function InviteCard({
               ...(workType ? { workType: workType as WorkType } : {}),
             }),
           ),
-        ({ email }) =>
-          email === "refused"
-            ? "Account added, but the email didn't go out. Open their page to send the invite again."
-            : EMAIL_SAID[email]("Invite"),
+        ({ email, ...got }) =>
+          invitedNote(got, INVITE_UNSENT[email], onOpenOnboarding),
         "Sending…",
       ),
     );
@@ -495,7 +505,7 @@ function NameCard({ token, person }: { token: string; person: Person }) {
 
 /** A choice that takes effect on its own button. Saving it as it is picked
  * would change someone's access while a keyboard steps through the list. */
-function PickAndSave({
+function PickAndSave<T>({
   label,
   options,
   placeholder,
@@ -504,7 +514,6 @@ function PickAndSave({
   hint,
   save,
   done,
-  onSaved,
 }: {
   label: string;
   options: { value: string; label: string }[];
@@ -513,10 +522,8 @@ function PickAndSave({
   button: string;
   /** Shown while the pick is not saved. */
   hint: string;
-  save: (value: string) => Promise<unknown>;
-  done: string;
-  /** Also runs when the save took this choice off the screen. */
-  onSaved?: () => void;
+  save: (value: string) => Promise<T>;
+  done: string | ((result: T) => ReactNode);
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const { markEdited, sendEdits } = useUnsavedChanges({
@@ -569,7 +576,6 @@ function PickAndSave({
             }
             // Unless another one was picked meanwhile.
             setPicked((now) => (now === next ? null : now));
-            onSaved?.();
           }}
         >
           {button}
@@ -580,15 +586,23 @@ function PickAndSave({
           {error}
         </p>
       ) : null}
-      <p className={note ? "admin-note" : "admin-sr-only"} role="status">
+      <div className={note ? "admin-note" : "admin-sr-only"} role="status">
         {note}
-      </p>
+      </div>
     </div>
   );
 }
 
 /** Never on your own page: the server refuses that too. */
-function WorkTypeCard({ token, person }: { token: string; person: Person }) {
+function WorkTypeCard({
+  token,
+  person,
+  onOpenOnboarding,
+}: {
+  token: string;
+  person: Person;
+  onOpenOnboarding: OpenOnboarding;
+}) {
   const setWorkType = useMutation(api.people.setWorkType);
   const { run, busy, feedback, clear } = useRun();
   const gate = useDateGate();
@@ -613,7 +627,12 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
         const saved = await sendEdits(() =>
           run(
             () => setWorkType({ token, userId: person.id, workType: next }),
-            "Work type saved.",
+            (got) => (
+              <>
+                Work type saved.
+                {moreGivenNote(got, onOpenOnboarding)}
+              </>
+            ),
             undefined,
             "The work type was not changed. Try again.",
           ),
@@ -650,8 +669,6 @@ function WorkTypeCard({ token, person }: { token: string; person: Person }) {
   );
 }
 
-const ROLE_CHANGED = "Role changed. They have been signed out.";
-
 function PersonDetail({
   token,
   me,
@@ -660,6 +677,7 @@ function PersonDetail({
   people,
   back,
   onOpenTask,
+  onOpenOnboarding,
 }: {
   token: string;
   me: Me;
@@ -668,6 +686,7 @@ function PersonDetail({
   people: Person[];
   back: Back;
   onOpenTask: OpenTask;
+  onOpenOnboarding: OpenOnboarding;
 }) {
   const setRole = useMutation(api.people.setRole);
   const setSupervisor = useMutation(api.people.setSupervisor);
@@ -693,8 +712,19 @@ function PersonDetail({
 
   // Given your own rank, they are no longer below you, so the choice that said
   // so and had the focus goes away. It is said, and the focus kept, up here.
-  const [roleSaved, setRoleSaved] = useState(false);
-  const outOfReach = roleSaved && !canChangeRole;
+  const [roleSaved, setRoleSaved] = useState<ReactNode>(null);
+  const outOfReach = roleSaved !== null && !canChangeRole;
+  const changeRole = async (role: Role) => {
+    const got = await setRole({ token, userId: person.id, role });
+    const said = (
+      <>
+        Role changed. They have been signed out.
+        {moreGivenNote(got, onOpenOnboarding)}
+      </>
+    );
+    setRoleSaved(said);
+    return said;
+  };
   useEffect(() => {
     if (outOfReach && document.activeElement === document.body) {
       focusScreenHeading();
@@ -705,9 +735,12 @@ function PersonDetail({
     <>
       <PageHeader back={back} title={displayName(person)} meta={person.title} />
 
-      <p className={outOfReach ? "admin-note" : "admin-sr-only"} role="status">
-        {outOfReach ? ROLE_CHANGED : ""}
-      </p>
+      <div
+        className={outOfReach ? "admin-note adm-person-said" : "admin-sr-only"}
+        role="status"
+      >
+        {outOfReach ? roleSaved : ""}
+      </div>
 
       <TitleBlock
         label="Account particulars"
@@ -766,11 +799,8 @@ function PersonDetail({
                     value={person.role ?? ""}
                     button="Change role"
                     hint="Not changed yet. Changing it signs them out."
-                    save={(role) =>
-                      setRole({ token, userId: person.id, role: role as Role })
-                    }
-                    done={ROLE_CHANGED}
-                    onSaved={() => setRoleSaved(true)}
+                    save={(role) => changeRole(role as Role)}
+                    done={(said) => said}
                   />
                 ) : null}
                 {canSupervise ? (
@@ -795,7 +825,11 @@ function PersonDetail({
           ) : null}
 
           {canSetWorkType ? (
-            <WorkTypeCard token={token} person={person} />
+            <WorkTypeCard
+              token={token}
+              person={person}
+              onOpenOnboarding={onOpenOnboarding}
+            />
           ) : null}
 
           <section className="admin-card" aria-labelledby="person-overrides">
@@ -867,6 +901,7 @@ function PersonDetail({
           person={person}
           name={displayName(person)}
           canChangeRole={canChangeRole}
+          onOpenOnboarding={onOpenOnboarding}
         />
       </div>
     </>

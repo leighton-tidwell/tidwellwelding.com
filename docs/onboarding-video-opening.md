@@ -2,7 +2,7 @@
 
 How a person's own video task opens its files. What a task, a version and an assignment are is in [admin-rbac-jobs.md](admin-rbac-jobs.md).
 
-`/admin/resources/task/<assignment>/<part>?tab=<tab>` answers with the video (`file`), its `captions` or its `cover`. No screen uses it yet.
+`/admin/resources/task/<assignment>/<part>?tab=<tab>` answers with the video (`file`), its `captions` or its `cover`. The page of a video task ([onboarding-videos.md](onboarding-videos.md)) asks for the video and the cover.
 
 - **Who**: only the person the task was given to, signed in, once they have started it, while it is open or done. Nobody else, whatever their role.
 - **Which file**: the one in the version they started. A later change to the video in Resources doesn't change it, and when the video is deleted there, this one still opens ([onboarding-task-files.md](onboarding-task-files.md#a-started-task-keeps-its-files)). The address names no version and no file.

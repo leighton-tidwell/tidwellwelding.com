@@ -1,8 +1,8 @@
 # Giving somebody a video
 
-Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already.
+Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about `onboarding.assign` for a video in Resources: who can give which one, required or optional, and what happens when the person has it already. `onboardingGroups.giveToPeople` gives to several people by the same rules, and can set a [due date](onboarding-due-dates.md#setting-a-due-date). A video on a default list is also given with that list, or later from it. Then the caller's own right isn't asked, but to give it later they have to see the video in Resources ([giving the default list](onboarding-default-list.md)).
 
-**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. No screen gives tasks yet.
+**No video can be given yet.** `requireVideosCanBeGiven` (`convex/lib/videosCanBeGiven.ts`) refuses every one: "Videos can't be given yet. Untick them." It is asked after step 7 below and before step 8, so for now no answer has `notReady`. Everything below is built and is what happens once that refusal is gone. The server doesn't read a video's files yet either, except [by hand](onboarding-video-files.md#reading-one-file-by-hand): without that, every video to be required comes back as `waiting`. The page [Give tasks](onboarding-give-tasks.md) lists the videos, and for now says "Not turned on yet" at each.
 
 ## What to send
 
@@ -32,7 +32,7 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 
 Steps 1 to 6 are done for the whole call first. Then each task goes through 7 and 8, one after the other. When one is refused in 1 to 7, the call ends with an error and nothing in it is saved, also when a video before it wasn't ready. A video that isn't ready is no error but an answer, `notReady`: its files are asked for (`askToReadFiles`), and that has to stay saved. The same goes for an open video in the list that is skipped and isn't started. Nothing else is saved.
 
-`assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too.
+`assignVersion`, for other server code, gives one task and checks all of this itself. It refuses any task that is open already, and a video to be required that isn't ready: "Clip isn't ready yet. Untick it." That is an error, so its files aren't asked for. `assignTasks` asks for them, and tells its caller which tasks were given, which were made required and which aren't ready. Other server code that gives videos in its own way asks `requireMayGiveVideo` too, except for a default list.
 
 `paperGiving.give` gives only a document to sign. For a video the caller can't see, one that was deleted and a task that was never there, its answer is the same: "That task doesn't exist."
 
@@ -47,18 +47,21 @@ Steps 1 to 6 are done for the whole call first. Then each task goes through 7 an
 
 An open required video is skipped before its files are looked at. It never becomes optional.
 
-An open optional one that is asked for as required goes through every check above again. It keeps its place in the list, who gave it and when, and gets no due date. If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
+An open optional one that is asked for as required goes through every check above again. It keeps who gave it and when. It gets the due date of the call, which `onboarding.assign` never has, and its place on Your required tasks goes by that date ([what the person sees](onboarding-due-dates.md#what-the-person-sees)). If the person has started it, they keep the version they started, and that version has to be ready and not withdrawn. If not, the current one has to be.
 
 ## What is saved
 
 - One row in `onboardingAssignments` for each new task. `required` is only saved for an optional video, as `false`; a row without it is required.
 - One `onboarding.assigned` row in `auditLog` for each, with `required: false` for an optional video.
-- For an open optional video that becomes required, no new row: `required` and `dueOn` are taken off the one it has. `auditLog` gets one `onboarding.madeRequired` row, with the assignment, the task and the version that was checked.
-- `askToReadFiles` is called once for all videos together, so the server can read their files. It gets the current version of each video that is newly given, and of each open one that is skipped and isn't started, so giving it again is how to ask again. With an answer with `notReady` nothing is given, and it gets the versions that aren't ready instead of the newly given ones. See [Files of a video task](onboarding-video-files.md).
+- For an open optional video that becomes required, no new row: `required` is taken off the one it has, and `dueOn` is set to the date of the call or taken off. `auditLog` gets one `onboarding.madeRequired` row, with the assignment, the task, the version that was checked and the due date if there is one.
+- `askToReadFiles` is called once for all videos together, so the server can read their files. It gets the current version of each video that is newly given, and of each open one that is skipped and isn't started, so giving it again is how to ask again. With an answer with `notReady` nothing is given, and it gets the versions that aren't ready instead of the newly given ones. It does nothing while reading is switched off ([Files of a video task](onboarding-video-files.md)).
 
 Giving a video doesn't share it: the person can't open it in Resources because of it. Once they have started it, its files open [through the task](onboarding-video-opening.md).
 
 ## What an optional one changes
 
-- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else. No screen shows it yet.
+- `onboarding.mine` and `onboarding.forPerson` give `required` for every task: `false` for an optional video, `true` for everything else.
+- The card over the person's first screen doesn't name or count an optional video. On Your required tasks an open one is in a list of its own, "Optional videos", below the required ones and outside their count. Once it has ended it isn't shown.
+- While one is open, the person's own Profile has a card "Optional videos" that says how many there are. While it loads or when it fails, the card isn't there. It opens Your required tasks at that list (`/admin?screen=tasks&id=optional-videos`), with the focus on its heading, unless the person has moved the focus on while the list loaded. Somebody with only optional videos open needs it: the card over their first screen doesn't lead there for them.
+- An optional video that becomes required keeps the day it was first given. So the count on Your required tasks also takes in the required tasks that were given after that day, finished ones too. Nothing stores when it became required.
 - An open optional video doesn't hold back [the mark](onboarding-due-dates.md#when-somebody-is-marked-as-finished) that somebody finished their onboarding, and ending one never sets it.

@@ -43,6 +43,11 @@ export type View =
   | ({ name: "slips" } & Filters)
   | { name: "slip"; id: Id<"packingSlips"> }
   | ({ name: "people"; id?: Id<"adminUsers"> } & Filters)
+  /** With "not-given" it opens at the tasks that weren't given. */
+  | { name: "onboarding"; id?: "not-given" }
+  | { name: "onboarding-give" }
+  /** With the list that is open, such as "hr.employee". */
+  | { name: "onboarding-lists"; id?: string }
   | { name: "task-list" }
   | {
       name: "person-task";
@@ -55,7 +60,8 @@ export type View =
   | { name: "time"; id?: Id<"adminUsers">; week?: number }
   | { name: "settings" }
   | { name: "profile" }
-  | { name: "tasks" }
+  /** With the part of the page it opens at. */
+  | { name: "tasks"; id?: "optional-videos" }
   | { name: "task"; id: Id<"onboardingAssignments"> }
   | ({ name: "resources" } & Filters)
   | { name: "resource"; id: Id<"resources"> }
@@ -84,10 +90,13 @@ export const SECTION_OF: Record<View["name"], SectionId | "profile" | null> = {
   slips: "slips",
   slip: "slips",
   people: "people",
-  "task-list": "people",
   "person-task": "people",
-  papers: "people",
-  paper: "people",
+  onboarding: "onboarding",
+  "onboarding-give": "onboarding",
+  "onboarding-lists": "onboarding",
+  "task-list": "onboarding",
+  papers: "onboarding",
+  paper: "onboarding",
   time: "time",
   settings: "settings",
   profile: "profile",
@@ -178,7 +187,12 @@ export function viewIn(search: string): View | null {
   const ofPerson = screen === "person-task";
   if (ofPerson && !person) return null;
   const opensOne =
-    RECORDS.has(screen) || screen === "people" || screen === "time";
+    RECORDS.has(screen) ||
+    screen === "people" ||
+    screen === "time" ||
+    screen === "onboarding-lists" ||
+    (screen === "onboarding" && id === "not-given") ||
+    (screen === "tasks" && id === "optional-videos");
   // The address holds plain text. The server checks that an id is a real one.
   const view = {
     name: screen,

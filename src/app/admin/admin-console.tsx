@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, Input } from "@/components/ds";
 import { NAME } from "@/lib/business";
 import { api } from "../../../convex/_generated/api";
@@ -11,6 +12,7 @@ import { isEmail, SIGN_IN_LINK_SUBJECT } from "../../../convex/emailTemplates";
 import type { Root } from "../../../convex/lib/archiveAll";
 import {
   ARCHIVE_NEEDS,
+  OTHERS_COPIES,
   type Permission,
   ROLE_LABELS,
 } from "../../../convex/lib/permissions";
@@ -18,7 +20,10 @@ import { shopWeekStart } from "../../../convex/lib/timesheet";
 import { ArchiveAll } from "./archive-all";
 import { Questions } from "./ask";
 import { CustomerDetail, CustomerList } from "./customers";
+import { DefaultLists } from "./default-lists";
 import { unbroken } from "./figures";
+import { focusScreenHeading } from "./focus";
+import { type Given, GiveTasks } from "./give-tasks";
 import { InvoiceEditor, InvoiceList } from "./invoices";
 import { JobDetail, JobList } from "./jobs";
 import { filtersOf, isList, SECTION_OF, type View } from "./links";
@@ -35,6 +40,8 @@ import {
   type SectionId,
   visibleSections,
 } from "./nav";
+import { Onboarding } from "./onboarding";
+import { OnboardingDoor } from "./onboarding-progress";
 import Overview from "./overview";
 import { PackingSlipEditor, PackingSlipList } from "./packing-slips";
 import { PaperPage } from "./paper";
@@ -105,7 +112,9 @@ export default function AdminConsole() {
             // on the device, and the session expires.
             endSession();
             setLeft(true);
-            signOut();
+            // At once: what a screen still saves when it goes, such as how far
+            // a video was watched, has to be sent before the session ends.
+            flushSync(signOut);
             forgetSearches();
             logout({ token }).catch(() => {});
           }}
@@ -368,6 +377,7 @@ const HOME_OF: Partial<Record<SectionId, View>> = {
   customers: { name: "customers" },
   slips: { name: "slips" },
   people: { name: "people" },
+  onboarding: { name: "onboarding" },
   time: { name: "time" },
   settings: { name: "settings" },
   resources: { name: "resources" },
@@ -386,15 +396,9 @@ function mayOpen(
   if (view.name === "newResource" || view.name === "editResource") {
     return can("resources.manage");
   }
-  // Settings leads there too, so not only for who sees People.
-  if (view.name === "papers" || view.name === "paper") {
-    return can("onboarding.manage");
-  }
-  if (
-    (view.name === "task-list" || view.name === "person-task") &&
-    !can("onboarding.manage")
-  ) {
-    return false;
+  // The way there, and the way back, is People.
+  if (view.name === "person-task") {
+    return can("onboarding.manage") && can("users.read");
   }
   if (view.name === "archiveJob" && !can(ARCHIVE_NEEDS.job)) return false;
   if (view.name === "archiveCustomer" && !can(ARCHIVE_NEEDS.customer)) {
@@ -484,9 +488,18 @@ function Screens({
   // What they just did on a screen that is gone now, until they leave the one
   // it took them to.
   // `quiet` is for a screen reader only: the page shows it in its own way.
-  const [done, setDone] = useState({ text: "", on: "", quiet: false });
-  if (done.text && view?.name !== done.on)
+  const [done, setDone] = useState<{
+    text: string;
+    on: string;
+    quiet: boolean;
+    given?: Given & { visit: number };
+  }>({ text: "", on: "", quiet: false });
+  // Back can lead to an older Onboarding, which what they gave isn't about.
+  const isOlder = done.given !== undefined && done.given.visit !== visit;
+  if (done.text && (view?.name !== done.on || isOlder))
     setDone({ text: "", on: "", quiet: false });
+  /** Who is ticked in Progress, by ID, until they are given something. */
+  const [ticked, setTicked] = useState<readonly string[]>([]);
   // How each list was last left, for the way back from one of its records.
   const [lists, setLists] = useState(() => listsBefore(me.id));
   const listsNow = withList(lists, view);
@@ -517,16 +530,11 @@ function Screens({
   };
 
   const openPapers = () => go({ name: "papers" });
-  /** Where the way to the documents for signing began. */
-  const waysToPapers: (View | undefined)[] = [
-    lists.papers,
-    { name: "task-list" },
-    { name: "settings" },
-  ];
-  // Without People the tasks are closed, and they may have come from an address.
-  const toPapers = waysToPapers.find(
-    (way) => way && mayOpen(way, sections, can),
-  );
+  const toOnboarding: Back = {
+    label: "Onboarding",
+    to: { name: "onboarding" },
+    onOpen: () => go({ name: "onboarding" }),
+  };
   const openJob = (id: Id<"jobs">) => go({ name: "job", id });
   const openRequest = (id: Id<"quoteRequests">) => go({ name: "request", id });
   const openQuote = (id: Id<"shopQuotes">) => go({ name: "quote", id });
@@ -555,8 +563,11 @@ function Screens({
       screenKey={
         view === null
           ? "none"
-          : // A person's week opens inside the Time screen, which stays.
-            "id" in view && view.name !== "time"
+          : // A person's week opens inside the Time screen, which stays, and so
+            // does one of the default lists beside the others.
+            "id" in view &&
+              view.name !== "time" &&
+              view.name !== "onboarding-lists"
             ? `${view.name}:${view.id}`
             : view.name
       }
@@ -578,10 +589,17 @@ function Screens({
       {onFirst && (
         <RequiredTasksCard token={token} onOpen={() => go({ name: "tasks" })} />
       )}
+      {onFirst &&
+        view?.name !== "onboarding" &&
+        can("onboarding.manage") &&
+        // Who has Settings finds the parts of onboarding there. This page is in
+        // their menu.
+        !can("settings.shop") && <OnboardingDoor token={token} onOpen={go} />}
       {view?.name === "tasks" && (
         <RequiredTasks
           token={token}
           closesTasks={closesTasks}
+          atOptional={view.id === "optional-videos"}
           onOpen={(id) => go({ name: "task", id })}
         />
       )}
@@ -667,12 +685,12 @@ function Screens({
           onOpen={(id) => go({ name: "people", id })}
           back={back("people")}
           onGone={() => settle({ name: "people" })}
-          onOpenTasks={
+          onOpenTask={(id, person) => go({ name: "person-task", id, person })}
+          onOpenOnboarding={
             can("onboarding.manage")
-              ? () => go({ name: "task-list" })
+              ? () => go({ name: "onboarding", id: "not-given" })
               : undefined
           }
-          onOpenTask={(id, person) => go({ name: "person-task", id, person })}
           {...filtered("people")}
         />
       )}
@@ -685,26 +703,67 @@ function Screens({
           onOpenPerson={() => go({ name: "people", id: view.person })}
         />
       )}
+      {view?.name === "onboarding" && (
+        <Onboarding
+          token={token}
+          opensPeople={can("users.read")}
+          opensNotGiven={view.id !== undefined}
+          onOpen={go}
+          given={done.given}
+          ticked={ticked}
+          onTicked={setTicked}
+        />
+      )}
+      {view?.name === "onboarding-give" && (
+        <GiveTasks
+          token={token}
+          me={me}
+          back={toOnboarding}
+          onOpenPapers={openPapers}
+          start={ticked}
+          onGiven={(given) => {
+            flushSync(() => {
+              setTicked([]);
+              setDone({
+                text: [given.title, given.more].filter(Boolean).join(" "),
+                on: "onboarding",
+                // Onboarding shows it under its heading.
+                quiet: true,
+                given: { ...given, visit },
+              });
+              // In place of this page, which Back would open to give it again.
+              settle({ name: "onboarding" });
+            });
+            // This page can be the first one they opened, and then the next one
+            // doesn't take the focus by itself.
+            focusScreenHeading();
+          }}
+        />
+      )}
+      {view?.name === "onboarding-lists" && (
+        <DefaultLists
+          token={token}
+          openId={view.id}
+          back={toOnboarding}
+          runsSigning={me.runsSigning}
+          visit={visit}
+          onOpen={go}
+          onSettle={settle}
+        />
+      )}
       {view?.name === "task-list" && (
         <TaskList
           token={token}
-          back={{ ...back("people"), label: "People" }}
-          onOpenPapers={openPapers}
+          back={toOnboarding}
+          onOpen={go}
+          seesResources={sections.some(({ id }) => id === "resources")}
         />
       )}
       {view?.name === "papers" && (
         <PaperList
           token={token}
-          back={
-            toPapers && {
-              label:
-                toPapers.name === "settings"
-                  ? "Settings"
-                  : "Tasks and documents",
-              to: toPapers,
-              onOpen: () => go(toPapers),
-            }
-          }
+          opensCopies={can(OTHERS_COPIES)}
+          back={toOnboarding}
           onOpen={(id) => go({ name: "paper", id })}
         />
       )}
@@ -860,10 +919,10 @@ function Screens({
       {view?.name === "settings" && (
         <ShopSettings
           token={token}
-          onOpenPapers={can("onboarding.manage") ? openPapers : undefined}
+          onOpenSetUp={can("onboarding.manage") ? go : undefined}
         />
       )}
-      {view?.name === "profile" && <Profile token={token} />}
+      {view?.name === "profile" && <Profile token={token} onOpen={go} />}
 
       {view?.name === "resources" && (
         <ResourceList

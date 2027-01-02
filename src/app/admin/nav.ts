@@ -26,6 +26,7 @@ export type SectionId =
   | "slips"
   | "customers"
   | "people"
+  | "onboarding"
   | "time"
   | "settings"
   | "resources";
@@ -147,6 +148,14 @@ export const SECTIONS: readonly Section[] = [
     group: "team",
     ready: true,
     needs: ["users.read"],
+  },
+  {
+    id: "onboarding",
+    label: "Onboarding",
+    icon: "user-check",
+    group: "team",
+    ready: true,
+    needs: ["onboarding.manage"],
   },
   {
     id: "time",

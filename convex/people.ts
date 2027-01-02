@@ -47,6 +47,7 @@ import { requireDate } from "./lib/dates";
 import { MAX_NAME, shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import { mayDecideRefusal } from "./lib/onboardingClose";
+import { type GivenList, giveDefaultList } from "./lib/onboardingGiveList";
 import { lockIsOn } from "./lib/onboardingLock";
 import { isLockedNow, isLockedNowOrLater } from "./lib/onboardingLockNow";
 import {
@@ -465,7 +466,7 @@ const mayLackWorkType = (role: Role) =>
 
 export const prepareInvite = internalMutation({
   args: inviteArgs,
-  handler: async (ctx, { token, ...args }): Promise<Link> => {
+  handler: async (ctx, { token, ...args }): Promise<Link & GivenList> => {
     const actor = await requireAccess(ctx, token, "users.invite");
     const email = args.email.trim().toLowerCase();
     if (!isEmail(email)) throw new ConvexError("Enter a valid email address.");
@@ -510,9 +511,10 @@ export const prepareInvite = internalMutation({
     });
     await audit(ctx, actor, "user.invite", userId, undefined, profile);
     await requireLinkAllowed(ctx, actor, userId);
+    const listed = await giveDefaultList(ctx, actor, userId);
     const user = { ...profile, _id: userId };
     const made = await mintSetupToken(ctx, user, "invite", actor.user._id);
-    return linkEmail(user, made, "invite", actor.user);
+    return { ...linkEmail(user, made, "invite", actor.user), ...listed };
   },
 });
 
@@ -559,10 +561,17 @@ type Sent = { emailed: boolean; email: EmailOutcome };
 // have to persist it in a scheduled job's arguments to email it.
 export const invite = action({
   args: inviteArgs,
-  handler: async (ctx, args): Promise<Sent> => {
-    const link = await ctx.runMutation(internal.people.prepareInvite, args);
+  handler: async (ctx, args): Promise<Sent & Partial<GivenList>> => {
+    const { given, notGiven, ...link } = await ctx.runMutation(
+      internal.people.prepareInvite,
+      args,
+    );
     const email = await sendLinkEmail(ctx, link);
-    return { emailed: email === "sent", email };
+    return {
+      ...{ emailed: email === "sent", email },
+      given,
+      ...(notGiven.length > 0 && { notGiven }),
+    };
   },
 });
 
@@ -634,10 +643,11 @@ export const setName = mutation({
   },
 });
 
-/** Records it and nothing more: what they have to do, may do and are paid all
- * stay as they were. While the onboarding lock is on, only the account that
- * decides about a refused task sets On payroll for somebody with a required task
- * to do, and nobody sets it for an owner or developer (docs/onboarding-lock.md). */
+/** Records it, and gives them what is on their new default list and they never
+ * had. What they had to do already, may do and are paid stay as they were. While
+ * the onboarding lock is on, only the account that decides about a refused task
+ * sets On payroll for somebody with a required task to do, and nobody sets it for
+ * an owner or developer (docs/onboarding-lock.md). */
 export const setWorkType = mutation({
   args: {
     token: v.string(),
@@ -666,6 +676,7 @@ export const setWorkType = mutation({
     }
     await ctx.db.patch(userId, { workType });
     await audit(ctx, actor, "user.workType", userId, before, workType);
+    return await giveDefaultList(ctx, actor, userId);
   },
 });
 
@@ -709,6 +720,7 @@ export const updateMyProfile = mutation({
   },
 });
 
+/** Also gives them what is on their new default list and they never had. */
 export const setRole = mutation({
   args: { token: v.string(), userId: v.id("adminUsers"), role: roleValidator },
   handler: async (ctx, { token, userId, role }) => {
@@ -750,6 +762,7 @@ export const setRole = mutation({
       await audit(ctx, actor, "override.remove", userId, overrideSnapshot(row));
     }
     await audit(ctx, actor, "user.role", userId, before, role);
+    return await giveDefaultList(ctx, actor, userId);
   },
 });
 

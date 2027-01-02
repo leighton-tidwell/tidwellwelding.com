@@ -34,7 +34,10 @@ beforeEach(async () => {
   await rename(hr, "Robin Example");
   paper = await make("sign", "Example paper");
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 const files = {
   bucket: "signing" as const,
@@ -100,7 +103,8 @@ test("who published each document to sign, and who stopped it, by name", async (
 test("one that was brought back isn't stopped, and the last stop counts", async () => {
   await stop(hr);
   vi.setSystemTime(NOW + HOUR);
-  await bringBack(hr);
+  vi.stubEnv("ADMIN_OWNER_ID", owner.id);
+  await bringBack(owner);
   expect(await only()).toMatchObject({ published: PUBLISHED, stopped: null });
   vi.setSystemTime(NOW + 2 * HOUR);
   await stop(owner);

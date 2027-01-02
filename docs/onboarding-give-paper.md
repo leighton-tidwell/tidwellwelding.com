@@ -2,11 +2,15 @@
 
 `paperGiving.give` (`convex/paperGiving.ts`) gives one document to sign to one person.
 The page of the document calls it (`docs/onboarding-give-page.md`). Documents to
-acknowledge and the W-9 are given with `onboarding.assign`, which refuses a document to
-sign and, for now, every video.
+acknowledge and the W-9 are given with `onboarding.assign`, or to several people with
+`onboardingGroups.giveToPeople`. Both refuse a document to sign and, for now, every video.
 
 It takes the session token, the person, the task and the caller's own password. What
 somebody then signs, and how, is in `docs/onboarding-papers.md`.
+
+A document on a default list is also given with that list, or later from it, by other rules:
+`docs/onboarding-default-list.md`. This page is about giving one by hand, and about what
+comes after either.
 
 ## Who can give it
 

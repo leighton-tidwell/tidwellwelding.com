@@ -21,6 +21,8 @@ type Report = FunctionArgs<typeof api.onboardingVideos.report>;
 const TICK_MS = 250;
 /** How long "Try again" waits for new access to the files. */
 const RENEW_WAIT_MS = 10_000;
+/** How long an answer about the file may take, once it didn't load. */
+const WHY_WAIT_MS = 5_000;
 const BLOCKED_FOR_MS = 5_000;
 /** How long the next move waits for one that doesn't get there. */
 const MOVE_WAIT_MS = 3_000;
@@ -45,12 +47,16 @@ const NOTHING = {
   /** Null until the server answered. */
   phase: null as ReturnType<typeof view>["phase"] | null,
   paused: true,
-  /** The file didn't load, or the server's first answer was a fault. */
-  broken: false,
-  /** After "Try again", until there is new access to the files. */
+  /** "load": the file didn't load, or the server's first answer was a fault.
+   * "file": it can't be played, however often somebody tries. "unsure" until
+   * it is known which. */
+  broken: null as "unsure" | "load" | "file" | null,
+  /** After "Try again", until the page has asked for new access to the files,
+   * asking failed, or 10 seconds passed. */
   renewing: false,
-  /** "Try again" is over, and no file has loaded yet. */
+  /** "Try again" is over, and the file or the server's answer isn't here yet. */
   renewed: false,
+  fileComes: false,
   /** Why nothing is saved any more, until the server answers a new start. */
   stopped: null as "elsewhere" | "lost" | null,
   offline: false,
@@ -117,7 +123,9 @@ function drive(
   /** The first answer was a fault. It isn't asked again by itself. */
   let unknown = false;
   let refusal: string | null = null;
-  let broken = !!video.error;
+  let broken: Shown["broken"] = video.error ? "load" : null;
+  /** "Try again" got new access and loads the file, which isn't here yet. */
+  let retried = false;
   let renewing = false;
   let renewed = false;
   let stopped: Shown["stopped"] = null;
@@ -144,10 +152,15 @@ function drive(
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const listening = new AbortController();
   const { signal } = listening;
+  const leaving = new AbortController();
 
   /** 0 while it isn't known. */
   const fileMs = () =>
     Number.isFinite(video.duration) ? video.duration * 1000 : 0;
+
+  /** Not while the browser puts it off until somebody presses play. */
+  const fileComes = () =>
+    !video.readyState && !video.error && video.networkState !== 1;
 
   /** The measured length. For a task that was finished before, the server gives
    * it to the page and not here. The rules never hear of that one. */
@@ -211,9 +224,10 @@ function drive(
     return {
       phase,
       paused: video.paused,
-      broken: (broken || (unknown && !state)) && !renewing,
+      broken: renewing ? null : (broken ?? (unknown && !state ? "load" : null)),
       renewing,
       renewed,
+      fileComes: fileComes(),
       stopped,
       offline: !navigator.onLine,
       refusal: phase === "closed" ? refusal : null,
@@ -222,9 +236,9 @@ function drive(
       short:
         measured &&
         fileMs() > 0 &&
-        // "ending" is the last second. The server still finishes one that is no
-        // more than a tenth too short.
-        lengthMs - fileMs() > (phase === "ending" ? lengthMs / 10 : 1) &&
+        // The server still finishes a file that is up to a second too short,
+        // or up to a tenth for one under 10 seconds.
+        lengthMs - fileMs() > Math.min(1000, lengthMs / 10) &&
         isEnd(state?.atMs ?? 0),
       atMs: nextMs ?? (state && !free ? state.atMs : video.currentTime * 1000),
       furthestMs: free ? lengthMs : furthestMs,
@@ -234,7 +248,10 @@ function drive(
       measured,
     };
   }
-  const show = () => tell(current());
+  const show = () => {
+    renewed &&= tooEarly() || fileComes() || broken === "unsure";
+    tell(current());
+  };
 
   function send(event: Event, now = performance.now()) {
     if (signal.aborted) return;
@@ -271,7 +288,8 @@ function drive(
   }
 
   /** The video moves once per step. A move that comes before the last one ended,
-   * or right after, waits. One to where it already is isn't made. */
+   * or right after, waits. One to where it already is isn't made. Play's move
+   * back to the start does not wait. */
   function go(toMs: number) {
     if (movedAt !== null) {
       nextMs = toMs;
@@ -333,6 +351,7 @@ function drive(
         .mutation(api.onboardingVideos.report, report)
         .finally(() => {
           if (unanswered === report) unanswered = null;
+          if (signal.aborted && !unanswered) leaving.abort();
         });
       wait(call, sent, (answer) => send({ type: "reported", call, answer }));
     }
@@ -383,10 +402,45 @@ function drive(
       return fail(null, error);
     }
     if (!answer) return;
-    if (state) return send({ type: "got", answer });
+    if (state && state.phase !== "closed") {
+      return send({ type: "got", answer });
+    }
+    if (state || closed) {
+      // Open again after a no, so it counts from the saved place. What played
+      // freely until now doesn't, and the person presses play again.
+      video.pause();
+      forgetMoves();
+      drop();
+      closed = false;
+      refusal = null;
+      stopped = null;
+    }
     state = open(answer, performance.now());
     if (video.readyState > 0) send({ type: "loaded" });
     else show();
+  }
+
+  /** The connection or the server may only have failed for a moment, and the
+   * access can have run out. "Try again" settles both. After that, the error
+   * still doesn't tell a lost connection from a file that is wrong, so this
+   * asks for one byte of it. A fault of the server can be over in a moment. */
+  async function findWhy() {
+    const { error, src } = video;
+    broken = retried ? "unsure" : "load";
+    if (!retried) return;
+    // Chromium says just before the error that it stopped loading, which ends the
+    // sign that it tries. It still does, until the answer is here.
+    renewed = true;
+    const answer = await fetch(src, {
+      headers: { Range: "bytes=0-0" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(WHY_WAIT_MS),
+    }).catch(() => null);
+    answer?.body?.cancel().catch(() => {});
+    // It has loaded by now, or failed again.
+    if (signal.aborted || video.error !== error) return;
+    broken = answer && answer.status < 500 ? "file" : "load";
+    show();
   }
 
   /** Other controls than the page's were used, such as the phone's own, or the
@@ -404,12 +458,12 @@ function drive(
 
   function onMedia({ type }: { type: string }) {
     if (type === "loadedmetadata") {
-      broken = false;
-      renewed = false;
+      broken = null;
+      retried = false;
       send({ type: "loaded" });
     }
     if (type === "error") {
-      broken = true;
+      void findWhy();
       // It would still say that it plays.
       video.pause();
     }
@@ -443,13 +497,14 @@ function drive(
     hide();
     // The same one again, number and all: the server counts it once.
     if (unanswered) sendWhileLeaving(convex, unanswered);
+    if (signal.aborted) leaving.abort();
   }
   for (const name of MEDIA_EVENTS) {
     video.addEventListener(name, onMedia, { signal });
   }
   document.addEventListener("visibilitychange", onPage, { signal });
   window.addEventListener("pageshow", onPage, { signal });
-  window.addEventListener("pagehide", onLeave, { signal });
+  window.addEventListener("pagehide", onLeave, { signal: leaving.signal });
   const ticking = setInterval(tick, TICK_MS);
   let unwatch = watch.onUpdate(hear);
   // Nothing is known yet, whoever watched here before. An answer that is
@@ -501,42 +556,54 @@ function drive(
         // Loads the file anew, and goes on from the saved place.
         send({ type: "again" });
       } else if (phase === "ending" || isEnd(placeMs())) {
-        // Until the server says that it is finished, the place stays. The end
-        // of a file that is too short says nothing.
-        if (measured && !isFree(phase) && !short) return;
+        // The place stays while the page waits for the server.
+        const waits = phase === "ending" || phase === "playing";
+        if (measured && waits && !short) return;
         forgetMoves();
         place(0);
+      } else if (nextMs !== null && video.ended && isFree(phase)) {
+        // The browser would show the start until that move.
+        goNext();
       }
       video.play().catch(() => {});
     },
     pause: () => video.pause(),
     /** After an error. The person presses play again. */
-    async loadAgain(renew: () => Promise<void>) {
+    async loadAgain(renew: () => Promise<boolean>) {
+      const hung = fileComes();
       renewing = true;
       show();
       if (unknown && !state) {
         // Asks the server anew.
+        unknown = false;
         unwatch();
         unwatch = watch.onUpdate(hear);
       }
-      const longEnough = new Promise<void>((done) => {
-        waiting = setTimeout(done, RENEW_WAIT_MS);
+      const longEnough = new Promise<false>((done) => {
+        waiting = setTimeout(done, RENEW_WAIT_MS, false);
       });
-      await Promise.race([renew(), longEnough]).catch(() => {});
+      // Also when `renew` itself throws.
+      const asked = Promise.resolve().then(renew);
+      const answered = await Promise.race([asked, longEnough]).catch(
+        () => false,
+      );
       clearTimeout(waiting);
       if (signal.aborted) return;
+      retried = answered && !video.readyState;
       renewing = false;
       // The browser may be loading a new address by now. Without one it loads
       // too: the old one may still work, and if not, the error brings the
       // message back.
-      broken = false;
-      if (video.error) video.load();
-      renewed = !video.readyState;
+      broken = null;
+      if (video.error || (hung && fileComes())) video.load();
+      renewed = true;
       show();
     },
     stop() {
       hide();
       listening.abort();
+      // The last report may still be on its way when the tab closes.
+      if (!unanswered) leaving.abort();
       clearInterval(ticking);
       clearTimeout(soon);
       clearTimeout(waiting);
