@@ -61,14 +61,17 @@ const idOf = (box: Box | "form") => `paper-${box}`;
 /** The boxes of one line can't have two spaces in a row either. */
 const line = (text: string) => text.trim().replace(/\s+/g, " ");
 
-const ACTS: { value: Act; label: string; about: string }[] = [
+type Choice = { value: Act; label: string; about: string; statement: string };
+const ACTS: Choice[] = [
   {
     value: "received",
+    statement: "I received and read this document.",
     label: "They received it",
     about: "For something they get. It doesn't say that they agree.",
   },
   {
     value: "agreed",
+    statement: "I have read this document and I agree to it.",
     label: "They agree to it",
     about: "For rules and agreements.",
   },
@@ -181,6 +184,15 @@ function AddForm({
     setForm((now) => ({ ...now, [box]: value }));
     edited(box);
   };
+  const choose = (choice: Choice) => {
+    set("act")(choice.value);
+    if (
+      !form.statement.trim() ||
+      ACTS.some((act) => act.statement === form.statement)
+    ) {
+      set("statement")(choice.statement);
+    }
+  };
   const textBox = (box: "title" | "editionLabel" | "statement") => ({
     id: idOf(box),
     required: true,
@@ -257,7 +269,7 @@ function AddForm({
           <ActChoice
             value={form.act}
             error={errorOf("act")}
-            onChange={set("act")}
+            onChange={choose}
           />
           <PdfPicker
             error={errorOf("file")}
@@ -478,7 +490,7 @@ function ActChoice({
 }: {
   value: string;
   error?: string;
-  onChange: (act: Act) => void;
+  onChange: (act: Choice) => void;
 }) {
   const id = idOf("act");
   return (
@@ -503,7 +515,7 @@ function ActChoice({
               value={act.value}
               required
               checked={value === act.value}
-              onChange={() => onChange(act.value)}
+              onChange={() => onChange(act)}
             />
             <span className="adm-option__label">
               {act.label}{" "}

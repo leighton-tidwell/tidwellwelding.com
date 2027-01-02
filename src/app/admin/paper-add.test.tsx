@@ -43,12 +43,9 @@ const pdf = (content = "%PDF-1.7") => new File([content], "example.pdf");
 const pdfBox = () => screen.getByLabelText<HTMLInputElement>(/^The PDF/);
 const textBox = (name: RegExp) => screen.getByLabelText(name);
 
-/** Everything filled in, with the spaces a person can leave behind. */
-const fillIn = async (file = pdf()) => {
-  show("?screen=paper-add");
-  await userEvent.click(
-    screen.getByRole("radio", { name: /They agree to it/ }),
-  );
+const choose = (name: RegExp) =>
+  userEvent.click(screen.getByRole("radio", { name }));
+const fillDetails = async (file: File) => {
   await userEvent.upload(pdfBox(), file);
   fireEvent.change(textBox(/^Title/), {
     target: { value: " Example  paper " },
@@ -57,6 +54,12 @@ const fillIn = async (file = pdf()) => {
   fireEvent.change(textBox(/^Date of this edition/), {
     target: { value: "2027-01-02" },
   });
+};
+/** Everything filled in, with the spaces a person can leave behind. */
+const fillIn = async (file = pdf()) => {
+  show("?screen=paper-add");
+  await choose(/They agree to it/);
+  await fillDetails(file);
   fireEvent.change(textBox(/^The exact statement/), {
     target: { value: "I agree to the example. " },
   });
@@ -152,6 +155,62 @@ it("says what is missing at each box, and goes to the first one", async () => {
     screen.getByRole("group", { name: /What does signing it mean/ }),
   );
   expect(server.runs).toEqual([]);
+});
+
+describe("the statement", () => {
+  const received = "I received and read this document.";
+  const agreed = "I have read this document and I agree to it.";
+
+  it.each([
+    { name: /They received it/, act: "received", statement: received },
+    { name: /They agree to it/, act: "agreed", statement: agreed },
+  ])("fills and sends the $act sentence", async ({ name, act, statement }) => {
+    answers({ "paperUpload:upload": { result: "saved", sha256: SHA } });
+    show("?screen=paper-add");
+    await choose(name);
+    expect(textBox(/^The exact statement/)).toHaveValue(statement);
+    await fillDetails(pdf());
+    await press(/Add and check/);
+    await waitFor(() =>
+      expect(sent("paperUpload:upload")).toMatchObject([
+        { words: { act, statement } },
+      ]),
+    );
+  });
+
+  it("swaps the original sentence and clears its error but keeps edits", async () => {
+    answers({
+      "paperUpload:upload": { result: "badWords", fields: ["statement"] },
+    });
+    show("?screen=paper-add");
+    const box = textBox(/^The exact statement/);
+    await userEvent.type(box, "I read it.");
+    await choose(/They agree to it/);
+    expect(box).toHaveValue("I read it.");
+    await userEvent.clear(box);
+    await choose(/They received it/);
+    expect(box).toHaveValue(received);
+    await fillDetails(pdf());
+    await press(/Add and check/);
+    await screen.findByRole("alert");
+    await choose(/They agree to it/);
+    expect(box).toHaveValue(agreed);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.type(box, " ");
+    await choose(/They received it/);
+    expect(box).toHaveValue(`${agreed} `);
+  });
+
+  it("keeps a draft's words until the box is cleared and the choice changes", async () => {
+    show(`?screen=paper-add&id=${SHA}`);
+    const box = textBox(/^The exact statement/);
+    expect(box).toHaveValue("I agree to the example.");
+    await choose(/They received it/);
+    expect(box).toHaveValue("I agree to the example.");
+    fireEvent.change(box, { target: { value: "   " } });
+    await choose(/They agree to it/);
+    expect(box).toHaveValue(agreed);
+  });
 });
 
 it("sends the file with its words and opens the document", async () => {
