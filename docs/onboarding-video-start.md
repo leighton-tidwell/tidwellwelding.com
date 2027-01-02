@@ -2,7 +2,7 @@
 
 Part of [Required onboarding](admin-rbac-jobs.md#required-onboarding). It is about the task of a video in Resources: which version of the video a person does, when that is fixed, and how long that video is.
 
-**Nobody can start or finish one yet, unless its files were read by hand.** The server doesn't read the files of a video so far, except [by hand](onboarding-video-files.md#reading-one-file-by-hand), so no other video counts as ready or has a length that counts. Nobody can be given another one as required yet either, and the page that calls `onboarding.start` ([onboarding-videos.md](onboarding-videos.md)) can't start a video whose files weren't all read.
+The [video page](onboarding-videos.md) calls `onboarding.start`. A first start needs the server to have [read all the files](onboarding-video-files.md), just as giving a video as required does.
 
 ## Which version a person does
 

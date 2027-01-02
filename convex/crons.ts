@@ -38,6 +38,14 @@ crons.hourly(
   {},
 );
 
+// Ask again for files that left the line, had no place or can be tried again.
+crons.hourly(
+  "ask to read video files",
+  { minuteUTC: 55 },
+  internal.fileJobs.askForAll,
+  {},
+);
+
 // Every read plans the next one. This takes up what was left behind all the same.
 crons.hourly(
   "start waiting file reads",

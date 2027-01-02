@@ -11,8 +11,7 @@ Saving a video in Resources puts it here. Videos from before that get here
 through a job that is
 [run once by hand](admin-rbac-jobs.md#required-onboarding). A video can't be
 given as required until the server has
-[read its files](onboarding-video-files.md), which it doesn't do yet, except
-[by hand](onboarding-video-files.md#reading-one-file-by-hand). This page has no
+[read its files](onboarding-video-files.md). This page has no
 button to give one: that is on [Give tasks](onboarding-give-tasks.md).
 
 - **Who gets there.** `/admin?screen=task-list` needs `onboarding.manage`. The
@@ -29,10 +28,7 @@ button to give one: that is on [Give tasks](onboarding-give-tasks.md).
 - **Ready or not** is the `state` the server gives with each video
   ([Files of a video task](onboarding-video-files.md)). A video that isn't ready
   says why: the file hasn't been checked yet, it is being checked, or we can't
-  use all of its files. While reading is switched off, a video hasn't been checked
-  yet unless its files were
-  [read by hand](onboarding-video-files.md#reading-one-file-by-hand): all of
-  them, or one that failed.
+  use all of its files.
 - **What a video's row says.** Its title, its length, and, while it is in use,
   on how many default lists it is. The length is the one the server read. Until
   there is one it is what a browser gave (`onboardingVersions.seconds`), or none

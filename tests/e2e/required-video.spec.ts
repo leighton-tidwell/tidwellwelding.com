@@ -8,9 +8,8 @@ import { convexLocal, convexRun, localRows } from "./convex-run";
 
 /**
  * @live: somebody watches a required video to its end, in Chromium and WebKit.
- * The video is added the normal way. Two rows are imported, because the site
- * can't make them yet: the one that gives the video, and the one that says its
- * file was read.
+ * Add the video through Resources and import the assignment for this viewer.
+ * Import the file read too: the local backend can't reach the site to read it.
  */
 test.describe.configure({ timeout: 120_000 });
 
@@ -58,6 +57,23 @@ async function addVideo(page: Page, name: string) {
     buffer: VIDEO,
   });
   await page.getByText("Managers", { exact: true }).click();
+
+  // The form waits for PATCH before saving. Seed this upload's key first
+  // so the save won't queue a read and create a second row for it.
+  await page.route("**/admin/resources/upload/*", async (route) => {
+    const request = route.request();
+    if (request.method() !== "PATCH") return route.continue();
+    const id = new URL(request.url()).pathname.split("/").at(-1);
+    const upload = localRows<Doc<"looseFiles">>("looseFiles").find(
+      (row) => row._id === id,
+    );
+    if (!upload) throw new Error("the video has no upload");
+    add("onboardingFiles", {
+      ...{ key: upload.key, state: "ready", readAt: Date.now() },
+      ...{ etag: ETAG, size: VIDEO.length, lengthMs: 6_000 },
+    });
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Add resource" }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible({
     timeout: 20_000,
@@ -87,10 +103,6 @@ test(
     const office = await browser.newPage();
     const version = await addVideo(office, name);
     await office.close();
-    add("onboardingFiles", {
-      ...{ key: version.file.key, state: "ready", readAt: now },
-      ...{ etag: ETAG, size: VIDEO.length, lengthMs: 6_000 },
-    });
     add("onboardingAssignments", {
       ...{ userId, taskId: version.taskId, versionId: version._id },
       ...{ kind: "video", order: 0, state: "open" },

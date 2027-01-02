@@ -48,7 +48,6 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_emailIfAlike from "../lib/emailIfAlike.js";
 import type * as lib_fileAttempts from "../lib/fileAttempts.js";
 import type * as lib_fileTickets from "../lib/fileTickets.js";
-import type * as lib_filesAreRead from "../lib/filesAreRead.js";
 import type * as lib_financials from "../lib/financials.js";
 import type * as lib_growOnly from "../lib/growOnly.js";
 import type * as lib_jobStatus from "../lib/jobStatus.js";
@@ -199,7 +198,6 @@ declare const fullApi: ApiFromModules<{
   "lib/emailIfAlike": typeof lib_emailIfAlike;
   "lib/fileAttempts": typeof lib_fileAttempts;
   "lib/fileTickets": typeof lib_fileTickets;
-  "lib/filesAreRead": typeof lib_filesAreRead;
   "lib/financials": typeof lib_financials;
   "lib/growOnly": typeof lib_growOnly;
   "lib/jobStatus": typeof lib_jobStatus;

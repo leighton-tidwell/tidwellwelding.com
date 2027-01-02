@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { ResourceFile } from "./lib/resources";
@@ -16,10 +16,13 @@ let t: T;
 let hr: Person;
 let me: Person;
 beforeEach(async () => {
+  // Nothing that a save plans runs: these tests say themselves what was read.
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   t = setup();
   hr = await person(t, "hr");
   me = await person(t, "employee");
 });
+afterEach(() => void vi.useRealTimers());
 
 const FORM = {
   name: "How do I clock in and out?",
@@ -292,10 +295,10 @@ describe("nothing opens", () => {
     expect(await ask(id)).toBeNull();
     await t.run((ctx) => ctx.db.patch(me.id, { status: "active" }));
     expect(await ask(id)).not.toBeNull();
-    onTestFinished(() => void vi.useRealTimers());
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 366 * 86_400_000 });
+    const now = Date.now();
+    vi.setSystemTime(now + 366 * 86_400_000);
     expect(await ask(id)).toBeNull();
-    vi.useRealTimers();
+    vi.setSystemTime(now);
     await t.mutation(api.auth.logout, { token: me.token });
     expect(await ask(id)).toBeNull();
   });
