@@ -300,7 +300,9 @@ async function eachOf(
     ...(assignment.state === "open" &&
       assignment.assignedBy === access.user._id &&
       mayGiveAnyone(access) && { userId: assignment.userId }),
-    mayGive: await mayGivePaper(ctx, access, task, assignment.userId),
+    mayGive:
+      (await mayRunSigning(ctx, access.user)) &&
+      (await mayGivePaper(ctx, access, task, assignment.userId)),
     ...(assignment.state === "done" &&
       mayReadOpenings(access) && { mayReadOpenings: true as const }),
   };
@@ -404,7 +406,9 @@ export const document = query({
       withdrawnAt: withdrawn,
       runsSigning: runs,
       change: await changeOf(ctx, task, withdrawn !== null, runs === "yes"),
-      mayGive: await mayGivePaper(ctx, access, task, given?.userId),
+      mayGive:
+        (!given || runs === "yes") &&
+        (await mayGivePaper(ctx, access, task, given?.userId)),
       mayGiveAnyone: await mayGivePaper(ctx, access, task),
       holders: await Promise.all(
         everybody.map((each) => eachOf(ctx, access, task, each)),

@@ -397,7 +397,7 @@ describe("one published document", () => {
       expect(await holder(by)).toEqual({ ...run, mayClose: false });
     }
     for (const by of Object.values(others())) {
-      expect(await read(by)).toMatchObject({ mayGive: by !== hr });
+      expect(await read(by)).toMatchObject({ mayGive: false });
       expect(await holder(by)).toEqual(told);
     }
   });
@@ -420,7 +420,21 @@ describe("one published document", () => {
   );
 
   test("closed after a refusal: only the owner account may give it again", async () => {
-    await refuse(await given(closed()));
+    const id = await given(closed());
+    const closedTask = { mayGive: false, holders: [{ mayGive: false }] };
+    expect(await read(otherOwner)).toMatchObject(closedTask);
+    await refuse(id);
+    expect(await read(otherOwner)).toMatchObject(closedTask);
+    await expect(
+      t.mutation(api.paperGiving.give, {
+        token: otherOwner.token,
+        taskId: paper,
+        userId: worker,
+        password: PASSWORD,
+      }),
+    ).rejects.toMatchObject({
+      data: "Example paper can't be given right now.",
+    });
     expect(await read(owner)).toMatchObject({ mayGive: true });
     expect(await read(developer)).toMatchObject({ mayGive: false });
   });

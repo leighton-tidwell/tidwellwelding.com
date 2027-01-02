@@ -206,6 +206,19 @@ describe("one document", () => {
     ]);
   });
 
+  test("when giving is unavailable, a giver outside signing sees why there is no list once", () => {
+    as("onboarding.manage", "onboarding.give.anyone");
+    for (const runsSigning of ["no", "nobody"] as const) {
+      page({ runsSigning, mayGive: false, mayGiveAnyone: false });
+      expect(notes()).toEqual([
+        "Published. Nobody has it yet.",
+        "It can't be given right nowAsk whoever looks after the site.",
+      ]);
+      expect(main()).not.toContain("Only an owner or developer");
+      cleanup();
+    }
+  });
+
   const now = day(8);
   const stop = { active: false, stopped: { by: "Robin Example", at: day(8) } };
   const gone = "Nobody can get it or sign it any more.";

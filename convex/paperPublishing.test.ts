@@ -353,7 +353,12 @@ describe("what is published", () => {
     for (const { id, token } of [hr, dev]) {
       for (const userId of [worker.id, id]) {
         if (id === hr.id || userId === id)
-          await expect(giving(token, userId)).rejects.toThrow();
+          await expect(giving(token, userId)).rejects.toMatchObject({
+            data:
+              id === hr.id
+                ? NO_ACCESS
+                : "This document can only go to an active account that's marked as a contractor.",
+          });
         const usual = { token, taskIds: [taskId], userId };
         await expect(
           t.mutation(api.onboarding.assign, usual),

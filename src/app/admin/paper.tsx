@@ -2,7 +2,7 @@
 
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { useAsking, useKept } from "./ask-again";
 import { formatDay, formatEditionDay } from "./figures";
@@ -30,9 +30,14 @@ import { FOR } from "./task-list";
 
 export type Paper = NonNullable<
   FunctionReturnType<typeof api.paperState.document>
->;
+> & { hasGivePermission: boolean };
 
-type PageProps = { token: string; id: string; back: Back };
+type PageProps = {
+  hasGivePermission: boolean;
+  token: string;
+  id: string;
+  back: Back;
+};
 type Doors = Pick<PaperProps, "onOpenPeople">;
 type Last = Did & { time: number };
 type Publish = {
@@ -72,6 +77,7 @@ export function PaperPage({
 
 /** Where a published one stands and who has it. */
 function PublishedPaper({
+  hasGivePermission,
   id,
   back,
   last,
@@ -80,8 +86,12 @@ function PublishedPaper({
   const { token } = rest;
   // Whether a copy has stopped depends on the time.
   const asking = useAsking();
-  const paper = useKept(
+  const document = useKept(
     useQuery(api.paperState.document, asking ? { token, taskId: id } : "skip"),
+  );
+  const paper = useMemo(
+    () => document && { ...document, hasGivePermission },
+    [document, hasGivePermission],
   );
   const wasHere = useRef(false);
   if (paper === undefined) return <LoadingState rows={5} />;
@@ -144,7 +154,9 @@ function PublishedFiles(props: {
 }
 
 export const needsAnotherGiver = (paper: Paper) =>
-  paper.runsSigning === "no" && !paper.mayGiveAnyone;
+  paper.runsSigning === "no" &&
+  !paper.mayGiveAnyone &&
+  !paper.hasGivePermission;
 
 export const PUBLISHED = "Published. Nobody has it yet.";
 

@@ -1,7 +1,13 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { type Access, mayGiveAnyone, roleOf, statusOf } from "./access";
+import {
+  type Access,
+  mayGiveAnyone,
+  mayRunSigning,
+  roleOf,
+  statusOf,
+} from "./access";
 import { currentWording } from "./consent";
 import { isSavedContractor } from "./onboarding";
 import { mayDecideAbout, refusalOf } from "./onboardingClose";
@@ -116,6 +122,7 @@ export async function requireTrial(
     (await refusalOf(ctx, first)) &&
     !(await mayDecideAbout(ctx, access, first))
   ) {
+    if (!(await mayRunSigning(ctx, access.user))) throw cantBeGiven(task);
     throw new ConvexError("Only the owner can give this one again.");
   }
 }

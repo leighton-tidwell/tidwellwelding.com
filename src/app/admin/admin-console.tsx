@@ -799,6 +799,7 @@ function Screens({
       )}
       {view?.name === "paper" && (
         <PaperPage
+          hasGivePermission={can("onboarding.give.anyone")}
           token={token}
           id={view.id}
           back={{
