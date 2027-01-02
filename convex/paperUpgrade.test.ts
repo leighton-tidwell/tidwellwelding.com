@@ -26,12 +26,13 @@ const words = testWords("first");
 const otherWords = testWords("second");
 
 let t: T;
+let owner: Worker;
 let token: string;
 let sha256: string;
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   t = setup();
-  const owner = await person(t, "owner");
+  owner = await person(t, "owner");
   token = owner.token;
   sha256 = await sha256Hex(file.buffer);
   vi.stubEnv("ADMIN_OWNER_ID", owner.id);
@@ -69,7 +70,7 @@ const publishedBefore = () =>
   });
 
 /** Any role can be a contractor's. */
-async function contractor(role: "employee" | "hr" | "manager") {
+async function contractor(role: "employee" | "hr" | "manager" | "developer") {
   const worker = await person(t, role);
   await t.run((ctx) => ctx.db.patch(worker.id, { workType: "contractor" }));
   return worker;
@@ -128,6 +129,62 @@ async function copyOf(mine: Mine) {
   if (copy.state !== "ready") throw new Error(copy.state);
   return new Uint8Array(copy.file);
 }
+
+test.each(["owner", "developer"] as const)(
+  "%s gives themselves the existing agreement, signs once and gets the copy",
+  async (role) => {
+    const { taskId } = await publishedBefore();
+    const by = role === "owner" ? owner : await contractor("developer");
+    await t.run((ctx) => ctx.db.patch(by.id, { workType: "contractor" }));
+    token = by.token;
+    const mine = await give(by, taskId);
+    const row = await t.run((ctx) => ctx.db.get(mine.assignmentId));
+    expect(row?.assignedBy).toBe(by.id);
+    const log = await t.run((ctx) => ctx.db.query("auditLog").collect());
+    expect(
+      log.find((row) => row.action === "onboarding.assigned"),
+    ).toMatchObject({
+      actorId: by.id,
+      targetId: by.id,
+      after: { assignmentId: mine.assignmentId },
+    });
+    const state = await t.query(api.paperState.document, { token, taskId });
+    expect(state?.holders[0]?.userId).toBe(by.id);
+    expect(await open(mine)).toEqual(file);
+    holdCopies();
+    await confirm(mine);
+    await sign(mine);
+    await makeCopies();
+    const copy = await copyOf(mine);
+    expect(copy.slice(0, file.byteLength)).toEqual(file);
+    expect(copy.byteLength).toBeGreaterThan(file.byteLength);
+    await expect(give(by, taskId)).rejects.toThrow("only after it was closed");
+  },
+);
+
+test("a deny stops giving and both opening and signing a self-given agreement", async () => {
+  const { taskId } = await publishedBefore();
+  const by = await contractor("developer");
+  token = by.token;
+  const mine = await give(by, taskId);
+  await open(mine);
+  await confirm(mine);
+  await t.run((ctx) =>
+    ctx.db.insert("permissionOverrides", {
+      userId: by.id,
+      permission: "onboarding.give.anyone",
+      effect: "deny",
+      grantedBy: owner.id,
+      reason: "Example",
+      createdAt: NOW,
+    }),
+  );
+  await expect(give(await contractor("employee"), taskId)).rejects.toThrow(
+    "You do not have access",
+  );
+  await expect(open(mine)).rejects.toThrow("can't open or sign");
+  await expect(sign(mine)).rejects.toThrow("can't open or sign");
+});
 
 test("a document from before there were uploads goes on beside an uploaded one, until it is withdrawn", async () => {
   // As it is now: one has signed it, and two have it open.

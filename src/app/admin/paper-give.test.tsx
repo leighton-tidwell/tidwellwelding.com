@@ -144,7 +144,7 @@ describe("giving", () => {
       { ...person("Sam Example", "sam.two@example.com"), you: true },
     ];
     const view = await ask({ runsSigning: "no" });
-    expect(select().selectedOptions[0].textContent).toBe(
+    expect(select().selectedOptions[0]?.textContent).toBe(
       "Sam Example (you) (sam.two@example.com)",
     );
     server.run = async () => {

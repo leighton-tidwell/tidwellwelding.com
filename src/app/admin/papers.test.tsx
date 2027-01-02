@@ -194,6 +194,9 @@ describe("one document", () => {
 
   test("nobody has it: other accounts read who can give it", () => {
     page({ runsSigning: "no", mayGiveAnyone: false });
+    expect(server.asked.map(([name]) => name)).not.toContain(
+      "paperGiving:people",
+    );
     expect(main()).toContain(
       "Nobody has it yet. Only an owner or developer can give it to someone.",
     );

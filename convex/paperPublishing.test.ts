@@ -340,7 +340,7 @@ describe("what is published", () => {
     expect(await history()).toEqual([{ ...row, stopped }]);
   });
 
-  test("only the two that run signing can give it, not whoever published it", async () => {
+  test("giving depends on permission, not who published it", async () => {
     const taskId = await published(await look());
     const worker = await person(t, "employee");
     await t.run((ctx) => ctx.db.patch(worker.id, { workType: "contractor" }));
@@ -352,7 +352,8 @@ describe("what is published", () => {
     vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", "");
     for (const { id, token } of [hr, dev]) {
       for (const userId of [worker.id, id]) {
-        await expect(giving(token, userId)).rejects.toThrow();
+        if (id === hr.id || userId === id)
+          await expect(giving(token, userId)).rejects.toThrow();
         const usual = { token, taskIds: [taskId], userId };
         await expect(
           t.mutation(api.onboarding.assign, usual),
@@ -360,7 +361,7 @@ describe("what is published", () => {
       }
     }
     expect(await rows("onboardingAssignments")).toEqual([]);
-    await giving(owner.token);
+    await giving(dev.token);
     expect(await rows("onboardingAssignments")).toHaveLength(1);
   });
 

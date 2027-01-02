@@ -390,6 +390,17 @@ describe("a video they have only as optional", () => {
 });
 
 describe("who can be given something", () => {
+  test("an owner sees and gives their own missing item", async () => {
+    const pay = await makePay();
+    await list("owner", "contractor", [pay]);
+    await change(owner.id, { workType: "contractor" });
+    expect(await missing(owner)).toMatchObject([
+      { userId: owner.id, you: true },
+    ]);
+    expect(await give(pay, owner.id, owner)).toEqual({ notGiven: [] });
+    expect(await missing(owner)).toEqual([]);
+  });
+
   test("only people below the caller whose account is on", async () => {
     const page = await make("Page");
     const manager = await person(t, "manager");

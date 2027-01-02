@@ -87,9 +87,9 @@ const holderFields = {
     v.null(),
   ),
 
-  // From here on only for the accounts that run signing.
-  /** To give it to the same person again, so never for one's own document. */
+  /** For giving again, or for matching an open task to the person just picked. */
   userId: v.optional(v.id("adminUsers")),
+  // From here on only for the accounts that run signing.
   email: v.optional(v.string()),
   /** Why it was closed. */
   reason: v.optional(v.string()),
