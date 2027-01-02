@@ -119,7 +119,7 @@ function PublishedPaper({
           <Note key={note.title} {...note} />
         ))}
 
-        {news?.title === PUBLISHED && paper.runsSigning === "no" ? null : (
+        {news?.title === PUBLISHED && !paper.mayGiveAnyone ? null : (
           <WhoHasIt {...props} />
         )}
 
@@ -147,10 +147,10 @@ export const PUBLISHED = "Published. Nobody has it yet.";
 
 /** What holds for the document as a whole, over everything else. */
 export function noticesOf(paper: Paper): NoteProps[] {
-  const { active, holders, withdrawnAt, runsSigning } = paper;
+  const { active, holders, withdrawnAt, mayGiveAnyone } = paper;
   const notices: NoteProps[] = [];
   const nobody = holders.length === 0;
-  if (nobody && active && !withdrawnAt && runsSigning !== "no") {
+  if (nobody && active && !withdrawnAt && mayGiveAnyone) {
     notices.push({ icon: "circle-check", title: PUBLISHED });
   }
   if (withdrawnAt) {

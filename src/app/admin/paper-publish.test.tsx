@@ -161,6 +161,7 @@ describe("publishing", () => {
   test("somebody who can't give it reads who can", async () => {
     server.reads["paperState:document"] = paper({
       runsSigning: "no",
+      mayGiveAnyone: false,
       mayGive: false,
     });
     answers(() => ({ result: "published", taskId: "paper-1" }));
@@ -168,7 +169,7 @@ describe("publishing", () => {
     await send();
     await waitFor(() =>
       expect(notes()).toEqual([
-        "Published. Nobody has it yet.Only the accounts that run signing can give it to someone.",
+        "Published. Nobody has it yet.Only an owner or developer can give it to someone.",
       ]),
     );
     expect(main()).not.toContain("Who has it");

@@ -193,14 +193,13 @@ describe("one document", () => {
   });
 
   test("nobody has it: other accounts read who can give it", () => {
-    page({ runsSigning: "no" });
+    page({ runsSigning: "no", mayGiveAnyone: false });
     expect(main()).toContain(
-      "Nobody has it yet. Only the accounts that run signing can give it to someone.",
+      "Nobody has it yet. Only an owner or developer can give it to someone.",
     );
     cleanup();
     page({ runsSigning: "nobody", mayGive: false, mayGiveAnyone: false });
     expect(notes()).toEqual([
-      "Published. Nobody has it yet.",
       expect.stringMatching(/^Nobody can give this right now.*looks after/),
     ]);
   });

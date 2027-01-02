@@ -71,8 +71,9 @@ function given(taskId: Paper["taskId"], userId: UserId): Did {
 export function GiveIt(props: PaperProps & { files: ReactNode }) {
   const { files, paper } = props;
   const { active, withdrawnAt, runsSigning } = paper;
-  if (!active || withdrawnAt || runsSigning === "no") return files;
-  if (runsSigning === "yes" && paper.mayGiveAnyone) {
+  if (!active || withdrawnAt || (!paper.mayGiveAnyone && runsSigning === "no"))
+    return files;
+  if (paper.mayGiveAnyone) {
     return (
       <ScreenBoundary
         fallback={(retry) => (
@@ -195,9 +196,9 @@ function Giving({
                   label="Person"
                   placeholder="Pick a person"
                   hint="The list has active people saved as contractors."
-                  options={people.map(({ userId, name, email, had }) => ({
+                  options={people.map(({ userId, name, email, had, you }) => ({
                     value: userId,
-                    label: `${name} (${email})${had === "hasIt" ? " · Has it already" : ""}`,
+                    label: `${name}${you ? " (you)" : ""} (${email})${had === "hasIt" ? " · Has it already" : ""}`,
                     disabled: had === "hasIt",
                   }))}
                   value={picked && !lost ? pick : ""}

@@ -38,16 +38,14 @@ export const justPublished = (taskId: Paper["taskId"]): Did => ({
   says: (paper) => {
     if (paper.holders.length > 0 || !paper.active || paper.withdrawnAt)
       return null;
-    if (paper.runsSigning !== "no") {
+    if (paper.mayGiveAnyone) {
       const note = noticesOf(paper).find(({ title }) => title === PUBLISHED);
       return note ?? { icon: "circle-check", title: PUBLISHED };
     }
     return {
       icon: "circle-check",
       title: PUBLISHED,
-      children: (
-        <p>Only the accounts that run signing can give it to someone.</p>
-      ),
+      children: <p>Only an owner or developer can give it to someone.</p>,
     };
   },
 });
