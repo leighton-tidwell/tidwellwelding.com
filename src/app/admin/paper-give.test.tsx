@@ -473,6 +473,7 @@ describe("giving", () => {
   test("while it can't be given to anyone, it says whom to ask and gets no list", () => {
     open({ mayGive: false, mayGiveAnyone: false });
     expect(notes()).toEqual([
+      PUBLISHED,
       "It can't be given right nowAsk whoever looks after the site.",
     ]);
     expect(main()).toContain("Look at both files");

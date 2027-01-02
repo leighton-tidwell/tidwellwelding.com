@@ -201,6 +201,7 @@ describe("one document", () => {
     cleanup();
     page({ runsSigning: "nobody", mayGive: false, mayGiveAnyone: false });
     expect(notes()).toEqual([
+      "Published. Nobody has it yet.",
       expect.stringMatching(/^Nobody can give this right now.*looks after/),
     ]);
   });

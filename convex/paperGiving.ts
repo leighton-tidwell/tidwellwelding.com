@@ -64,7 +64,8 @@ export const people = query({
   },
 });
 
-/** Whose account would get the document, to check before giving it. Only about somebody who can have one. */
+/** Whose account would get the document, to check before giving it.
+ * Only about somebody who can have one. */
 export const person = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   returns: v.object(personFields),

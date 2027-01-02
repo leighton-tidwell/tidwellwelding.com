@@ -8,8 +8,9 @@ import { mayDecideAbout, refusalOf } from "./onboardingClose";
 import type { signInvitedBy } from "./signPapers";
 
 /**
- * What giving a document to sign asks on top of any other task. By hand: `assignPaper` (onboardingAssign.ts). One on a default list also comes
- * with that list, or later from it: `giveDefaultList` (onboardingGiveList.ts).
+ * What giving a document to sign asks on top of any other task. By hand:
+ * `assignPaper` (onboardingAssign.ts). One on a default list also comes with
+ * that list, or later from it: `giveDefaultList` (onboardingGiveList.ts).
  * Opening and signing ask about the person again (signing.ts).
  */
 

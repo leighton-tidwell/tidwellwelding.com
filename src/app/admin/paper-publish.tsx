@@ -9,7 +9,7 @@ import { api } from "../../../convex/_generated/api";
 import { recheckQuestions, useAskHere } from "./ask";
 import { failureText } from "./failure-text";
 import { Note } from "./note";
-import { noticesOf, type Paper, PUBLISHED } from "./paper";
+import { needsAnotherGiver, noticesOf, type Paper, PUBLISHED } from "./paper";
 import { type Did, useHere } from "./paper-common";
 import { fileRow, isFinal, type Look } from "./paper-files";
 import { type Answered, passwordProblem } from "./password-form";
@@ -38,7 +38,7 @@ export const justPublished = (taskId: Paper["taskId"]): Did => ({
   says: (paper) => {
     if (paper.holders.length > 0 || !paper.active || paper.withdrawnAt)
       return null;
-    if (paper.mayGiveAnyone) {
+    if (!needsAnotherGiver(paper)) {
       const note = noticesOf(paper).find(({ title }) => title === PUBLISHED);
       return note ?? { icon: "circle-check", title: PUBLISHED };
     }
