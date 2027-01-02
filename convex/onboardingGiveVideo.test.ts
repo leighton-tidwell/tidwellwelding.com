@@ -612,7 +612,7 @@ describe("who may give a video", () => {
   });
 
   test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
-    "without the permission nobody gives one to themselves: %s",
+    "nobody gives one to themselves: %s",
     async (role) => {
       const self = worker;
       await t.run((ctx) => ctx.db.patch(self.id, { role }));
