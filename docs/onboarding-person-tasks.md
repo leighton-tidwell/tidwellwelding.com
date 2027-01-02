@@ -8,7 +8,7 @@ itself gives or closes one.
 
 - **Who sees it.** Somebody with `onboarding.manage`, for people below them and
   for themselves. The page itself needs `users.read`. A developer sees the card
-  for everyone. For anybody else the page has no card and asks for nothing. The
+  for everyone. `onboarding.give.anyone` does not change who sees this card. For anybody else the page has no card and asks for nothing. The
   server checks the same again (`onboarding.forPerson`, in
   `docs/admin-rbac-jobs.md`).
 - **The two accounts that run signing.** They also see the documents to sign of

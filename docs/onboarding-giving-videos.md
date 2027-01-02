@@ -21,11 +21,11 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 
 ## What is checked, in this order
 
-1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller (a developer: anyone) or the caller (not for a video, see 5), and an account that isn't off.
+1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller or the caller (developer or `onboarding.give.anyone`: anyone; see 5), and an account that isn't off.
 2. **The number**, 1 to 50.
 3. **Whether the caller sees each video**, by the rule Resources uses (`canSee` in `convex/lib/resourceAccess.ts`): they manage resources, or it is shared with their role or with them. One they can't see, one that was deleted and one that was never there get the same answer: "That video isn't there. Untick it.", or by its task "That task doesn't exist." It comes before anything else is said about it.
 4. **What it is.** A PDF or a link is refused. So is a video without a task, which saving it in Resources again makes.
-5. **Whether the caller may give it** (`requireMayGiveVideo`), required or optional: they have the permission `resources.manage` or the role owner. Otherwise: "Clip can only be given by somebody who manages Resources. Untick it." Nobody gives one to themselves, whatever their role: "You can't give Clip to yourself. Untick it." A video task that isn't in Resources is refused here too, before both.
+5. **Whether the caller may give it** (`requireMayGiveVideo`), required or optional: they have the permission `resources.manage` or the role owner. Otherwise: "Clip can only be given by somebody who manages Resources. Untick it." Giving yourself one also needs `onboarding.give.anyone`. Otherwise: "You can't give Clip to yourself. Untick it." A video task that isn't in Resources is refused here too, before both.
 6. **The same task twice**, also once in each list.
 7. **What the person has open** (see below), then the rest of what every task needs, such as being in use.
 8. **Whether each video to be required is ready**: the server has read all its files (`filesStateOf`). An optional one can be given while its files wait, or when one couldn't be read.

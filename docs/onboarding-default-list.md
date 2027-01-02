@@ -84,7 +84,7 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 
 `giveNow` gives one person one of those tasks, as the list does: required and without a due date, as a new task or by making the open optional one required. It reads the role, the work type, the list and what they had again.
 
-- Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
+- Both are about people below the caller (a developer: anyone), and never an account that is off. With `onboarding.give.anyone` you also see and can give yourself your own missing items, marked "(you)". `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
 - A task that isn't on the list now, or that they don't miss any more, is refused. So when two people press at once, it is given once.
 - A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
 - Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever [put it on the list](onboarding-save-lists.md#who-can-save-a-list). So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.

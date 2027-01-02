@@ -14,10 +14,9 @@ comes after either.
 
 ## Who can give it
 
-The two accounts that run signing, named by `ADMIN_OWNER_ID` and
-`ADMIN_SIGNING_DEVELOPER_ID` (`mayRunSigning` in `convex/lib/access.ts`). Everybody else
-gets "You do not have access to that." before anything else is said, whatever their role.
-Neither can give one to themselves: the other one has to.
+Giving by hand needs `onboarding.manage` and `onboarding.give.anyone` (Owner and
+Developer by default). You can give it to yourself too. Everybody else gets
+"You do not have access to that."
 
 ## Who can have it
 
@@ -29,12 +28,11 @@ Any number of people, each with a task of their own. They need (`canHavePaper` i
 - the work type contractor, saved on the account. Giving never fills it in
 
 The caller's rank isn't asked (`requirePersonToSign` in `convex/lib/onboardingAssign.ts`).
-It still is for every other task.
 
 ## Looking at the person first
 
 `paperGiving.people` takes the session token and the task, and returns by name everybody
-under "Who can have it" who can be given it now or has it already, but never the caller.
+under "Who can have it" who can be given it now or has it already, including the caller (`you: true`).
 Each has `userId`, `name`, `email` and `had`: `hasIt` for somebody who has it open or
 signed it, `closed` for somebody whose last one was closed, and `null` for somebody who
 never had it. Any ID that isn't a document to sign gives an empty list.
@@ -43,7 +41,7 @@ never had it. Any ID that isn't a document to sign gives an empty list.
 would get the document: `name`, `email`, `createdAt` and `invitedBy`, as below. It
 returns nothing else and saves nothing.
 
-Only the two accounts that run signing can use either. Everybody else gets "You do not
+Both need the same permissions as giving. Everybody else gets "You do not
 have access to that.", also about themselves or about nobody. For an account that
 isn't as the list above says, `person` returns nothing but the refusal that `give` has.
 It doesn't look at whether the document can be given or this person already had it:
@@ -86,7 +84,7 @@ In one transaction:
 
 - the assignment, in `onboardingAssignments`
 - `onboarding.assigned` in `auditLog`, with the caller's `role` and `right`
-  (`signingOwner` or `signingDeveloper`), and the person's `email`, `accountCreatedAt`
+  (`signingOwner` or `signingDeveloper` for the two accounts that run signing, otherwise `giveAnyone`), and the person's `email`, `accountCreatedAt`
   and `invitedBy` at that moment
 
 The two `signTrial` tables in the schema stay empty. Nothing reads or writes them.
@@ -95,7 +93,7 @@ The two `signTrial` tables in the schema stay empty. Nothing reads or writes the
 
 `papers.open` and `papers.sign` ask about the person again
 (`requireMaySign`): everything under "Who can have it", as their account is then, and
-that somebody else gave them the task. Otherwise they answer "You can't open or sign this
+for a task they gave themselves they must still have `onboarding.give.anyone`. Otherwise they answer "You can't open or sign this
 document with this account. Tell the office." and save nothing. An account that is off or
 has no role is refused at the sign-in already. The version still needs its one row in
 `signVersions` too.
@@ -118,7 +116,7 @@ It works for every open one: also once the document is withdrawn or no longer in
 after the person's account, role or work type changed.
 `onboarding.waived` in `auditLog` also gets the caller's `role` and `right`.
 
-Somebody who has one open can get another role. It can still be signed, and closed.
+Somebody who has one open can get another role. The checks above still apply.
 
 `onboarding.forPerson` sends the answer of `mayClose` with every open task, as `mayEnd`.
 An account that runs signing gets the documents to sign of everybody. Of somebody whose
