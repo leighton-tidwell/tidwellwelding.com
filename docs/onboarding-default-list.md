@@ -84,10 +84,10 @@ Two functions in `convex/onboardingMissing.ts`, both for `onboarding.manage`. [T
 
 `giveNow` gives one person one of those tasks, as the list does: required and without a due date, as a new task or by making the open optional one required. It reads the role, the work type, the list and what they had again.
 
-- Both are about people below the caller (a developer: anyone), never the caller and never an account that is off. `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
+- Both are about people below the caller (a developer: anyone), and never an account that is off. With `onboarding.give.anyone` you also see and can give yourself your own missing items, marked "(you)". `giveNow` says "You do not have access to that." for anybody else. Whoever may see somebody's tasks sees here what they miss, also when they can't change that list.
 - A task that isn't on the list now, or that they don't miss any more, is refused. So when two people press at once, it is given once.
 - A video the caller can't see in Resources has no `title`, and they can't give it, also when there is no `reason`.
-- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever [put it on the list](onboarding-save-lists.md#who-can-save-a-list). So HR can give a document to sign that is on the person's list, which [by hand](onboarding-give-paper.md) only the two accounts that run signing can.
+- Neither the right to give videos nor the right to give a document to sign is asked: that was up to whoever [put it on the list](onboarding-save-lists.md#who-can-save-a-list). So HR can give a document to sign that is on the person's list, although giving one [by hand](onboarding-give-paper.md) needs `onboarding.give.anyone`.
 - A task that can't be given now comes back in `notGiven`, with its `reason`, and nothing is given. A video that isn't ready has its files asked for again.
 
 `list` looks at each task once for everybody it is the same for, because Convex limits how much one query reads. A video somebody has open as optional costs one more read, to see whether they started it. With 100 people who each miss 20 tasks, half of them such videos, it stays under half of that.

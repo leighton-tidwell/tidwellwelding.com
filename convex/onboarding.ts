@@ -279,7 +279,7 @@ export const start = mutation({
 });
 
 /** The tasks of one person, ended ones too, in the order they were given, for
- * whoever may give them tasks. The two accounts that run signing get the documents
+ * whoever may see their tasks. The two accounts that run signing get the documents
  * to sign of everybody else too. */
 export const forPerson = query({
   args: { token: v.string(), userId: v.id("adminUsers") },

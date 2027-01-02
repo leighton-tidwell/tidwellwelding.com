@@ -29,6 +29,7 @@ import {
   SHA,
   server,
   show,
+  signs,
   words,
 } from "./paper-test-setup";
 
@@ -135,6 +136,25 @@ describe("giving", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await pick();
     expect(main()).not.toContain("Pick a person.");
+  });
+
+  test("an owner outside signing gives it to themselves and sees the news", async () => {
+    signs(false);
+    server.reads["paperGiving:people"] = [
+      { ...person("Sam Example", "sam.two@example.com"), you: true },
+    ];
+    const view = await ask({ runsSigning: "no" });
+    expect(select().selectedOptions[0]?.textContent).toBe(
+      "Sam Example (you) (sam.two@example.com)",
+    );
+    server.run = async () => {
+      nowIs(view, {
+        "paperState:document": { ...nowHas(), runsSigning: "no" },
+      });
+      return { result: "given" };
+    };
+    await send();
+    await screen.findByText("Sam Example has it now.");
   });
 
   test("gives it to that person with the password, and says so", async () => {

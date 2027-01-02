@@ -201,7 +201,7 @@ const shown = (assignmentId: string) => ({
 });
 
 describe("one published document", () => {
-  test("nobody has it: all may look and stop it, the two accounts may give it", async () => {
+  test("nobody has it: all may look and stop it, owners and developers may give it", async () => {
     const run = {
       ...{ ...document(), runsSigning: "yes" },
       ...{ mayGive: true, mayGiveAnyone: true },
@@ -209,7 +209,11 @@ describe("one published document", () => {
     expect(await read(owner)).toEqual(run);
     expect(await read(developer)).toEqual(run);
     for (const by of Object.values(others())) {
-      expect(await read(by)).toEqual(document());
+      expect(await read(by)).toEqual({
+        ...document(),
+        mayGive: by !== hr,
+        mayGiveAnyone: by !== hr,
+      });
     }
   });
 
@@ -230,7 +234,7 @@ describe("one published document", () => {
     }
     for (const by of Object.values(others())) {
       expect(await read(by)).toEqual({
-        ...{ ...had, holder: shown(id) },
+        ...{ ...had, mayGiveAnyone: by !== hr, holder: shown(id) },
         holders: [{ ...shown(id), mayGive: false }],
       });
     }
@@ -416,7 +420,21 @@ describe("one published document", () => {
   );
 
   test("closed after a refusal: only the owner account may give it again", async () => {
-    await refuse(await given(closed()));
+    const id = await given(closed());
+    const closedTask = { mayGive: false, holders: [{ mayGive: false }] };
+    expect(await read(otherOwner)).toMatchObject(closedTask);
+    await refuse(id);
+    expect(await read(otherOwner)).toMatchObject(closedTask);
+    await expect(
+      t.mutation(api.paperGiving.give, {
+        token: otherOwner.token,
+        taskId: paper,
+        userId: worker,
+        password: PASSWORD,
+      }),
+    ).rejects.toMatchObject({
+      data: "Example paper can't be given right now.",
+    });
     expect(await read(owner)).toMatchObject({ mayGive: true });
     expect(await read(developer)).toMatchObject({ mayGive: false });
   });
@@ -664,8 +682,11 @@ describe("one published document", () => {
       return says;
     };
     expect(await tried(hr)).toBe(false);
-    expect(await tried(otherOwner)).toBe(false);
-    expect(await tried(developer)).toBe(true);
+    expect(await tried(otherOwner)).toBe(true);
+    const first = (await read(otherOwner))?.holders[0];
+    expect(first?.userId).toBe(worker);
+    expect(first).not.toHaveProperty("email");
+    expect(await tried(developer)).toBe(false);
     expect(await tried(owner)).toBe(false);
     const [row] = await t.run((ctx) =>
       ctx.db.query("onboardingAssignments").collect(),

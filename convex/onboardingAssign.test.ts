@@ -489,7 +489,7 @@ describe("a task that can't be given", () => {
       const form = await make("Form", "sign", audience);
       for (const [{ token }, message] of [
         [hr, NO_ACCESS],
-        [developer, NO_ACCESS],
+        [developer, "Form is given on its own, with your password. Untick it."],
         [owner, "Form is given on its own, with your password. Untick it."],
       ] as const) {
         for (const workType of ["employee", "contractor", undefined] as const) {
@@ -632,6 +632,7 @@ describe("who may give them", () => {
     const open = await make("Open");
     const others = await make("Other");
     const owner = await person(t, "owner");
+    await override(owner.id, "onboarding.give.anyone", "deny");
     const targets: [Signed, UserId][] = [];
     for (const role of ["hr", "owner", "developer"] as const) {
       targets.push([hr, await account({ role })]);
@@ -1240,9 +1241,11 @@ describe("one person's tasks, for whoever may give them", () => {
         1,
       );
       const other = await make("Other");
-      await refused(
-        () => assign([other], developer.id, owner.token),
-        NO_ACCESS,
+      expect(await assign([other], developer.id, owner.token)).toEqual({
+        given: 1,
+      });
+      expect((await forPerson(developer.id, owner.token)).tasks).toHaveLength(
+        1,
       );
       // The second account sees everything of the owner account.
       await giveByHand([form, page], owner.id);

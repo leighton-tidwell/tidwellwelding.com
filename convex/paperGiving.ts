@@ -34,14 +34,14 @@ async function shownInviter(
   return inviter ? { name: shownName(inviter) } : ("notKnown" as const);
 }
 
-/** Everybody this account can give the document to, and who has it already, by name.
- * Never the caller. Only for the two accounts that run signing. */
+/** Everybody this account can give the document to, and who has it already, by name. */
 export const people = query({
   args: { token: v.string(), taskId: v.string() },
   returns: v.array(
     v.object({
       userId: v.id("adminUsers"),
       name: v.string(),
+      you: v.optional(v.literal(true)),
       email: v.string(),
       /** They have it open or signed it, or their last one was closed. */
       had: v.union(v.literal("hasIt"), v.literal("closed"), v.null()),
@@ -57,14 +57,15 @@ export const people = query({
         userId: person._id,
         name: shownName(person),
         email: person.email,
+        ...(person._id === access.user._id && { you: true as const }),
         had,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   },
 });
 
-/** Whose account would get the document, to check before giving it. Only for
- * the two accounts that run signing, and only about somebody who can have one. */
+/** Whose account would get the document, to check before giving it.
+ * Only about somebody who can have one. */
 export const person = query({
   args: { token: v.string(), userId: v.id("adminUsers") },
   returns: v.object(personFields),

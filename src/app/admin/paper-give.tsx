@@ -12,7 +12,7 @@ import { failureText } from "./failure-text";
 import { daysAgo, formatAgo, formatDay } from "./figures";
 import { ScreenLink } from "./links";
 import { Note } from "./note";
-import type { Paper } from "./paper";
+import { needsAnotherGiver, type Paper } from "./paper";
 import {
   Again,
   type Did,
@@ -71,8 +71,8 @@ function given(taskId: Paper["taskId"], userId: UserId): Did {
 export function GiveIt(props: PaperProps & { files: ReactNode }) {
   const { files, paper } = props;
   const { active, withdrawnAt, runsSigning } = paper;
-  if (!active || withdrawnAt || runsSigning === "no") return files;
-  if (runsSigning === "yes" && paper.mayGiveAnyone) {
+  if (!active || withdrawnAt || needsAnotherGiver(paper)) return files;
+  if (paper.mayGiveAnyone) {
     return (
       <ScreenBoundary
         fallback={(retry) => (
@@ -95,7 +95,7 @@ export function GiveIt(props: PaperProps & { files: ReactNode }) {
     <>
       {files}
       <Card>
-        {runsSigning === "nobody" ? (
+        {runsSigning === "nobody" && !paper.hasGivePermission ? (
           <Note icon="triangle-alert" title="Nobody can give this right now">
             <p>{NO_OWNER}</p>
           </Note>
@@ -195,9 +195,9 @@ function Giving({
                   label="Person"
                   placeholder="Pick a person"
                   hint="The list has active people saved as contractors."
-                  options={people.map(({ userId, name, email, had }) => ({
+                  options={people.map(({ userId, name, email, had, you }) => ({
                     value: userId,
-                    label: `${name} (${email})${had === "hasIt" ? " · Has it already" : ""}`,
+                    label: `${name}${you ? " (you)" : ""} (${email})${had === "hasIt" ? " · Has it already" : ""}`,
                     disabled: had === "hasIt",
                   }))}
                   value={picked && !lost ? pick : ""}

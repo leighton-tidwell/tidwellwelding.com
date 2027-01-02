@@ -29,8 +29,6 @@ const PASSWORD = "a-long-enough-password";
 const NO_ACCESS = "You do not have access to that.";
 const NOT_THIS_PERSON =
   "This document can only go to an active account that's marked as a contractor.";
-const NOT_YOURSELF =
-  "You can't give this document to yourself. The other account that runs signing has to do it.";
 const NOT_NOW = "Example paper can't be given right now.";
 const NOT_CLOSED = "Example paper can be given again only after it was closed.";
 const OWNER_DECIDES = "Only the owner can give this one again.";
@@ -263,11 +261,52 @@ describe("giving the document", () => {
   });
 });
 
+async function denyAnyone(id: UserId) {
+  await t.run((ctx) =>
+    ctx.db.insert("permissionOverrides", {
+      userId: id,
+      permission: "onboarding.give.anyone",
+      effect: "deny",
+      grantedBy: developer.id,
+      createdAt: NOW,
+      reason: "Example",
+    }),
+  );
+}
+
 describe("who can give it", () => {
+  test("another owner gives a document with their own right", async () => {
+    const by = await person(t, "hr");
+    await change(by.id, { role: "owner" });
+    await give({ token: by.token });
+    expect(await latest()).toMatchObject({ userId: worker, assignedBy: by.id });
+    expect(await givenRows()).toMatchObject([
+      { actorId: by.id, after: { right: "giveAnyone" } },
+    ]);
+  });
+
+  test("HR cannot pass on a permission they lack, but can use an owner's grant", async () => {
+    const hr = await person(t, "hr");
+    const grant = (token: string, userId: UserId) =>
+      t.mutation(api.people.setOverride, {
+        token,
+        userId,
+        permission: "onboarding.give.anyone",
+        effect: "grant",
+        reason: "Example",
+      });
+    await refused(NO_ACCESS, { token: hr.token });
+    await expect(grant(hr.token, worker)).rejects.toThrow("You do not have");
+    await expect(grant(hr.token, hr.id)).rejects.toThrow();
+    await grant(owner.token, hr.id);
+    expect(await give({ token: hr.token })).toMatchObject({ result: "given" });
+  });
+
   /** An account signed in for real, whose role is then set by hand. */
   const signedIn = async (role: Doc<"adminUsers">["role"]) => {
     const { id, token } = await person(t, "hr");
     await change(id, { role });
+    if (role === "owner" || role === "developer") await denyAnyone(id);
     return token;
   };
 
@@ -299,17 +338,23 @@ describe("who can give it", () => {
     ["is nobody", () => vi.stubEnv("ADMIN_OWNER_ID", "nobody")],
     ["is off", () => change(owner.id, { status: "deactivated" })],
     ["isn't an owner now", () => change(owner.id, { role: "hr" })],
-  ])("the second account can't while the first %s", async (_, wrong) => {
+  ])("the developer can give while the first %s", async (_, wrong) => {
     await wrong();
-    await refused(NO_ACCESS, { token: developer.token });
+    expect(
+      await give({ token: developer.token, userId: await account() }),
+    ).toMatchObject({ result: "given" });
   });
 
-  test("neither can once its own setting or role is gone", async () => {
+  test("giving follows permission, not the signing settings", async () => {
     vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", undefined);
-    await refused(NO_ACCESS, { token: developer.token });
+    expect(
+      await give({ token: developer.token, userId: await account() }),
+    ).toMatchObject({ result: "given" });
     vi.stubEnv("ADMIN_SIGNING_DEVELOPER_ID", developer.id);
     await change(developer.id, { role: "owner" });
-    await refused(NO_ACCESS, { token: developer.token });
+    expect(
+      await give({ token: developer.token, userId: await account() }),
+    ).toMatchObject({ result: "given" });
     await change(owner.id, { role: "manager" });
     await refused(NO_ACCESS);
   });
@@ -333,21 +378,22 @@ describe("who can have it", () => {
     await refused(NOT_THIS_PERSON, { token: developer.token });
   });
 
-  test("each of the two accounts from the other one, and never from itself", async () => {
+  test("both signing accounts must be contractors, even when giving to themselves", async () => {
     const both = [
       [owner, developer],
       [developer, owner],
     ] as const;
     for (const [by, other] of both) {
       const { token } = by;
-      await refused(NOT_YOURSELF, { token, userId: by.id });
+      await refused(NOT_THIS_PERSON, { token, userId: by.id });
       await refused(NOT_THIS_PERSON, { token, userId: other.id });
     }
     for (const { id } of [owner, developer]) {
       await change(id, { workType: "contractor" });
     }
     for (const [{ id: userId, token }, other] of both) {
-      await refused(NOT_YOURSELF, { token, userId });
+      expect(await give({ token, userId })).toMatchObject({ result: "given" });
+      await waive();
       const sent = { token: other.token, userId };
       expect(await give(sent)).toMatchObject({ result: "given" });
       expect(await latest()).toMatchObject({ userId, assignedBy: other.id });
@@ -591,7 +637,7 @@ describe("again after they said no", () => {
         await give(sent);
         await no();
         await waive();
-        await refused(NOT_YOURSELF, { token: by.token, userId: by.id });
+        await refused(OWNER_DECIDES, { token: by.token, userId: by.id });
         expect(await give(sent)).toMatchObject({ result: "given" });
       }
     },
@@ -731,7 +777,7 @@ describe("the list of who can have it", () => {
     }
   });
 
-  test("it has whoever `person` shows, whatever their role, but never the caller", async () => {
+  test("it has whoever `person` shows, whatever their role, including the caller", async () => {
     const contractor = { workType: "contractor" } as const;
     await change(owner.id, contractor);
     await change(developer.id, contractor);
@@ -739,19 +785,21 @@ describe("the list of who can have it", () => {
       await account({ role: "owner" }),
       await account({ role: "developer" }),
     ];
-    for (const [{ token }, other] of [
+    for (const [{ token, id }, other] of [
       [owner, developer.id],
       [developer, owner.id],
     ] as const) {
       const ids = (await list(token)).map(({ userId }) => userId);
-      expect(ids.sort()).toEqual([worker, ...others, other].sort());
+      expect(ids.sort()).toEqual([worker, ...others, other, id].sort());
       for (const userId of ids) {
         await t.query(api.paperGiving.person, { token, userId });
       }
     }
-    // Also not once they have it themselves.
+    // Also once they have it themselves.
     await give({ token: developer.token, userId: owner.id });
-    expect((await list()).map(({ userId }) => userId)).not.toContain(owner.id);
+    expect((await list()).find((row) => row.userId === owner.id)).toMatchObject(
+      { you: true, had: "hasIt" },
+    );
   });
 
   test("it leaves out whoever `person` refuses", async () => {
@@ -815,6 +863,7 @@ describe("the list of who can have it", () => {
     async (role) => {
       const { id, token } = await person(t, "hr");
       await change(id, { role });
+      if (role === "owner" || role === "developer") await denyAnyone(id);
       for (const asked of [paper, "nonsense"]) {
         await expect(list(token, asked)).rejects.toMatchObject({
           data: NO_ACCESS,
@@ -880,6 +929,7 @@ describe("looking at the person before giving", () => {
     async (role) => {
       const { id, token } = await person(t, "hr");
       await change(id, { role, workType: "contractor" });
+      if (role === "owner" || role === "developer") await denyAnyone(id);
       const off = await account({ status: "deactivated" });
       // Somebody who can have one, the caller, an account that is off, nobody.
       for (const about of [worker, id, owner.id, off, await nobody()]) {
@@ -892,7 +942,9 @@ describe("looking at the person before giving", () => {
     await lookRefused("Not signed in.", worker, "nobody");
     await change(owner.id, { status: "deactivated" });
     await expect(look()).rejects.toThrow();
-    await lookRefused(NO_ACCESS, worker, developer.token);
+    expect(await look(worker, developer.token)).toMatchObject({
+      email: "pat@example.com",
+    });
   });
 
   test("nothing about somebody who can't have it, with the answer of giving", async () => {
@@ -901,7 +953,7 @@ describe("looking at the person before giving", () => {
     for (const [message, userId] of [
       [NOT_THIS_PERSON, off],
       [NOT_THIS_PERSON, employee],
-      [NOT_YOURSELF, owner.id],
+      [NOT_THIS_PERSON, owner.id],
       [NO_ACCESS, await nobody()],
     ] as const) {
       await lookRefused(message, userId);

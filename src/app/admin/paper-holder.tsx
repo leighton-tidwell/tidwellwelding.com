@@ -9,7 +9,7 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { formatClock, formatDay } from "./figures";
 import { Note } from "./note";
 import { type HrState, OnboardingState } from "./onboarding-state";
-import { canSign, Field, nameIn, type Paper } from "./paper";
+import { canSign, Field, nameIn, needsAnotherGiver, type Paper } from "./paper";
 import { NO_OWNER, nameId, type PaperProps } from "./paper-common";
 import { GiveAgain } from "./paper-give";
 import { Dotted, Email, ScreenBoundary } from "./shell";
@@ -24,7 +24,7 @@ const when = (ms: number) => `${formatDay(ms)}, ${formatClock(ms)}`;
 /** Everybody who has the document or had it, and how far they are. The server leaves out
  * what an account may not know, so nothing here asks who is looking. */
 export function WhoHasIt(props: PaperProps) {
-  const { holders, active, withdrawnAt, runsSigning } = props.paper;
+  const { holders, active, withdrawnAt } = props.paper;
   const [all, setAll] = useState(false);
   const people = useRef<HTMLUListElement>(null);
   if (holders.length > 0) {
@@ -61,12 +61,11 @@ export function WhoHasIt(props: PaperProps) {
       </Card>
     );
   }
-  if (!active || withdrawnAt || runsSigning !== "no") return null;
+  if (!active || withdrawnAt || !needsAnotherGiver(props.paper)) return null;
   return (
     <Card>
       <p>
-        Nobody has it yet. Only the accounts that run signing can give it to
-        someone.
+        Nobody has it yet. Only an owner or developer can give it to someone.
       </p>
     </Card>
   );

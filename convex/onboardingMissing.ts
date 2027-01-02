@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { type Access, requireAccess } from "./lib/access";
+import { type Access, mayGiveAnyone, requireAccess } from "./lib/access";
 import { shownName } from "./lib/names";
 import { workTypeValidator } from "./lib/onboarding";
 import { canBeGiven, maySeeTasksOf } from "./lib/onboardingAssign";
@@ -19,9 +19,9 @@ import { mutation, query } from "./lib/server";
  */
 
 /** Whose missing tasks a caller sees and gives: people below them (a developer:
- * anyone), never their own, and no account that is off. */
+ * anyone), their own with permission, and no account that is off. */
 const mayGiveTo = (access: Access, person: Doc<"adminUsers">): boolean =>
-  person._id !== access.user._id &&
+  (person._id !== access.user._id || mayGiveAnyone(access)) &&
   maySeeTasksOf(access, person) &&
   canBeGiven(person);
 
@@ -34,6 +34,7 @@ export const list = query({
     v.object({
       userId: v.id("adminUsers"),
       name: v.string(),
+      you: v.optional(v.literal(true)),
       /** Which list it is. The work type is the one that counts, so also when
        * none is saved on the account. */
       role: roleValidator,
@@ -50,6 +51,7 @@ export const list = query({
     return missed
       .map(({ person, ...rest }) => ({
         ...{ userId: person._id, name: shownName(person) },
+        ...(person._id === access.user._id && { you: true as const }),
         ...rest,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, "en-US"));

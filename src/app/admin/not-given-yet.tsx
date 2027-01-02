@@ -176,7 +176,14 @@ function Missing({
             {(person) => (
               <div className="admin-row">
                 <div className="admin-row__main">
-                  <PersonHead person={person} {...head} />{" "}
+                  <PersonHead
+                    person={
+                      person.you
+                        ? { ...person, name: `${person.name} (you)` }
+                        : person
+                    }
+                    {...head}
+                  />{" "}
                   <ul role="list" className="op-left">
                     {person.tasks.map((task) => {
                       const one = { person, task };

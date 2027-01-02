@@ -587,6 +587,30 @@ describe("who may give a video", () => {
     ).toEqual({ given: 1 });
   });
 
+  test("an owner gives a video to a peer without reading their tasks, and starts their own", async () => {
+    const { id, token } = await person(t, "owner");
+    await t.run((ctx) => ctx.db.patch(worker.id, { role: "owner" }));
+    const { resourceId } = await newVideo();
+    const peer = { token, userId: worker.id };
+    expect(await give([{ resourceId }], [], peer)).toEqual({ given: 1 });
+    await expect(t.query(api.onboarding.forPerson, peer)).rejects.toThrow(
+      "You do not have access",
+    );
+    expect(await give([{ resourceId }], [], { token, userId: id })).toEqual({
+      given: 1,
+    });
+    const mine = await t.run((ctx) =>
+      ctx.db.query("onboardingAssignments").order("desc").first(),
+    );
+    if (!mine) throw new Error("not assigned");
+    await t.mutation(api.onboarding.start, { token, assignmentId: mine._id });
+    await override("onboarding.give.anyone", "deny", id);
+    await refused(
+      () => give([{ resourceId }], [], { token, userId: id }),
+      ONESELF,
+    );
+  });
+
   test.each(["employee", "manager", "hr", "owner", "developer"] as const)(
     "nobody gives one to themselves: %s",
     async (role) => {
@@ -595,6 +619,9 @@ describe("who may give a video", () => {
       await override("onboarding.manage", "grant", self.id);
       await override("resources.manage", "grant", self.id);
       const clip = await newVideo();
+      if (role === "owner" || role === "developer") {
+        await override("onboarding.give.anyone", "deny", self.id);
+      }
       await refusedEveryWay(clip, ONESELF, self, self.id);
 
       // Nor is anything done when they have it already.
@@ -1094,7 +1121,8 @@ describe("an open optional video asked for as required", () => {
     ];
     for (const call of calls) await refused(call, MANAGES);
 
-    // To oneself, and to somebody whose account is off.
+    // To oneself without permission, and to somebody whose account is off.
+    await override("onboarding.give.anyone", "deny", developer.id);
     const other = await newVideo("Other");
     const { token } = developer;
     const ask = { resourceId: other.resourceId };

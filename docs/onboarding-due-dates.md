@@ -14,7 +14,7 @@ Only `onboardingGroups.giveToPeople` and `onboardingGroups.setDueDate` take a du
 
 ## Setting a due date
 
-Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `YYYY-MM-DD`, from today to the same day next year, and today is the day in Central time (`requireDueDay` in `convex/lib/dates.ts`). Only a required task can have one, and never a document to sign. Nobody sets their own.
+Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `YYYY-MM-DD`, from today to the same day next year, and today is the day in Central time (`requireDueDay` in `convex/lib/dates.ts`). Only a required task can have one, and never a document to sign. Only with `onboarding.give.anyone` can you include yourself when giving with a date.
 
 ### Giving tasks to several people
 
@@ -27,13 +27,13 @@ Both functions are in `convex/onboardingGroups.ts`. A due date is a real day, `Y
 
 The answer has `people`, in the order that was sent, each with `userId`, `given`, `madeRequired` (open optional videos that are required now) and `alreadyHad`. When a video to be required isn't ready, `people` is empty and `notReady` lists the videos, each once, as for one person. People can do different versions of a video: when one of those has failed, it says `failed`.
 
-A refusal about somebody starts with their name: "Sam: Invoices is for contractors only. Untick it, or change the work type." One that is the same for everybody has no name: how many people or tasks there are, somebody or a task that is in the list twice, a day that can't be used, a date with an optional video, or a task or video that isn't there. Before it names anybody, the call looks at everybody in the list. With one person in it that the caller may not see, or an account that doesn't exist, the answer is only "You do not have access to that."
+A refusal about somebody starts with their name: "Sam: Invoices is for contractors only. Untick it, or change the work type." One that is the same for everybody has no name: how many people or tasks there are, somebody or a task that is in the list twice, a day that can't be used, a date with an optional video, or a task or video that isn't there. Before it names anybody, the call looks at everybody in the list. With one person in it the caller may not give tasks to, or an account that doesn't exist, the answer is only "You do not have access to that."
 
-A document to sign in the list is refused too, also when everybody has it open. Somebody who doesn't run signing gets that same answer for it, also when they may see everybody. The two accounts that run signing are told "Agreement is given on its own, with your password. Untick it."
+A document to sign in the list is refused too, also when everybody has it open. Somebody without `onboarding.give.anyone` gets that same answer for it, also when they may see everybody. Those with it are told "Agreement is given on its own, with your password. Untick it."
 
 ### Changing it later
 
-`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody the caller may give tasks to. The same date again saves nothing, also when that day has passed. No screen calls it yet.
+`setDueDate` takes `assignmentId` and `dueOn`, a day or `null` for no date. It works on an open required task of somebody else whose tasks the caller can see by rank. Nobody changes their own. The same date again saves nothing, also when that day has passed. No screen calls it yet.
 
 ### What the audit log keeps
 

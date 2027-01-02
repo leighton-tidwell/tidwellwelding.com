@@ -122,6 +122,7 @@ describe("role map", () => {
     ];
     const ownerAndDeveloper = [
       ...hr,
+      "onboarding.give.anyone",
       "jobs.assign",
       "jobs.write",
       "businesses.write",

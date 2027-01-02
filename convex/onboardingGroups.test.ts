@@ -361,6 +361,20 @@ describe("nobody gets anything", () => {
     expect((await stored()).assignments).toHaveLength(2);
   });
 
+  test("an owner includes themselves with a date", async () => {
+    const { id, token } = await person(t, "owner");
+    await give({
+      token,
+      userIds: [id, pat],
+      taskIds: [await newPage("Rules")],
+      dueOn: SOON,
+    });
+    expect((await stored()).assignments.map((row) => row.dueOn)).toEqual([
+      SOON,
+      SOON,
+    ]);
+  });
+
   test("when the caller may not give tasks at all", async () => {
     const taskIds = [await newPage("Rules")];
     const { token } = await person(t, "manager");

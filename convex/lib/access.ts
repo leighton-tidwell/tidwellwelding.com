@@ -84,6 +84,9 @@ export async function mayRunSigning(
   return !!owner && isSigningOwner(owner);
 }
 
+export const mayGiveAnyone = (access: Access): boolean =>
+  access.permissions.has("onboarding.give.anyone");
+
 export async function permissionsFor(
   ctx: Ctx,
   user: Doc<"adminUsers">,

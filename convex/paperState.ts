@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   type Access,
   isSigningDeveloper,
+  mayGiveAnyone,
   mayRunSigning,
   requireAccess,
   statusOf,
@@ -86,9 +87,9 @@ const holderFields = {
     v.null(),
   ),
 
-  // From here on only for the accounts that run signing.
-  /** To give it to the same person again, so never for one's own document. */
+  /** For giving again, or for matching an open task to the person just picked. */
   userId: v.optional(v.id("adminUsers")),
+  // From here on only for the accounts that run signing.
   email: v.optional(v.string()),
   /** Why it was closed. */
   reason: v.optional(v.string()),
@@ -112,7 +113,8 @@ const holderValidator = v.object(holderFields);
 /** With what the account that asks may do for this person. */
 const eachValidator = v.object({
   ...holderFields,
-  /** Whether it may give them the document again now. */
+  /** Only true for an account that runs signing and can give it to them again.
+   * Other givers use the person list. */
   mayGive: v.boolean(),
   /** Only for the accounts that may ask `openedCopy`, once this person signed. */
   mayReadOpenings: v.optional(v.literal(true)),
@@ -138,8 +140,8 @@ const documentValidator = v.object({
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
   /** What this account may do to the document itself. */
   change: v.union(v.literal("stop"), v.literal("bringBack"), v.null()),
-  /** Whether this account may give it now: to somebody while nobody had it, after
-   * that to the one who got it last. For a page that shows only one. */
+  /** Same as `mayGiveAnyone` until somebody gets it. Then the newest holder's
+   * `mayGive`, which can be true only for an account that runs signing. */
   mayGive: v.boolean(),
   /** Whether this account may give it now to somebody who never had it. Who that can
    * be is in `paperGiving.people`. */
@@ -295,7 +297,13 @@ async function eachOf(
 ): Promise<Infer<typeof eachValidator>> {
   return {
     ...(await holderOf(ctx, access, assignment)),
-    mayGive: await mayGivePaper(ctx, access, task, assignment.userId),
+    // Let the giver match the open task to the person they just picked.
+    ...(assignment.state === "open" &&
+      assignment.assignedBy === access.user._id &&
+      mayGiveAnyone(access) && { userId: assignment.userId }),
+    mayGive:
+      (await mayRunSigning(ctx, access.user)) &&
+      (await mayGivePaper(ctx, access, task, assignment.userId)),
     ...(assignment.state === "done" &&
       mayReadOpenings(access) && { mayReadOpenings: true as const }),
   };
@@ -399,7 +407,9 @@ export const document = query({
       withdrawnAt: withdrawn,
       runsSigning: runs,
       change: await changeOf(ctx, task, withdrawn !== null, runs === "yes"),
-      mayGive: await mayGivePaper(ctx, access, task, given?.userId),
+      mayGive:
+        (!given || runs === "yes") &&
+        (await mayGivePaper(ctx, access, task, given?.userId)),
       mayGiveAnyone: await mayGivePaper(ctx, access, task),
       holders: await Promise.all(
         everybody.map((each) => eachOf(ctx, access, task, each)),

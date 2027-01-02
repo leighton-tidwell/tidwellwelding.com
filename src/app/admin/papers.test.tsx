@@ -193,9 +193,10 @@ describe("one document", () => {
   });
 
   test("nobody has it: other accounts read who can give it", () => {
-    page({ runsSigning: "no" });
+    page({ runsSigning: "no", mayGiveAnyone: false });
+    expect(JSON.stringify(server.asked)).not.toContain("paperGiving:people");
     expect(main()).toContain(
-      "Nobody has it yet. Only the accounts that run signing can give it to someone.",
+      "Nobody has it yet. Only an owner or developer can give it to someone.",
     );
     cleanup();
     page({ runsSigning: "nobody", mayGive: false, mayGiveAnyone: false });
@@ -203,6 +204,19 @@ describe("one document", () => {
       "Published. Nobody has it yet.",
       expect.stringMatching(/^Nobody can give this right now.*looks after/),
     ]);
+  });
+
+  test("when giving is unavailable, a giver outside signing sees why there is no list once", () => {
+    as("onboarding.manage", "onboarding.give.anyone");
+    for (const runsSigning of ["no", "nobody"] as const) {
+      page({ runsSigning, mayGive: false, mayGiveAnyone: false });
+      expect(notes()).toEqual([
+        "Published. Nobody has it yet.",
+        "It can't be given right nowAsk whoever looks after the site.",
+      ]);
+      expect(main()).not.toContain("Only an owner or developer");
+      cleanup();
+    }
   });
 
   const now = day(8);

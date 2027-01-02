@@ -25,9 +25,9 @@ sign comes first, and in each group the one who was given it last. At first it s
 and "Show all" shows the others too. Each person's part says how far they are, and when they
 signed or said no, what they wrote, the signed copy, and who opened that copy. Each of these
 shows only as far as the server tells it to this account. While nobody has a document that is
-in use and not withdrawn, the two accounts that run signing read that in a note on top
-instead, and so do owners and developers while `runsSigning` is `nobody`. Another account
-reads such a note only right after publishing it, with who can give it.
+in use and not withdrawn, a note on top says so to whoever can give it, to the two accounts
+that run signing, and to owners and developers while `runsSigning` is `nobody`. Others read
+who can give it.
 
 The way in is the row "Documents" under "Set up" on Onboarding, for who has
 `onboarding.manage`, and the same row in Settings for who also has `settings.shop`
@@ -43,7 +43,7 @@ is left out of its answer, without a field that is empty. Only `copy` says `no`.
 shows only for what the server says this account may do, and its own call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
-`ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
+`ADMIN_SIGNING_DEVELOPER_ID` ([who they are](admin-rbac-jobs.md)).
 
 ## The list
 
@@ -179,7 +179,7 @@ for any other ID. Otherwise:
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | What this account may do to the document: `stop`, `bringBack` or `null`, see below              |
-| `mayGive`                                                           | Whether this account may give it, see below. Later, to who had it last. The page doesn't use it |
+| `mayGive`                                                           | Like `mayGiveAnyone` until somebody gets it. Then the most recent holder's `mayGive`, see below |
 | `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
 | `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |
@@ -193,12 +193,16 @@ for one that is no longer in use when the account doesn't run signing.
 "Stop using it" and "Bring it back" are under "About this document", for what `change` says.
 Both ask first. What they do is in `docs/onboarding-tasks-and-documents.md`.
 
-`mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
-`convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
-that need no person, so `give` can still refuse the one who is picked. After that it runs all of
-them for the person who had it last. The one in an entry of `holders` runs all of them for
-that person. `mayGiveAnyone` always runs only the checks that need no person, and
-`paperGiving.people` all of them for each person.
+`mayGiveAnyone` checks whether this account can give the document before picking a person.
+It uses the checks in `paperGiving.give` that need neither a person nor a password
+(`mayGivePaper` in `convex/lib/onboardingAssign.ts`). Until somebody gets the document,
+`mayGive` says the same thing.
+
+After that, `mayGive` is for the person who got it last. In each entry of `holders` it is
+for that person. Both are always `false` unless the account runs signing. For those two
+accounts they check whether the document can go to that person again, without asking for
+the password. Other givers can still give it again from the person list
+(`paperGiving.people`) even when `mayGive` is `false`.
 
 ### Who has it
 
@@ -212,12 +216,12 @@ An entry of `holders`, the newest task first:
 | `closed`              | Everybody who may ask         | By whom and when                                                                                                                                                                                          |
 | `problem`             | Everybody who may ask         | `accountOff`, `noLongerFits` or `approveAgain`: why they couldn't sign it now, also after it was signed or closed. `accountOff` is also given for somebody who is invited and not active yet. Else `null` |
 | `copy`                | Everybody who may ask         | The signed copy, see below. `null` until it is signed                                                                                                                                                     |
-| `userId`, `email`     | The two accounts              | Whose account it is. No `userId` for their own document, because nobody gives it to themselves                                                                                                            |
+| `userId`, `email`     | The two accounts              | Whose account it is. No `userId` for their own except as noted below                                                                                                                                      |
 | `reason`              | The two accounts              | Why the task was closed (not told about their own document)                                                                                                                                               |
 | `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                                                                                                |
 | `otherDecides`        | The two accounts              | `true` after a refusal, for the one that doesn't decide about it                                                                                                                                          |
 | `mayClose`            | The two accounts              | Whether this account can close the task                                                                                                                                                                   |
-| `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                                                                                                          |
+| `mayGive`             | Everybody who may ask         | Whether this account runs signing and may give it to this person again                                                                                                                                    |
 | `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                                                                                                |
 | `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if it was removed, when, who dealt with it, its `messageId`                                                                                   |
 
@@ -232,7 +236,10 @@ Which account decides about a "no" is in `docs/onboarding-give-paper.md`, "After
 Rank doesn't decide which rows an account gets, unlike on a person's page. It doesn't count for
 `mayGive` and `mayClose` either.
 
-Without a valid `ADMIN_OWNER_ID` nobody gets `userId`, `email`, `reason`, `refused`,
+In `holders`, a giver with `onboarding.give.anyone` also gets `userId` for open tasks they gave,
+including their own, so the page can confirm the person picked.
+
+Without a valid `ADMIN_OWNER_ID` nobody gets `email`, `reason`, `refused`,
 `otherDecides`, `mayClose` or `message`.
 
 `approveAgain` is for a task that is still open. The words for signing electronically have

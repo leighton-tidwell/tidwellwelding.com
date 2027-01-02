@@ -6,17 +6,16 @@ opens it. It needs `onboarding.manage`.
 
 What can be chosen comes from [`choices`](onboarding-give-choices.md), and
 [`giveToPeople`](onboarding-due-dates.md#giving-tasks-to-several-people) gives it and checks
-everything again. Apart from leaving out the person who is signed in, the page has no rules of
-its own about who can be given what.
+everything again. Apart from leaving out the person who is signed in when they don't
+have `onboarding.give.anyone`, the page has no rules of its own about who can be given what.
 
 The page gives videos as required. Only videos whose [files the server has read](onboarding-video-files.md)
 can be ticked. The others say "Not ready yet". The W-9 says "Not turned on yet".
 
 ## What can be chosen
 
-- **People.** Everybody in `choices`, also somebody with nothing open, but not the person who
-  is signed in: nobody sets their own due date or gives themselves a video. The server would
-  take a document for yourself without a date. People with the same name, role and work type
+- **People.** Everybody in `choices`, also somebody with nothing open, except that you appear
+  only with `onboarding.give.anyone`, marked "(you)". People with the same name, role and work type
   also show their email address, if you may see it in People. With more than ten people there
   is a search and a list of roles. "Tick everybody shown" is there from two people on, and goes
   by both. Who was ticked before stays ticked, and the page says under the button how many
@@ -24,7 +23,7 @@ can be ticked. The others say "Not ready yet". The W-9 says "Not turned on yet".
 - **Tasks.** Videos, then documents and the W-9. With more than ten there is a search. One that
   can't be given stays in the list and says why: for everybody, or for somebody who is ticked.
   If it was ticked before, it can still be taken off. Documents to sign aren't here, only a
-  line about how they are given.
+  line about how they are given. With `onboarding.give.anyone` it links to Documents.
 - **Until when.** One day for everybody, from today to a year from now, or no date. Neither is
   chosen at first.
 

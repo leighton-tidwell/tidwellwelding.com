@@ -529,17 +529,17 @@ describe("who and what can be chosen", () => {
     expect(sent()).toMatchObject([{ userIds: ["dana"] }]);
   });
 
-  test("documents to sign have their own way, which only who runs signing can open", async () => {
+  test("documents to sign have their own way, which needs permission to give", async () => {
     open();
     expect(main()).toContain(
-      "Documents people sign are given one at a time, by the owner.",
+      "Documents people sign are given one at a time, by an owner or developer.",
     );
     expect(screen.queryByRole("link", { name: "Open Documents" })).toBeNull();
     cleanup();
-    as("onboarding.manage");
-    Object.assign(server.reads["people:me"] as object, { runsSigning: true });
+    as("onboarding.manage", "onboarding.give.anyone");
     server.reads["paperState:list"] = [];
     open();
+    expect(tick(/^Sam Example \(you\)/)).toBeTruthy();
     expect(main()).toContain(
       "Documents people sign are given one at a time, with your own password.",
     );
@@ -554,7 +554,7 @@ describe("who and what can be chosen", () => {
     render(
       <GiveTasks
         token="the-token"
-        me={{ id: "me", runsSigning: false }}
+        me={{ id: "me", permissions: [] }}
         back={{
           label: "Onboarding",
           to: { name: "onboarding" },

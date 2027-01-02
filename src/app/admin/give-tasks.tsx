@@ -167,7 +167,7 @@ export function GiveTasks({
   start = [],
 }: {
   token: string;
-  me: { id: string; runsSigning: boolean };
+  me: { id: string; permissions: readonly string[] };
   back: Back;
   onOpenPapers: () => void;
   onGiven: (given: Given) => void;
@@ -229,9 +229,12 @@ export function GiveTasks({
   }
 
   const { tasks, maxPeople, maxPairs } = choices;
-  // Without the one who is signed in: nobody sets their own due date, or gives
-  // themselves a video.
-  const people = choices.people.filter(({ userId }) => userId !== me.id);
+  const anyone = me.permissions.includes("onboarding.give.anyone");
+  const people = choices.people
+    .filter(({ userId }) => anyone || userId !== me.id)
+    .map((one) =>
+      one.userId === me.id ? { ...one, name: `${one.name} (you)` } : one,
+    );
   // Only what is still there counts, also when it goes away while this is open.
   const chosen = people.filter(({ userId }) => ticked.has(userId));
   const picked = tasks.filter(({ taskId }) => ticked.has(taskId));
@@ -537,7 +540,7 @@ export function GiveTasks({
               : shownTasks.length === 0 && "No task found."}
           </p>
           <p className="admin-note">
-            {me.runsSigning ? (
+            {anyone ? (
               <>
                 Documents people sign are given one at a time, with your own
                 password.{" "}
@@ -546,7 +549,7 @@ export function GiveTasks({
                 </ScreenLink>
               </>
             ) : (
-              "Documents people sign are given one at a time, by the owner."
+              "Documents people sign are given one at a time, by an owner or developer."
             )}
           </p>
         </section>

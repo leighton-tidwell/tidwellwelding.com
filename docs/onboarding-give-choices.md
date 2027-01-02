@@ -6,7 +6,7 @@ It has no rules of its own: it asks the checks that `giveToPeople` runs. It is a
 
 ## `people`
 
-Everybody the caller may give tasks to, by name, also somebody with no tasks at all: the people ranked below them and the caller. For a developer it is everybody. An account that is off isn't in it, an invited one is.
+Everybody the caller may give tasks to, by name, also somebody with no tasks at all: the people ranked below them and the caller. For a developer or with `onboarding.give.anyone` it is everybody. An account that is off isn't in it, an invited one is.
 
 Each has `userId`, `name`, `role` and `workType`. `workType` is the saved one, and `null` when nobody has said. For which documents fit, somebody without one counts as a contractor, and an owner or developer as neither. So go by `notFor`, not by `workType`.
 
@@ -23,13 +23,13 @@ By title. Left out are:
 Each has `taskId`, `title`, `kind`, `audience` (who a document is for, `null` for a video and for a document that doesn't say) and:
 
 - `reason`: why nobody can be given it now, or `null`. It is `withdrawn`, `w9Off` or `notReady`, with the meaning they have for [a default list](onboarding-default-list.md#what-cant-be-given-now).
-- `notFor`: the people in `people` who can't be given it. For a document or the W-9 it is because of their work type, and for a video it is the caller, because nobody gives themselves one. A document that doesn't say who it is for has everybody in `notFor`. When a document or the W-9 has a `reason`, `notFor` is empty, because the work type isn't looked at then.
+- `notFor`: the people in `people` who can't be given it. For a document or the W-9 it is because of their work type, and for a video it is the caller unless they have `onboarding.give.anyone`. A document that doesn't say who it is for has everybody in `notFor`. When a document or the W-9 has a `reason`, `notFor` is empty, because the work type isn't looked at then.
 
 With no `reason` and somebody not in `notFor`, `giveToPeople` gives them the task, with these exceptions that `choices` doesn't look at:
 
 - Somebody who already signed a W-9 can't be given it again. The refusal says so, with their name.
 - What they have open already stays as it is. Only an open optional video becomes required, and if they started it, the version they started is the one that has to be ready and not withdrawn.
-- Nobody sets their own due date, so a list with the caller in it can't have one.
+- A group with the caller in it can have a date only with `onboarding.give.anyone`.
 
 `notReady` is about giving a video as required. As optional it could still be given.
 

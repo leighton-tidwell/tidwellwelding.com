@@ -1,7 +1,12 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { type Access, requireAccess, roleOf } from "./lib/access";
+import {
+  type Access,
+  mayGiveAnyone,
+  requireAccess,
+  roleOf,
+} from "./lib/access";
 import { emailIfAlike } from "./lib/emailIfAlike";
 import { shownName } from "./lib/names";
 import {
@@ -126,8 +131,8 @@ export const choices = query({
         /** Why nobody can be given it now. Never `workType`: see `notFor`. */
         reason: v.union(cantGiveReason, v.null()),
         /** Who in `people` can't be given it: a document that doesn't fit their
-         * work type, or a video and the caller. Empty for a document with a
-         * `reason`. */
+         * work type, or a video the caller cannot give themselves.
+         * Empty for a document with a `reason`. */
         notFor: v.array(v.id("adminUsers")),
       }),
     ),
@@ -139,7 +144,11 @@ export const choices = query({
   handler: async (ctx, { token }) => {
     const access = await requireAccess(ctx, token, "onboarding.manage");
     const people = (await ctx.db.query("adminUsers").collect())
-      .filter((one) => maySeeTasksOf(access, one) && canBeGiven(one))
+      .filter(
+        (one) =>
+          (mayGiveAnyone(access) || maySeeTasksOf(access, one)) &&
+          canBeGiven(one),
+      )
       .sort((a, b) => shownName(a).localeCompare(shownName(b), "en-US"));
     const emailOf = emailIfAlike(access, people);
     const rows = await ctx.db.query("onboardingTasks").collect();

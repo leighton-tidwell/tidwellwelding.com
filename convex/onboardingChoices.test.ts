@@ -165,12 +165,18 @@ describe("people", () => {
     expect(emails(await choices(owner))).toEqual(both);
   });
 
-  test("for an owner: HR too, and no other owner or developer", async () => {
-    await account("Olga", { role: "owner" });
-    await account("Dev", { role: "developer" });
+  test("for an owner: HR, another owner and a developer", async () => {
+    const olga = await account("Olga", { role: "owner" });
+    const dev = await account("Dev", { role: "developer" });
     const pat = await account("Pat");
     const { people } = await choices(owner);
-    expect(people.map(({ userId }) => userId)).toEqual([hr.id, owner.id, pat]);
+    expect(people.map(({ userId }) => userId)).toEqual([
+      dev,
+      hr.id,
+      olga,
+      owner.id,
+      pat,
+    ]);
   });
 
   test("a manager is refused, and so is HR without the right", async () => {
@@ -252,7 +258,7 @@ describe("tasks", () => {
     ]);
   });
 
-  test("a video isn't for the caller, and not listed for who can't see or give it", async () => {
+  test("a video isn't for HR themselves, and not listed for who can't see or give it", async () => {
     await account("Pat");
     await newVideo("Hidden");
     await newVideo("Shared", { roles: ["hr"] });
@@ -266,7 +272,7 @@ describe("tasks", () => {
     await override(owner, "resources.manage", "deny");
     await newVideo("For owners", { roles: ["owner"] });
     expect(shown(await choices(owner))).toEqual([
-      { title: "For owners", reason: null, notFor: [owner.id] },
+      { title: "For owners", reason: null, notFor: [] },
     ]);
   });
 });
