@@ -25,8 +25,9 @@ sign comes first, and in each group the one who was given it last. At first it s
 and "Show all" shows the others too. Each person's part says how far they are, and when they
 signed or said no, what they wrote, the signed copy, and who opened that copy. Each of these
 shows only as far as the server tells it to this account. While nobody has a document that is
-in use and not withdrawn, whoever can give it reads that in a note on top.
-Others read who can give it.
+in use and not withdrawn, a note on top says so to whoever can give it, to the two accounts
+that run signing, and to owners and developers while `runsSigning` is `nobody`. Others read
+who can give it.
 
 The way in is the row "Documents" under "Set up" on Onboarding, for who has
 `onboarding.manage`, and the same row in Settings for who also has `settings.shop`
@@ -42,7 +43,7 @@ is left out of its answer, without a field that is empty. Only `copy` says `no`.
 shows only for what the server says this account may do, and its own call checks it again.
 
 The two accounts that run signing are named by `ADMIN_OWNER_ID` and
-`ADMIN_SIGNING_DEVELOPER_ID` (`docs/onboarding-give-paper.md`).
+`ADMIN_SIGNING_DEVELOPER_ID` ([who they are](admin-rbac-jobs.md)).
 
 ## The list
 

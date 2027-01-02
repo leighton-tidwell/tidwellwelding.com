@@ -6,8 +6,8 @@ opens it. It needs `onboarding.manage`.
 
 What can be chosen comes from [`choices`](onboarding-give-choices.md), and
 [`giveToPeople`](onboarding-due-dates.md#giving-tasks-to-several-people) gives it and checks
-everything again. Apart from leaving out the person who is signed in, the page has no rules of
-its own about who can be given what.
+everything again. Apart from leaving out the person who is signed in when they don't
+have `onboarding.give.anyone`, the page has no rules of its own about who can be given what.
 
 **For now only a video whose files were all read
 [by hand](onboarding-video-files.md#reading-one-file-by-hand) can be ticked under Tasks.** The
@@ -26,7 +26,7 @@ page gives every video as required.
 - **Tasks.** Videos, then documents and the W-9. With more than ten there is a search. One that
   can't be given stays in the list and says why: for everybody, or for somebody who is ticked.
   If it was ticked before, it can still be taken off. Documents to sign aren't here, only a
-  line about how they are given. With that permission it links to Documents.
+  line about how they are given. With `onboarding.give.anyone` it links to Documents.
 - **Until when.** One day for everybody, from today to a year from now, or no date. Neither is
   chosen at first.
 

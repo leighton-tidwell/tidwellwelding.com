@@ -45,7 +45,8 @@ export function requireTrialPerson(access: Access, person: Person): void {
 }
 
 /** Refuses to open or sign a document for somebody who couldn't be given it as
- * their account is now, including permission for one they gave themselves. */
+ * their account is now. For one they gave themselves they also need
+ * `onboarding.give.anyone`. */
 export function requireMaySign(
   access: Access,
   { assignedBy }: Pick<Doc<"onboardingAssignments">, "assignedBy">,

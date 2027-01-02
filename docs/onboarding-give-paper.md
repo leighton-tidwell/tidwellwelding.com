@@ -84,8 +84,8 @@ In one transaction:
 
 - the assignment, in `onboardingAssignments`
 - `onboarding.assigned` in `auditLog`, with the caller's `role` and `right`
-  (`signingOwner` or `signingDeveloper` for the two accounts that run signing, otherwise `giveAnyone`), and the person's `email`, `accountCreatedAt`
-  and `invitedBy` at that moment
+  (`signingOwner` or `signingDeveloper` for the two accounts that run signing, otherwise
+  `giveAnyone`), and the person's `email`, `accountCreatedAt` and `invitedBy` at that moment
 
 The two `signTrial` tables in the schema stay empty. Nothing reads or writes them.
 
@@ -93,10 +93,10 @@ The two `signTrial` tables in the schema stay empty. Nothing reads or writes the
 
 `papers.open` and `papers.sign` ask about the person again
 (`requireMaySign`): everything under "Who can have it", as their account is then, and
-for a task they gave themselves they must still have `onboarding.give.anyone`. Otherwise they answer "You can't open or sign this
-document with this account. Tell the office." and save nothing. An account that is off or
-has no role is refused at the sign-in already. The version still needs its one row in
-`signVersions` too.
+for a task they gave themselves they must still have `onboarding.give.anyone`. Otherwise
+they answer "You can't open or sign this document with this account. Tell the office."
+and save nothing. An account that is off or has no role is refused at the sign-in already.
+The version still needs its one row in `signVersions` too.
 Somebody who already signed it keeps their signature and gets the same answer from `sign`
 as before.
 
@@ -105,8 +105,8 @@ as before.
 `onboarding.closeTask` closes it like any other task, with a reason and without a
 password. The rule is `mayClose` in `convex/lib/onboardingClose.ts`:
 
-- Only the two accounts that run signing can. Everybody else gets "You do not have
-  access to that." whatever happened with the task.
+- Only the two accounts that run signing can (`mayRunSigning` in `convex/lib/access.ts`).
+  Everybody else gets "You do not have access to that." whatever happened with the task.
 - Neither can close their own.
 - They can close everybody else's, also each other's and those of owners and developers.
   Rank isn't asked for a document to sign.
@@ -116,7 +116,9 @@ It works for every open one: also once the document is withdrawn or no longer in
 after the person's account, role or work type changed.
 `onboarding.waived` in `auditLog` also gets the caller's `role` and `right`.
 
-Somebody who has one open can get another role. The checks above still apply.
+Somebody who has one open can get another role. It can still be signed and
+closed, but one they gave themselves can be signed only while they have
+`onboarding.give.anyone`.
 
 `onboarding.forPerson` sends the answer of `mayClose` with every open task, as `mayEnd`.
 An account that runs signing gets the documents to sign of everybody. Of somebody whose

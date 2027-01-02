@@ -21,7 +21,7 @@ Both lists together hold 1 to 50. A video can be in `taskIds` too, by its task, 
 
 ## What is checked, in this order
 
-1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller or the caller (developer or `onboarding.give.anyone`: anyone; see 5), and an account that isn't off.
+1. **The caller and the person.** The same as for every task: `onboarding.manage`, somebody below the caller or the caller (a developer, or with `onboarding.give.anyone`: anyone; for a video to yourself, see 5), and an account that isn't off.
 2. **The number**, 1 to 50.
 3. **Whether the caller sees each video**, by the rule Resources uses (`canSee` in `convex/lib/resourceAccess.ts`): they manage resources, or it is shared with their role or with them. One they can't see, one that was deleted and one that was never there get the same answer: "That video isn't there. Untick it.", or by its task "That task doesn't exist." It comes before anything else is said about it.
 4. **What it is.** A PDF or a link is refused. So is a video without a task, which saving it in Resources again makes.

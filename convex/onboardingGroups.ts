@@ -45,7 +45,8 @@ async function named<Result>(
 
 /** Gives everybody in `userIds` all of the tasks by the rules of
  * `onboarding.assign`, or nobody anything. `dueOn` goes on everything given in
- * this call, including the caller only with permission. What somebody has open
+ * this call. The caller can be in the list with one only with
+ * `onboarding.give.anyone`. What somebody has open
  * stays as it is, date too, and counts in `alreadyHad`. With `notReady`, the
  * videos that can't be required yet, nothing was given and `people` is empty. */
 export const giveToPeople = mutation({

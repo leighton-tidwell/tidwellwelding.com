@@ -108,7 +108,9 @@ export async function refusedAs(
   }
 }
 
-/** Giving across ranks does not grant a look at somebody's tasks. */
+/** Whose tasks a caller with `onboarding.manage` may see: their own, and those
+ * of the people below them (a developer: anyone's). `onboarding.give.anyone`
+ * doesn't widen it. */
 export const maySeeTasksOf = (access: Access, person: Person): boolean =>
   access.permissions.has("onboarding.manage") &&
   (person._id === access.user._id || outranks(access.role, roleOf(person)));
