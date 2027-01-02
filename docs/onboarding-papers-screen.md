@@ -177,7 +177,7 @@ for any other ID. Otherwise:
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | What this account may do to the document: `stop`, `bringBack` or `null`, see below              |
-| `mayGive`                                                           | Same as `mayGiveAnyone` until somebody gets it. Then the newest holder's `mayGive`, see below   |
+| `mayGive`                                                           | Like `mayGiveAnyone` until somebody gets it. Then the most recent holder's `mayGive`, see below |
 | `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
 | `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |
