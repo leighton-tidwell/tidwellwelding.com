@@ -177,7 +177,7 @@ for any other ID. Otherwise:
 | `active`, `withdrawnAt`                                             | Whether it is in use, and when it was withdrawn                                                 |
 | `runsSigning`                                                       | `yes` or `no` for this account. `nobody` without a valid `ADMIN_OWNER_ID`                       |
 | `change`                                                            | What this account may do to the document: `stop`, `bringBack` or `null`, see below              |
-| `mayGive`                                                           | Whether this account may give it, see below. Later, to who had it last. The page doesn't use it |
+| `mayGive`                                                           | Same as `mayGiveAnyone` until somebody gets it. Then the newest holder's `mayGive`, see below   |
 | `mayGiveAnyone`                                                     | Whether this account may give it to somebody who never had it, also while others have it        |
 | `holders`                                                           | Everybody who has it or had it, see below. One entry for each person, with their newest task    |
 | `holder`                                                            | The first of `holders`. The page doesn't use it                                                 |
@@ -191,12 +191,16 @@ for one that is no longer in use when the account doesn't run signing.
 "Stop using it" and "Bring it back" are under "About this document", for what `change` says.
 Both ask first. What they do is in `docs/onboarding-tasks-and-documents.md`.
 
-`mayGive` uses the same checks as `paperGiving.give`, without the password (`mayGivePaper` in
-`convex/lib/onboardingAssign.ts`). While nobody has had the document, it runs only the checks
-that need no person, so `give` can still refuse the one who is picked. After that it runs all of
-them for the person who had it last. The one in an entry of `holders` runs all of them for
-that person. `mayGiveAnyone` always runs only the checks that need no person, and
-`paperGiving.people` all of them for each person.
+`mayGiveAnyone` checks whether this account can give the document before picking a person.
+It uses the checks in `paperGiving.give` that need neither a person nor a password
+(`mayGivePaper` in `convex/lib/onboardingAssign.ts`). Until somebody gets the document,
+`mayGive` says the same thing.
+
+After that, `mayGive` is for the person who got it last. In each entry of `holders` it is
+for that person. Both are always `false` unless the account runs signing. For those two
+accounts they check whether the document can go to that person again, without asking for
+the password. Other givers can still give it again from the person list
+(`paperGiving.people`) even when `mayGive` is `false`.
 
 ### Who has it
 
@@ -215,7 +219,7 @@ An entry of `holders`, the newest task first:
 | `refused`             | The two accounts              | Which one they `said`, `refused` or `wontSign`, when, and `earlier` or not                                                                                                                                |
 | `otherDecides`        | The two accounts              | `true` after a refusal, for the one that doesn't decide about it                                                                                                                                          |
 | `mayClose`            | The two accounts              | Whether this account can close the task                                                                                                                                                                   |
-| `mayGive`             | Everybody who may ask         | Whether this account may give it to them (again)                                                                                                                                                          |
+| `mayGive`             | Everybody who may ask         | Whether this account runs signing and may give it to this person again                                                                                                                                                          |
 | `mayReadOpenings`     | Who can ask `openedCopy`      | `true` once they signed it                                                                                                                                                                                |
 | `message`             | The one that decides about it | What they wrote (`null` if there is no text), `textRemoved` if it was removed, when, who dealt with it, its `messageId`                                                                                   |
 

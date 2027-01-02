@@ -113,7 +113,8 @@ const holderValidator = v.object(holderFields);
 /** With what the account that asks may do for this person. */
 const eachValidator = v.object({
   ...holderFields,
-  /** Whether it may give them the document again now. */
+  /** Only true for an account that runs signing and can give it to them again.
+   * Other givers use the person list. */
   mayGive: v.boolean(),
   /** Only for the accounts that may ask `openedCopy`, once this person signed. */
   mayReadOpenings: v.optional(v.literal(true)),
@@ -139,8 +140,8 @@ const documentValidator = v.object({
   runsSigning: v.union(v.literal("yes"), v.literal("no"), v.literal("nobody")),
   /** What this account may do to the document itself. */
   change: v.union(v.literal("stop"), v.literal("bringBack"), v.null()),
-  /** Whether this account may give it now: to somebody while nobody had it, after
-   * that to the one who got it last. For a page that shows only one. */
+  /** Same as `mayGiveAnyone` until somebody gets it. Then the newest holder's
+   * `mayGive`, which can be true only for an account that runs signing. */
   mayGive: v.boolean(),
   /** Whether this account may give it now to somebody who never had it. Who that can
    * be is in `paperGiving.people`. */
